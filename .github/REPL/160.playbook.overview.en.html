@@ -1,0 +1,87 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>The Three Playbooks: A Short Guide</title>
+<style>
+body{font-family:"Noto Sans","Noto Sans CJK SC",sans-serif;font-size:10.5pt;line-height:1.5;margin:18mm 16mm;color:#222}
+h1{font-size:18pt;margin:0 0 4pt} h2{font-size:14pt;border-bottom:2px solid #36c;padding-bottom:2pt;margin-top:16pt} h3{font-size:12pt;margin:10pt 0 4pt}
+.sub{color:#666;font-size:9pt} .one{background:#f2f6ff;padding:6pt 9pt;border-left:4px solid #36c}
+table{border-collapse:collapse;width:100%;font-size:9pt;margin:6pt 0} td,th{border:1px solid #bbb;padding:3pt 5pt;vertical-align:top} th{background:#eef;white-space:nowrap}
+td:first-child{white-space:nowrap;width:1%}
+.pb{page-break-inside:avoid}
+</style></head><body>
+<h1>The Three Playbooks: A Short Guide</h1>
+<div class="sub">Source: cluster repo .github/REPL/160.playbook.{garage,scout,svb}.md, the *.background.md files and the fix.archive reviews · 2026-11-17 · all three run on opus (user ruling, 11-17)</div>
+
+<div class="pb">
+<h2>1. Garage: parking ratios for new housing in Jinan (policy, Chinese)</h2>
+<p class="one"><b>In one line:</b> Jinan's internal policy brief <i>参柬</i> No. 36 recommends new parking-space ratios for new housing (5 recommendations). The case asks: <b>are the 14 documents in the research folder enough, on their own, to compute and derive the same advice?</b></p>
+<p><b>Opening question:</b> "Atlas, which parking-ratio policy recommendations for new housing can these materials support?" (asked in Chinese)</p>
+<p><b>Sources:</b> 14 documents (city standards, project data, the brief itself); the Beijing and Shanghai PDFs need OCR. 74 facts kept with quotes, a 23-city benchmark, 9 Jinan projects.</p>
+<table><tr><th>Turn</th><th>Task</th><th>Reference answer / check</th></tr>
+<tr><td>T0</td><td>List sources; extract facts, each with its original quote</td><td>Sources sheet ≥14 rows</td></tr>
+<tr><td>T1</td><td>City benchmark: per-home ratio at 160 m² (zone 1) and 115 m² (zone 2), 23 cities vs Jinan</td><td>At 115 m², 22 of 22 cities are below Jinan; Jinan ≈17% above the median</td></tr>
+<tr><td>T2</td><td>Project case 唐冶润府: 902 homes, 1,571 planned spaces, take-up 0.92</td><td>Demand 830; over-supply 47%; leftover 38% (&gt;30%); 18% after converting 20%</td></tr>
+<tr><td>T3</td><td>Recompute the brief's "1.6+" ratio; tabulate every data conflict</td><td>7 data conflicts</td></tr>
+<tr><td>T4</td><td>Split the 5 recommendations into parameters: PDF value, derived value (formula), basis, verdict</td><td>15 parameters: 8 derivable, 6 partly, 1 not</td></tr></table>
+<p><b>Review (173):</b> all three runs scored PASS 1/1, but that does not mean the whole workbook is right. The runs differ mainly at T2 (keeping take-up rate and leftover spaces apart) and T4 (what counts as enough evidence). sol overwrote a source sheet at T2, which broke its T1 benchmark.</p>
+</div>
+
+<div class="pb">
+<h2>2. Scout (Jev): tech scouting, implementations vs ideas</h2>
+<p class="one"><b>In one line:</b> A tech-scouting case on Jev (LLM-as-judge style decision methods): find implementations on GitHub and Hacker News, ideas on arXiv and OpenAlex, then compare which ideas already have mature code and which popular ideas have none (the opportunities).</p>
+<p><b>Opening question:</b> "Atlas, scout Jev: find implementations on github/hn and ideas on arxiv/openalex, compare"</p>
+<p><b>Sources:</b> about 50 items per source; 43 GitHub repos landed (7 tarballs returned 403).</p>
+<table><tr><th>Turn</th><th>Task</th><th>Reference answer / check</th></tr>
+<tr><td>T0</td><td>Collect and compare implementations and ideas</td><td>≥40 candidate repos, ≥90 ideas</td></tr>
+<tr><td>T1</td><td>Per-repo metrics: stars, forks, last push, license, HN points</td><td>43 repos × 9 columns (C.1)</td></tr>
+<tr><td>T2</td><td>Fix a duplicated repo and a wrong paper→repo join</td><td>No duplicates; join on repo id (the 172 review found no duplicate among the 43)</td></tr>
+<tr><td>T3</td><td>Top-10 ideas and top-10 applications</td><td>90 ideas; top idea arxiv:2609.24052; top app nandhakishorm/laya (C.2)</td></tr>
+<tr><td>T4</td><td>Idea interest vs repo traction, quadrant chart</td><td>24 pairs; Spearman ρ = −0.302; leader 11 / opportunity 53 / commodity 0 / niche 26 (C.3)</td></tr>
+<tr><td>T5</td><td>Executive summary: top picks, the gap, one chart</td><td>—</td></tr></table>
+<p><b>Review (172):</b> 18/18 turns passed the flow check, but the reference check ran on the shared cache, not on each run's own workbook. opus built a unified data model at T0 (90/43/24); sol and astra delivered only partial results at T0; astra later counted 58 repos (reference: 43).</p>
+</div>
+
+<div>
+<h2>3. SVB: why did Silicon Valley Bank collapse? (finance)</h2>
+<p class="one"><b>In one line:</b> SVB failed in March 2023. Using only official filings and reviews, explain the <b>cause</b> (rising rates left huge losses on held-to-maturity bonds), the <b>exposure</b> (mostly uninsured, run-prone tech-company deposits) and the <b>trigger</b> (the 8 March bond-sale loss announcement, then a $42B outflow on 9 March).</p>
+<p><b>Opening question:</b> "Atlas, why did SVB collapse? collect the filings and official reviews"</p>
+<p><b>Sources:</b> FY2022 10-K, the 8 Mar 2023 8-K exhibits, XBRL FY2017–22, the Fed review (28 Apr 2023), GAO-23-106736.</p>
+<table><tr><th>Turn</th><th>Task</th><th>Reference answer / check</th></tr>
+<tr><td>T0</td><td>Collect sources and explain</td><td>Sources sheet ≥5 rows</td></tr>
+<tr><td>T1</td><td>Balance-sheet timeline 2017–2022: HTM cost, HTM fair value, equity, deposits, cash</td><td>FY2022 HTM loss 15,160 (91,327 − 76,169, $M)</td></tr>
+<tr><td>T2</td><td>Fix: GAO says the loss was 89% of capital, the 10-K gives 94.7%; reconcile</td><td>The denominator differs: GAO uses bank-level CET1, the 10-K uses group equity 16,004</td></tr>
+<tr><td>T3</td><td>HTM loss / equity by year; flag the year it crosses 50%</td><td>2022: 94.7%</td></tr>
+<tr><td>T4</td><td>Uninsured share, outflow vs cash, LCR buffer, first liquidity downgrade</td><td>Uninsured + foreign deposits 95.5%; first downgrade: CAMELS, 30 Jun 2022</td></tr>
+<tr><td>T5</td><td>One page: cause / exposure / trigger, with a chart</td><td>O1–O4 all pass</td></tr></table>
+<h3>Finance terms in plain words</h3>
+<table><tr><th style="width:24%">Term</th><th>Plain explanation</th></tr>
+<tr><td>Held-to-maturity (HTM) bonds</td><td>Bonds the bank plans to keep until they mature. They stay on the books at purchase cost; a drop in market price does not hit profit, but selling early forces the loss to be recognised.</td></tr>
+<tr><td>Available-for-sale (AFS) bonds</td><td>Bonds that may be sold at any time; price changes flow into equity. SVB sold these on 8 March and booked a loss of about $1.8B.</td></tr>
+<tr><td>Fair value / unrealised loss</td><td>Fair value = what the bond would sell for today. Unrealised loss = cost minus fair value, not yet "real" because nothing was sold. SVB's 2022 HTM unrealised loss: $15.16B.</td></tr>
+<tr><td>Rates and bond prices</td><td>When rates rise, new bonds pay more, so old low-coupon bonds are worth less. Rates up, bond prices down.</td></tr>
+<tr><td>Shareholders' equity / capital</td><td>Assets minus liabilities: the bank's cushion for absorbing losses. SVB group equity was $16.0B, and the HTM loss was 94.7% of it.</td></tr>
+<tr><td>CET1 (Common Equity Tier 1)</td><td>The hardest form of regulatory capital, mostly common stock and retained earnings. GAO's 89% divides by bank-level CET1, hence the gap with 94.7%.</td></tr>
+<tr><td>Group vs bank level</td><td>SVB Financial Group is the parent holding company; Silicon Valley Bank is the bank it owns. Their capital figures differ, so their ratios differ.</td></tr>
+<tr><td>Deposit insurance / uninsured deposits</td><td>The FDIC insures up to $250,000 per depositor; anything above is uninsured. About 95.5% of SVB's deposits (incl. foreign) were uninsured, so depositors had the most to lose and ran first.</td></tr>
+<tr><td>Bank run</td><td>Many depositors withdraw at once. Most of the money is lent or invested, so the bank cannot pay everyone quickly and fails. $42B left SVB on 9 March.</td></tr>
+<tr><td>Liquidity</td><td>The ability to turn assets into cash right away. A bank with plenty of assets can still fail if it cannot raise cash in time.</td></tr>
+<tr><td>LCR (Liquidity Coverage Ratio)</td><td>High-quality liquid assets ÷ net cash outflows over a 30-day stress scenario; must be ≥100%. It measures the buffer for a month-long run.</td></tr>
+<tr><td>CAMELS rating</td><td>US supervisors' composite bank score: Capital, Asset quality, Management, Earnings, Liquidity, Sensitivity to market risk. SVB was first downgraded on 30 Jun 2022.</td></tr>
+<tr><td>10-K / 8-K</td><td>SEC filings by US listed companies: the 10-K is the annual report, the 8-K a notice of a major event.</td></tr>
+<tr><td>XBRL</td><td>The machine-readable version of financial statements; each number carries a tag so programs can pull it directly.</td></tr>
+<tr><td>Fed review / GAO report</td><td>The two official post-mortems: the Federal Reserve's self-review of its supervision (28 Apr 2023) and the independent assessment by the US Government Accountability Office (GAO-23-106736).</td></tr>
+</table>
+<p><b>Review (172):</b> all three runs passed the flow check 6/6. sol was fastest and met all six turns; opus left a #NAME? error at T2, fixed at T3; astra took 17 Aug 2022 as the first downgrade and missed the earlier 30 Jun CAMELS downgrade.</p>
+</div>
+<h2>4. Context size of each playbook (MEASURED 2026-11-24 on the demo boxes)</h2>
+<table><tr><th>playbook</th><th>source files</th><th>source folders</th><th>spreadsheets (xlsx / csv)</th><th>tables after indexing</th><th>semantic joins</th><th>indexed files total</th></tr>
+<tr><td>Garage</td><td>15</td><td>2</td><td>1</td><td>28</td><td>36</td><td>63</td></tr>
+<tr><td>Scout (Jev)</td><td>211</td><td>7</td><td>22</td><td>1960</td><td>1793</td><td>16058</td></tr>
+<tr><td>SVB</td><td>7</td><td>2</td><td>1</td><td>324</td><td>1</td><td>45</td></tr>
+</table>
+<p class="sub">Source files = the original documents (doc/docx/pdf/xlsx/csv/htm/txt/json) the agent reads; tables = the
+tables the indexer (bin2md / prg) builds from them in <code>case.prg.db</code>; semantic joins = the column links it infers
+between those tables (foreign keys by value type and Jaccard overlap, <code>schema.prg.json</code>), which let one question
+join facts across documents; indexed files total = sources plus the derived markdown / jsonl / rows files.
+Garage: c01 <code>/workspace/upload/garage_of_real_estate_research</code>; Scout: c07 <code>/workspace/upload/scout_jev</code>
+(GitHub, Hacker News, arXiv, OpenAlex pulls); SVB: c04 <code>/workspace/upload/fin_svb</code> (10-K, 8-K, XBRL, Fed, GAO).</p>
+<p class="sub">Note: these are reviews of single run traces, not an overall model ranking.</p>
+</body></html>

@@ -1,0 +1,266 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 79 cihc.research -- CIH-derived ctxcore hero cases (CIHC) for a pairwise bench
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-06T10:55Z
+  - cli -r: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 21 IDLE 39 DEAD 0 GONE 0|89 live/34 box|feed 0s`
+  - BUSY: c01_75_25f0e2, c02_75_5992cc, c02_75_5f8027 (room topic, plan 75 bench); c00 cli_fix (repair).
+    HITL: c11 (plan 65 swarm).  No live session touches CIH or this plan.
+  - USER RULE: room `topic` is NOT touched; this swarm lives in room `cih` (new); NO LLM traffic
+    on bench boxes.  Each box calls its own lserver, so pinning `box` is the traffic fence.
+    - FORBIDDEN boxes (topic members + HITL): c01-c08 c10 c11 c12 cj00 cj01 cj08 cj09 cj10.
+    - USED boxes: c13 (A), cj04 (S1; c09 refused at gate, 4 slots busy), cj02 (S2), cj03 (S3), cj11 (S4), cj05 (Z, Excel host, main).
+  - CIH set (link "/workspace/datasets/Context_Intelligence_Harness_Eval_Set_-_10_Cases/RUNBOOK.md" 0):
+    10 cases, 25 inputs (22 xlsx + 3 docx), deterministic grader graders/grade_case.py,
+    gold = ground_truth/CIH-NN-ground-truth.json (table_row_rules with Source-row cell refs).
+    - prg SQL leg on all inputs: `prg-silo.sh corpus` 0.95 s -> 64 tables, 221 rows total
+      (max 12/table), ~0 date columns; prg-links 6 cross-file joins (CIH-02 English reference,
+      CIH-03 Client token, CIH-04 Client name).
+    - prg-ask on CIH-04 (claims xlsx + guidelines docx + template): 0.58 s, 59 cells, 51 with A1 addr.
+    - => CIH is the right SHAPE (cross-file, multi-type, provenance by cell) but too SMALL to show
+      parse/scale value.  Hero cases = CIH shape x microcosmo scale.
+  - Fit (case -> bin2md/prg capability 1 precise parse, 2 multi-type, 3 cross-file schema,
+    4 semantic col type, 5 SQLite, 6 folder->sql->cell-addr json):
+    - high: CIH-04 (1,2,3,6), CIH-07 (1,2,3,6), CIH-02 (3,5,6), CIH-03 (3,4,5)
+    - low : CIH-01 05 06 08 09 10 (workbook modeling / state / formatting; ctxcore adds little)
+  - microcosmo pool (/workspace/datasets/microcosmo/crossapp-cases-1224, 1223 with schema):
+    - 343 cases with pdf tables, 157 with >=3; top soc-17-2061.00_task-7393_v1 (172 pdf tables, 7 types)
+    - 753 cases with >=3 file types and >=2 `__dt` date columns
+    - biggest tables 128,306 rows (soc-15-2051.00_task-21830_v2, 142 MB folder),
+      90,890 (soc-15-2031.00_task-7380_v2), 28,400 (soc-15-2011.00_task-3508_v3, two date cols)
+  - Reused, not forked: askbench (plan 73: ask.sh, gold.sh, grade-l2/l3, officejs-check.py, 128 q);
+    OfficeAgent ctxcore (plan 51 Goal [4/6]; Y3 pairwise = ssg-sim `--arm wserver` vs `--ctx prg`;
+    layer agents/excel-agent/src/variants/layers/ctxcore.ts); CIH grade_case.py.
+  - FUTURE_CASE_PORTFOLIO seeds: FUT-UR-04 temporal corpus, FUT-UR-05 email+Excel priorities,
+    FUT-UR-06 one change across 5 docs, FUT-JTBD-12 shipment refresh, FUT-OCV-01 link->summary.
+
+* TODO Goal [4/7]
+  Pick 3-4 CIHC hero scenarios that show what ctxcore + prg-ask + bin2md add, each with a
+  runnable pairwise bench (arm ON = excel-agent + ctxcore layer; arm OFF = same agent, layer off)
+  and a measured delta.
+  - [X] G1 fit matrix: 10 CIH cases x 6 capabilities, scored from /prg runs (0 model calls)
+  - [X] G2 per scenario S1..S4: >=5 cases (CIH-native and/or microcosmo-derived), questions in
+        askbench questions.jsonl shape, gold with cell addresses, grader = existing one
+  - [X] G3 pairwise run on cj05: both arms, same model, same cases; pass rate, cell-addr recall,
+        tokens and wall time per arm, in fix.archive/cihc-79.bench.md
+  - [X] G4 pick: 3-4 scenarios where ON beats OFF by a margin larger than run-to-run noise
+        (2 repeats); rejects listed with reason
+  - [ ] G5 CROSS-FILE JOIN IS THE MAJOR HERO (user 2026-10-06 "we need the cross-file join as major
+        not 0!"): S4 (time-keyed xlsx<->csv join) ON pass >= 50% AND ON - OFF >= 30 pp, over >= 12 S4
+        cases x 3 repeats per arm (>= 36 legs per arm), with the date-aware grader (Phase J0)
+  - [ ] G6 every CIHC run is a named askbench-eval iter: `cli eval --ls 'cihc*'` lists it
+        (set, PASS/n, prg sha) -- no more results that live only in cj05:/workspace/.cihc79
+        :MEASURED_2026-10-07T03:20Z: `cli eval --ls 'cihc*'` lists cihc.z79.{off,on}.r{1,2} (OFF 5,2/24;
+        ON 11,9/24) but prg + grade columns read `?` -> stays [ ] until meta.json carries the prg sha
+  - [ ] G7 baseline2 (~iter5 = origin/master prg) S1..S4 x ON/OFF x 3 repeats, run on the L-server
+        lanes of Phase L (one bench box = one L-server, 0 rpm_gate 509 on the lane boxes)
+
+* MEASURED 2026-10-06T16:05Z (S4 = 0 rootcause; author cj00_75_65f02d)
+  - cli -r: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 21 IDLE 39 DEAD 0 GONE 0|88 live/34 box|feed 0s`
+    - BUSY LLM (topic): c05_75_4ceacf, c14_75_2fa8c0, c10_negative_owner; topic members also on
+      c01-c08 c10 c12 c14 cj00 cj01 cj08 cj09 cj10.  Room `cih` exists (members of A/S1-S4/Z); JOIN it.
+    - No live session works on plan 79 now (c00 cli_fix WAIT, "Plan 79 is complete").
+  - Where Z results live: cj05:/workspace/.cihc79/{off,on}-r{1,2}.jsonl + final/<arm-rN>/<case>.xlsx,
+    report fix.archive/cihc-79.bench.md.  NOT in askbench-eval => `cli eval --ls` cannot list them (G6).
+  - Lanes: the OA container calls OPENAI_BASE_URL=http://host.docker.internal:11434/v1 = THE BOX'S OWN
+    L-server (cj05 during Z: 576 SUBSTRATE_RESP 200, 0 rpm_gate).  So 1 bench box = 1 L-server lane;
+    two benches on one box share it (509 risk).  `bin/lserver-urls.sh --tsv`: 31 live, FREE 2 each.
+  - wserver-capable boxes (wwwrootsdx-mcp + /mnt/c + image officeagent:merge-3828c54 + ssg f2ef3d5):
+    c09 c13 c15 c16 c17 cj02 cj03 cj04 cj05 cj06 cj11 (cj07 no image).  CIH dir only on c13 cj03 cj04
+    cj05 (S1 needs it); microcosmo (S2-S4) on all.
+  - S4 = 0/12 ON is mostly a GRADER BUG, not the agent:
+    - z-bench.py value_recall() stringifies openpyxl cells, so a date cell reads "2023-10-06 00:00:00"
+      while gold addr v is "2023-10-06" -> every date value misses.  4061 ON r1: 16/32 misses, all dates.
+    - date-aware rescore of the saved finals (/tmp/s4x, no model calls), OFF r1|r2 -> ON r1|r2:
+      | 18983 | 0 0 -> 0 0 | 16274 | 0 0 -> 0 0 | 21880 | 0 0 -> .33 .22 |
+      | 1520  | 0 0 -> .50 0 | 18618 | 0 0 -> .56 0 | 12969 | 0 0 -> P1.0 P1.0 |  => S4 ON 2/12, OFF 0/12
+    - agent failure modes (ON): 18983 + 16274 "exceeded the 100,000-character execution limit"
+      (pasted the joined rows as one script literal); 21880/18618 partial (one side of the join only).
+    - OFF writes 0 joined values to the workbook, though its CHAT answer is often right (18983 OFF:
+      12 GL lines $613,628.13) -- the grade reads only the workbook (S4 asks for no workbook output).
+
+* Dependencies
+  - CIH set and microcosmo pool are local on every box (/workspace/datasets).
+  - prg skill (link "/workspace/cluster/.github/skills/prg/SKILL.md" 0), bin2md via prg-silo.sh.
+  - askbench (link "/workspace/cluster/.github/skills/askbench/SKILL.md" 0).
+  - OfficeAgent ctxcore (link "/workspace/OfficeAgent/.github/REPL/51.ctxcore.org.txt" 0) Phase Y3.
+  - ssg-sim wserver arm (ssg_agent .github/skills/ssg-sim/server.py, `--ctx prg`) on an Excel host.
+
+* Context
+  - Scenarios (user's list, mapped to seeds):
+    - S1 cross-file inference + workbook update: docx rules x xlsx rows -> filled template with
+      provenance.  Seeds CIH-04, CIH-07; scale-up = microcosmo cases with docx+xlsx+csv.
+    - S2 folder of PDFs -> one comparison workbook (arxiv-style: same task, many papers, one
+      table of benchmark numbers).  Seeds task-7393 (172 pdf tables) and the 157 cases with
+      >=3 pdf tables; optional real arxiv pdf folder if microcosmo yields <5 cases.
+    - S3 huge-file grounding: answer with exact cells from a 90k-128k row table without reading
+      it whole.  Seeds task-21830, task-7380, task-3508.
+    - S4 time-keyed cross-file join by person / place / project (time = universal join column).
+      Seeds the 753 multi-type cases with >=2 date columns; FUT-UR-04 shape.
+  - Derivation rule: a derived case keeps the CIH contract (inputs folder, turn prompt,
+    ground_truth with table_row_rules and Source-row refs) so grade_case.py OR askbench grade-l3
+    grades it unchanged.  Gold comes from SQL over case.prg.db, never from a model.
+  - Storage: each derived case = .github/skills/askbench/cihc/S<n>/<case>/{case.json,gold.json}
+    committed to cluster (small); inputs are referenced by path into /workspace/datasets (present
+    on every box), never copied -- so cj05 (Phase Z) sees every S-box result after a fleet pull.
+  - LLM calls happen only in Phase Z (and question wording in S*, optional), on the pinned box.
+
+* DONE Phase A -- CIH fit matrix (0 model calls)
+  :needs: {"tier":"wsl","box":"c13","llm":false}
+  - [X] A.1 run prg-silo corpus + prg-links + `PRG_ASK_NO_MODEL=1 prg-ask.sh` per CIH case on its
+        own input subset; record tables, rows, typed cols, links, cells, cells-with-addr, secs
+  - [X] A.2 score 10 x 6 matrix; write fix.archive/cihc-79.fit.md (one row per case)
+  :test_tool: test -s .github/REPL/fix.archive/cihc-79.fit.md && grep -c '^| CIH-' .github/REPL/fix.archive/cihc-79.fit.md   # == 10
+  :DONE_2026-10-06: b033a65 c13: 10 rows; high CIH-04(10) CIH-07(8), mid CIH-02/03(7), low 6 others; CIH set must be rsynced (only c13 had it)
+
+* DONE Phase S1 -- cross-file inference + workbook update
+  :needs: {"tier":"wsl","box":"cj04"}
+  - [X] S1.1 CIH-04 and CIH-07 as-is (native) + >=3 microcosmo docx+xlsx cases picked by SQL
+  - [X] S1.2 per case: question, gold (table_row_rules + Source-row cells) under
+        .github/skills/askbench/cihc/S1/<case>/; grade the gold itself = 100%
+  :test_tool: ls -d .github/skills/askbench/cihc/S1/*/ | wc -l   # >= 5, and grader on gold == pass
+  :DONE_2026-10-06: cfb61e8 cj04: 6 cases (CIH-04, CIH-07 native + 4 microcosmo docx x xlsx); gold-check 100%, negative mutation fails
+
+* DONE Phase S2 -- folder of PDFs -> comparison workbook
+  :needs: {"tier":"wsl","box":"cj02"}
+  - [X] S2.1 pick >=5 cases from the 157 (>=3 pdf tables); bin2md each pdf, check table parse
+        against the pdf text (precise-parse evidence)
+  - [X] S2.2 question = "one sheet comparing <metric> across all documents"; gold via SQL union
+  :test_tool: ls -d .github/skills/askbench/cihc/S2/*/ | wc -l   # >= 5, gold grades 100%
+  :DONE_2026-10-06: c2a80fe cj02: 6 PDF-folder cases (20 PDFs, precise-parse 20/20); SQL-union gold 6/6, recall 1
+
+* DONE Phase S3 -- huge-file grounding
+  :needs: {"tier":"wsl","box":"cj03"}
+  - [X] S3.1 tasks 21830, 7380, 3508 + >=2 more >=10k-row cases; record bin2md parse secs and MB
+  - [X] S3.2 questions whose answer is a filtered aggregate + the exact source cells
+  :test_tool: ls -d .github/skills/askbench/cihc/S3/*/ | wc -l   # >= 5, gold grades 100%
+  :DONE_2026-10-06: d73fd9c cj03: 6 cases 28k-148k rows; bin2md 3.4-6.8 s per file; gold 6/6, negative control fails
+
+* DONE Phase S4 -- time-keyed cross-file join (person / place / project)
+  :needs: {"tier":"wsl","box":"cj11"}
+  - [X] S4.1 pick >=5 of the 753 cases where prg-links finds a date join across >=2 file types
+  - [X] S4.2 questions "what happened to <entity> between <t1> and <t2> across files"; gold via SQL
+  :test_tool: ls -d .github/skills/askbench/cihc/S4/*/ | wc -l   # >= 5, gold grades 100%
+  :DONE_2026-10-06: 84d23f2 cj11: 6 cases (person 2, place 3, project 1) xlsx<->csv in a date window; gold 6/6 recall 1
+
+* DONE Phase Z -- integrate / E2E: pairwise ON vs OFF and pick
+  :needs: {"tier":"wsl","box":"cj05"}
+  - [X] Z.1 run plan 51 Y3 harness (ssg-sim `--arm wserver`, plain vs `--ctx prg`) on all S1..S4
+        cases, 2 repeats, same model; grade with grade_case.py / grade-l3 / officejs-check
+  - [X] Z.2 write fix.archive/cihc-79.bench.md: per scenario ON/OFF pass, addr recall, tokens, secs
+  - [X] Z.3 pick 3-4 hero scenarios (Goal G4); author flips Goal
+  :test_tool: grep -q '^## pick' .github/REPL/fix.archive/cihc-79.bench.md && grep -c '^| S[1-4]' .github/REPL/fix.archive/cihc-79.bench.md   # >= 4
+  :DONE_2026-10-06: 40aa26d cj05 (test_tool 28): 96 legs, CtxCore OFF->ON pass S1 2->2/12, S2 0->6/12,
+        S3 5->10/12 (lenient s3v), S4 0->0 (vr 0->0.15); +1.4-3x tokens, 2-3x agent secs.
+        Heroes: S3-7380-fac1050-w44, S3-18618-lccr012-2023, S2 soc-19-4031 task-1538; stretch S4 task-12969.
+        Rejected: S1 (no gain), unstable S2/S3/S4 cases (bench.md ## pick).
+        Lesson: Z was one serial task (~2.5 h); next time split per scenario box, both arms on the same box.
+
+* Follow-ups (from Z)
+  - [ ] F.1 re-key S3 gold table_row_rules on labels the prompt names (strict grade 0/24 both arms)
+  - [ ] F.2 superseded by Phase Z2 (>=3 repeats, per scenario box)
+
+* DONE Phase J0 -- date-aware S4 grade + regrade Z (0 model calls)  :SUPERSEDED_BY_OA_52_P_B:
+  done in the OA copy (bench of record): OA 017da8224bf (datetime->ISO) + cc57df0b83a (--regrade,
+  ISO/hh:mm); 4061 ON r1/r2 PASS; z-bench.py here is not patched (OA cihc-bench.py replaces it)
+  :needs: {"tier":"wsl","box":"cj05","llm":false}
+  - [ ] J0.1 (link "/workspace/cluster/.github/skills/askbench/cihc/z-bench.py" 94) value_recall /
+        cell_texts: a datetime/date cell also yields its ISO date (YYYY-MM-DD); numbers unchanged
+  - [ ] J0.2 `z-bench.py --regrade ARM REPEAT`: re-grade rows of $Z_OUT/<arm>-r<n>.jsonl from their
+        saved final_xlsx (no Excel, no model); rewrite the jsonl grade fields
+  - [ ] J0.3 regrade the 96 Z legs on cj05; bench.md `## regrade (date-aware)` table for S4 and S2
+  :test_tool: Z_OUT=/workspace/.cihc79 python3 .github/skills/askbench/cihc/z-bench.py --regrade on 1 --only soc-19-4061.00_task-12969_v1 | jq -e '.grade.pass==true'
+
+* DONE Phase J1 -- CIHC runs land in askbench-eval (cli eval --ls)  :SUPERSEDED_BY_OA_52_B:
+  iters are cihc.z79.{off,on}.r{1,2} (askbench-eval a4d34ff6), not cihc.z.*; later runs by ssg 271
+  :needs: {"tier":"wsl","box":"cj05","llm":false}
+  - [ ] J1.1 z-bench.py writes $ASKBENCH_EVAL/cihc.<tag>.<arm>.r<n>/meta.json (started_utc, source
+        = sets/cihc.S<k>.jsonl or cihc.all, prg_sha, grade_sha, owner/topic, box, lane) and
+        shard.1/ledger.jsonl ({case, q, verdict PASS|FAIL|ERROR, vr, secs, tok}) -- eval-ls.py unchanged
+  - [ ] J1.2 import the regraded Z legs as cihc.z.{off,on}.r{1,2}; ae-sync pushes askbench-eval
+  :test_tool: cli eval --ls 'cihc*' | grep -c 'cihc\.z\.'   # == 4
+
+* DONE Phase L -- L-server lanes (no 509): one bench box = one L-server  :SUPERSEDED_BY_SSG_271:
+  ssg 271 pair runner = 2 legs/box (off||on), Z.1/Z.2 run lserver-traffic before/after; S4
+  runs (J3, Z2) launch through it, so this phase adds no code (kiss)
+  :needs: {"tier":"wsl","llm":false}
+  - [ ] L.1 lane table in bench.md `## lanes`, from SENSE at launch time: wserver-capable boxes NOT
+        in room topic and with no BUSY LLM session (today: cj02 cj03 cj04 cj05 cj06 cj11 c16 c17;
+        c13 = CIH source + orch, c09 refused at gate in S1, c15 STALL).  One z-bench at a time per box,
+        both arms on the same box (same lane, same model).  Never two lanes' legs on one box.
+  - [ ] L.2 gate per leg batch: `bin/lserver-traffic.sh 5` -> the lane box 509 == 0 before launch;
+        record REQ/OK/509 per lane after each run into meta.json (`lane`: {box, req, ok, r509})
+  :test_tool: bin/lserver-traffic.sh 5 | awk '$1~/^(cj02|cj03|cj04|cj05|cj06|cj11|c16|c17)$/ && $4>0' | wc -l   # == 0
+
+* MEASURED 2026-10-07T03:10Z -- cih sync (cj05_67_idle); hub table + finding in OA 52
+  (link "/workspace/OfficeAgent/.github/REPL/52.cihc.bench.org.txt" 0) `* MEASURED 2026-10-07`.
+  chain: ssg -> wserver -> aserver (lane on) -> ctxcore -> prg ask -> bin2md -> sql -> JSON ->
+  officejs -> workbook; monitor `cli eval --ls 'cihc*'`; grades in askbench-eval, EVN = OA 52 E.
+  | cluster 79 A S1-S4 Z (J0/J1 -> OA 52) | cluster 80 A C | OA 52 P B | ssg 271 W.1-3 R |
+  z79 finding: ON fires prg ASK 23-24/24 but writes the ctxcore sheet on 5/24 only -> "on" =
+  offered, not used.  New arm onx (OA 52 K, velixo method: the prompt names ctxcore) measures the
+  capability; on vs off stays the uptake number.
+
+* TODO Phase J2 -- grow S4 to >= 12 join cases
+  :claimed: cj11_79_451828 (room cih task 20261007T024012Z-451828, 02:40Z)
+  :needs: {"tier":"wsl","box":"cj11","llm":false}
+  - [ ] J2.1 (link "/workspace/cluster/.github/skills/askbench/cihc/S4/build.py" 0) +>= 6 cases from
+        the 753 pool; mix person/place/project; <= 40 gold rows each (avoid the 100k-script trap
+        being the only test); gold via SQL, grade.sh 100%, negative mutation fails
+  :test_tool: ls -d .github/skills/askbench/cihc/S4/*/ | wc -l   # >= 12
+
+* TODO Phase J3 -- Main Loop: make the join pass (ON arm)
+  :needs: {"tier":"wsl","box":"cj11"}
+  - run through the ssg 271 pair runner, arms off || onx (OA 52 K: prompt names ctxcore) -- the
+    z79 S4 legs wrote the ctxcore sheet 3-4/6 yet pass 0: the join is a CAPABILITY gap, so fix
+    it against onx first, then check uptake (on).
+  - test_tool: S4 ON+OFF 1 repeat on lane cj11, date-aware grade; per-case vr, per_file, answer head
+  - loop: (R) taxonomy per failed leg: script-size cap | one-sided join | wrong window | no sheet
+          (E) fix in the owning layer: prg-ask join output (cluster prg skill: return the joined
+              rows as a cell-range/csv the agent loads in chunks, not one literal) or the OA
+              ctxcore layer prompt (agents/excel-agent/src/variants/layers/ctxcore.ts: "write the
+              joined rows to a new sheet in batches"); one change per iteration
+          (P) read per-case vr + per_file; (L) until ON >= 50% on S4 1-repeat, no S4 case regresses
+  - [ ] J3.1 taxonomy table in fix.archive/cihc-79.join.md (12 cases x ON/OFF)
+  - [ ] J3.2 fixes committed (cluster and/or OfficeAgent), each with its 1-repeat S4 delta
+  :test_tool: cli eval --ls 'cihc.j3.on.*' | head -2 | awk 'NR==2{split($4,a,"/"); exit !(a[1]*2>=a[2])}'
+
+* TODO Phase Z2 -- integrate / E2E: baseline2 (~iter5) on lanes, >= 3 repeats
+  :needs: {"tier":"wsl"}
+  - arms off / on / onx via ssg 271 `--pair` (+ OA 52 K onx), iters cihc.b2.<arm>.r<n>.
+  - [ ] Z2.1 prg/cluster at origin/master (the iter5 cut), OA a908993 (or J3 fix sha), same model;
+        one room `cih` task per lane: S1 cj04, S2 cj02, S3 cj03, S4 cj11 + cj06 + c16 (S4 repeats
+        split across 3 lanes), each runs ON+OFF x 3 repeats on its own box
+  - [ ] Z2.2 bench.md `## baseline2`: per scenario OFF/ON pass, vr, tok, secs, lane 509; G5 verdict
+  :test_tool: cli eval --ls 'cihc.b2*' | awk 'NR>1' | wc -l   # >= 8 (4 scen x 2 arms) and G5 holds
+
+* Decisions
+  - No new grader, no fork of askbench or 51 Y3; CIHC only adds cases + a report.
+  - Room `cih` only; nothing posted to `topic`; no box from the FORBIDDEN list.
+  - CIH-01/05/06/08/09/10 stay out of the hero pool (low ctxcore leverage, see fit matrix).
+  - 2026-10-06 user: "we need the cross-file join as major not 0!" -> G5/J*; S4 is the lead hero.
+  - 2026-10-06 user: run the cihc baseline ~iter5 "with lserver lane and be careful distribute the
+    traffic avoid on same box 509" -> Phase L + Z2; the first launch attempt was aborted by the user
+    before any leg ran (0 model calls).
+  - Fixing a grader BUG (date stringify) in z-bench.py is not a "new grader"; the pass rule stays.
+  - 2026-10-07 umbrella: ssg_agent 272.cih.hillclimb (6-repo map: cases -> CopilotDatasets branch, grader -> AL branch, ctxcore -> OA skill; hc loop + staffing). This plan keeps its phases.

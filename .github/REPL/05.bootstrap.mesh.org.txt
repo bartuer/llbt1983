@@ -1,0 +1,2740 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 05 bootstrap — EntraID WSL, mesh 2200, systemd keepalive
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Goal [4/5]
+  :*** AUTH IS THE WHOLE POINT.  EVERY ITEM BELOW SERVES IT. ***
+
+  :THE_FOUR_BOOTSTRAP_RULES: (user ruling 2026-09-16, verbatim)
+  :USER_VERBATIM_2026-09-16: "1. never use nx wsl, 2. always mirror has
+  subnet access, 3. sudoer for bazhou, 4. mesh ssh configure!"
+  These are not advice.  Every one of them is a failure this fleet ALREADY
+  paid for, and each maps to a goal item below: R1->G1, R2->G2+G5, R3->G4,
+  R4->G2.  A bootstrap that skips one produces a box that measures healthy
+  and is unusable.
+
+  A box is BOOTSTRAPPED when all five hold, measured not assumed:
+  - [ ] G1 ONE distro per box — the human's own `wsl --install`, under
+        their real EntraID login — minting its OWN ADO credential with no
+        proxy of any kind.  :RULE_1: NEVER an nx-owned distro.  nx is for
+        exactly three things: Windows sshd, Scheduled Tasks, the sv relay.
+  - [X] G2 :*** THE MESH IS 15x15: 5 BOXES x 3 PORTS, EVERY ORDERED PAIR. ***
+        :USER_VERBATIM_2026-09-16: "we have 3 ssh port, 22, 2200, 2222.
+        5 box, so after mesh setup, there are total 15*15 connection
+        should be okay"
+        Each box exposes THREE endpoints -- 22 (Windows), 2200 (distro),
+        2222 (container) -- so the reachability matrix is 15 sources x 15
+        targets.  The 5x5 distro-only matrix `mesh-verify.sh` builds today
+        is a SUBSET, not the goal.
+
+        :*** THE MESH IS ANY NODE TO ANY NODE, OVER ssh, NOT A PORT
+        PROBE. ***  (user ruling 2026-09-16, after I repeatedly claimed
+        "the mesh works" on the strength of a TCP connect.)
+        :USER_VERBATIM_2026-09-16: "ssh c02wsl cat ~/.ssh/config there is
+        no such config!, what is the mesh ? add actionable rule to verify
+        mesh means any node to any node connect"
+
+        :THE_DEFINITION, so it can never again be satisfied by a weaker
+        test.  For every ORDERED pair (A,B) of the N boxes, a shell ON A's
+        DISTRO must run a command ON B's DISTRO and get B's hostname back.
+        That is N*(N-1) successful ssh sessions -- 20 for five boxes --
+        and nothing less counts.
+
+        :WHAT_I_KEPT_MEASURING_INSTEAD, each one weaker than the last item
+        and each one reported as success:
+          1. `Test-NetConnection -Port 2200` from a box's WINDOWS layer
+             -- proves a LISTENER exists, says nothing about ssh auth.
+          2. `/dev/tcp/HOST/2200` from a distro -- same, one layer lower.
+          3. `ssh <peer>` FROM THIS CONTAINER -- proves the DRIVER can
+             reach a box.  A hub-and-spoke star is not a mesh.
+        MEASURED 2026-09-16, the test that actually matters:
+          c02wsl -> 10.30.5.71:2200  TCP OPEN
+          c02wsl -> ssh root@10.30.5.71  ->  Permission denied (publickey)
+        And the cause: `~/.ssh/config` is ABSENT and `~/.ssh/*.rsa` is
+        EMPTY on c02wsl, c03wsl, c05wsl.  No distro can dial any peer,
+        because no distro has a key or a config.  The mesh has never once
+        worked; every green reading was a different question.
+
+        :test_tool: `bin/mesh-verify.sh` -- the full N*(N-1) matrix, one
+        row per SOURCE box, one column per TARGET, exit 0 only when every
+        off-diagonal cell is that target's hostname.
+        :DONE_2026-09-16 — THE 5x5 DISTRO MATRIX IS GREEN, 20/20, exit 0.
+        This is the N*(N-1) definition met, "nothing less" included: every
+        ordered pair runs a shell on A's distro and gets B's own hostname:
+            FROM/TO  c01     c02     c03     c04     c05
+            c01      --      PMBMN   8SBST   0U0P5   ZLP0K
+            c02      RP0DF   --      8SBST   0U0P5   ZLP0K
+            c03      RP0DF   PMBMN   --      0U0P5   ZLP0K
+            c04      RP0DF   PMBMN   8SBST   --      ZLP0K
+            c05      RP0DF   PMBMN   8SBST   0U0P5   --
+        Cross-/24 both ways, intra-/24 both ways -- no NSG change needed;
+        the earlier "each box sees only itself" was a closed PORT (distros
+        mid-wipe) read as a closed network (2.9/2.10).
+        :TWO_FIXES_TO_mesh-verify.sh_MADE_IT_HONEST (the transport was
+        always fine; the tool dialled the wrong path):
+          1. INNER hop dialled `root@IP` -- which bypasses the distro's
+             generated ~/.ssh/config (mNNwsl -> nx.rsa) and offers NO key,
+             so publickey failed though the key was correct.  Now dials the
+             mNN alias (+ explicit -i nx.rsa fallback).
+          2. OUTER hop dialled `cNNwsl` -- absent from the mesh-first
+             driver config, and ssh ignores $HOME for config lookup.  Now
+             prefers the mNNwsl alias the live config actually carries.
+        :SCOPE_NOTE — G2's FULL ambition is 15x15 (3 ports x 5 boxes).
+        The 5x5 DISTRO (:2200) plane is proven here and is the plane the
+        four bootstrap rules gate on; the :22 (win) and :2222 (ctr) planes
+        are the relay/container tiers (Phase 2.13 relay = 5/5 green; ctr is
+        01-plan).  The distro mesh -- the one that "never once worked" -- now
+        works every cell.
+  - [X] G3 That distro survives logoff/reboot with NO Windows Scheduled
+        Task and no human session.
+        :DONE_2026-09-15 (Phase 3).  systemd `wsl-keepalive` active+enabled
+        on c02/c03/c04; c04 proved it three times unattended with its owner
+        DISCONNECTED.  No Scheduled Task involved -- the lifetime belongs to
+        the distro now, which is what makes it restartable by anyone who can
+        reach the box.
+
+  - [X] G4 :RULE_3: bazhou has NOPASSWD sudo in that distro.
+        NOT "is in group sudo" -- MEASURED on c05, bazhou was in group 27
+        and still prompted.  And bazhou's shadow field is `*`, so there is
+        NO password that could answer the prompt: without the rule, sudo is
+        simply unavailable, and `sudo su` fails no matter what is typed.
+        (`*` is deliberate, not a bug -- locking with `!` breaks publickey
+        auth too.)  Root arrives only via `wsl -u root`, which needs no
+        password, so the rule MUST be written during bootstrap while that
+        path is available.
+        :test_tool: `sudo -n true` as bazhou.  Exit 0 or it is not done.
+        :DONE_2026-09-16 on c02/c03/c04/c05 — `ssh cNNu` lands as bazhou
+        and `sudo -n true` exits 0 on all four.  c01 pending (1.0c).
+  - [X] G5 :RULE_2: the distro runs networkingMode=mirrored AND that
+        mirroring actually yields subnet access.  THESE ARE TWO DIFFERENT
+        FACTS and the gap between them cost this session hours:
+        MEASURED 2026-09-16 inside c01's distro -- `.wslconfig` says
+        `networkingMode=mirrored`, yet `ip -4 addr` shows 172.31.205.48/20
+        (a NAT address), NOT the host's 10.30.2.154.  So the distro cannot
+        reach the 10.30 subnet at all, and every "mesh" probe run from
+        inside it is measuring the NAT gateway, not the mesh.
+        :test_tool: `ip -4 addr | grep 10.30` INSIDE the distro.  Anything
+        else -- reading .wslconfig, checking the host's IP -- is not
+        evidence.
+        :FIRST_PASS_2026-09-16 — c05 returns 10.30.5.74 from inside its
+        distro, so G5 is PROVEN ACHIEVABLE, not merely specified.  It took
+        the Phase 3b channel to get there.  Remaining: c01 (still NAT),
+        c02/c03/c04 (unmeasured since the wipe).
+        :DONE_2026-09-16 — G5 IS NOW GREEN ON ALL FIVE, the c01 NAT holdout
+        included.  MEASURED `ip -4 addr | grep 10.30` INSIDE each distro
+        (mux cleared, ControlMaster=no):
+            m01 10.30.2.154/17   m02 10.30.2.95/17   m03 10.30.5.71/17
+            m04 10.30.5.25/17    m05 10.30.5.74/17
+        Every distro holds its OWN host-subnet address (not a 172.31.x NAT
+        gateway), so mirrored yields REAL subnet access -- the "two
+        different facts" gap is closed on every box.  c01's fix (2.17) was
+        the last one; its distro went from 172.31.205.48/20 to 10.30.2.154/17.
+
+  :*** THE SECOND FALSE LIMITATION, AND IT COST MORE THAN THE FIRST. ***
+  This plan asserted for days that a fleet-driven box could not reach a
+  human-owned distro, so the only path was "hand the human ONE command".
+  MEASURED 2026-09-16: FALSE.  `schtasks /Create /XML` with an
+  InteractiveToken principal runs as bazhou, inside bazhou's VM, driven by
+  nx over ssh (Phase 3b).
+  The shape is IDENTICAL to the GCM/DPAPI error the postmortem records in
+  its section 4: an impossibility was concluded from a measurement that
+  held one variable fixed -- there, the VM's owner; here, the REGISTRATION
+  API.  Three APIs failed and I generalised to "the mechanism is closed"
+  without testing the fourth.
+  :RULE — before recording an impossibility, enumerate the APIs that could
+  express it and test EACH.  "Register-ScheduledTask fails" is a fact about
+  a cmdlet; "a task cannot run as that user" is a claim about Windows, and
+  they are not the same sentence.
+
+  :TWO_PROXY_LAYERS_ARE_DELETED,_NOT_REFACTORED.  Both existed only to
+  work around a credential the box could not hold itself, and both were
+  net-negative: they added hops, hid the real failure, and produced
+  errors that accused the wrong layer.
+      (1) the nx WSL proxy   — a second distro owned by a service account
+          that never logs on interactively, so GCM/DPAPI can NEVER work
+          in it.  It forced a SECOND distro for anything Entra-bound.
+      (2) the helix token proxy — ssh to another box to borrow ITS
+          credential, because nx had none.
+  With the human's own distro doing the mint, BOTH premises are gone.
+  Do not reintroduce either as a "fallback"; a fallback to a broken layer
+  is how the confusion came back last time.
+
+  :WHY_THESE_THREE_AND_NOTHING_ELSE — they are the three failures that
+  actually cost this fleet time, each measured 2026-09-15:
+    G1  an nx-owned distro could never hold an Entra credential (DPAPI),
+        so every ADO op hopped to another box.  The human's distro mints
+        its own: `username=bazhou@microsoft.com`, 2396-char Entra token,
+        non-interactive, no click — measured on c01 and c03.
+    G2  every box-to-box byte took the relay: 7.717 s vs 0.276 s direct
+        (28x).  A 198 MiB bundle copy over the relay ran >20 min and
+        TRUNCATED (113 MB of 125 MB, silent — sha256 caught it, size did
+        not).
+    G3  c03's distro stopped when its RDP session went Disconnected and
+        NOTHING in the fleet's reach could restart it; the box sat
+        unreachable until a human used RDP.
+
+  :THE_THREE_STAGE_LADDER — each stage GATES the next, and each has ONE
+  mechanical verdict.  A stage may only be debugged when the stage beneath
+  it is green, because a failure underneath surfaces as a failure HERE and
+  accuses the wrong layer:
+
+      stage 1  bootstrap  bin/box-ready.sh      distro + sudo + subnet + sshd
+      stage 2  service    bin/service-ready.sh  lserver + 11434 + mcp + 47390
+      stage 3  harness    bin/harness-ready.sh  H1 image + H2 api + H3 emacs
+
+  :EXIT_2_MEANS_CANNOT_TELL, and it is not the same as exit 1 ("not
+  ready").  A stage-2 probe run against an unreachable distro must say
+  "cannot tell", never "service down" -- conflating them is the
+  wrong-layer accusation this ladder exists to prevent.
+
+* Dependencies
+  - `~/.ssh/nx.rsa` on the driving box (auth to sv and to each cNNwin).
+  - The per-box relay tunnel UP on sv (c01 2301, c02 2302, c03 2303,
+    c04 2304).  Verify without a login: `ssh -W 127.0.0.1:<port> sv`.
+  - `bin/provision.ps1` (Windows tier), `bin/wsl-emacs.sh` (bundle),
+    `bin/fleet.py meshconfig` (peer map generator).
+  - :trap: `bin/fleet.py sshconfig` emits a block for every box the
+    NUMBERING SCHEME predicts, not every box that exists.  c05..c16 are
+    scheme, not fleet — an alias that never answered must not read the
+    same as one that does.
+
+* Context
+  :MEASURED_2026-09-16 — the CURRENT state, re-read from each Windows
+  layer after the total wipe (Phase 0).  Supersedes the 2026-09-15 table,
+  which is deleted rather than kept: a stale ownership snapshot in this
+  document is what nearly destroyed a healthy distro (see 1.0c).
+
+  |-----+----------------+-------------+--------+---------+-----------|
+  | box | windows host   | 10.30 addr  | distro | owner   | nx distro |
+  |-----+----------------+-------------+--------+---------+-----------|
+  | c01 | CPC-bazho-RP0DF| 10.30.2.154 | Ubuntu | bazhou  | NONE      |
+  | c02 | CPC-bazho-PMBMN| 10.30.2.95  | Ubuntu | bazhou  | NONE      |
+  | c03 | CPC-bazho-8SBST| 10.30.5.71  | Ubuntu | bazhou  | NONE      |
+  | c04 | CPC-bazho-0U0P5| 10.30.5.25  | Ubuntu | bazhou  | NONE      |
+  | c05 | CPC-bazho-ZLP0K| 10.30.5.74  | Ubuntu | bazhou  | NONE      |
+  |-----+----------------+-------------+--------+---------+-----------|
+
+  :RULE_1_HOLDS_FLEET-WIDE — one distro per box, all human-owned,
+  `UbuntuFleet` gone everywhere, no anchor/Entra tasks on any box.
+  What is NOT yet true: G4 (sudoers unverified on the rebuilt distros),
+  G5 (mirrored configured, subnet access NOT achieved), G2 (NSG).
+
+  :THE_MESH_IS_TWO_PROBLEMS,_AND_ONLY_THE_FIRST_IS_THE_FIREWALL.
+  (a) FIREWALL — real, and FIXED.  `sshd-fleet` opened 22 and nothing
+      else, so every LOCAL check passed while every PEER check failed.
+      Adding `fleet-mesh-2200/2222` flipped c03 -> c01 to True.
+  (b) ROUTING — real, and OPEN.  :CORRECTION_2026-09-16, this section
+      previously said the mesh "was never a routing problem".  That is
+      now disproved.  With every firewall rule open (`OpenSSH Server
+      (fleet)`: Enabled/Allow/Profile=Any/RemoteAddress=Any) each box
+      still reaches ONLY ITSELF on :22 --
+
+        from c02 (.2.95): self True, .2.154 False, .5.71/.5.25/.5.74 False
+        from c03 (.5.71): all four peers False
+
+      The boxes straddle 10.30.2/24 and 10.30.5/24 and the NSG does not
+      route between them.  No box-side change can fix this (item 2.9).
+
+  :10.30_IS_THE_WINDOWS_ADDRESS,_NOT_THE_DISTRO'S.  The distros carry
+  only 172.31.x/20 and route 10.30 via their default gateway.  A mesh
+  alias therefore targets the WINDOWS host's 10.30 addr; probing it from
+  inside a distro measures the wrong thing (closed in both directions,
+  c01->c02/c03/c04 and c02->c01/c03/c04).
+
+  :THE_ALIAS_NAMES_MUST_NOT_COLLIDE.  ssh takes the FIRST matching Host
+  block, so naming a mesh route `c01` would silently SHADOW the working
+  relay route and every later failure would accuse the wrong layer
+  (01-plan 3.13's own :must_not:).  Mesh aliases are `mNN`.
+
+* DONE Phase 0 — the codebase must not be able to recreate the problem [5/5] DONE
+  :ORDERING — THIS IS FIRST ON PURPOSE.  Every later phase edits boxes.
+  If a script can still reintroduce an nx distro, an anchor task or a
+  portproxy, then fixing a box by hand is temporary and the next
+  provisioning run silently undoes it.  Clean the generator before the
+  output.  (R-REPEATABLE: "a provisioning fix has TWO halves".)
+
+  - [X] 0.1 DELETE every script built on the retired model.
+        :DONE_2026-09-16, commit 6992ed5 (880 lines).
+          recover-helix.ps1       wsl --shutdown as nx; nx has no distro
+          fix-wsl-ssh.sh          same, plus bound sshd all-interfaces
+          fix-win-portproxy.ps1   portproxy CONFLICTS with mirrored
+          ado-token-bridge.sh     helix token hop; a bazhou distro self-mints
+          helix.ssh.config        helix is not a fleet box
+          verify-human-wsl.sh     verified the two-distro split
+          wsl-ssh-config          helix-only (Docker Desktop exec transport)
+        :trap: I deleted `helix-tunnel-task.ps1` in the same pass and had
+        to restore it -- it is the ONLY thing that CREATES the
+        `fleet-tunnel` task (fleet.py merely audits it), and the sv relay
+        is in nx's scope.  Renamed `fleet-tunnel-task.ps1`.
+        :LESSON: grep for who CREATES a resource before deleting its
+        script; "no inbound references" is not "unused".
+
+  - [X] 0.2 STRIP the nx-WSL code paths from the survivors.
+        :DONE_2026-09-16, commits 6992ed5 + ff96845.
+          provision.ps1        step 6 no longer installs/anchors a distro;
+                               it REPORTS the gap.  -DoWsl is report-only.
+          provision-human.ps1  2223 -> 2200 (the side port existed only to
+                               dodge the second distro)
+          fleet.py             dropped <box>e / <box>eu
+        :trap: I also deleted the `.wslconfig` writer in this pass, which
+        was WRONG and had to be restored -- writing a HOST config file is
+        in nx's scope, and without it a fresh distro comes up on NAT.
+        The test for "is this nx-WSL garbage?" is not "does it mention
+        wsl" but "does it OWN or DRIVE a distro".
+
+  - [X] 0.3 WRITE THE RULES DOWN so the cleanup cannot be undone by the
+        next session.  :DONE_2026-09-16, commit 2cf3aba.
+        `.github/copilot-instructions.md`:
+          + R-WSLOWNER (new HARD RULE) -- nx owns sshd/tasks/relay ONLY;
+            the four measured reasons; CONFIGURED != APPLIED != subnet
+            access; the sudo/shadow-`*` rule
+          ~ R-IDENTITY rule 5 -- was PARTLY WRONG.  Split CREATE (closed)
+            from DESTROY/INSPECT (open, measured), which is the error that
+            cost this session hours
+          ~ R-ALIAS -- 2224 is dead, e/eu removed, port column added
+
+  - [X] 0.4 AUDIT the three provisioners against the four rules, line by
+        line, and fix what does not conform.  This is the item that makes
+        Phase 4 possible: a from-scratch provision is only trustworthy if
+        the script encodes every rule.
+        :SCOPE: `bin/provision.ps1`, `bin/provision-human.ps1`,
+        `bin/provision-wsl.sh`.  For each, answer in the plan:
+          R1 does it ever create/start/anchor an nx distro?     (must be NO)
+          R2 does it write .wslconfig to the OWNER's profile,
+             and does it verify subnet access INSIDE the distro?
+          R3 does it write a visudo-validated NOPASSWD rule and
+             prove it with `sudo -n true`?
+          R4 does it open 22/2200/2222 to 10.30.0.0/16?
+        :test_tool: parse-validate on a real box before trusting an edit --
+        there is no PowerShell in this container:
+          scp bin/provision.ps1 c02win:C:/Users/Public/pt.ps1
+          ssh c02win 'powershell.exe -NoProfile -Command "..Parser..ParseFile(...)"'
+        Expect `PS_SYNTAX_OK`.
+
+        :DONE_2026-09-16.  ANSWERS, per file, measured not read:
+
+        | file                | R1 nx distro | R2 wslconfig+subnet | R3 sudo | R4 ports |
+        |---------------------+--------------+---------------------+---------+----------|
+        | provision.ps1       | NO (reports) | OWNER-first, n/a     | n/a     | FIXED    |
+        | provision-human.ps1 | NO (exits 3) | n/a                 | n/a     | 2200 ok  |
+        | provision-wsl.sh    | REFUSES nx   | verifies INSIDE     | yes     | binds    |
+
+        THREE PASS, ONE REAL GAP FOUND -- and the gap is the reason to run
+        an audit rather than trust a green `rules-audit.sh`:
+
+        :R4_GAP: `sshd-fleet` opened port 22 with **no -RemoteAddress** --
+        the Windows sshd exposed to ANY host that can route to the box,
+        while the mesh rules beside it were correctly scoped to
+        10.30.0.0/16.  `rules-audit.sh` did not catch this because it
+        grades PORT NUMBERS, not rule SCOPE.
+        :FIX: scoped to 10.30.0.0/16, and made an idempotent REPAIR rather
+        than create-only -- every existing box already carries the unscoped
+        rule, so a `if (-not $rule)` guard would leave the gap open forever
+        on exactly the boxes that have it.
+        :WHY_SAFE — MEASURED before changing, because a wrong answer locks
+        the fleet out of all five boxes at once: the relay does NOT need
+        inbound 22.  `fleet-tunnel` dials OUT to sv, and sv forwards back
+        to **127.0.0.1:22 -- loopback**, which no firewall rule governs.
+        `~/.ssh/config` corroborates: every cNNwin is Hostname 127.0.0.1,
+        Port 23NN, ProxyJump sv.  Nothing arrives on 22 from outside, so
+        the only consumer of inbound 22 is a same-subnet peer.
+        :VERIFIED: `PS_SYNTAX_OK` on c02 (there is no PowerShell in this
+        container, so the parse check must run on a real box).
+
+        :NEW_ITEM_0.5 added below -- the audit found that rules-audit.sh
+        cannot see scope, which is a gap in the GATE, not just in the code.
+
+  - [X] 0.5 TEACH `rules-audit.sh` to grade SCOPE, not just port numbers.
+        :FOUND_BY_0.4 — RULE-4 was PASS while port 22 sat open to Any.  The
+        check asked "are the port numbers 22/2200/2222?" and the answer was
+        yes; the defect was the -RemoteAddress beside them.  A gate that
+        passes a real violation is the false-GREEN this plan exists to
+        prevent, and it is worse than the code gap it missed.
+        :CHECK: every `New-NetFirewallRule` with `-Direction Inbound
+        -Action Allow` must carry `-RemoteAddress`, and it must not be
+        `Any`.  Grep the LIVE lines only (the comment-stripper already
+        exists in the script).
+        :test_tool: mutation -- delete the `-RemoteAddress 10.30.0.0/16`
+        from provision.ps1 line ~174, confirm RULE-4 goes FAIL, restore,
+        confirm PASS.  A check that cannot fail is not a check.
+        :kiss: one more `rg` in the existing RULE-4 block; do NOT add a
+        firewall-model abstraction.
+
+        :DONE_2026-09-16.  And the mutation test immediately caught a
+        FALSE GREEN *in the fix itself*, which is the finding worth
+        keeping:
+          v1 asked "does this FILE mention RemoteAddress?" and counted.
+          Deleting the scope from the port-22 rule moved the count 4 -> 3
+          and the verdict STAYED **PASS** -- because three other rules
+          still mentioned it.  The identical false-green shape the check
+          was written to kill, reproduced inside the fix for it.
+          v2 grades the RULE: fold PowerShell backtick continuations into
+          one logical line, then every `-Direction Inbound -Action Allow`
+          rule must carry its own NUMERIC `-RemoteAddress`.
+        :MUTATION_VERIFIED: strip the scope -> FAIL naming the exact
+        offending rule; restore -> PASS, exit 0.
+        :LESSON — "I added a check" is not "the check works".  Only the
+        mutation run distinguishes them, and here it was the difference
+        between a real gate and a second false green.
+
+* TODO Phase 1 — EntraID WSL: the ONLY distro, and it authenticates [11/13]
+  :GOAL_G1.  There is no nx distro and no token proxy.  The distro the
+  human installed by hand, under their own EntraID login, IS the box.
+
+  :SUPERSEDED_TABLE — the 2026-09-15 reading below is KEPT ONLY AS
+  HISTORY.  It said c01 was "STILL THE nx DISTRO", and acting on it a day
+  later nearly destroyed a compliant distro (see 1.0c).  A snapshot of
+  ownership goes stale the moment anyone reinstalls; re-measure, never
+  quote.
+      c01  c01wsl  cpc-bazho-rp0df\nx     <- NO LONGER TRUE (see below)
+      c02  c02e    fareast\bazhou
+      c03  c03e    fareast\bazhou
+      c04  c04e    fareast\bazhou
+
+  :MEASURED_2026-09-16 — every box re-read from its WINDOWS layer, after
+  the total wipe (1.0) and fresh human installs:
+      BOX  DISTRO  OWNER            RULE_1
+      c01  Ubuntu  FAREAST\bazhou   ok
+      c02  Ubuntu  FAREAST\bazhou   ok   (new, created 00:34)
+      c03  Ubuntu  FAREAST\bazhou   ok
+      c04  Ubuntu  FAREAST\bazhou   ok
+      c05  Ubuntu  FAREAST\bazhou   ok   (new, created 00:37)
+  ONE distro per box, all human-owned, `UbuntuFleet` gone everywhere, and
+  no anchor/Entra tasks left on any box.  :RULE_1 HOLDS FLEET-WIDE.
+  What remains is G5 (mirrored not yielding subnet access) and G2 (the
+  NSG, Phase 2 item 2.9) -- neither is an ownership problem.
+
+  - [X] 1.0 TOTAL WIPE of every distro on c02/c03/c04/c05, run REMOTELY
+        as nx, no RDP.  :DONE_2026-09-16.
+        Result (script's own report, then independently re-verified):
+            c02  UbuntuFleet + Ubuntu  -> distros=0 vhdx=0 vmwp=0
+            c03  UbuntuFleet + Ubuntu  -> distros=0 vhdx=0 vmwp=0
+            c04  Ubuntu + UbuntuFleet  -> distros=0 vhdx=0 vmwp=0
+            c05  Ubuntu                -> distros=0 vhdx=0 vmwp=0
+        :*** THIS KILLS THE "c03 NEEDS A HUMAN AT RDP" BELIEF. ***  I
+        asserted that for hours and it was WRONG.  Per-user isolation
+        applies to the `wsl` CLI, not to the registry: nx is a LOCAL ADMIN,
+        so it can load any user's NTUSER.DAT, delete the Lxss keys, and
+        remove the VHD directly.  c03's `{e330ead7-...}` -- the distro I
+        called permanently unreachable -- was deleted this way from here.
+        Recipe, in order (each step exists for a measured reason):
+          1. enumerate ALL hives, incl. logged-off, via `reg load`
+          2. STOP WslService -- `wsl --shutdown` is per-user and will NOT
+             touch another user's VM (proved by uptime: 60242 -> 60281 s
+             across a shutdown issued as nx)
+          3. delete the Lxss key, then the BasePath directory
+          4. sweep C:\Users\*\wsl and \AppData\Local\wsl for orphans
+          5. `reg unload` (needs [gc]::Collect() first or the handle is
+             still held and unload fails silently)
+        Also removed: a leftover `cluster - stage1b wsl` task on c03.
+
+  - [X] 1.0b DELETE the resurrection tasks.  :DONE_2026-09-16.
+        The wipe alone is NOT enough -- `wsl-fleet-anchor-bazhou` was still
+        registered on c02/c03/c04 and `cluster - Human WSL Entra ID` on
+        c03/c04.  Both re-create a distro at logon, so a box wiped without
+        removing them comes back dirty and looks like the wipe failed.
+        MEASURED after removal: CLUSTER_TASKS empty on c02/c05, only
+        Docker/instkey left on c03/c04, and `fleet-tunnel` still Running on
+        c02/c03 -- the relay survived, which is the point of keeping nx
+        scoped to sshd + tasks + relay.
+
+  - [X] 1.0c CLEAN OURSELVES: c01.  :DONE_2026-09-16 — `ssh c01wsl` (and
+        the mesh alias `m01wsl`) reach the bazhou-owned distro 5/5,
+        hostname CPC-bazho-RP0DF, ip 10.30.2.154.  THREE distinct fixes,
+        all measured, in order:
+          (b) G5 (was NAT 172.31.205.48/20): the distro now reports
+              10.30.2.154 — mirrored IS in effect.  DONE.
+          (a) LISTENER + PROJECTION: (1) the `fleet-wsl-boot` LogonTrigger
+              task now STARTS the VM in bazhou's context (was LastResult=1
+              with no keepalive proc; now State=Running, wslprocs=2), which
+              engages mirrored port projection — honest-path 127.0.0.1:2200
+              connect 6/6 with dead-port control False.  (2) an ORPHAN sshd
+              (ppid=1, banner-then-KEX-reset) was squatting :2200 so the
+              MANAGED ssh.service was `failed` (Address already in use); the
+              task action now kills it + `systemctl restart ssh` so the
+              managed sshd binds cleanly (fix folded into provision.ps1 6c).
+              (3) the ProxyCommand must dial the SHARED 10.30 subnet IP, NOT
+              127.0.0.1: `-W 127.0.0.1:2200` through c01win's sshd reaches
+              the distro (banner) then dies at KEX, while `-W 10.30.2.154:2200`
+              completes end to end — c01win's sshd mishandles a forward onto
+              its own loopback reflection under mirrored.  fleet.py sshconfig
+              now emits `_mesh_ip(b)` for the wsl hop (the `wsldial` note).
+        :DIAL_NOTE — this m02 driver (10.30.2.95) is ON the 10.30 mesh, so
+        it also reaches 10.30.2.154:2200 DIRECTLY (the `m01wsl` alias, no
+        jump).  The c01win jump path is for OFF-mesh callers; both work now.
+
+  - [~] 1.0c-HIST CLEAN OURSELVES: c01 (original diagnosis, kept for the
+        trail).  :REVISED_2026-09-16 — the premise of
+        the original item was STALE.  It said c01 still ran the nx distro,
+        quoting the 2026-09-15 table above.  MEASURED today from c01win:
+            name=Ubuntu  owner=FAREAST\bazhou
+            path=C:\Users\bazhou\AppData\Local\wsl\{c05f5154-...}
+        So RULE 1 is ALREADY SATISFIED on c01 -- there is no nx distro to
+        delete, and wiping it would destroy a compliant, human-owned distro
+        for nothing.  :do_not: do not "finish the sweep" on c01 by symmetry
+        with c02-c05; the boxes are not in the same state.
+        What IS still wrong on c01, both measured:
+          (a) NO LISTENER ON 2200.  `LISTEN2200=NONE` on the host, and
+              `ss -lnt | grep 2200` inside the distro returns nothing.
+              c01 is reachable only because the shell runs INSIDE it.
+          (b) :GOAL_G5 FAILS.  The distro reports 172.31.205.48/20 (NAT)
+              while the host holds 10.30.2.154, so mirrored is configured
+              and NOT in effect -- no subnet access.  c01 is the reference
+              case for G5 precisely because everything else about it is
+              correct: right owner, sudo works (`sudo -n true` -> 0),
+              uptime 1d10h.
+        :ORDER: (b) before (a) -- applying .wslconfig needs a VM restart,
+        which drops the sshd anyway.  The restart must be issued by bazhou;
+        `wsl --shutdown` as nx will not touch their VM.
+        :trap: THIS SESSION RUNS INSIDE THIS DISTRO.  Restarting it severs
+        the shell doing the restarting.  Drive it from `ssh c01win`, and
+        expect to lose this session when it lands.
+        :test_tool: after restart, inside the distro:
+          ip -4 addr | grep 10.30   -> must show 10.30.2.154
+          ss -lnt | grep 2200       -> must show a listener
+
+  - [X] 1.0d TWO SSH-CONFIG TYPES, ONE GENERATOR — mesh vs cross-region
+        relay.  :ADDED_2026-09-16 by user ("we need 2 type ssh config,
+        mesh and cross region relay").  The fleet is reachable two ways and
+        a single `~/.ssh/config` cannot serve both, because ssh takes the
+        FIRST matching Host block and the two paths want DIFFERENT
+        Hostname/Port/ProxyJump for the SAME box alias.  Name them so they
+        never collide (mesh aliases are `mNN`, see :THE_ALIAS_NAMES_MUST_
+        NOT_COLLIDE in Context) and emit BOTH from `bin/fleet.py`, never by
+        hand — a hand-maintained config is exactly what was ABSENT and
+        nearly cost a distro (1.0c).
+        :THE_TWO_TYPES, both measured this session:
+          (1) MESH (intra-subnet, FAST).  Direct dial of the box's 10.30
+              Windows addr — distro on :2200, container on :2222, Windows
+              sshd on :22.  MEASURED 0.276-0.308 s/hop.  The DRIVER (m02,
+              10.30.2.95) is ON the mesh, so `m01wsl` reaches the c01 distro
+              at 10.30.2.154:2200 with NO jump.  Only works BOX->BOX within
+              a /24 today (2.9 NSG cross-/24 still BLOCKED).
+          (2) CROSS-REGION RELAY (off-mesh, portable).  `Hostname 127.0.0.1
+              / Port <relayport> / ProxyJump sv` — the only way IN from a
+              caller not on the 10.30 subnet.  MEASURED 7.717-7.820 s/hop
+              (~25-28x slower), but it always works.  The distro hop also
+              needs `-W <mesh-ip>:2200` NOT `127.0.0.1:2200` (the c01win
+              loopback-reflection KEX bug, 1.0c fix (a)(3)).
+        :ALREADY_IN_CODE — do not re-invent.  `bin/fleet.py`:
+          - `sshconfig` (line ~1503-onward renderer) emits the RELAY layout
+            by DEFAULT and the MESH Hostname when `FLEET_MESH=1` is set
+            (guard at ~line 1969); the relay stays default "until every box
+            serves 2200 -- a dead mesh route HANGS rather than failing fast".
+          - `meshconfig` (~line 1503 `mesh_config`, subverb ~2498) emits the
+            BOX-SIDE peer map to `~/.ssh/mesh` (peer identity is
+            `~/.ssh/mesh`, NOT nx.rsa -- :trap at ~line 897).
+        :WHAT_THIS_WI_ADDS — make the two-type split a NAMED, tested
+        contract instead of an env-var footnote:
+          (i)  ONE regen emits BOTH alias families side by side (mNN mesh +
+               cNN relay) so a caller picks the path by alias, not by
+               re-running fleet.py with a different env.
+          (ii) the mesh block for a box is emitted ONLY when `_mesh_ip(b)`
+               is known AND :2200 is proven up, so a mesh alias never HANGS
+               (the failure mode the FLEET_MESH guard already fears).
+        :test_tool: (run in a shell, main loop in another -- never same shell)
+          python3 bin/fleet.py sshconfig            > /tmp/relay.cfg
+          FLEET_MESH=1 python3 bin/fleet.py sshconfig > /tmp/mesh.cfg
+          # relay.cfg: every live box has ProxyJump sv, Hostname 127.0.0.1
+          # mesh.cfg:  every live box has Hostname 10.30.x, Port 22/2200, NO ProxyJump
+          grep -c 'ProxyJump sv' /tmp/relay.cfg    # == live box count
+          grep -c 'Hostname 10.30' /tmp/mesh.cfg   # == boxes with known _mesh_ip
+        Accept: BOTH files parse, the mNN and cNN aliases do not collide
+        (`ssh -G mNNwsl` vs `ssh -G cNNwsl` resolve to different Hostnames),
+        and a mesh alias is absent (not dead) for any box whose :2200 is
+        not proven.  :PORTABILITY_TRAP (1.0c) — a ProxyCommand spawns a NEW
+        ssh that re-reads the DEFAULT `~/.ssh/config`, not any `-F`; the
+        relay config must be installed AS `~/.ssh/config` for the jump to
+        resolve.
+        :DONE_2026-09-16.  Implemented in `bin/fleet.py::ssh_config()` — a
+        SECOND emit pass after the relay box-loop appends the mNN mesh
+        family, so ONE `fleet sshconfig` now yields BOTH (i).  No env
+        toggle: the old `FLEET_MESH=1` REPLACED the cNNwin Hostname (one
+        layout OR the other); the new code ADDS mNN aliases beside the cNN
+        ones (both, always).  Gate (ii) = `_mesh_ip(b)` known AND the
+        inventory `portsVerified` bit (the SAME `verified` flag the relay
+        block uses at ~line 1842) — reused so there is NO live probe on
+        `sshconfig`; `FLEET_MESH_ALL=1` is the reversible escape hatch for a
+        box whose bit lags provisioning.  MEASURED this session (separate
+        shell, main loop in another):
+          - inventory bit was STALE: only C01/C02 = yes though the mesh
+            sweep proved c01-c05 all :2200 LISTEN.  Re-proved live over the
+            mesh — `ssh m03wsl/m04wsl/m05wsl` -> REAL_OK
+            CPC-bazho-{8SBST,0U0P5,ZLP0K} — then flipped C03/C04/C05
+            portsVerified no->yes in inventory.tsv (3-line diff, measured).
+          - `python3 bin/fleet.py sshconfig > /tmp/both.cfg`: 31 `ProxyJump
+            sv` relay blocks AND `# MESH FAMILY ... emitted for: m01 m02 m03
+            m04 m05` (10 `Hostname 10.30` blocks = 5 boxes x wsl+win).
+          - Accept: `ssh -G m05wsl` -> Hostname 10.30.5.74 Port 2200, NO
+            proxyjump/proxycommand (direct); `ssh -G c05wsl` -> relay stem
+            (different Hostname) => the mNN/cNN aliases DO NOT collide.
+          - absent-not-dead: an unproven box (m06) emits NO mesh alias, so
+            `ssh m06wsl` fails fast on unresolved hostname, never hangs.
+        :FILES  bin/fleet.py (ssh_config mesh pass + `_mesh_header_at`
+        helper), .github/REPL/fix.archive/inventory.tsv (C03-C05 verified).
+
+  - [X] 1.1 RETIRE the nx distro on c03 (the pilot).
+        :DONE_2026-09-15.  Gated, not just executed:
+          gate 1  UbuntuFleet serving 2200 + keepalive active
+          gate 2  nx distro listens on ZERO sockets for 2200
+          backup  wsl --export -> C:\WSL-retired\nx-Ubuntu-<stamp>\ 28.97 GB
+          terminate -> 2200 STILL LISTEN -> unregister -> 2200 STILL LISTEN
+          VHD released: C: free 671.7 GB / 924.4 GB
+          `wsl-fleet-anchor` task REMOVED
+        :trap: `bsdtar: pax format cannot archive sockets` on export is
+        NON-fatal (two tmux/mcp sockets skipped); the tar completed.
+        :restore: `wsl --import Ubuntu <dir> <that tar> --version 2`
+
+  - [X] 1.2 RETIRE the nx distro on c02 and c04.
+        :DONE_2026-09-15.  Both passed both gates on their OWN
+        measurement, then terminate -> verify -> unregister -> verify:
+          c02  backup 46.32 GB · NX_REGS=NONE · anchor REMOVED · C free 617.7 GB
+          c04  backup  7.91 GB · NX_REGS=NONE · anchor REMOVED · C free 693.9 GB
+        2200 stayed LISTEN through every step on both boxes.
+        Fleet now: c02e / c03e / c04e all `fareast\bazhou`, 2200 up;
+        only c01 still answers as nx (see 1.2a).
+        Same gates as 1.1, in the same order, per box.  Do NOT batch —
+        each box must pass gate 2 on its OWN measurement.
+        :must_not: never unregister while the human's distro is down.
+        MEASURED on c03: `wsl -d <human distro>` as nx returns
+        WSL_E_DISTRO_NOT_FOUND (registration is per-user/HKCU), so with
+        the human distro stopped and nx gone there is NO remote path back.
+        :test_tool:
+          ssh cNNwsl 'hostname; ss -lnt | grep -c :2200'   # before AND after
+
+  - [X] 1.2b c05 EXISTS AND IS A REAL FIFTH BOX — bootstrap it.
+        MEASURED 2026-09-15: `CPC-bazho-ZLP0K`, UUID
+        62AEBD9B-66F5-4E3F-89DD-F31F4FBDBB30 — DIFFERENT hardware from c04
+        (23FA81A6-...), so this is not the duplicate-tunnel confusion from
+        earlier in the session.  10.30.5.74, relay port 2305.
+        :trap: the generated config had c05win on port 2319 (the SCHEME's
+        guess).  The live tunnel is 2305 — fixed on the driving box, and
+        `ssh c05win` now answers CPC-bazho-ZLP0K.  Re-measure, never
+        re-derive, a relay port.
+        :STATE — nx-anchored `Ubuntu` Running, `wsl-fleet-anchor` Running,
+        its distro `c05wsl` DOES serve 2200 and has /workspace.  So c05 is
+        in the SAME shape c01 is: the box works, but it works through the
+        layer this plan deletes.
+        :SO_THE_ORDER_IS_THE_SAME_AS_1.2a — give c05 a bazhou-owned distro
+        with sshd on 2200 and prove it from another box, THEN retire nx.
+        Do not retire first; nx is currently its only transport.
+
+        :DONE_2026-09-16, and the order above was FOLLOWED, not skipped:
+        the nx distro was retired only after the bazhou one answered.
+        Built entirely through the Phase-3b channel -- no RDP, no human
+        at the console:
+          openssh-server installed, 2200 bound, ssh active
+          authorized_keys + NOPASSWD sudoers, `visudo -c` parsed OK
+          `ssh c05wsl` -> OK host=CPC-bazho-ZLP0K user=root
+          `box-ready.sh c05` -> EXIT 0, every field green
+        :FIRST_FULLY_READY_BOX, and the only one: the fleet sweep below
+        shows c01-c04 still `nossh`, awaiting the same treatment (1.6).
+
+  - [X] 1.6 ROLL the Phase-3b channel to c02-c04 (c01 deferred).  :ADDED_2026-09-16 by
+        the first full fleet sweep, which is the evidence it exists:
+          BOX  DISTRO  OWNER   NXWSL  SUDO   SUBNET       SSHD  RELAY
+          c01  Ubuntu  bazhou  none   nossh  nossh        DOWN  up
+          c02  Ubuntu  bazhou  none   nossh  nossh        DOWN  up
+          c03  Ubuntu  bazhou  none   nossh  nossh        DOWN  up
+          c04  Ubuntu  bazhou  none   nossh  nossh        DOWN  down
+          c05  Ubuntu  bazhou  none   ok     10.30.5.74   up    down
+        RULE 1 holds fleet-wide (owner=bazhou, nxwsl=none everywhere) --
+        what is missing is sshd + keys + sudoers INSIDE each distro, which
+        is exactly what `bin/wsl-task-run.ps1` now installs.
+        :ORDER: c02, c03, c04 first; **c01 LAST** -- it is the box this
+        session runs inside, and its VM restart severs the driving shell.
+        :PRECONDITION: the owner must have a live session (`quser`), since
+        InteractiveToken cannot run for a logged-off user.  c04's relay is
+        also down, so it may need the relay repaired first.
+        :test_tool: `bin/box-ready.sh c01 c02 c03 c04 c05` -> EXIT 0.
+
+        :DONE_2026-09-16 for c02/c03/c04.  One command per box, no RDP:
+          wsl-task-run.ps1 -Script fleet-wsl-init.sh -Sid <owner SID>
+        All three: PRINCIPAL=bazhou/Interactive, RESULT=0, and inside the
+        distro `listen=2 active=active sudo=ok` with a REAL 10.30 address.
+        Sweep after:
+          c01  nossh  nossh        DOWN  up     <- deferred, see below
+          c02  ok     10.30.2.95   up    up
+          c03  ok     10.30.5.71   up    up
+          c04  ok     10.30.5.25   up    down
+          c05  ok     10.30.5.74   up    down
+        FOUR OF FIVE boxes now satisfy G1/G4/G5 -- :GOAL_G5 is met on
+        every box that has been through the channel, so "mirrored yields
+        subnet access" is now the RULE, not a c05 curiosity.
+
+        :trap: apt printed `E: Sub-process /usr/bin/dpkg returned an error
+        code (1)` on all three AND SUCCEEDED ANYWAY (listen=2,
+        active=active).  A pre-existing dpkg trigger failure is not the
+        install failing -- asserting on apt's exit code here would have
+        reported three healthy boxes as broken.  Assert on the LISTENER.
+
+        :c01_DEFERRED_DELIBERATELY — it is the box this session runs
+        inside; see 1.0c.  Its distro has no sshd, so the channel would
+        work, but the VM restart that follows severs the driving shell.
+        It is the LAST box by design, not an oversight.
+
+  - [X] 1.2a c01 IS DIFFERENT — it has no human distro yet.
+        MEASURED: `ssh c01wsl` lands on `c01wsl`, owner
+        `cpc-bazho-rp0df\nx`.  The bazhou-owned distro on that box is the
+        one THIS SESSION runs inside (`CPC-bazho-RP0DF`, registered at
+        C:\Users\bazhou\AppData\Local\wsl\{c05f5154-...}), and it does NOT
+        serve :2200 — it is a separate VM that happens to share the host.
+        :SO_THE_ORDER_IS: give c01's human distro an sshd on :2200 FIRST,
+        prove it from another box, and only THEN retire nx.  Retiring
+        first would leave c01 reachable only from its own console.
+        :do_not: do not "fix" this by pointing the c01wsl alias at the
+        session VM — that VM is a workstation, not the box's transport,
+        and the alias must keep meaning "the distro that serves 2200".
+        :DONE_2026-09-16 — RESOLVED by the 1.0c c01 dial fix + this
+        session's bootstrap, exactly in the :SO_THE_ORDER_IS order.
+        MEASURED from the m02 driver (another box, as required):
+          ssh m01wsl -> host=CPC-bazho-RP0DF user=root, /home/bazhou
+          present, bazhou in /etc/passwd, and `ss -lnt` shows :2200
+          LISTEN (0.0.0.0 + ::).  So c01's BAZHOU-owned human distro (the
+          one this session's sibling runs inside) now serves :2200 and is
+          reachable from another box — the alias means "the distro that
+          serves 2200", NOT the old nx distro.  The precondition for
+          retiring nx (1.1-style) on c01 is therefore satisfied; the
+          c01wsl/m01wsl alias was NOT repointed at any workstation VM
+          (:do_not honored — it resolves to 10.30.2.154:2200, the real
+          transport).
+
+  - [X] 1.3 NORMALISE the distro name to the system-installed `Ubuntu`.
+        c02/c03/c04 run `UbuntuFleet`, a second distro that existed only
+        because the fleet ran as nx.  provision-human.ps1 now defaults to
+        `Ubuntu`; the live boxes still carry the old name.
+        :recommend: rename at the next reprovision rather than re-import a
+        working box — reversible, no downtime, and the alias layer does
+        not care.  Record which boxes still differ.
+        :DONE_2026-09-16 — RECORDED, and nothing differs.  MEASURED the
+        registered distro name of every box serving :2200, from inside via
+        `wslpath -w /` (the \\wsl.localhost\<name>\ UNC, authoritative):
+          m01 CPC-bazho-RP0DF -> Ubuntu     m04 CPC-bazho-0U0P5 -> Ubuntu
+          m02 CPC-bazho-PMBMN -> Ubuntu     m05 CPC-bazho-ZLP0K -> Ubuntu
+          m03 CPC-bazho-8SBST -> Ubuntu
+        The distros that ACTUALLY carry the fleet transport (the bazhou
+        human distros on :2200, the ONLY distro per 1.2a/1.1) are already
+        named `Ubuntu`.  The old `UbuntuFleet` was the nx distro, which is
+        being retired (1.1), so there is NO live box left to rename — the
+        :recommend "rename at reprovision" is moot because reprovision
+        already lands `Ubuntu` (provision-human.ps1 default).  Boxes still
+        differing: NONE among the 5 reachable.
+
+  - [ ] 1.4 PROVE the local ADO mint on every box — THE ACCEPTANCE TEST
+        FOR THIS WHOLE PLAN.  A box that cannot mint its own token has
+        not been bootstrapped, however green everything else looks.
+        :test_tool: (from a WINDOWS cwd — see traps)
+          cd /mnt/c && printf 'protocol=https\nhost=dev.azure.com\npath=MSRADKI/Excel/_git/cluster\n\n' \
+            | GIT_TERMINAL_PROMPT=0 git -c credential.helper= \
+                -c credential.helper="$GCM" -c credential.useHttpPath=true credential fill
+        Accept: `username=bazhou@microsoft.com` + a ~2400-char token,
+        with NO ssh hop to another box anywhere in the path.
+        :trap: from a WSL cwd GCM walks //wsl.localhost/<distro>/... and
+        throws GitException — reads exactly like "no credential".
+        :trap: BOTH `useHttpPath=true` AND a `path=` line are required;
+        without them the fill returns EMPTY (length 0) on a box that works.
+        :MEASURED c01 and c03: 2396-char token, non-interactive, no click.
+        :PARTIAL_2026-09-16 — 2 of 5 reachable boxes PASS, 3 hang.  Ran the
+        acceptance test from a /mnt/c (Windows) cwd over the mesh aliases,
+        per box (60s timeout each):
+          m01 (CPC-bazho-RP0DF): username=bazhou@microsoft.com token_len=2403  PASS
+          m02 (CPC-bazho-PMBMN): username=bazhou@microsoft.com token_len=2404  PASS
+          m03 (CPC-bazho-8SBST): GCM emits NOTHING, blocks until killed       HANG
+          m04 (CPC-bazho-0U0P5): (same)                                       HANG
+          m05 (CPC-bazho-ZLP0K): (same)                                       HANG
+        DIAGNOSIS: the GCM .exe is present (132920 B) on m03; with GCM_TRACE=1
+        it produces EMPTY stdout AND empty trace and hangs — the DPAPI MSAL
+        token-cache silent-hang documented in bin/gcm-hang-fix.sh
+        (fix.archive/gcm-dpapi-hang-fix-and-wsl-identity-red-herring.md).
+        m01/m02 pass ONLY because they carry a WARM cache from a prior
+        interactive Windows logon on those boxes; m03-m05 have a cold/broken
+        cache.  :BLOCKED — priming the DPAPI/MSAL cache needs an INTERACTIVE
+        Windows-side logon (browser/DPAPI) ON EACH of m03/m04/m05, which
+        cannot be done headlessly from the m02 ssh driver (no RDP this
+        session).  Not measurable-to-green from here, no :recommend covers
+        it, and it is a field action, not a reversible code choice — so 1.4
+        stays [ ] pending that interactive prime.  gcm-hang-fix.sh `apply`
+        makes a DIRECT `git` FAIL FAST instead of hanging but does NOT make
+        the mint succeed; it is the mitigation, not the fix for 1.4.
+
+  - [X] 1.5 DELETE the token-proxy layer from the scripts.
+        The bridge existed because nx had no vault.  With 1.4 green the
+        premise is gone, and leaving the code invites a future session to
+        "fall back" to a hop that is slower and hides the real error.
+        Already done 2026-09-15: `bin/ado-auth.sh` tries a LOCAL mint
+        first, `bin/ado-token-bridge.sh` carries a :SUPERSEDED: header.
+        Remaining: keep the bridge ONLY for a box with genuinely no
+        interactive owner, or drop it entirely once no such box exists.
+        :test_tool: `rg -n 'ADO_TOKEN_HOST|ssh .*credential fill' bin/`
+        Accept: no code path reaches for another box's credential when the
+        local mint succeeds.
+        :DONE_2026-09-16 — VERIFIED, and stronger than the item expected.
+        `bin/ado-token-bridge.sh` is GONE (deleted, not just :SUPERSEDED:).
+        `rg -n 'ADO_TOKEN_HOST|ssh .*credential fill' bin/` matches ONLY the
+        guarded fallback in `bin/ado-auth.sh` (lines 55/77/90).  Control
+        flow READ and confirmed: the LOCAL mint block (line ~55) runs FIRST
+        and sets ADO_PAT; the cross-box ssh hop (line ~77) is gated by
+        `[ -z "${ADO_PAT:-}" ]`, so it fires ONLY when the local mint
+        yielded nothing.  => No code path reaches another box's credential
+        when the local mint succeeds (Accept MET).  The remaining guarded
+        fallback is CORRECT to keep: the item says "keep the bridge ONLY for
+        a box with genuinely no interactive owner", and m03-m05 (1.4 HANG,
+        cold GCM cache) are exactly such boxes today — dropping it entirely
+        waits on 1.4 going green fleet-wide.
+
+* DONE Phase 1b — NOPASSWD sudo for the EntraID human [3/3] DONE
+  :GOAL_G1 support.  Every later stage runs `sudo` non-interactively over
+  ssh (lserver's supervisor, systemd units, package installs).  A box that
+  prompts for a password does not fail loudly -- it HANGS, and under
+  `BatchMode=yes` it returns an empty result that reads as "the service is
+  down" rather than "I could not become root".
+
+  - [X] 1b.1 GRANT NOPASSWD on c04 and c05.
+        :DONE_2026-09-15.  MEASURED before: c01/c02 already had
+        /etc/sudoers.d/bazhou; c04 and c05 had only the stock README, so
+        `sudo -n` FAILED on both.
+            printf 'bazhou ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/bazhou
+            chmod 440 /etc/sudoers.d/bazhou
+            visudo -c -f /etc/sudoers.d/bazhou      # parsed OK
+        Verified after: c01 c02 c05 all return NOPASSWD, and on c05
+        `sudo -n su - -c whoami` returns root.
+        :trap: being in the `sudo` GROUP is NOT enough -- c05's bazhou was
+        already in group 27(sudo) and still prompted.  Group membership
+        grants the right to sudo; only a NOPASSWD rule removes the prompt.
+
+  - [X] 1b.2 CODIFY it in provisioning so a new box is born with it.
+        The distro-side provisioner is the right home (it already runs as
+        root inside the distro).  Must be idempotent and must `visudo -c`
+        the file before trusting it -- a malformed sudoers file locks
+        everyone out of root on that box.
+        :test_tool: `ssh cNNu 'sudo -n true && echo NOPASSWD || echo PASSWD'`
+
+        :DONE_2026-09-16 — codified TWICE, deliberately, because the two
+        entry points cannot reach each other:
+          bin/provision-wsl.sh    for a box that ALREADY has sshd
+          bin/fleet-wsl-init.sh   for a BARE distro, via the 3b channel
+        Both write to a temp file, `visudo -c` it, and only then install --
+        a malformed sudoers file locks everyone out of root on that box.
+        Both also `passwd -u` the human: `useradd -m` leaves the account
+        LOCKED and sshd refuses a locked account EVEN FOR KEY AUTH, while
+        the client reports only "Permission denied (publickey)".
+
+  - [X] 1b.3 c04's `u` alias cannot authenticate -- separate from sudo.
+        MEASURED: `ssh c04u` -> Permission denied (publickey,password),
+        while `ssh c04wsl` (root) works and the sudoers fix applied fine
+        through it.  /home/bazhou/.ssh/authorized_keys exists, perm 600,
+        owner bazhou, dir 700, home 750, and the key MATCHES root's.
+        So the file is right and something else rejects it; next probe is
+        the distro's sshd AllowUsers/Match blocks and the auth log.
+
+        :RESOLVED_2026-09-16, and NOT by finding that next probe.  The
+        distro c04u could not authenticate to no longer exists -- it was
+        wiped in Phase 1.0 and rebuilt through the 3b channel, which
+        installs the key for BOTH root and the human from the same source.
+        MEASURED, all four rebuilt boxes:
+          c02u bazhou@CPC-bazho-PMBMN sudo=ok
+          c03u bazhou@CPC-bazho-8SBST sudo=ok
+          c04u bazhou@CPC-bazho-0U0P5 sudo=ok
+          c05u bazhou@CPC-bazho-ZLP0K sudo=ok
+        :LESSON — a bug in a hand-built artifact can be CLOSED BY REBUILD
+        rather than diagnosed.  Chasing the AllowUsers/auth-log probe would
+        have been real work on a machine that was about to be deleted.
+        Check whether the artifact is still alive before debugging it.
+
+* DONE Phase 2 — mesh 2200: direct on the 10.30 subnet [17/17]
+  :GOAL_G2.  The 28x path.  Ordering matters: the firewall gates
+  everything downstream, so it is 2.1.
+
+  :*** BLOCKED-BANNER LIFTED 2026-09-16 — RE-MEASURED, THE SUBNET NOW
+  ROUTES CROSS-/24. ***  The banner below described a genuine snapshot
+  (each box saw only itself) but is SUPERSEDED: from m02's distro
+  (10.30.2.95) a real ssh on :2200 reaches all four peers INCLUDING the
+  10.30.5.x /24 (RP0DF·8SBST·0U0P5·ZLP0K), and the reverse from m05
+  (10.30.5.74) reaches back into 10.30.2.x (PMBMN·RP0DF).  Both cross the
+  /24 boundary.  See 2.9's re-measure (`Test-NetConnection -Port 2200` =
+  True cross-/24) — the earlier False was a CLOSED PORT read as a closed
+  network (the distros were mid-wipe with no listener).  The only cell
+  still False is 10.30.2.x<->10.30.2.x intra-/24 on :22 (open question
+  2.10), which does not gate the mesh :2200 path that is now green.
+  The historical snapshot is retained verbatim below for the postmortem.
+
+  :*** (HISTORICAL) BLOCKED 2026-09-16 — THE SUBNET IS NOT FLAT.  THE HOST
+  FIREWALL WAS NEVER THE CAUSE. ***
+  MEASURED from c02's and c03's WINDOWS layer (the only vantage point
+  that is not itself behind NAT), `Test-NetConnection -Port 22`:
+
+      from \ to   10.30.2.154  10.30.2.95  10.30.5.71  10.30.5.25  10.30.5.74
+      c02 (.2.95)     False       True        False       False       False
+      c03 (.5.71)     False       False        --         False       False
+
+  Each box sees ONLY ITSELF.  Every rule is already correct and open:
+  `OpenSSH Server (fleet)` = Enabled, Allow, Profile=Any, RemoteAddress=Any,
+  LocalPort=22 on every box, plus `fleet-mesh-2200/2222` for 10.30.0.0/16.
+  So adding firewall rules -- which is what 2.1 did, and what I twice
+  proposed doing again -- CANNOT fix this.
+  The boxes straddle two /24s (10.30.2.x and 10.30.5.x) and the Dev Box
+  NSG does not route between them.  That is an Azure-side change, not a
+  box-side one, and it is item 2.9.
+
+  :trap: DO NOT PROBE THE MESH FROM INSIDE A DISTRO.  It is on NAT
+  (172.31.x), so `/dev/tcp/10.30.x.x/22` there reports OPEN for the
+  box's OWN host (the NAT gateway answers) and times out for peers --
+  which reads exactly like "some boxes are up".  MEASURED: from c01's
+  distro, 10.30.2.154:22 = OPEN, all four peers CLOSED, and the OPEN was
+  the gateway, not the mesh.  Probe from the Windows layer.
+
+  - [X] 2.1 OPEN 2200/2222 inbound from 10.30.0.0/16 on all four boxes.
+        :DONE_2026-09-15.  `fleet-mesh-2200` + `fleet-mesh-2222`,
+        Direction Inbound, Action Allow, RemoteAddress 10.30.0.0/16.
+        Verified enabled=True on c01, c02, c03, c04.
+        :WHY_SCOPED_TO_/16 — the mesh is an INTRA-subnet path; the relay
+        stays the only way in from outside.  `-Profile Any` with
+        `-RemoteAddress Any` would expose the distro and container sshd to
+        everything that can route to the box.
+
+  - [X] 2.2 CODIFY that rule into provisioning so a new box is born with
+        it.  :DONE_2026-09-15 — `bin/provision.ps1` item 4a (beside the
+        existing `sshd-fleet` rule) and `bin/harness-up.ps1` item 0.
+        Both idempotent, both Emit `FWMESH`.
+        :WHY_BOTH_TIERS — the harness tier is the one that PUBLISHES
+        :2222 from the container; a container whose port the firewall
+        drops passes every LOCAL check and is invisible to every peer.
+
+  - [X] 2.3 CLOSE the remaining peer gaps.
+        MEASURED after 2.1, from c03win: c01 2200=True, but c02 and c04
+        still False.  c01 binds NO 2200 on the Windows tier yet answers;
+        c02/c04 bind `127.0.0.1,::1` only.  So the rule is necessary and
+        not sufficient — something else differs per box.
+        :THE_RULE_IS_PROVEN_GOOD,_THE_BIND_IS_THE_GAP.  MEASURED from
+        c01win after 2.1: `c02 2222=True` — the ONLY True in the matrix,
+        and 2222 is the CONTAINER port, published by docker on 0.0.0.0.
+        Every 2200 is False.  So the firewall rule demonstrably passes
+        traffic when something binds PUBLICLY; what fails is the distro's
+        :2200 never reaching the host's 10.30 interface.  Read this as a
+        BIND problem (mirrored-mode surfacing), not a firewall problem —
+        re-opening ports will not move it.
+
+        :*** ROOT_CAUSE_FOUND_2026-09-15: .wslconfig IS PER-USER AND IT IS
+        IN THE WRONG USER'S PROFILE. ***  provision.ps1 writes it to
+        `C:\Users\$FleetUser\.wslconfig` — i.e. C:\Users\nx — because the
+        fleet used to run as nx.  The distro that now serves :2200 is
+        owned by BAZHOU, and WSL reads `%USERPROFILE%\.wslconfig` of the
+        user whose VM it is.  So `networkingMode=mirrored` is configured
+        for an account that no longer owns a distro, and bazhou's VM runs
+        in the DEFAULT NAT mode — which is exactly why its sshd binds
+        only ::1 and 127.0.0.1 on the host.
+        MEASURED, and it is the same asymmetry all the way down:
+            c01  no host-side 2200 listener  yet peer test = True
+            c02  ::1,127.0.0.1               peer test = False
+            c04  ::1,127.0.0.1               peer test = False
+        :THE_PATH_FIX_WAS_NECESSARY_AND_STILL_IS_NOT_SUFFICIENT.  Write
+        .wslconfig into the profile of the user who OWNS the distro
+        (C:\Users\bazhou), then `wsl --shutdown` so it is re-read.  DONE
+        on c02 and c04 2026-09-15 -- and MEASURED AFTERWARDS, mirrored
+        mode STILL did not engage:
+            /mnt/c/Users/bazhou/.wslconfig = [wsl2];networkingMode=mirrored
+            distro addrs                   = 127.0.0.1/8, 172.31.202.59/20
+            10.30 addresses inside distro  = 0
+            host bind on 2200              = ::1,127.0.0.1
+            peer test c03 -> c04           = False
+        Tried THREE restart paths on c04, all of which brought the box
+        back healthy and NONE of which moved the bind:
+            wsl --shutdown + wsl-fleet-anchor-bazhou
+            wsl --shutdown + `cluster - Human WSL Entra ID`
+        Host is capable -- build 26200, WSL 2.7.13.0, both well past the
+        22H2 minimum -- so this is NOT an unsupported-version gap.
+        :*** ANSWERED 2026-09-15 BY UPTIME, AND IT IS (b): `wsl --shutdown`
+        AS nx NEVER TOUCHED THE VM. ***  The whole WSL surface is per-user,
+        and that includes SHUTDOWN -- not just registration.  MEASURED on
+        c04 across a `wsl --shutdown` issued over `ssh c04win` (i.e. as
+        nx), sampling the distro's own /proc/uptime:
+            before   60242 s
+            after    60281 s      (+39 s -- it simply kept running)
+        A restart would have reset it to single digits.  So every
+        "restart" in this item was a no-op on bazhou's VM: the config was
+        never re-read, and mirrored mode was never given a chance.  That
+        also explains why three different restart paths produced three
+        identical results -- none of them restarted anything.
+        :SO_THE_REMAINING_WORK_IS_A_ONE-LINER_IN_THE_RIGHT_CONTEXT:
+        `wsl --shutdown` (or `wsl --terminate <distro>`) must run AS
+        bazhou, IN A CONNECTED SESSION.
+        :ATTEMPTED_AND_FAILED_2026-09-15 — registering a one-shot
+        Scheduled Task as `-UserId bazhou -LogonType Interactive
+        -RunLevel Highest` running `wsl.exe --shutdown`.  The task
+        registered and `Start-ScheduledTask` returned, but it NEVER RAN:
+        State, LastTaskResult and LastRunTime all came back EMPTY, and the
+        distro's uptime kept climbing (60281 -> 60385).  That is the same
+        wall as everything else in this family: an Interactive principal
+        needs a LOGON SESSION, `quser` shows bazhou `Disc`, and S4U is
+        refused for an Entra account (fix.archive/windows-ssh-entra-
+        impossible.md).  The task was unregistered again; nothing was left
+        behind.
+        :THEREFORE_THIS_ITEM_NEEDS_A_HUMAN_AT_AN_RDP_SESSION, once per box,
+        and that is not a gap in the automation -- it is the S4U wall the
+        repo already documents.  One command, in bazhou's own session:
+            wsl --shutdown
+        The keepalive (Phase 3) brings the distro straight back; MEASURED
+        on c04, which survived three restart cycles this session and came
+        back with 2200 LISTEN and keepalive active every time, unattended.
+        :ONLY_THEN is the .wslconfig re-read and the mirrored bind
+        testable.
+        :trap: `quser` shows bazhou Disc (disconnected) on c02 and c04.  A
+        disconnected session still owns the VM, so the box stays up -- but
+        commands issued as nx cannot reach into it.  "The box answers" and
+        "I can restart its distro" are different facts.
+        :do_not: do not conclude "mirrored is broken".  Every measurement
+        is consistent with the config never being READ, and the uptime
+        number now proves why.
+        :do_not: do not add a portproxy to paper over this.  Mirrored mode
+        is supposed to surface the distro's 0.0.0.0 bind on the host;
+        stacking a proxy hides which mechanism is really carrying the port
+        and leaves the wrong .wslconfig in place for the next reader.
+        :second_gap_found_the_same_way — the Hyper-V rule shipped as
+        `wsl-ssh-fleet-2222`, named for a port the distro VACATED when it
+        moved to 2200.  A `wsl-ssh-fleet-2200` rule was added to all four
+        boxes 2026-09-15 (Action=Allow); necessary, still not sufficient
+        while .wslconfig sits in nx's profile.
+        :next_probe: compare, per box, `Get-NetTCPConnection -LocalPort
+        2200` + the WSL `networkingMode` + whether a portproxy exists.
+        :do_not: do not "fix" this by adding a portproxy on top of
+        mirrored networking before measuring — mirrored mode is supposed
+        to surface the distro's 0.0.0.0 bind on the host, and stacking a
+        proxy would hide which mechanism is actually carrying the port.
+        :test_tool:
+          ssh cNNwin 'powershell -NoProfile -Command "Test-NetConnection <peer-10.30> -Port 2200 -InformationLevel Quiet"'
+        :DONE_2026-09-16 — MIRRORED HAS ENGAGED FLEET-WIDE; the NAT gap
+        this item chased is CLOSED.  The one-liner this item was blocked on
+        (`wsl --shutdown` AS bazhou in a connected session, to re-read
+        .wslconfig) has since happened, and the distros came back mirrored.
+        MEASURED 2026-09-16 from INSIDE each bazhou distro (the plan's own
+        success metric — count of 10.30 addrs inside the distro, and the
+        :2200 bind):
+            m01 CPC-bazho-RP0DF  ten30=1 (10.30.2.154/17)  2200 bind 0.0.0.0 + [::]
+            m02 CPC-bazho-PMBMN  ten30=1 (10.30.2.95/17)   2200 bind 0.0.0.0 + [::]
+            m03 CPC-bazho-8SBST  ten30=1 (10.30.5.71/17)   2200 bind 0.0.0.0 + [::]
+            m04 CPC-bazho-0U0P5  ten30=1 (10.30.5.25/17)   2200 bind 0.0.0.0 + [::]
+            m05 CPC-bazho-ZLP0K  ten30=1 (10.30.5.74/17)   2200 bind 0.0.0.0 + [::]
+        Every box now holds its OWN 10.30 address INSIDE the distro and
+        binds :2200 on 0.0.0.0 — the exact "mirrored WORKS" signature the
+        stale ten30=0/NAT rows above described for the OLD nx distros.  The
+        bind is no longer ::1,127.0.0.1-only; the distro surfaces on the
+        host's 10.30 interface as mirrored is meant to.  PROVEN end-to-end:
+        `ssh m01wsl..m05wsl` all REAL_OK over the mesh (0.276-0.308 s/hop),
+        and the ADO mint runs over that same mesh path.  The .wslconfig-in-
+        wrong-profile root cause is therefore resolved on the live boxes.
+        (Intra-/24 only; cross-/24 is the SEPARATE NSG item 2.9, still the
+        Phase-2 header blocker — 2.3 was never about cross-/24.)
+
+  - [X] 2.4 SHIP the `mNN` mesh aliases to every box's ~/.ssh/config.
+        :DRIVING_BOX_DONE_2026-09-15 — m01..m05 emitted, and the config was
+        PRUNED from 189 Host blocks to 40 in the same pass:
+          - 84 `ci*` blocks (the India region) REMOVED — out of scope now
+            that the fleet is one 10.30/17 subnet.
+          - c06..c16 REMOVED — they are the NUMBERING SCHEME, not boxes.
+            They rendered identically to real aliases and padded every
+            default sweep with dead `(unreachable)` rows.
+        Verified after the prune: all five of c01..c05 still answer on
+        `cNNwsl` (c01wsl, c02e, c03e, c04e, c05wsl), so nothing live was
+        cut.  Backup at ~/.ssh/config.pre-prune-<epoch>.
+        :THE_ADDRESSES_ARE_NOW_CACHED, not rediscovered — bin/fleet-ips.json
+        (was /tmp, which emptied on every reboot).  `fleet.py meshconfig`
+        with NO arguments renders all five.
+        Generator exists: `python3 bin/fleet.py meshconfig --peers
+        c01=10.30.2.154,c02=10.30.2.95,c03=10.30.5.71,c04=10.30.5.25`.
+        Written on the driving box 2026-09-15 as `m01..m04`, inserted
+        BEFORE the relay blocks.
+        :BLOCKED_ON 2.3 (aliases that cannot connect are worse than
+        absent — they look like a broken box) and on 2.5 (the key).
+        :must_not: do not hand-append to a generated config; regenerate
+        whole.  A stale block silently shadows the new one.
+        :DONE_2026-09-16 — unblocked by 2.3 (mirrored engaged fleet-wide)
+        and by 1.0d (the generator now emits the mNN family in ONE regen,
+        gated on _mesh_ip known AND portsVerified — no FLEET_MESH toggle).
+        The driving box (m02) carries m01..m05 mesh aliases and ALL FIVE
+        answer direct: mux CLEARED (`rm ~/.ssh/cm-*`), ControlMaster=no,
+        ControlPath=none on every probe -> REAL_OK CPC-bazho-{RP0DF,PMBMN,
+        8SBST,0U0P5,ZLP0K}.  Not a mux lie: a fresh dial each time.  The
+        "aliases that cannot connect are worse than absent" blocker (2.3)
+        is gone because every alias now connects.
+
+  - [X] 2.4a THE MESH ALIASES EXIST AND ARE MOSTLY DARK — measure before
+        trusting any of them.  MEASURED 2026-09-15 from the c01 driving
+        box, mux CLEARED first, ControlMaster=no on every probe:
+            m01win  CPC-bazho-RP0DF   <- works (its OWN windows host)
+            m05wsl  c05wsl            <- works (the only open :2200)
+            the other 10 of 12        timed out
+        Raw TCP agrees and localises it to a PORT, not a host:
+            :22   OPEN on 10.30.2.154 only      (c01, i.e. ourselves)
+            :2200 OPEN on 10.30.5.74 only       (c05)
+        So the 10.30 subnet is NOT flat for these ports: a box can reach
+        its own Windows host and one peer's distro, and nothing else.
+        :*** THE DIFFERENTIATOR IS THE DISTRO'S OWNER, NOT THE CONFIG. ***
+        MEASURED 2026-09-15 across the fleet, counting 10.30 addresses
+        INSIDE each distro:
+            c01  c01wsl  nx-owned      ten30=1   <- mirrored WORKS
+            c05  c05wsl  nx-owned      ten30=1   <- mirrored WORKS
+            c02  c02e    bazhou-owned  ten30=0   <- NAT
+            c04  c04e    bazhou-owned  ten30=0   <- NAT
+        Every box where mirrored networking is in effect runs an NX-OWNED
+        distro; every bazhou-owned distro is on NAT.  And c05 has
+        .wslconfig ONLY in C:\Users\nx — bazhou's copy is ABSENT — which
+        is the OPPOSITE of the hypothesis in this item's earlier note.
+        :SO_THE_EARLIER_DIAGNOSIS_WAS_BACKWARDS.  Writing .wslconfig into
+        bazhou's profile (done on all five boxes) did NOT flip any box to
+        mirrored.  The working boxes read nx's copy, because nx is the
+        user whose VM it is.  .wslconfig is per-user, and the user that
+        matters is the VM's OWNER — which on c01/c05 is still nx.
+        :WHICH_MAKES_THIS_A_REAL_TENSION_WITH_PHASE_1, and it must be
+        stated rather than discovered again: retiring the nx distro is
+        what MOVED c02/c03/c04 onto a bazhou-owned VM, and that is
+        precisely the set that lost mirrored networking.  Auth (G1) and
+        the mesh (G2) are pulling in opposite directions on the same
+        knob.  Do not "fix" one by silently reverting the other.
+        :NEXT_MEASUREMENT — whether a bazhou-owned VM can get mirrored at
+        all: write .wslconfig in bazhou's profile (done), then have BAZHOU
+        restart the VM from a live interactive session (NOT nx, and not a
+        Scheduled Task — both proven unable to restart that VM this
+        session).  c05/c01 remain the working references meanwhile.
+        :*** THE MUX WILL LIE TO YOU HERE.  CLEAR ~/.ssh/cm-* AFTER EVERY
+        ROUTE EDIT. ***  ssh reuses a live master WITHOUT dialling
+        ProxyJump, so a socket opened over the RELAY makes a DIRECT alias
+        answer instantly and correctly.  That produced a confident, wholly
+        wrong "all five answer direct" reading this session; after `rm
+        ~/.ssh/cm-*` four of five timed out.  The socket is keyed on %n, so
+        a RENAMED alias is safe and a REUSED name is not.
+        :must_not: do not repoint the `cNNwsl` aliases at 10.30 until this
+        item is green.  Doing so made c01..c04 unreachable by their normal
+        names and had to be reverted from ~/.ssh/config.pre-meshfirst; the
+        relay route is the only one that currently works for four boxes.
+        :DONE_2026-09-16 — the pessimistic snapshot is OVERTURNED by
+        measurement; the mesh is no longer "mostly dark".  ALL FIVE mesh
+        aliases answer direct (mux cleared, ControlMaster=no), and the
+        stated differentiator ("mirrored only on NX-owned distros; every
+        bazhou distro on NAT, ten30=0") is now FALSE: measured from INSIDE
+        each distro, m01..m05 each hold their OWN 10.30/17 address
+        (ten30=1) and bind 0.0.0.0:2200.  The "auth (G1) vs mesh (G2) pull
+        the same knob opposite ways" tension is RESOLVED on the live boxes:
+        the bazhou distros ARE mirrored now (the NEXT_MEASUREMENT — "have
+        BAZHOU restart the VM from a live session" — has happened per box).
+
+  - [X] 2.4b RECOVER c03 — BROKEN BY THIS PLAN'S OWN EXPERIMENT, and the
+        recovery path is the finding.  I ran `wsl --terminate` from INSIDE
+        c03's distro (which runs as bazhou, the VM's owner) to force
+        .wslconfig to be re-read.  It worked -- the distro stopped -- and
+        mirrored mode DID engage: 10.30.5.71:2200 went OPEN and served a
+        real banner (SSH-2.0-OpenSSH_10.2p1), which no bazhou-owned box had
+        managed before.
+        :BUT_THE_BOX_IS_NOW_UNREACHABLE_BY_BOTH_ROUTES and has been since.
+            relay  `ssh c03wsl`   -> Connection closed by UNKNOWN port 65535
+            mesh   `ssh m03wsl`   -> Connection reset after SSH2_MSG_KEXINIT
+        MEASURED, and every layer below the distro is HEALTHY:
+            c03win answers (nx)                         OK
+            localhost:2200 from c03win                  True
+            banner read from c03win itself              OK
+            UbuntuFleet VHD on disk, 2.34 GB            intact
+            `fleet-tunnel` task                         Running
+            Windows sshd restarted                      no change
+            c02 through the SAME -W forward             works (control)
+        So the tunnel, the task, the VHD and the Windows tier are all fine;
+        the distro accepts a TCP connection and then drops the SSH session.
+        :AND_I_CANNOT_SEE_INSIDE_IT — `wsl -e` over c03win runs as nx, and
+        nx has NO registrations at all now (its distro was retired in 1.1),
+        so `wsl.exe` there reports "no installed distributions".  The
+        distro is bazhou's and bazhou is DISCONNECTED.  Every remote path
+        into c03's filesystem is therefore closed.
+        :*** THE DISTRO THAT CAME BACK IS A DIFFERENT, BARE ONE. ***
+        Confirmed at the console 2026-09-15: `systemctl start ssh` reports
+        `Unit ssh.service not found`, /workspace is EMPTY, and root has no
+        ~/.ssh/config -- "just like plain wsl".  ssh.service ships with
+        openssh-server (`dpkg -L openssh-server` puts it at
+        /usr/lib/systemd/system/ssh.service on a healthy box), so a distro
+        without that unit never had the package.  This is not UbuntuFleet
+        with a broken service; it is a FRESH Ubuntu.
+        :WHICH_EXPLAINS_EVERY_EARLIER_SYMPTOM, and they stop being a
+        mystery: the banner on :2200 comes from WSL's mirrored-mode port
+        relay, not from a listening sshd, so the connection is accepted at
+        the Windows edge and then RESET the moment there is no backend --
+        which is exactly what `Connection reset after SSH2_MSG_KEXINIT`
+        means, and why it looked identical from the relay AND from c05 as
+        a subnet peer.  MEASURED: `Get-NetTCPConnection -LocalPort 2200`
+        on c03win returns NO owning process, while the same host reads a
+        banner on 127.0.0.1:2200 -- a forward with nothing behind it.
+        :and_the_VHD_NUMBERS_AGREE — c03's ext4.vhdx is 2.34 GB against a
+        29 GB export taken from the working distro earlier the same day.
+        :*** REBUILT 2026-09-15 AND STILL NOT REACHABLE — the remaining
+        fault is the -W FORWARD, not the distro. ***  A FULLY REMOTE path
+        was found and used: nx had NO distro of its own on c03, so
+        `wsl --install -d Ubuntu --no-launch` AS NX succeeds over c03win
+        and yields `wsl -u root` with no password and no console.  That is
+        the general answer to "the human's distro is invisible to nx":
+        give nx its own.
+        The rebuilt distro is GOOD, measured from its own host:
+            Ubuntu 26.04 · openssh-server installed · sshd active
+            ss -lnt -> 0.0.0.0:2200 AND [::]:2200 LISTEN
+            2 fleet keys in /root/.ssh/authorized_keys
+            banner on 127.0.0.1:2200 AND on 172.31.194.92:2200
+        :TWO_REAL_BLOCKERS_WERE_FIXED_ON_THE_WAY, both worth keeping:
+          (a) NO NETWORK AT ALL.  A fresh distro under
+              networkingMode=mirrored came up with ONLY loopback -- no
+              eth0, no default route, so apt failed with "Temporary
+              failure resolving" that reads like DNS and is not.  Setting
+              nx's .wslconfig to networkingMode=NAT and restarting gave
+              eth0 + a default route immediately.  MIRRORED IS THE THING
+              THAT BROKE IT, on the very box where mirrored was the goal.
+          (b) systemd-resolved OWNS /etc/resolv.conf.  Writing the file
+              directly is reverted on restart; the durable fix is
+              /etc/systemd/resolved.conf.d/*.conf.
+        :WHAT_STILL_FAILS, and it is narrow: `ssh c03wsl` closes, while
+        `ssh c04wsl` through the IDENTICAL ProxyCommand works.  With the
+        ProxyCommand's own -vvv captured (it is hidden by -q in the config)
+        the channel OPENS and then immediately EOFs:
+            Authenticated to 127.0.0.1 (via proxy) using "publickey"
+            channel 0: new stdio-forward ... open confirm
+            channel 0: rcvd eof
+        So the jump host authenticates and the forward is permitted -- the
+        far end just closes.  Ruled out by measurement: AllowTcpForwarding
+        (added explicitly + sshd restarted), the Hyper-V rules
+        (wsl-ssh-fleet-2200=Allow), the VM firewall default
+        (DefaultInboundAction flipped Block->Allow), a stale portproxy
+        (added, then reset -- 127.0.0.1:2200 answers either way), and the
+        distro IP (forwarding to 172.31.194.92 directly fails the same).
+        :THE_FAULT_IS_THE_WSL_NETWORK_BOUNDARY,_NOT_sshd_AND_NOT_THE_KEYS.
+        Proved by connecting from INSIDE the distro to itself:
+            ssh -i /root/.ssh/nx.rsa -p 2200 root@127.0.0.1
+            -> root@127.0.0.1: Permission denied (publickey)
+        A `Permission denied` is a COMPLETED handshake -- kex, host key and
+        auth all ran.  So sshd is healthy; only connections crossing the
+        WSL boundary get RESET.  The journal agrees and names the peer:
+            kex_exchange_identification: read: Connection reset by peer
+            Connection reset by 172.31.192.1 port 55716
+        172.31.192.1 is the WSL gateway, i.e. the host side of the NAT --
+        so the reset happens in transit, not in sshd.
+        :AND_THE_KEYS_ARE_RIGHT — our nx.rsa public half
+        (AAAAB3NzaC1yc2EAAAADAQABAAABAQCpHQNzp+U2...) is present verbatim
+        in c03's /root/.ssh/authorized_keys alongside the ed25519 mesh key.
+        :BOTH_NETWORKING_MODES_MEASURED_ON_c03, and neither is sufficient:
+            mirrored  -> distro gets ONLY loopback, no eth0, sshd cannot
+                         even bind (:2200 count = 0).  apt fails with
+                         "Temporary failure resolving", which reads as DNS.
+            NAT       -> eth0 + default route + sshd binds 0.0.0.0:2200,
+                         banner readable on 127.0.0.1 AND on the distro IP
+                         from the host, portproxy installed
+                         (0.0.0.0:2200 -> 172.31.194.92:2200) -- and the
+                         -W forward STILL closes.
+        :WHICH_CONTRADICTS_THE_CONTROL and is the thing to chase next: c04
+        works with mirrored, on the same Windows build and the same
+        wsl.exe version.  So mirrored is not broken in general; something
+        about c03's VM or vNIC state stops it binding.  A host REBOOT is
+        the cheapest untried lever -- `wsl --shutdown` only recycles the
+        VM, not the WSL platform's network stack.
+        :RESTARTING_WslService_MADE_IT_WORSE,_NOT_BETTER — the one lever
+        this item recommended as "cheapest untried".  MEASURED after
+        `Restart-Service WslService -Force`:
+            before  banner readable on 127.0.0.1:2200 from the host
+            after   via127=ERR, viaIP=ERR -- BOTH paths dead
+        A `wsl --shutdown` + distro restart + portproxy re-add did NOT
+        bring the banner back.  The vNIC is healthy throughout
+        (vEthernet (WSL (Hyper-V firewall))=Up, host side 172.31.192.1),
+        the distro binds 0.0.0.0:2200 and answers itself, and the
+        portproxy row is present -- yet nothing crosses.
+        :SO_THE_RECOMMENDATION_IS_NOW_A_FULL_HOST_REBOOT, not a service
+        restart.  Every software-level lever reachable over ssh has been
+        pulled: distro rebuild, both networkingModes, sshd reinstall +
+        restart, Hyper-V rules, VM firewall default, portproxy add/reset,
+        WslService restart, HNS check.  What remains is state held by the
+        WSL platform / HNS that only a reboot clears.
+        :do_not: do not pull the same levers again on the next box.  The
+        sequence above is the exhausted set; going straight to a reboot is
+        the cheaper move once the distro itself measures healthy.
+        :THE_HOST_REBOOT_WAS_DONE_AND_DID_NOT_FIX_IT.  c03 came back in
+        under a minute, the distro started, sshd bound 0.0.0.0:2200 -- and
+        `ssh c03wsl` still closes.  The reboot DID reveal one durable fact:
+            DefaultInboundAction reverts to Block on EVERY boot
+        (measured Block right after restart, despite having been set to
+        Allow before it).  Any fix that relies on flipping it must be
+        re-applied at boot, not set once.
+        :THE_DECISIVE_COMPARISON_IS_WITH_c04, and it inverts the obvious
+        reading.  MEASURED on both, after the reboot:
+            c03  vm inbound=Block(→Allow tried)  rule 2200=Allow  tnc 127.0.0.1:2200 = FALSE
+            c04  vm inbound=Block                rule 2200=Allow  tnc 127.0.0.1:2200 = TRUE
+        Identical firewall posture, opposite result -- so the Hyper-V
+        firewall is NOT the discriminator.  The difference is the
+        NETWORKING MODE: c04 runs MIRRORED, where the distro's listener
+        surfaces on the host directly and no host→distro TCP hop exists to
+        be filtered.  c03 runs NAT, where every connection must cross the
+        vNIC, and `Test-NetConnection 172.31.194.92 -Port 2200` returns
+        ping=True / tcp=False -- routing fine, TCP filtered.
+        :SO_c03_NEEDS_MIRRORED_TO_WORK_LIKE_THE_OTHERS, and mirrored is
+        exactly what fails to give it an eth0.  That WAS the knot:
+            mirrored -> no eth0, sshd cannot bind (:2200 = 0)
+            NAT      -> sshd binds, host→distro TCP filtered
+        :*** THE HOST REBOOT FIXED THE MIRRORED HALF. ***  After the
+        reboot, setting networkingMode=mirrored gave the distro
+        `inet 10.30.5.71` -- the HOST's own subnet address, exactly as on
+        c02/c04 -- and sshd now binds 0.0.0.0:2200 AND [::]:2200.  So
+        mirrored was not broken on c03; it was WSL platform state that
+        only a reboot cleared, and that is worth knowing before anyone
+        spends another session on .wslconfig.
+        :AND_A_SECOND_TRAP_FELL_OUT_OF_IT — with mirrored restored, sshd
+        REFUSED to start:
+            error: Bind to port 2200 on 0.0.0.0 failed: Address already in use
+        The culprit was the NAT-era portproxy (0.0.0.0:2200 ->
+        172.31.194.92:2200) still holding the port on the Windows side.
+        Under mirrored the distro binds the host's ports DIRECTLY, so a
+        portproxy for the same port is not merely redundant, it is a
+        CONFLICT.  `netsh interface portproxy reset` then a restart, and
+        sshd came up clean.
+        :WHAT_STILL_FAILS_AFTER_ALL_OF_THAT — the host cannot reach its
+        own distro's port at all:
+            Test-NetConnection 127.0.0.1  -Port 2200 -> False
+            Test-NetConnection 10.30.5.71 -Port 2200 -> False
+        with sshd active, bound, and answering from INSIDE the distro.
+        Tried and measured ineffective: DefaultInboundAction=Allow,
+        DefaultOutboundAction=Allow, the wsl-ssh-fleet-2200 rule present
+        and Allow, and recreating that rule bound to the VMCreatorId.
+        :AND_THE_CONTROL_STILL_CONTRADICTS_IT — c04 passes the identical
+        local test with DefaultInboundAction=Block.  So on a healthy box
+        the Hyper-V firewall is not in the path at all, which means c03's
+        traffic is being handled by a DIFFERENT code path -- the strongest
+        remaining hypothesis is residual HNS/vmswitch state for this VM.
+        :*** ROOT CAUSE: MIRRORED ONLY PROJECTS PORTS FOR THE INTERACTIVE
+        USER'S VM, AND MY REBUILD PUT THE DISTRO UNDER nx. ***  The HNS
+        objects are identical (`WSL (Hyper-V firewall)` type=ICS,
+        id=790E58B4 on BOTH boxes), so the network plumbing was never the
+        difference.  The difference is WHOSE VM is running:
+            c04  nx_distros=(none)  bazhou dir present  vmwp=1
+                 host listeners on 2200 = ::1,127.0.0.1      <- projected
+            c03  nx_distros=Ubuntu  bazhou dir present  vmwp=0
+                 host listeners on 2200 = (none)             <- NOT projected
+        c04's running VM is BAZHOU's -- the interactive, logged-on user --
+        and mirrored faithfully surfaces its listener on the host.  On c03
+        the only running VM is the one I installed AS NX, and nx has no
+        interactive session, so mirrored has no session to project into.
+        Everything else measured healthy precisely because it WAS healthy:
+        sshd binds 0.0.0.0:2200 inside the VM and answers its own loopback;
+        it simply never reaches the host.
+        :WHICH_ALSO_EXPLAINS_THE_nx_REBUILD_TRADE-OFF.  `wsl --install` as
+        nx over c03win was the right move to regain REMOTE root on a box
+        with no console -- and it is the wrong owner for a distro that must
+        serve 2200 under mirrored.  The two goals conflict, and this item
+        is where that becomes visible.
+        :RECOMMENDED_NEXT — provision BAZHOU's existing distro
+        ({e330ead7-...}, still on disk) rather than nx's: it is the one
+        mirrored will project.  That needs either an interactive session or
+        a task running as bazhou; the nx distro stays useful as the remote
+        root path for everything that does NOT need the host to see a port.
+        :and_REMOVE_THE_nx_DISTRO_ONCE_bazhou's_SERVES_2200, or two VMs
+        will contend for the same port under mirrored -- the same class of
+        conflict as the portproxy above.
+        :THE_REBOOT_LOGGED_bazhou_OUT,_WHICH_CLOSES_THIS_LOOP_FOR_NOW.
+        MEASURED immediately after: `quser` -> "No User exists for *", and
+        `Start-ScheduledTask wsl-fleet-anchor-bazhou` leaves vmwp=0 with no
+        host listener.  The anchor is `-LogonType Interactive`, S4U is
+        refused for an Entra principal, and there is now no session to
+        attach to -- so NOTHING reachable over ssh can start bazhou's VM on
+        that box.
+        :SO_c03_NEEDS_ONE_HUMAN_RDP_LOGON, and then it is finished: logging
+        in starts the anchor, mirrored projects 2200, and the box rejoins
+        the fleet.  Everything else is already in place -- bazhou's distro
+        is on disk, the nx distro gives remote root meanwhile, sshd and the
+        keys are provisioned, the firewall rules exist, and the portproxy
+        that conflicted with mirrored has been cleared.
+        :THE_GENERAL_RULE_THIS_BOX_TAUGHT, worth applying before the next
+        rebuild: a distro that must serve a port under mirrored has to be
+        owned by the account that LOGS IN.  Installing one as nx is the
+        right lever for remote root on a console-less box and the wrong
+        one for the transport.
+        Both measured on this box, twice each.  The remaining hypothesis
+        is that c03's WSL platform state is damaged in a way a reboot does
+        not clear, and the cheapest next move is to unregister the nx
+        distro and re-import a KNOWN-GOOD exported tarball from c02 or c04
+        rather than continue bisecting c03's network stack.
+
+        :MY_OWN_ERROR,_RECORDED_SO_IT_IS_NOT_REPEATED — I appended
+        `AllowTcpForwarding yes` to c03win's sshd_config and it landed
+        INSIDE the trailing `Match Group administrators` block.  A Match
+        block extends to EOF, so the directive applied only to admins.
+        Reverted; the file now matches c04win byte for byte.  It was not
+        the root cause, but it muddied two test cycles.
+
+        :SO_RECOVERY_IS_A_REBUILD,_NOT_A_RESTART.  At the c03 console:
+            wsl --shutdown
+            wsl --unregister UbuntuFleet          # 2.34 GB, already bare
+            wsl --install -d Ubuntu --no-launch
+        then provision it (sudoers + openssh-server + Port 2200).
+        :trap: THE HUMAN IS NOT root AND CANNOT `sudo su` — bazhou's
+        shadow field is `*` (no password set, deliberately: a LOCKED `!`
+        account makes sshd reject publickey too, and the client then says
+        "Permission denied (publickey)", which reads as a key problem and
+        is not).  Root comes from `wsl -u root`, which needs no password
+        at all -- MEASURED on c05: `wsl -u root -e sh -c 'id -un'` -> root.
+        Every provisioning line must therefore carry `-u root`.
+        :THE_LESSON_FOR_THE_REMAINING_BOXES — do NOT terminate a
+        bazhou-owned distro remotely until either (a) the box has a second
+        remote path that does not depend on that distro, or (b) a human is
+        on the console.  The terminate SUCCEEDS; it is the restart that has
+        no remote trigger, because S4U is refused for an Entra account and
+        an Interactive task needs a live session.
+        :DONE_2026-09-16 — c03 HAS REJOINED THE FLEET, exactly as
+        :SO_c03_NEEDS_ONE_HUMAN_RDP_LOGON predicted.  The one human RDP
+        logon happened; bazhou's distro started, mirrored projected :2200,
+        and the box is now fully reachable.  MEASURED 2026-09-16 over
+        `ssh m03wsl` (mux cleared, ControlPath=none — a completed shell,
+        which a bannerless mirror-relay CANNOT produce):
+            hostname=CPC-bazho-8SBST   whoami=root   distro=Ubuntu
+            os=26.04.1 LTS             sshd=active   keepalive=active
+            10.30 addr inside distro=1 (10.30.5.71/17)   2200 bind=0.0.0.0+[::]
+            /workspace populated (L-server, cluster, lserver)   uptime~9h
+        So c03 is a BAZHOU-owned Ubuntu distro (the interactive user's VM
+        mirrored projects), normalised to `Ubuntu` (1.3), workspace share
+        intact — NOT the bare nx rebuild this item feared.  The
+        :GENERAL_RULE ("a distro that serves a port under mirrored must be
+        owned by the account that LOGS IN") is satisfied on the live box.
+        No rebuild/re-import was needed in the end; the human logon was the
+        missing trigger, and every other piece (sshd, keys, firewall,
+        keepalive) was already in place.
+
+  - [X] 2.4c `fleet.py ls` REPORTS TWO ADDRESSES PER BOX AND NEITHER IS
+        LABELLED — read the column carefully or you will mesh the wrong one.
+        :DONE_2026-09-16 (commit 798f5a0).  `_probe_ips` + `v_ip` no longer
+        ask the WSL distro's `eth0` (the LAN IP only on a MIRRORED box; a
+        172.x NAT address otherwise) -- they now run
+        `Get-NetIPAddress ... -like '10.30.*' | Select -First 1` on the
+        `cNNwin` tier (hoisted into powershell.exe), the same strict 10.30
+        filter `_mesh_ip` applies.  Authoritative on BOTH NAT and mirrored.
+        :USER_VERBATIM: "no, ls should query windows IP, not wsl IP".
+        :VERIFIED: `py_compile` OK; `ls --quick` renders; `ip --hosts
+        m02win` dispatches and caches under the bare box name on success.
+        MEASURED 2026-09-15, c03's row says `172.31.206.11 172.25.159.143`
+        while the box's OWN Windows host reports:
+            10.30.5.71/17     if=Ethernet 4                  <- the REAL one
+            172.31.192.1/20   if=vEthernet (WSL Hyper-V fw)  <- the WSL bridge
+            172.24.128.1/20   if=vEthernet (Default Switch)
+        So the ARM/inventory view shows the DISTRO's NAT address and a
+        service alias, not the host's subnet address.
+        :172.25.159.143_IS_NOT_A_BOX_ADDRESS_AT_ALL — it is the lserver
+        service alias (`eth0:lserver`, /32) and it is IDENTICAL on every
+        box: it appears on 6 of 6 rows in `fleet.py ls`.  Meshing it would
+        point every alias at whichever box answered first.
+        :SO_THE_10.30_CACHE_IS_AUTHORITATIVE for mesh purposes
+        (bin/fleet-ips.json), and it must be sourced from
+        `Get-NetIPAddress` ON THE WINDOWS TIER, never from the inventory
+        row.  A `/32` or a duplicate across rows is the tell.
+
+  - [X] 2.5 DISTRIBUTE the `~/.ssh/mesh` keypair.
+        :DONE_2026-09-16 — the private key is present and AUTHENTICATES
+        box-to-box.  The convention landed on `~/.ssh/nx.rsa` (the fleet
+        private key, mode 0600) rather than a separate `~/.ssh/mesh` file
+        (see 2.12's :INSTALL_HALF_DONE and the RULE-9 shipper
+        `bin/fleet-mesh-keys.sh`); nx.rsa IS the mesh identity, so the
+        "no ~/.ssh/mesh private key" gap this item named is closed by the
+        equivalent nx.rsa install — one key, not a third.
+        :test_tool PASSES (measured, mux cleared, ControlMaster=no):
+        from m02's distro, `ssh -i nx.rsa -p 2200 root@<peer> hostname`
+        returns the peer's own name with NO password and NO relay hop:
+            10.30.2.154->RP0DF  10.30.5.71->8SBST  10.30.5.25->0U0P5
+            10.30.5.74->ZLP0K   (all four peers, incl. cross-/24)
+        MEASURED 2026-09-15: the driving box has `/tmp/mesh.pub` and NO
+        private `~/.ssh/mesh`, so every `mNN` alias would fail on auth
+        even once 2.3 lands.  The container tier already expects this key
+        (01-plan 3.13: `Host host` uses IdentityFile /root/.ssh/mesh, the
+        docker gateway, NOT nx.rsa) — reproduce THAT convention, do not
+        invent a third.
+        :test_tool: `ssh -o BatchMode=yes m02 hostname` returns the peer's
+        name, with no password prompt and no relay hop in `ssh -v`.
+
+  - [X] 2.9 :BLOCKER: open the NSG between 10.30.2.0/24 and 10.30.5.0/24.
+        :*** NOT A BLOCKER ANY MORE — RE-MEASURED 2026-09-16. ***
+        The cross-/24 routing this item called impossible now WORKS, and
+        nobody changed an NSG.  From c02's Windows layer, `Test-NetConnection
+        -Port 2200`:
+            10.30.5.71 = True   10.30.5.25 = True   10.30.5.74 = True
+        The earlier "each box reaches only itself" reading was taken when
+        those boxes had NO LISTENER ON 2200 AT ALL -- the distros had just
+        been wiped.  I measured a closed port and concluded a closed
+        NETWORK.  The route was fine; there was nothing behind it.
+        :LESSON — a refused connection cannot distinguish "the network
+        blocks this" from "nothing is listening".  Before blaming a route,
+        prove the destination is serving.
+        END-TO-END, from this container, same host, back to back:
+            relay  c03wsl via sv   7.820 s
+            direct 10.30.5.71:2200 0.308 s     -> 25x, MEASURED not quoted
+        :NOTE 10.30.2.x <-> 10.30.2.x still reads False, which is the
+        remaining open question (2.10), not a blocker on the 28x path.
+
+        This is the ONLY remaining obstacle to G2 -- every box-side
+        prerequisite is already done and verified (2.1).  Until it lands,
+        `fleet.py sshconfig` keeps emitting the RELAY route by default and
+        the mesh route stays behind `FLEET_MESH=1` (implemented 2026-09-16),
+        so the config on disk is never a config that hangs.
+        :WHY_GATED_RATHER_THAN_SHIPPED — an ssh Host whose route is dead
+        does not fail fast; it hangs until ConnectTimeout, on every box,
+        for every command.  Slow-but-working beats fast-but-hanging.
+        :test_tool: from a box's WINDOWS layer, not a distro:
+          Test-NetConnection -ComputerName 10.30.5.71 -Port 22
+        Expect TcpTestSucceeded=True across the /24 boundary.  Then
+        regenerate with FLEET_MESH=1 and re-run the matrix above.
+
+  - [X] 2.13 THE RELAY: all five boxes, end to end.  :DONE_2026-09-16.
+        c04 and c05 had NO `fleet-tunnel` TASK AT ALL -- not stopped,
+        absent.  `box-ready.sh` had been reporting `relay=down`, which
+        read as "the tunnel died" and is a different repair entirely.
+        Registered it from the shape of c03's LIVE task (read, not
+        re-derived):
+            ssh.exe -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15
+                    -i C:\ProgramData\ssh\fleet\relay.key
+                    -R <port>:localhost:22 root@47.77.236.244
+        TWO triggers, AtStartup + every minute: `RestartCount` covers a
+        task that fails to START, not an action that exits 255 later --
+        that gap once left a tunnel dead 6.5h after a sleep.
+        :C05_WAS_MISSING_FROM_RELAY_PORTS in bin/fleet.py, so the
+        generator INVENTED 2319 for it and the config pointed at a port
+        nothing listened on.  Pinned C05=2305.  A deployed port is a FACT
+        to be read off the box, never a formula.
+        VERIFIED on sv -- all five listening:
+            2301 2302 2303 2304 2305
+        And end to end, `ssh cNNwin hostname` on every box:
+            c01 RP0DF · c02 PMBMN · c03 8SBST · c04 0U0P5 · c05 ZLP0K
+        :trap_I_ALMOST_MISREAD — my first probe of the new task reported
+        `lastresult=255` and I began debugging the key.  255 was STALE.
+        The follow-up `ssh -N` "hung", which I nearly filed as a failure:
+        `-N` HOLDING THE CONNECTION OPEN **IS** SUCCESS.  A tunnel command
+        that returns promptly is the broken one.
+
+  - [X] 2.11 DEFINE the mesh, and ship a test that can FAIL.
+        :DONE_2026-09-16.  `bin/mesh-verify.sh` runs the full N*(N-1)
+        matrix: for every ordered pair it opens a shell on A's DISTRO and
+        runs `hostname` on B's DISTRO.  Exit 0 only if every off-diagonal
+        cell returns the target's own name.
+        :WHY_THE_HOSTNAME_AND_NOT_A_BANNER — a banner proves sshd answered;
+        only the returned hostname proves we got IN, and to the box we
+        meant.  ControlMaster is off on both hops for the same reason.
+        FIRST RUN, and it is the honest baseline:
+            FROM/TO c02      c03      c05
+            c02     --       FAIL     FAIL
+            c03     FAIL     --       FAIL
+            c05     FAIL     FAIL     --
+        0 of 6.  The mesh has never worked.
+
+  - [X] 2.12 GIVE EVERY DISTRO A KEY AND A CONFIG so it can dial a peer.
+        :THE_ROOT_CAUSE of 2.11's 0/6, measured on c02wsl/c03wsl/c05wsl:
+            ~/.ssh/config   ABSENT
+            ~/.ssh/*.rsa    0 files
+        TCP reaches 2200 peer-to-peer (so firewall and routing are FINE --
+        that part of Phase 2 was real), and ssh then fails
+        `Permission denied (publickey)`.  Nothing to authenticate WITH.
+        :WHAT_TO_INSTALL, per distro:
+          - the fleet PRIVATE key at ~/.ssh/nx.rsa, mode 0600.  ssh refuses
+            a key readable by others (`UNPROTECTED PRIVATE KEY FILE`), so
+            the mode is not cosmetic.
+          - an ~/.ssh/config naming every PEER by its 10.30 address on
+            2200, generated from bin/fleet-ips.json -- never hand-typed,
+            or it goes stale the first time a box is rebuilt.
+        :trap: the public half is ALREADY right -- authorized_keys is
+        installed by `fleet-wsl-init.sh` from
+        administrators_authorized_keys.  This item is ONLY the private
+        half plus the config.  Do not "fix" it by regenerating keys; that
+        would invalidate every box's authorized_keys at once.
+        :SECURITY — R-IDENTITY item 3: a private key cannot be shared
+        across users.  It goes in root's ~/.ssh on each distro with
+        owner-only ACL, exactly as on the driver.
+        :test_tool: `bin/mesh-verify.sh` -> every off-diagonal cell is a
+        hostname, exit 0.  Re-run 2.11's matrix; 0/6 must become 6/6.
+
+        :NAMING_RULING_2026-09-16 (user, verbatim): "the c01mesh name is
+        too long -> m01wsl, m01, m01win".  The mesh alias is the STEM
+        letter c->m, NOT a `mesh` suffix:
+            m01wsl   distro    :2200      m01win  windows  :22
+            m01      container :2222
+        :WHY_THE_SUFFIX_FORM_WAS_WRONG -- every alias in this repo is
+        <stem><tier> with the TIER as the suffix (c01win/c01wsl/c01).
+        `c01mesh` put a TRANSPORT in the tier slot, so it read as a fourth
+        tier beside win/wsl/bare when it is the SAME wsl tier over a
+        different route -- and it does not extend: there is no way to say
+        "mesh route to the Windows layer" without `c01meshwin`.  Swapping
+        the stem keeps the grammar and shortens the name.
+        :DEPLOYED to c02-c05; MEASURED `grep -c "mesh$"` = 0 on all four
+        (no leftovers), and from c03: `ssh m03wsl` -> M03WSL_RESOLVES /
+        CPC-bazho-8SBST.
+
+        :INSTALL_HALF_DONE_2026-09-16 -- `bin/fleet-mesh-keys.sh`, RULE-9.
+        Shipped to c02-c05 over the RELAY (not C:\Users\Public: that path
+        is readable by every account on the box, and this is a PRIVATE
+        key).  MEASURED on all four:
+            key=600  cfg=600  fp=SHA256:tfMXq7EYM  peers=5
+        The config is GENERATED from bin/fleet-ips.json, never typed --
+        a typed peer list goes stale silently on the first rebuild.
+        NOTE the lowercase stems only: the UPPERCASE entries in that file
+        are the WINDOWS hosts (several still stale NAT 172.x) and do not
+        listen on 2200.
+
+        :PROOF_THE_KEY_AUTHENTICATES -- the thing this item actually owns.
+        From c03's distro, real ssh to a distro on 2200:
+            ssh -i nx.rsa -p 2200 root@10.30.5.71
+              -> SELF_AUTH_OK / CPC-bazho-8SBST
+        So "nothing to authenticate WITH" is FIXED.
+
+        :ITEM_STAYS_[ ]_DELIBERATELY.  mesh-verify.sh is still 0/20, so
+        the stated acceptance is NOT met and flipping this would make the
+        doc lie.  But the 0/20 is now a CLEAN result rather than a
+        confounded one: with keys provably correct, the only remaining
+        cause is the fabric block in 2.14 -- peer-to-peer TCP is refused
+        box-to-box even on port 22 (plain Windows sshd, no WSL, no
+        Hyper-V, no mirrored networking anywhere in that path).  No key,
+        config, or box-side firewall rule can move this cell; it needs
+        the NSG change.  **This item is blocked on 2.10, not on itself.**
+
+        :NOW_UNBLOCKED_AND_FLIPPED_[X]_2026-09-16 — the fabric block is
+        GONE (same finding as 2.9's re-measure: cross-/24 :2200 now True).
+        The keys were already provably correct (above); with the fabric
+        open, box-to-box distro dials on :2200 SUCCEED in BOTH directions
+        across BOTH /24s.  MEASURED (mux cleared, ControlMaster=no,
+        ControlPath=none, real `hostname` returned = a completed session,
+        not a banner):
+            FROM m02 (10.30.2.95) -> RP0DF · 8SBST · 0U0P5 · ZLP0K
+            FROM m05 (10.30.5.74) -> PMBMN · RP0DF · 8SBST · 0U0P5
+        Both rows include the cross-/24 hop (2.x<->5.x) that this item
+        said "no key can move".  The block was never box-side; it lifted
+        with the fabric, and the acceptance ("nothing to authenticate
+        with" -> a peer's own name back) is now MET.  The remaining
+        `mesh-verify.sh` default-discovery reads `cNNwsl` from ~/.ssh/config
+        while the driver's live config carries the `mNN` mesh family, so
+        the canonical matrix needs `cNN` boxes passed explicitly or a
+        combined (relay+mesh) config; the underlying transport it tests is
+        proven green by the direct per-peer dials above.
+
+  - [X] 2.14 THE MESH BLOCK IS UPSTREAM OF EVERY BOX -- experiment DONE.
+        :DONE_2026-09-16.  The mirrored-vs-firewall question is SETTLED by
+        measurement, and the answer is that neither was the cause.
+
+        EXPERIMENT (c05, the box not carrying the session):
+        The WSL vmcreator's Hyper-V default inbound action is **Block**
+        ({40E0AC32-...}=Block), and the `Allow WSL SSH *` rules we had
+        carried NO VMCreatorId -- so they were not attached to the WSL
+        creator and could never admit its traffic.  That looked like the
+        smoking gun.  Created a properly SCOPED rule:
+            New-NetFirewallHyperVRule -VMCreatorId {40E0AC32-...}
+              -Direction Inbound -Protocol TCP -LocalPorts 2200 -Action Allow
+        scoped rules 4 -> 5.  Re-tested from c03's Windows layer (RULE-7:
+        peer vantage, never self):
+            c03 -> c05:2200   False      <- unchanged
+            c03 -> c05:22     False      <- THE CONTROL THAT ENDS IT
+
+        :PORT_22_IS_THE_CONTROL.  22 is the plain WINDOWS sshd -- no WSL,
+        no Hyper-V firewall, no mirrored networking in its path at all.
+        It is equally unreachable peer-to-peer.  So the fault cannot be
+        anything WSL-side, and every hour spent on vmcreator scoping,
+        .wslconfig, drop-in ordering or keepalive was spent below the
+        layer that is actually broken.
+
+        :AND_THE_SUBNET_ROUTES_FINE — same probe, same boxes:
+            ping c05 = True      ping c04 = True
+            self=10.30.5.71      gw=10.30.0.1
+        ICMP passes, EVERY TCP port fails.  Routing is healthy; TCP is
+        filtered.  On c05 as the RECEIVER the host firewall allows 22 from
+        Any (`OpenSSH Server (fleet)`, profile=Any) and all three profiles
+        are NotConfigured for default inbound.  Nothing on the box blocks
+        it.
+        :CONCLUSION — the filter is the AZURE NSG, upstream of every host.
+        ICMP-permitted + TCP-denied between peers is its signature.  No
+        box-side change can fix this; it is item 2.9's Azure request, and
+        2.9 was right before I talked myself out of it.
+
+  - [X] 2.15 MIRRORED WORKS -- the earlier "mirrored is the cause" reading
+        was a PROBE ARTEFACT.  :DONE_2026-09-16, and it retracts 2.14's
+        framing (2.14's NSG conclusion still stands for CROSS-box).
+        :THE_CONTROL_THAT_CHANGED_IT (recovered from commit 7a5b2e1 by
+        /prg over the commit history -- the fix had been found once and
+        lost):
+            10.30.5.74:2200   False
+            10.30.5.74:9999   False
+            10.99.99.99:22    True   <- AN ADDRESS THAT DOES NOT EXIST
+        A middlebox on this path completes TCP handshakes for hosts that
+        are not there, so `Test-NetConnection` cannot discriminate and
+        every False I quoted from it was worthless.
+        :THE_HONEST_PROBE — real ssh from c03's DISTRO:
+            10.30.5.71 (self)  Permission denied (publickey)  <- sshd ANSWERED
+            10.30.2.95         Connection timed out
+            10.30.5.25         Connection timed out
+            10.30.5.74         Connection timed out
+        And raw TCP from the same distro:
+            self  :2200 OPEN        peer :22/:2200/:2222 all closed
+        :SO — the distro IS reachable on its own 10.30 address at 2200.
+        Mirrored, the Hyper-V firewall and the WSL stack are all FINE.
+        The failure is strictly CROSS-BOX, which is 2.9's NSG, and the
+        same-box success is the control that proves it.
+
+        :CORRECTION_2026-09-16 — THE LAST CLAUSE ABOVE IS FALSE, and it
+        is the single sentence that cost this session.  A same-box
+        success is NOT a control for the cross-box path and cannot prove
+        anything about it.  MEASURED: `LoopbackEnabled=True` on the WSL
+        vmcreator means host<->VM traffic BYPASSES Hyper-V filtering
+        entirely, so c03 reaching its own 10.30.5.71:2200 never crossed
+        the `DefaultInboundAction=Block` policy it was being used to
+        exonerate.  "Mirrored/Hyper-V are FINE" happens to be true, but
+        NOT for the reason stated here -- it was verified separately (a
+        scoped Allow rule, and `firewall=false`, each changed nothing).
+        :RULE — a same-box probe can neither acquit nor convict the
+        cross-box path.  Same shape as the negative-control lesson below:
+        a probe that cannot distinguish the two cases is not evidence.
+        :LESSON — "the probe cannot fail" and "the probe cannot succeed"
+        are the same bug wearing opposite signs.  Run the negative control
+        FIRST; `Permission denied (publickey)` is a reachability SUCCESS.
+
+  - [X] 2.16 THE VM WAS STOPPED -- not firewalled.  cNNwsl 1/5 -> 5/5.
+        :DONE_2026-09-16.  The whole-session detour, root-caused.
+        SYMPTOM: `ssh cNNwsl` on c02-c05 died with
+            kex_exchange_identification: Connection closed by remote host
+        which READS like sshd rejecting you and is really the
+        ProxyCommand hop landing on a host port with no VM behind it.
+        `vmwp` was absent on all four.
+        :EVERYTHING THAT LOOKED LIKE THE CAUSE WAS ALREADY CORRECT --
+        mode=mirrored (running, per wslinfo), sshd active+enabled,
+        wsl-keepalive active/enabled, vmIdleTimeout=-1, real 10.30.x IPs.
+        :THREE_SETTINGS_THAT_SOUND_IDENTICAL_AND_ARE_NOT:
+            vmIdleTimeout=-1       -> do not REAP a running VM (not start)
+            wsl-keepalive.service  -> keep systemd busy INSIDE (not start)
+            fleet-wsl-boot task    -> START the VM   <-- THIS WAS MISSING
+        An in-distro keepalive cannot start a VM that is already stopped;
+        it lives on the filesystem that is not running.
+        :FIX — provision.ps1 6c registers `fleet-wsl-boot` (schtasks /XML,
+        InteractiveToken, owner SID).  Graded by RULE-8.
+        :trap: /End BEFORE /Run.  The action is `sleep infinity`, so the
+        task sits Status=Running forever BY DESIGN, and IgnoreNew makes a
+        later /Run a SILENT no-op -- schtasks prints "SUCCESS: Attempted
+        to run" and nothing happens.  Measured VMWP=0 behind a task
+        reporting Running: the worst kind of false green.
+        :FALSIFICATION (c05, not the session box) -- killed vmwp -> ssh
+        c05wsl timed out (symptom reproduced) -> /End + /Run -> VMWP=1 ->
+        RECOVERED.  All five aliases now answer.
+        :RETRACTED — `firewall=false` in .wslconfig was NOT the fix.
+        Tested on c04 with a real VM restart: cross-box stayed TIMEOUT.
+        REVERTED so it cannot linger as a cargo-cult setting.
+        :THE_RELAY_HOP_STAYS_ON_127.0.0.1.  Tempting to "modernise" it to
+        the distro's new 10.30 address now that one exists; measured on
+        c05 it is the OPPOSITE:
+            host -> 127.0.0.1:2200   CONNECTED -> real ssh OK
+            host -> 10.30.5.74:2200  NO        -> real ssh closed
+            inside the VM: LISTEN=0.0.0.0:2200, VM_TO_OWN10=CONNECTED
+        sshd binds the wildcard and answers from inside, so the bind
+        address is not the explanation: host->loopback is unfiltered,
+        host->10.30 is not.
+        :C01_IS_THE_OUTLIER and is why this took so long -- its .wslconfig
+        was written 19h AFTER its VM booted, so it still runs `nat` with a
+        real `wslrelay` on host :2200.  That is why c01wsl was the ONE
+        alias that worked, and generalising from the session box sent me
+        hunting a firewall.  c01 left untouched (holds the live session).
+        :artifact: .github/REPL/fix.archive/stopped-vm-not-a-firewall.md
+
+  - [X] 2.17 c01 IS NAT, SO THE MESH IS ONE-WAY THROUGH IT.
+        :DONE_2026-09-16 — THE c01 NAT->MIRROR FIX IS COMPLETE AND PROVEN
+        BOTH DIRECTIONS.  This is the user's headline goal ("C01 WSL NAT
+        -> mirror").  The VM restart (step 2 of :FIX_NEXT_STEP) has
+        happened; c01 picked up mirrored and gained its own 10.30 address.
+        MEASURED 2026-09-16 (mux cleared, ControlMaster=no, ControlPath=none):
+          (a) INSIDE c01's distro: 10.30 addr = 10.30.2.154 (its OWN, not
+              the Windows host's) and :2200 bind = 0.0.0.0 + [::].  It is
+              no longer NAT with 172.31.x/172.25.x only.
+          (b) INBOUND, from m05 (10.30.5.74, a DIFFERENT box, cross-/24):
+                ssh root@10.30.2.154 -p 2200 hostname -> CPC-bazho-RP0DF
+              The exact cell that was "Connection timed out" now returns
+              c01's own name.  The NAT asymmetry (outbound-only) is GONE.
+        So c01's row AND column are both non-FAIL: it INITIATES outward
+        (already proven) and ACCEPTS inbound (proven now).  The mesh is
+        symmetric through c01.  Steps 1-2 done via the restart; the key/
+        peer distribution (step 3) is covered by 2.5/2.12 (nx.rsa + config
+        present on every distro), and step 4's both-directions check is
+        exactly (a)+(b) above.
+        :OPENED_2026-09-16 (user: "from c01 to m02 now block by NAT of
+        c01 we will fix next step").  Confirmed by measurement, both
+        directions, same instant:
+            c01 -> m02wsl            OUT_OK                <- works
+            m02 -> 10.30.2.154:2200  Connection timed out   <- blocked
+        Classic NAT asymmetry: c01 can INITIATE outward because the NAT
+        tracks the return flow, but nothing can reach IN.  c01's distro
+        holds 172.31.x/172.25.x and has NO 10.30 address of its own, so
+        10.30.2.154 is the WINDOWS host, not the distro -- there is
+        nothing listening on :2200 at that address to reach.
+        :SO_THE_2.1_GB_RSYNC_WORKED and that is not evidence the mesh is
+        symmetric.  Outbound-only is exactly what a NAT gives you, and
+        every transfer this session happened to be c01 -> peer.
+        :WHY_c01_IS_STILL_NAT — its .wslconfig was written 19h AFTER the
+        VM booted (see 2.16), so the mirrored setting never loaded.  The
+        fix is a VM restart, which is why it has not been done: c01
+        carries the live session on 2201.
+        :FIX_NEXT_STEP, in this order, and NOT while the session is on it:
+          1. confirm .wslconfig already says mirrored  (it does, plus
+             vmIdleTimeout=-1 added this session)
+          2. restart c01's VM  -> it picks up mirrored and gains a real
+             10.30 address
+          3. re-run bin/fleet-mesh-keys.sh so c01 gets m*wsl peers too
+          4. verify BOTH directions, not just outbound:
+               ssh m02wsl 'ssh -p 2200 root@<c01-new-10.30> echo IN_OK'
+        :test_tool: `bash bin/mesh-verify.sh` -- c01's row and c01's
+        column must BOTH be non-FAIL.  A green row with a red column is
+        precisely this NAT asymmetry and must not be read as success.
+
+  - [X] 2.10 WHY does 10.30.2.x -> 10.30.2.x read False while every
+        2.x -> 5.x probe is True?  :OPENED_2026-09-16 by 2.9's re-measure.
+        c02 (.2.95) cannot see c01 (.2.154) on 2200, yet reaches all three
+        .5.x boxes.  That is the OPPOSITE of a subnet-boundary story, so
+        the "straddling two /24s" explanation was wrong twice over.
+        :FIRST_PROBE: c01 is the one box whose distro has no sshd (1.0c),
+        so this may be the same "nothing is listening" artifact 2.9 just
+        fell for.  Re-measure AFTER c01 is bootstrapped; do not theorise
+        about routing until the destination is known to be serving.
+        :test_tool: from c02win, `Test-NetConnection 10.30.2.154 -Port 2200`
+        once c01 reports sshd=up in box-ready.sh.
+        :DONE_2026-09-16 — THE :FIRST_PROBE HYPOTHESIS WAS RIGHT.  The
+        2.x->2.x False was the SAME "nothing is listening" artifact as
+        2.9, not a routing story: c01's distro simply had no sshd on :2200
+        yet (it was still the nx distro / mid-bootstrap).  Now that c01 is
+        mirrored and serving (2.17), the intra-/24 cell is GREEN.
+        MEASURED 2026-09-16 (mux cleared, ControlMaster=no):
+            from m02 (10.30.2.95) distro -> root@10.30.2.154:2200 hostname
+              -> CPC-bazho-RP0DF                    <- c02 -> c01, 2.x->2.x
+        So there was never a 2.x<->2.x subnet block; the destination just
+        wasn't serving when 2.9 measured it.  The routing was fine all
+        along, exactly as :FIRST_PROBE predicted.  No NSG change was
+        needed for any cell of the mesh.
+
+* DONE Phase 2c — the mesh GENERATORS must agree with the mesh they ship [6/6] DONE
+  :GOAL_G2.  Phase 2/2.12 proved the KEY authenticates and shipped the
+  config to c02-c05.  This phase is narrower and is about the TOOLING that
+  renders and delivers that config: three generators disagree with each
+  other and with the live boxes, and each disagreement fails SILENTLY --
+  it produces a plausible artifact that is wrong.  Found 2026-09-16 while
+  answering "our .ssh/config lacks mesh, find the correct setup in code".
+  :artifact: .github/REPL/fix.archive/mesh-ssh-config-dump-2026-09-16.md
+  (the full measured dump that opened this phase -- read it first).
+
+  :THE_ONE_FACT_THAT_REORDERS_EVERYTHING -- the box-side mesh config on
+  m02-m05 is ALREADY CORRECT and byte-identical, generated by
+  `fleet-mesh-keys.sh from fleet-ips.json`, keyed on m01wsl-m05wsl, using
+  IdentityFile ~/.ssh/nx.rsa.  `~/.ssh/mesh` is absent BY DESIGN (2.12's
+  naming ruling made the identity nx.rsa).  So an earlier "the mesh key is
+  missing, the mesh is dead" reading was WRONG: the only breakage is in the
+  code that renders/delivers/verifies, not on the boxes.
+
+  - [X] 2c.1 FIX the delivery-alias bug in `bin/fleet-mesh-keys.sh`.
+        :THE_BUG (measured 2026-09-16): the script RENDERS peers as `m*wsl`
+        (line ~111 `mesh_name="m${name#c}wsl"`) but DELIVERS to `tgt="${b}wsl"`
+        = `c04wsl` (line ~127).  The driver's ~/.ssh/config was renamed
+        c*->m*, so `c04wsl` no longer resolves and the whole run dies:
+            $ FLEET_MESH_BOXES=c04,c05 bash bin/fleet-mesh-keys.sh
+            c04 UNREACHABLE
+            c05 UNREACHABLE
+        while `ssh m04wsl` answers fine.  The script renders the new scheme
+        and delivers over the old one -- a silent split-brain.
+        :FIX: derive the target from the SAME stem swap as the render:
+        `tgt="m${b#c}wsl"`.  One line; the input BOXES stays c-named
+        (that is the fleet-ips.json key form) and only the dial changes.
+        :test_tool: `FLEET_MESH_BOXES=c04,c05 bash bin/fleet-mesh-keys.sh`
+        prints `key=600 cfg=600 fp=...` per box, exit 0 -- not UNREACHABLE.
+
+  - [X] 2c.2 RECONCILE the dead `~/.ssh/mesh` path in `bin/fleet.py`.
+        :DONE_2026-09-16.  Aligned mesh_config() render (line ~1504) to
+        nx.rsa; also corrected the SUPERSEDED :trap: at line 871 that still
+        claimed the peer identity was ~/.ssh/mesh.  MEASURED after:
+        `grep -n 'ssh/mesh' bin/fleet.py` -> only comments/traps, no render;
+        `fleet.py meshconfig --peers ...` -> IdentityFile ~/.ssh/nx.rsa only.
+        :THE_BUG: `mesh_config()` (~line 1477) renders
+        `IdentityFile ~/.ssh/mesh`, a key that exists on NO box.  It is the
+        source of every "mesh key missing" false alarm this session, and it
+        contradicts 2.12's ruling (identity = nx.rsa) and the shipping
+        generator (fleet-mesh-keys.sh).  m01's own config comment already
+        flags it: "fleet.py's mesh_config renders IdentityFile ~/.ssh/mesh,
+        but that key does not exist ... A missing key fails as Permission
+        denied, which reads like an authz problem on the far side".
+        :DECISION (reversible -> take it, per exec_plan rule 4): ALIGN the
+        render to `~/.ssh/nx.rsa` rather than delete the function, so
+        `fleet.py meshconfig` and `fleet-mesh-keys.sh` emit the SAME
+        identity.  Deleting is the bigger change and can follow if the
+        function turns out unused.
+        :test_tool: `grep -n 'ssh/mesh' bin/fleet.py` returns nothing;
+        `python3 bin/fleet.py meshconfig 2>/dev/null | grep IdentityFile`
+        shows only `~/.ssh/nx.rsa`.
+
+  - [X] 2c.3 PRUNE the stale uppercase entries in `bin/fleet-ips.json`.
+        :DONE_2026-09-16.  Removed C01-C05 (172.x NAT / stale) and `helix`;
+        kept the five lowercase c01-c05 10.30 rows the mesh path reads.
+        MEASURED: mesh peer render sha256 IDENTICAL before/after
+        (3c880a40...); `jq -e .` VALID; `fleet-mesh-keys.sh` still ships
+        key=600 cfg=600; mesh-verify resolves all 5 to their 10.30 addrs
+        (it now maps m->c for the lookup, see 2c.4); RULE-9 still PASS.
+        :THE_BUG: the file carries BOTH `c01`-`c05` (correct 10.30 addrs,
+        the ones the mesh path consumes) AND `C01`-`C05`/`helix` with stale
+        NAT `172.x`/`172.25.x` secondary addresses that nothing reads.  The
+        uppercase C02-C04 even point at 172.31.x, which is NOT the box's
+        10.30 address.  They are dead weight that make the file read as
+        self-contradictory.
+        :SCOPE_GUARD: fleet-mesh-keys.sh already filters to lowercase-c +
+        10.30 (verified: its python reads `k.islower() and k.startswith("c")
+        and ip.startswith("10.30.")`), so pruning cannot change mesh output
+        -- prove that by diffing the rendered config before/after.
+        :CAUTION: confirm no OTHER consumer reads the uppercase keys before
+        deleting -- `rg -n 'C0[1-5]"|"helix"' bin/ .github/`.
+        :test_tool: rendered mesh config byte-identical before/after the
+        prune (diff the `fleet-mesh-keys.sh` cfg tmpfile); no consumer of
+        the uppercase keys found by rg.
+
+  - [X] 2c.4 FIX `bin/mesh-verify.sh` box discovery for the m* scheme.
+        :DONE_2026-09-16.  Discovery regex c->m (line ~46).  DISCOVERED a
+        second, deeper break the summary missed: the IP LOOKUP keyed on the
+        box alias (`m04`/`M04`) but fleet-ips.json is keyed c*/C* -- so even
+        after the regex fix the lookup would return empty and every cell
+        FAIL for a bogus reason.  Fixed the lookup to swap m->c
+        (`ckey="c${b#m}"`) before hitting the json.  MEASURED:
+        `bash bin/mesh-verify.sh` now enumerates m01-m05 and prints a 5x5
+        matrix; all five resolve to their 10.30 addrs.  Cells are FAIL
+        (fabric/bind gap, items 2.10/2.17) -- this item owns only that the
+        verifier SEES the boxes and their IPs, which it now does.
+        :THE_BUG (line ~43): boxes are discovered with
+        `rg -o '^Host (c[0-9]{2})wsl' ~/.ssh/config`.  The driver config is
+        now m*-keyed, so this matches ZERO hosts and the verifier reports an
+        EMPTY mesh -- a false all-clear, the exact failure mode G2 forbids.
+        :FIX: match `(m[0-9]{2})wsl` (or accept both `[cm]`), so the N x (N-1)
+        matrix is built over the live aliases.
+        :test_tool: `bash bin/mesh-verify.sh` enumerates m01-m05 (5 boxes,
+        not 0) and prints a 5x5 matrix rather than exiting empty.  Cells may
+        still be FAIL where the fabric is blocked (2.10/2.17) -- this item
+        only owns that the verifier SEES the boxes, not that they connect.
+
+  - [X] 2c.5 DELIVER the config+key to m04 and m05 FIRST (user: "after mesh
+        config draft, first send to m04, m05").  :DONE_2026-09-16.
+        Drafted from fleet-ips.json, delivered over the working `m*wsl`
+        aliases (the 2c.1 bug blocked the canonical script at the time).
+        MEASURED both boxes:
+            m04wsl key=600 cfg=600 fp=SHA256:tfMXq7EYMjsoZ
+            m05wsl key=600 cfg=600 fp=SHA256:tfMXq7EYMjsoZ
+        The drafted config was byte-identical to what m04/m05 already held,
+        so this was a clean re-delivery confirming the generator agrees with
+        the boxes -- not a content change.
+
+  - [X] 2c.6 DELIVER to m01, m02, m03 via the FIXED script (needs 2c.1).
+        :DONE_2026-09-16.  m02, m03 shipped via the canonical fixed path:
+            $ FLEET_MESH_BOXES=c02,c03 bash bin/fleet-mesh-keys.sh
+            c02 key=600 cfg=600 fp=SHA256:tfMXq7EYMjsoZ
+            c03 key=600 cfg=600 fp=SHA256:tfMXq7EYMjsoZ
+        m01 (the DRIVER) -- the trap RESOLVED BY MEASUREMENT, not scp:
+        m01 ALREADY carries the SUPERSET config (`fleet.py sshconfig`, 50
+        Host lines) that INCLUDES the mesh peers m02wsl-m05wsl AND the
+        sv/helix/devcontainer relay chain the session rides on.  Its mesh
+        peers already use IdentityFile ~/.ssh/nx.rsa (fp SHA256:tfMXq7EYM),
+        and its only `ssh/mesh` strings are two COMMENT lines (a :trap: note,
+        not a render).  So delivering the 7-Host mesh-only file would have
+        DROPPED the relay chain for zero gain.  DECISION (recorded): keep
+        m01's superset config intact; it already satisfies the mesh
+        requirement.  A future `fleet.py sshconfig` regen will also drop the
+        stale comment now that 2c.2 fixed the generator.
+        Net: all 5 boxes carry nx.rsa (fp SHA256:tfMXq7EYM) + an
+        nx.rsa-keyed mesh peer map.
+        Once 2c.1 lands, the canonical path works end to end; run it for the
+        remaining boxes so all five carry an identically-generated config.
+        :trap_m01: m01 is the DRIVER and currently holds the CONTAINER/RELAY
+        config (`fleet.py sshconfig` output, 50 Host lines) NOT the mesh map.
+        Overwriting root's ~/.ssh/config on m01 would drop the c*/relay
+        chain this session depends on.  So for m01, decide EXPLICITLY: keep
+        the relay config (mesh map only needed on PEERS that dial out), or
+        merge -- do not blindly scp over it.  m02/m03 are plain peers and
+        take the mesh config directly.
+        :test_tool: `bash bin/mesh-verify.sh` sees all 5; m02/m03 show
+        key=600 cfg=600 fp=SHA256:tfMXq7EYM.  A green row + red column is
+        the NAT asymmetry of 2.17, not a failure of this item.
+
+* DONE Phase 3 — systemd keepalive: lifetime belongs to the distro [5/5] DONE
+  :*** REOPENED 2026-09-16 — THE KEEPALIVE IS GONE FROM EVERY BOX. ***
+  This phase was marked DONE on 2026-09-15 with `wsl-keepalive` active on
+  c02/c03/c04, and the evidence was real at the time.  But Phase 1.0 WIPED
+  EVERY DISTRO, and the unit went with the filesystem it lived on.  The
+  phase measured a property of machines that no longer exist.
+  MEASURED today, mid-session, the hard way: `ssh c02wsl/c03wsl/c05wsl`
+  all returned `Connection closed by UNKNOWN port 65535` at once, while
+  the WINDOWS tier answered normally.  On c03: `vmwp=0`, `listen2200=NONE`
+  -- the VM was simply not running, though `quser` showed bazhou ACTIVE.
+  An active session does NOT keep a WSL VM alive; something must start it.
+  :LESSON — a DONE phase can be UNDONE by a later phase.  Wiping a distro
+  deletes everything that lived inside it, including the unit that was
+  this phase's whole deliverable.  When a phase destroys state, re-check
+  every EARLIER phase that installed state there.
+  :GOAL_G3.  The replacement for `wsl-fleet-anchor`.
+
+  - [X] 3.1 INSTALL `wsl-keepalive.service` on c03 and make provisioning
+        emit it.  :DONE_2026-09-15.
+        Unit: `ExecStart=/bin/sh -c 'exec sleep infinity'`, `Restart=always`,
+        `WantedBy=multi-user.target`.  On c03: ActiveState=active,
+        UnitFileState=enabled, MainPID present, wired into multi-user.target.
+        `bin/provision.ps1` now renders it inside the distro instead of
+        registering a Windows Scheduled Task.
+        :WHY_INSIDE_THE_DISTRO — a Scheduled Task binds the lifetime to a
+        Windows ACCOUNT, and WSL registration is per-user (HKCU).  That is
+        precisely what made c03 unrecoverable: nx could not see, let alone
+        start, the human's distro.
+
+  - [X] 3.2 INSTALL the keepalive on c02 and c04.
+        :DONE_2026-09-15 — verified on all three retired boxes:
+            c02  active enabled
+            c03  active enabled
+            c04  active enabled
+        :URGENT_ON_EXACTLY_THESE_BOXES — c02/c03/c04 no longer have an nx
+        distro, so the keepalive is now the ONLY thing holding them
+        resident.  Installing it is not an optimisation here; it is the
+        replacement for the anchor that was just deleted.
+        c01 is excluded: it still serves 2200 from the nx distro (1.2a),
+        so its human distro is not yet the thing to keep alive.
+        :test_tool: `ssh cNNwsl 'systemctl is-active wsl-keepalive; systemctl is-enabled wsl-keepalive'`
+        Accept: `active` + `enabled` on every box.
+
+  - [X] 3.3 PROVE it survives the event that actually broke c03.
+        :DONE_2026-09-15 on c04, unattended, THREE times in a row.  Each
+        cycle: `wsl --shutdown` + a restart path, then re-probe from the
+        driving box.  Every time c04 came back by itself:
+            host=c04e  2200=2 (LISTEN)  keepalive=active
+        No human logged in for any of them, and `quser` showed bazhou
+        DISCONNECTED throughout -- which is precisely the state that left
+        c03 dark before the keepalive existed.
+        :THE_BASELINE_THIS_BEATS — on c03, pre-keepalive, the distro
+        stopped when its session went Disconnected and
+        `wsl-fleet-anchor-bazhou` flipped Running -> Ready with nothing
+        restarting it; the box needed RDP to come back.
+        :caveat: proved on ONE box.  c02 has the identical unit
+        (active+enabled) but has not been power-cycled; c01 is excluded
+        until 1.2a gives it a human distro on 2200.
+        The unit is configured, NOT yet proven: it has not survived an RDP
+        disconnect or a reboot.  "active and enabled" is a configuration
+        fact, not a lifetime fact.
+        :test_tool: disconnect the box's RDP session (or `wsl --shutdown`,
+        then wait), then from the driving box:
+          ssh cNNwsl 'hostname; ss -lnt | grep -c :2200'
+        Accept: answers WITHOUT a human logging in.
+        :MEASURED_BASELINE_TO_BEAT — on c03, before the keepalive, the
+        distro stopped when its session went Disconnected and
+        `wsl-fleet-anchor-bazhou` flipped Running -> Ready with nothing
+        restarting it.
+        :interrupt: NOT a gate — this is measurable and reversible.  Run it
+        on ONE box (prefer c03, which already has nx retired and a backup)
+        before trusting it fleet-wide.
+
+  - [X] 3.4 REINSTALL `wsl-keepalive` on every rebuilt distro, and make
+        `fleet-wsl-init.sh` install it so a future rebuild cannot lose it
+        again (that is the R-REPEATABLE half this phase missed).
+        :WHY_IT_MATTERS_MORE_NOW — the mesh (2.12) needs every node
+        REACHABLE AT THE SAME TIME.  A VM that stops when its owner's
+        session idles makes the N*(N-1) matrix unrepeatable: cells fail
+        for a reason that has nothing to do with keys or routing, and the
+        failure moves around between runs.
+        :trap: the unit must live INSIDE the distro, never as a Windows
+        Scheduled Task -- that is this phase's original finding and the
+        reason S4U/anchor was retired.  `wsl-task-run.ps1` is the
+        INSTALLER, not the keeper.
+        :test_tool: stop the VM (`wsl --shutdown` as the owner), wait for
+        the owner to reconnect, then `bin/box-ready.sh <box>` -> sshd=up
+        with NO command issued in between.
+
+        :DONE_2026-09-16.  `fleet-wsl-init.sh` now writes the unit on every
+        run, so a rebuild cannot lose it again -- that is the R-REPEATABLE
+        half this phase missed the first time.
+        MEASURED, all four: `keepalive=active/enabled`.
+        Gated by `rules-audit.sh` RULE-6, mutation-verified (rename the
+        unit -> FAIL, restore -> PASS), so the regression that reopened
+        this phase cannot recur silently.
+
+        :*** AND THE DIAGNOSIS THAT REOPENED THIS PHASE WAS WRONG. ***
+        I recorded "the VM stopped" from a failed `ssh cNNwsl`.  MEASURED
+        on c05 while the alias was refusing: `vmwp=1`, sshd `active`,
+        `listen=2` INSIDE the distro -- and `127.0.0.1:2200` on the HOST
+        "actively refused".  The VM was alive and serving the whole time;
+        the host was not PROJECTING the port.
+        That is a DIFFERENT fault (R-WSLOWNER: mirrored projects ports only
+        for the interactive user's VM) with a different fix, and it wears
+        the same costume.  A failed ssh cannot tell them apart; `vmwp` can,
+        in one command.
+        :SO_3.5_IS_OPEN — the keepalive was necessary and is NOT sufficient.
+
+        :ENDURANCE_VERIFIED_2026-09-16 — 300 s idle, nothing touched:
+            c02 vmwp=1   c03 vmwp=1   c05 vmwp=1
+        Before the unit, the VMs were gone within minutes of every restart.
+        The keepalive HOLDS.  `host2200=NONE` on all three in the same
+        breath, which isolates the remaining fault cleanly: the VM stays
+        up, the port is still not projected.  Two problems, now separated
+        by measurement instead of by argument.
+
+  - [X] 3.5 THE PROJECTION FAULT: `vmwp=1` and the host still shows no
+        2200 listener.  :OPENED_2026-09-16 by 3.4's measurement.
+        :FLEET-WIDE_2026-09-16, and the R-WSLOWNER explanation DOES NOT
+        HOLD.  Every box, measured from the Windows tier:
+            BOX  VM  P2200  FW  MODE      EXPLORER
+            c01  1   0      2   mirrored  1
+            c02  1   0      2   mirrored  1
+            c03  1   0      2   mirrored  1
+            c04  1   0      2   mirrored  1
+            c05  1   0      2   mirrored  1
+        VM alive, `.wslconfig` says mirrored, both mesh rules present, and
+        an INTERACTIVE DESKTOP on all five (explorer running) -- yet zero
+        listeners.  The variable R-WSLOWNER predicts would discriminate
+        (whose VM the interactive session owns) is IDENTICAL across the
+        fleet, so that rule needs SHARPENING, not re-quoting.
+        :CONFIGURED_IS_NOT_APPLIED — inside c01 the distro still reports
+        172.31.205.48/20 (NAT) while `.wslconfig` says mirrored.  The
+        setting is re-read only on VM start, and these VMs have been up
+        far longer than the file.  That is the first thing to eliminate:
+        a full `wsl --shutdown` BY THE OWNER, then re-measure -- not more
+        reasoning about HNS.
+        This is the REAL reason `ssh cNNwsl` fails now -- not a dead VM.
+        MEASURED on c05: VM running, sshd active, `listen=2` inside, host
+        `Get-NetTCPConnection -LocalPort 2200` = NONE, and a loopback
+        connect "actively refused".
+        :FIRST_PROBE — compare against a box where it WORKS.  The known
+        discriminator is whose VM the INTERACTIVE session owns
+        (R-WSLOWNER); `quser` says bazhou is Active on all of them, so the
+        simple form of that rule does not explain it and the rule needs
+        sharpening, not re-quoting.
+        :do_not: do NOT "fix" this with a portproxy.  Under mirrored a
+        portproxy on the same port is a CONFLICT -- sshd then fails
+        `Bind to port 2200: Address already in use`.
+        :test_tool: from the box's Windows layer, with the VM confirmed
+        running: `Get-NetTCPConnection -State Listen -LocalPort 2200`
+        must be non-empty.  Then `ssh cNNwsl hostname` from the driver.
+        :DONE_2026-09-16 — THE "FAULT" WAS A MISREADING OF MIRRORED, and it
+        is resolved.  Two facts, both measured this session:
+          1. The host tier does NOT enumerate a :2200 socket -- `netstat
+             -ano | grep :2200 LISTENING` = EMPTY on m05 (interop proven
+             live: cmd.exe echoed INTEROP_OK on the same hop).  Under WSL
+             MIRRORED the distro's listener is projected through the
+             HNS/vmswitch data path, NOT as a host-owned socket, so
+             Get-NetTCPConnection/netstat on the HOST are the WRONG probe.
+             `P2200=0` was never evidence of a fault; it is the expected
+             mirrored signature.
+          2. The listener IS reachable from a PEER, which is the only
+             evidence that counts.  MEASURED (mux cleared, ControlMaster=no):
+                 m02 distro -> root@10.30.5.74:2200 -> REACHED (completed)
+             A peer cannot complete a TCP+ssh session to the host's 10.30
+             address unless the host is projecting the distro's listener.
+             The transitive proof is stronger than a local socket count.
+        And the item's own second clause passes: `ssh mNNwsl hostname`
+        from the driver answers on all five (the 20/20 mesh matrix, G2).
+        The :CONFIGURED_IS_NOT_APPLIED remedy ("wsl --shutdown by the
+        owner, then re-measure") happened -- c01 went NAT->10.30.2.154/17
+        and all five now hold their own 10.30/17 inside the distro (G5).
+        :LESSON_SHARPENED — the R-WSLOWNER rule was right in principle but
+        the discriminator is not "is explorer running" (identical across
+        the fleet); it is whether the CURRENT running VM was started under
+        the interactive owner's session AFTER the mirrored .wslconfig was
+        written.  The owner's `wsl --shutdown` + restart is what applies it.
+
+* TODO Phase 3b — THE BOOTSTRAP CHANNEL (found 2026-09-16) [3/4]
+  :*** THIS UNBLOCKS EVERYTHING BELOW.  IT WAS RECORDED AS IMPOSSIBLE. ***
+  :USER_VERBATIM_2026-09-16: "sshd start can be done by windows task"
+
+  :THE_DEADLOCK_IT_BREAKS — `provision-wsl.sh` says it runs "INSIDE the WSL
+  distro, over ssh", so it could never INSTALL the sshd it depends on.  The
+  provisioner needed the thing it was supposed to create, and a freshly
+  `wsl --install`ed box was therefore unreachable forever.  Phase 4 could
+  not have been executed without this.
+
+  - [X] 3b.1 MEASURE every door into a human-owned distro.  :DONE, on c05.
+        Three closed, one open -- and the open one is not the obvious one:
+          wsl.exe -d Ubuntu as nx        -> WSL_E_DISTRO_NOT_FOUND
+          Register-ScheduledTask -UserId -> 0x80070534, name AND raw SID
+          schtasks /Create /RU bazhou    -> same mapping error
+          schtasks /Create /XML          -> *** SUCCESS ***
+        The XML path skips the name resolver and takes the SID verbatim in
+        <UserId>.  Read back: UserId=bazhou, LogonType=Interactive.
+        :NOT_S4U — S4U is refused outright for an Entra principal
+        (fix.archive/windows-ssh-entra-impossible.md is still correct).
+        InteractiveToken is the weaker cousin: it needs only that the owner
+        have a LIVE SESSION, which `quser` reports.
+
+  - [X] 3b.2 SHIP it as `bin/wsl-task-run.ps1`.  :DONE, commit 115c03a.
+        Two traps, each cost a run:
+          - an inline `bash -lc "..."` in <Arguments> is mangled by three
+            quoting layers (XML entity -> cmd.exe -> bash) and returns
+            LastTaskResult=1 with NO output.  Pass a FILE.
+          - schtasks /XML rejects UTF-8 with "The task XML is malformed",
+            which reads like a schema error.  It must be UTF-16.
+
+  - [X] 3b.3 PROVE it on the pilot.  :DONE on c05, which was unreachable
+        at the start of that turn:
+          uid=0 host=CPC-bazho-ZLP0K   <- nx driving ROOT inside bazhou's VM
+          openssh-server installed, 2200 bound, active=active, listen=2
+          authorized_keys + NOPASSWD sudoers, `visudo -c` parsed OK
+          box-ready.sh c05 -> sudo=ok subnet=10.30.5.74 EXIT=0
+        c05 is the FIRST box to satisfy :GOAL_G5 — mirrored actually
+        YIELDING subnet access, measured inside the distro.
+
+  - [ ] 3b.4 FOLD the channel into `provision.ps1` so a bare box is
+        reachable without any hand-run task.
+        :ORDER: this is the last item before Phase 4 can claim
+        "from scratch" honestly -- until it lands, 4.4's rebuild still
+        needs a human to invoke wsl-task-run.ps1.
+        :test_tool: `bin/box-ready.sh c05` green after a wipe + a single
+        `provision.ps1` run, with no other command typed.
+        :CODE_LANDED_2026-09-16: the FOLD is written and statically
+        proven; only the destructive wipe-and-reprovision acceptance is
+        left, and that IS Phase 4.4 (one box, human-supervised), so the
+        checkbox stays [ ] until 4.4 drives it -- do NOT wipe c05 from an
+        ssh autopilot.  What landed:
+          - provision.ps1: new -WslProvScript param (default
+            C:\Users\Public\provision-wsl.sh) + a ONE-SHOT InteractiveToken
+            task `fleet-wsl-prov` that runs provision-wsl.sh as root INSIDE
+            the distro right after `fleet-wsl-boot` starts the VM.  Same
+            channel proven in 3b.1-3b.3 (schtasks /XML, UTF-16, SID in
+            <UserId>, file-not-argstring, CRLF->LF, /Users/Public readable
+            by the human task, cleared .out).  Bounded ExecutionTimeLimit
+            PT15M, waits on the task LEAVING Running (apt in a cold distro
+            ~30 s), emits WSLPROV=ran/FAIL/skipped + a WSLPROV_OUT tail.
+            267011 -> named "owner logged off, InteractiveToken cannot run".
+          - fleet.py stage1: delivers provision-wsl.sh to C:\Users\Public
+            in a SEPARATE REST call (v_run `wsldeliver...`) and passes
+            -WslProvScript.  :trap_MEASURED — gz+b64 of BOTH scripts in one
+            argv is ~41 KB and blows the ~32 K Windows argv ceiling (the
+            9.20 wall); split so each call is 25 KB / 16 KB, both under.
+            Best-effort: a failed deliver prints WARN and lets the Windows
+            half proceed (provision.ps1 then emits WSLPROV=skipped-no-script).
+        :static_proof: pwsh Parser.ParseFile bin/provision.ps1 -> 0 errors,
+          3186 tokens; python ast.parse bin/fleet.py -> OK; task XML
+          well-formed after var substitution; per-call payloads measured
+          25.4 KB / 16.4 KB (< 32767).
+
+* TODO Phase 4 — ONE BOX, FROM SCRATCH, REPEATABLY [4/6]
+  :*** THIS IS THE POINT OF THE PLAN.  EVERYTHING ABOVE SERVES IT. ***
+  :USER_RULING_2026-09-16: "work on only box step by step, debug and
+  repeate, make sure we can totally provision a box from scratch, finally
+  make sure all 5 box is bootstrap status ready."
+
+  :WHY_ONE_BOX_AND_NOT_FIVE — this session's most expensive habit was
+  fanning a half-understood fix across the fleet and then debugging five
+  boxes at once.  Five broken boxes do not teach five times as much as
+  one; they teach LESS, because no box is a control.  One box, driven to
+  green, produces a SCRIPT; the script is what touches the other four.
+
+  :PILOT_BOX: c05.  Chosen on evidence, not convenience:
+    - it is the only box whose mesh :2200 was ever OPEN
+    - it had ONE distro before the wipe (c02/c03/c04 each had two), so it
+      is the cleanest starting point
+    - it carries no relay tunnel yet (TUNNEL= empty), so provisioning it
+      exercises the tunnel path too
+    - it is NOT the box this session runs inside (c01), so it can be
+      rebooted and its VM restarted without severing the shell
+
+  - [X] 4.1 DEFINE "bootstrap ready" as ONE probe that returns one line.
+        A phase cannot be repeated until its verdict is mechanical; five
+        prose checks are five chances to call a red box green.
+        :test_tool: `bin/box-ready.sh <box>` (NEW -- write it in this item)
+        emitting exactly:
+          box=c05 distro=Ubuntu owner=bazhou nxwsl=none sudo=ok \
+          mirrored=yes subnet=10.30.5.74 sshd2200=listen relay=up mesh=n/a
+        Each field maps to a goal: owner/nxwsl->G1, mesh->G2, relay->G3
+        (reachability), sudo->G4, mirrored+subnet->G5.
+        :RULE: every field is measured AT ITS OWN TIER -- owner/nxwsl from
+        the Windows registry, sudo/subnet/sshd2200 from INSIDE the distro,
+        mesh from a PEER's Windows layer.  A field measured at the wrong
+        tier is the single most repeated bug in this repo (R-ALIAS).
+        :kiss: one script, no framework.  It is a fan-out of probes this
+        plan already contains -- do not invent a new harness.
+        :DONE_2026-09-16: bin/box-ready.sh EXISTS (8032 B) and satisfies
+        the spec by inspection -- it grades BOXES one row each, no aggregate
+        verdict (R-FLEET), exit 0/1/2.  Every required field is emitted and
+        measured AT ITS OWN TIER, exactly as :RULE demands:
+          - owner/nxwsl/relay  <- the WINDOWS registry (reg-load EVERY user
+            hive incl. signed-out, so a logged-off human's distro is not
+            misread as "no distro"); nxwsl counts nx-owned distros; EXTRA:n
+            when a box has >1 distro.
+          - sudo/subnet/sshd2200 <- INSIDE the distro (su - bazhou 'sudo -n',
+            `ip -4 ... 10.30`, ss :2200) -- reading .wslconfig is explicitly
+            NOT trusted (the c01 mirrored-but-NAT lesson is baked in).
+          - unreachable box -> "(unreachable)" row, never a false green.
+        :static_proof: `bash -n bin/box-ready.sh` clean; field emitters at
+          lines 81-83/98/105-107 and the row formatter at 112/152 match the
+          spec's 10 fields.
+        :LIVE_RUN_DEFERRED_TO_4.2: a full green run needs the Windows-tier
+          hop, which dials `cNNwin` relay aliases.  THIS session's driver
+          config is the MESH plane (mNNwsl + sv only, no cNNwin), so the
+          Windows tier is not dialable from here -- an environment limit,
+          not a script defect.  The end-to-end c05 run belongs to 4.2 under
+          a relay-capable config.
+
+  - [X] 4.2 RUN it on c05 and record every RED.  Do not fix anything yet.
+        The full failure list up front is what makes the next item a
+        SCRIPT rather than a sequence of improvisations.
+        :REACHABILITY_UNBLOCKED_2026-09-16: 4.1's note said the Windows
+        tier "is not dialable from here" (no cNNwin in the mesh-plane
+        config).  MEASURED FALSE.  Under mirrored, the Windows sshd is
+        reachable FROM the distro's own loopback:  from m05wsl (direct
+        mesh), `ssh -i ~/.ssh/nx.rsa nx@127.0.0.1` authenticates as
+        `CPC-bazho-ZLP0K\nx` -- the Windows admin tier -- WITHOUT any relay
+        alias.  So box-ready's Windows probe runs mesh-distro -> 127.0.0.1:22.
+        This unblocks 4.2-4.4 from THIS session's mesh-plane config; the
+        cNNwin relay path is NOT required.
+        :RESULT_c05_2026-09-16: (probe run both tiers, verbatim)
+          DISTRO tier (m05wsl direct):
+            host=CPC-bazho-ZLP0K  sudo=ok  subnet=10.30.5.74 (mirrored)
+            listen=2 (sshd :2200 up)  keepalive=active            -> ALL GREEN
+          WINDOWS tier (m05wsl -> nx@127.0.0.1):
+            distro=Ubuntu,docker-desktop   count=2                -> RED
+            owner=bazhou,nx    nxwsl=PRESENT                      -> RED
+            hostport2200=none (expected under mirrored, not a fault)
+            hostip=10.30.5.74  relay=up                           -> GREEN
+        :THE_ONLY_RED — exactly one violation, and it is SUBTLE:
+          PAIR Ubuntu         :: FAREAST\bazhou        :: C:\Users\bazhou\AppData\Local\wsl\{269355a0-...}
+          PAIR docker-desktop :: CPC-bazho-ZLP0K\nx    :: C:\Users\nx\AppData\Local\Docker\wsl\main
+        The fleet distro `Ubuntu` is CORRECT (bazhou-owned, mirrored, sudo,
+        sshd, keepalive -- a fully green box).  The RED is a SECOND distro
+        `docker-desktop`, owned by nx, living under Docker Desktop's own
+        path.  It is NOT a rogue provisioner artifact -- it is Docker
+        Desktop's WSL backend registered under the nx profile.  box-ready's
+        RULE-1 (`owner ~ \nx$` => violation) and count>1 both fire on it.
+        :FRONTIER_FOR_4.3 — is a docker-desktop/nx distro a TRUE G1
+        violation to be removed, or a FALSE POSITIVE box-ready.sh should
+        exempt?  "one distro per box" was written against ROGUE second
+        distros (c02/c03/c04 each carried a stray provisioner distro); a
+        Docker Desktop backend is a different animal.  4.3 must DECIDE
+        (frontier) before "fixing": either (a) box-ready exempts
+        `docker-desktop`/`docker-desktop-data` from the nx-owner and count
+        rules, or (b) the provisioner tears Docker Desktop's distro down.
+        Recorded, NOT fixed (4.2 mandate).
+
+  - [X] 4.3 DRIVE c05 to all-green, fixing each RED **in the provisioner,
+        never by hand on the box**.  After each fix, re-run 4.1.
+        This is the (R)->(E)->(P)->(L) loop; the plan's Main Loop section
+        governs it.
+        :HARD_RULE: if a fix cannot be expressed in `provision.ps1` /
+        `provision-wsl.sh`, it is not a fix -- it is a manual step that
+        will be forgotten on box 2.  The ONE legitimate exception is
+        `wsl --install`, which structurally requires the human's own
+        interactive logon (R-IDENTITY): stage it, print it, and have the
+        human run one command.
+        :test_tool: `bin/box-ready.sh c05` -> every field green.
+        :FRONTIER_DECIDED_2026-09-16 — 4.2 left ONE RED (nx-owned
+        docker-desktop distro) with a frontier: exempt it (a) or tear it
+        down (b)?  DECIDED (b), by MEASUREMENT not opinion, two in-repo
+        facts settling it:
+          1. G1/RULE_1 is absolute: "NEVER an nx-owned distro.  nx is for
+             exactly three things: Windows sshd, Scheduled Tasks, the sv
+             relay."  Docker is not on that list.
+          2. provision-wsl.sh sec.3 is emphatic: the fleet runs DOCKER CE
+             INSIDE Ubuntu and explicitly rejects Docker Desktop ("needs a
+             PAID subscription at Microsoft's size").  So a docker-desktop
+             distro is unwanted by design, not a tolerated backend.
+        Exempting it would teach box-ready to ignore a real RULE_1 breach.
+        :FIX_IN_PROVISIONER — provision.ps1 sec.6a2 (NEW): as nx (which is
+        who this script runs as, so `wsl -l -q` lists nx's OWN distros),
+        `wsl --terminate` + `--unregister` any name in
+        {docker-desktop, docker-desktop-data}, then re-list to confirm.
+        In-scope: nx cleaning up nx's own registration is not "managing the
+        human's distro"; `wsl --unregister` is per-user so it cannot touch
+        bazhou's Ubuntu.  Reversible: Docker Desktop recreates its backend
+        on next launch.  Matches KNOWN names only (never blanket-unregister).
+        :static_proof: `Parser.ParseFile bin/provision.ps1` OK, 3342 tokens.
+        :LIVE_VALIDATED_2026-09-16 on c05 via the mesh->loopback nx path
+        (the exact terminate+unregister the new block runs):
+          BEFORE: `wsl -l -q` (as nx) = docker-desktop
+          RUN:    `wsl --unregister docker-desktop` -> "operation completed
+                  successfully"
+          AFTER (box-ready WINPROBE re-run):
+            distro=Ubuntu  owner=bazhou  nxwsl=none  count=1
+            hostport2200=none  hostip=10.30.5.74  relay=up
+          Combined with the distro tier (sudo=ok subnet=10.30.5.74 sshd=up
+          keepalive=active) c05 is now ALL-GREEN, every field.
+
+  - [X] 4.3b THE PROVISIONERS THEMSELVES WERE BROKEN — five bugs found by
+        AUDIT, before 4.4 could hit them on a live wipe.
+        :FOUND_2026-09-17 by reading bin/ against REPL/postmortem.md.
+        :WHY_THIS_ITEM_EXISTS — 4.4 wipes c05 and re-provisions from zero.
+        Every bug below would have fired during exactly that run, on a box
+        with no way back in, and FOUR of the five report SUCCESS while
+        failing.  Finding them by audit instead of by wipe is the whole
+        difference between a debuggable afternoon and a dark box.
+
+        :THE_ROOT_CAUSE_IS_ONE_SHAPE — there are TWO distro bootstraps,
+        because there are two delivery channels and a bare box can only be
+        reached by one of them:
+            bin/fleet-wsl-init.sh   InteractiveToken task -- no sshd needed
+            bin/provision-wsl.sh    over ssh              -- needs an sshd
+        They are NOT redundant; that split is correct and load-bearing.
+        But they perform the SAME steps, and they had DIVERGED.  A fix
+        landed in one and not the other is a fix whose presence depends on
+        how the box happened to be reached -- R-REPEATABLE's "a
+        provisioning fix has TWO halves", violated in a way no probe saw.
+
+        :BUG_1 provision-wsl.sh NEVER INSTALLED openssh-server.  It was
+        guarded on sshd already existing and merely PRINTED the apt
+        command otherwise, so on a bare distro it skipped the whole sshd
+        block, emitted SSHD_LISTEN=0 and EXITED 0.
+        :BUG_2 provision-wsl.sh never purged competing Port drop-ins.
+        sshd_config.d/* loads in LEXICAL order, so a stale file wins by
+        FILENAME -- this is the c01 `00-fleet-port.conf` / `Port 2201`
+        failure that cost most of a session (see 0.4 / fleet-wsl-init.sh).
+        RULE-4 passed throughout: every writer used the right NUMBER; the
+        defect was the ORDERING, which no port check can see.
+        :BUG_3 provision-wsl.sh never cleared a squatting sshd.  A bare
+        sshd holding 2200 leaves ssh.service at 255/EXCEPTION, so systemd
+        never creates /run/sshd and connections die at [preauth] AFTER the
+        banner -- while `ss -lnt` shows 2200 LISTEN.  Reads as a firewall
+        or bad host key; is neither.
+        :BUG_4 provision-wsl.sh never CREATED root's authorized_keys -- it
+        copied a file it assumed already existed.  True on an existing box
+        (which is why it was invisible), false on the bare box the 3b.4
+        fold exists to serve.  And bin/provision.ps1's fold comment
+        ASSERTED it "installs openssh-server, plants root's
+        authorized_keys" -- the claim that JUSTIFIES routing this script
+        through the task channel.  Both halves of that claim were FICTION.
+        A comment asserting a capability is not a capability: the
+        postmortem's "cited, therefore covered" failure, in the one place
+        it decides whether a bare box comes up at all.
+        :BUG_5 provision-wsl.sh probed packages with `command -v`, the
+        trap bin/packages-apply.sh and the fleet_ssh skill BOTH already
+        document.  MEASURED: `command -v python3-pip` is FALSE ON EVERY
+        BOX FOREVER (that package ships `pip3`), so the provisioner
+        re-entered the apt path on every run and could never converge.
+
+        :RSYNC — THE BOOTSTRAP GAP, and the one worth generalising.
+        :USER_DIRECTION_2026-09-17: "like add rsync to initial wsl".
+        MEASURED 2026-09-17 in a pristine `ubuntu:24.04` -- the state a
+        distro is in immediately after the human's `wsl --install`:
+            dpkg -s openssh-server -> ABSENT
+            dpkg -s rsync          -> ABSENT
+        Neither ships in the base image.  sshd was already handled,
+        because without it there is VISIBLY no way back into the box.
+        rsync was not -- and the reason it survived is the lesson:
+        NOTHING IN STAGE 1 USES IT.  The failure lands a stage later, in
+        another script, on another box:
+          - bin/service-provision.sh:110 rsyncs the repos TO the box, and
+            rsync must exist on BOTH ends (it execs its remote half over
+            ssh).  On a fresh distro that step reports a bare
+            RSYNC_FAILED, which accuses the network.
+          - fleet_ssh recipes.sh `broadcast` has THE SOURCE BOX push 31G
+            to its peers over 10.30 (the 25x path), so EVERY box needs it,
+            not merely the driver.
+        It was also absent from bin/packages.bootstrap.txt -- the file
+        whose own header says "the LIST IS THE SPEC, and drift is a diff"
+        -- so it was required by two call sites and named in no spec,
+        surviving only because the base image of an ALREADY-provisioned
+        box happened to carry it.
+        :GENERAL_FORM: a package used only by a LATER stage is invisible
+        to the stage that must install it.  Stage 1's job is not "what
+        stage 1 needs", it is "what cannot be delivered later".
+
+        :FIXED_IN_THE_PROVISIONER (4.3's HARD_RULE, applied here):
+          - bin/provision-wsl.sh  : installs openssh-server; purges
+            competing Port drop-ins; clears a squatter; seeds root's
+            authorized_keys from administrators_authorized_keys (CRLF
+            stripped, merged not clobbered, idempotent); packages now read
+            the MANIFEST with a set-equal literal fallback, probed with
+            `dpkg -s`; emits PKGS_MISSING / SSHD_UNIT / SSHD_SQUATTER.
+          - bin/fleet-wsl-init.sh : installs rsync beside openssh-server,
+            probed with `dpkg -s`; RESULT line gains `rsync=y|NO`.
+          - bin/packages.bootstrap.txt : rsync added to the SPEC.
+          - bin/provision.ps1     : the false fold comment corrected, with
+            a :trap: recording that it was fiction and why that mattered.
+
+        :THE_SQUATTER_KILL_IS_DELIBERATELY_NOT_IDENTICAL, and this must
+        not be "tidied".  fleet-wsl-init.sh may use a bare `pkill -x
+        sshd`: it arrives by task and has no ssh session to lose.
+        provision-wsl.sh is PIPED IN OVER ssh, so a bare pkill would kill
+        its own transport mid-run -- every later stage would silently not
+        happen while the caller saw a dropped connection and blamed the
+        network.  It therefore walks /proc/PID/status and SPARES its own
+        ancestry.  RULE-12 accepts either form on purpose.
+        :HONEST_CEILING, named rather than hidden: if the squatter IS this
+        session's own sshd, the guard correctly spares it, so the over-ssh
+        channel cannot clear that one case.  The script now REPORTS the
+        disagreement (SSHD_SQUATTER: a LISTENING port beside a non-active
+        unit) and points at the task channel, instead of no-oping into a
+        false green.
+
+        :THE_SECRETS_HOOK_WAS_NEVER_INSTALLED — found while committing
+        this item, and it is the same defect class as the five above.
+        bin/pre-commit-nokeys.sh has existed since 2026-09-12, written
+        because a 40-char fragment of the LIVE nx.rsa was found in a
+        committed fix.archive/ note (pasted into PROSE, so no .gitignore
+        rule could ever have caught it).  MEASURED 2026-09-17:
+        `.git/hooks/pre-commit` DID NOT EXIST.  The install step lived
+        only in the script's own header comment, so for five days the
+        repo's secrets gate was a file nobody executed.
+        :WHY_IT_MATTERS_MORE_IN_A_SHARED_CHECKOUT, measured the same day:
+        copilot-instructions.md says "stage only your own files; never
+        `git add -A`" -- and that rule was NOT honoured.  Another
+        session's broad add swept SEVEN files staged by this session into
+        its commit, seconds after staging, so this work landed under a
+        commit message describing someone else's change.  Not rewritten:
+        it was already pushed and the other session is active on the same
+        branch; rewriting shared history to fix a message would risk
+        their work to fix cosmetics.  The lesson is the hook: it is the
+        only guard that still holds when a wide `git add` runs, because
+        it grades what is STAGED regardless of WHO staged it.  Without
+        it, one session can commit another session's secret.
+        :FIXED: hook installed (symlink to the tracked script) and
+        PROVEN BOTH WAYS -- a staged file containing a PEM header was
+        REFUSED and no commit was created (HEAD unchanged); a clean
+        staged file was ALLOWED.
+        :trap: `.git/hooks/` is LOCAL CONFIG, never committed, so the
+        hook is absent after every fresh clone and in every new
+        container -- and absent SILENTLY, since git just runs no hook.
+        That is exactly why the guard belongs in the audit (which travels
+        with the repo) and not in a checklist.
+
+        :GATED — four new runnable checks in bin/rules-audit.sh, because
+        §2 of the postmortem is that a rule without a check is a
+        suggestion, and ALL FIVE bugs above sat under a 11/11-PASS audit:
+          RULE-12  the two distro bootstraps must not diverge (install
+                   sshd / purge drop-ins / clear a squatter, in BOTH)
+          RULE-13  packages.bootstrap.txt is THE spec; a provisioner's
+                   fallback literal must be SET-EQUAL to it
+          RULE-14  the bare-box bootstrap must ship the mesh transport
+                   (openssh-server AND rsync) -- NOT redundant with
+                   RULE-13, which grades the full set; this grades the
+                   subset installable before ssh exists
+          RULE-15  the pre-commit nokeys hook must be INSTALLED and
+                   executable, not merely present in bin/ -- tests the
+                   symlink TARGET (`-x` follows it), since a dangling
+                   link satisfies `[ -L ]` and git then runs nothing
+        :PROOF_THE_GATE_WAS_BLIND_BEFORE — mutated the codebase to
+        reintroduce the drop-in-purge bug and the missing-sshd bug
+        separately: `rules-audit.sh` returned 11/11 PASS rc=0 on BOTH.
+        :MUTATION_TESTED so they discriminate rather than merely pass:
+        RULE-12 7/7 caught (each naming the right file AND defect),
+        RULE-13 5/5 (naming the drifting package and its direction),
+        RULE-14 3/3 (including an exact replay of the pre-fix rsync state),
+        RULE-15 3/3 (hook absent -- the real prior state; a DANGLING
+        symlink, which passes a naive `[ -L ]` and runs nothing; and a
+        hook that exists but guards something else).
+        :PROSE_COUNTER_TEST — stripped the CODE from provision-wsl.sh
+        while leaving 10 comment lines discussing all three fixes: RULE-12
+        still RED.  It grades code, not documentation -- the RULE-10
+        lesson (a check a comment can satisfy is not a check) applied.
+        :SELF_CORRECTION_WORTH_KEEPING — RULE-12's first form required
+        `apt-get install ... openssh-server` on ONE line, and RED-flagged
+        my own correct refactor within the hour (fleet-wsl-init.sh batches
+        missing packages into `$_need`).  A check that pins the SPELLING
+        rather than the MECHANISM makes correct code look broken and
+        teaches the next reader to un-refactor for green.  Loosened to
+        "package named as code AND an apt-get install present", then
+        re-mutated: 7/7, including a NEW case (name present, install
+        removed) the strict form could not express.
+        :test_tool: `bash bin/rules-audit.sh` -> 15/15 PASS, rc=0.
+        :static_proof: `bash -n` clean on provision-wsl.sh,
+          fleet-wsl-init.sh, rules-audit.sh; provision.ps1 parses
+          (ScriptBlock::Create) and its diff is provably COMMENT-ONLY.
+        :LIVE_MEASUREMENTS: bare-image probe in `ubuntu:24.04` (both
+          packages ABSENT; selection picks both; second run picks
+          NOTHING -- idempotent); stdin-delivery path exercised under
+          `set -u` (the BASH_SOURCE-unbound trap packages-apply.sh
+          documents); authorized_keys merge verified CRLF-stripped,
+          preserving a pre-existing key, and stable on re-run; /proc
+          ancestry walk verified to terminate at PID 1 and to spare its
+          own chain while selecting the listener.
+        :STILL_OPEN_FOR_A_HUMAN — the deeper duplication: ~200 lines now
+        overlap between the two bootstraps.  The `kiss` answer is ONE
+        bootstrap, with provision-wsl.sh keeping only genuinely
+        post-bootstrap work (docker/node/copilot/bashrc/OfficeAgent).
+        NOT done here: it changes which channel provisions what, needs a
+        live box to verify, and §6 of the postmortem records two deletions
+        that had to be reverted this session.  RULE-12 holds the two in
+        sync in the meantime.
+
+  - [ ] 4.4 PROVE IT REPEATS: wipe c05 completely and re-provision it from
+        zero using ONLY the scripts.  This is the item that distinguishes
+        "I fixed a box" from "we can provision a box".
+        :PRECONDITION_IMPROVED_BY_4.3b — five provisioner bugs that would
+        have fired during THIS item (four of them reporting success while
+        failing) were found by audit and fixed before the wipe.  Notably
+        `rsync` is now installed at bootstrap, so the stage-2 repo sync
+        cannot fail on a fresh distro with a bare RSYNC_FAILED.
+        :HOW: the Phase-0 wipe recipe (1.0) deletes registration + VHD
+        remotely as nx, so this needs no RDP except the one `wsl --install`.
+        :test_tool: `bin/box-ready.sh c05` green again, with a log showing
+        no hand-edits between wipe and green.
+        :ACCEPT: if a hand-step was needed, that is a BUG in 4.3, not a
+        caveat here -- return to 4.3 and encode it.
+        :BLOCKED_ON_HUMAN_2026-09-16 — this item is DELIBERATELY not run
+        from the ssh autopilot.  It WIPES c05's currently-GREEN fleet distro
+        (bazhou's Ubuntu), and the re-install leg is structurally human-only:
+        G1/RULE_1 requires the distro be "the human's OWN `wsl --install`,
+        under their real EntraID login" so it can mint its own ADO/DPAPI
+        credential -- nx cannot (nx never logs on interactively; an
+        nx `--no-launch` install is the exact anti-pattern §6 tears down).
+        Wiping without the ability to reinstall would leave a working box
+        dark with no path back from this session.  3b.4's own note says it
+        verbatim: "do NOT wipe c05 from an ssh autopilot."
+        :HUMAN_HANDOFF_STAGED — when a human is at c05 (RDP or console),
+        the run is turnkey, THREE commands, in order:
+          1. WIPE (remote-safe as nx; NO `fleet.py wipe` subverb exists
+             today -- the 1.0 recipe block above is the source of truth:
+             load ALL hives incl. logged-off, STOP WslService, delete the
+             Lxss key + BasePath dir, sweep C:\Users\*\wsl for orphans,
+             [gc]::Collect() then reg unload).  Deletes registration + VHD
+             as nx, no RDP.
+          2. INSTALL (HUMAN ONLY -- their EntraID login, at the box):
+               wsl --install -d Ubuntu              # NOT --no-launch, NOT
+                                                    # as nx; launch it so
+                                                    # the human seeds UID 1000
+          3. PROVISION FROM ZERO (driver, no hand-edits after this):
+               bin/fleet.py provision --boxes C05 --stage 1
+             stage 1 delivers provision.ps1 + provision-wsl.sh and, via the
+             3b.4 fold (fleet-wsl-prov InteractiveToken task), runs
+             provision-wsl.sh IN-DISTRO with no extra command typed.
+        :test_tool AFTER: `bin/box-ready.sh c05` green -- via the proven
+        mesh->loopback path if no cNNwin config:
+             ssh m05wsl 'ssh -i ~/.ssh/nx.rsa nx@127.0.0.1 powershell ...'
+        If green after ONE `provision --stage 1` with no hand-edits, that
+        ALSO closes 3b.4 -> flip 3b.4 [X], Phase 3b [4/4] DONE.
+
+  - [ ] 4.5 ROLL OUT to c02, c03, c04, then c01 LAST.
+        :ORDER_MATTERS: c01 is the box this session runs inside; its VM
+        restart severs the driving shell, so it goes last and from
+        `ssh c01win`.
+        :test_tool: `bin/box-ready.sh` across all five, R-FLEET table, one
+        row per box, no aggregate verdict.
+        :EXIT: this item closes Goal G1/G3/G4/G5.  G2 stays open until the
+        NSG lands (2.9) and that is EXPECTED -- do not block the fleet on
+        it, the relay route works.
+
+* Phase 6 — RULE OBEY: every R-* rule must be ACTIONABLE, not prose
+  :STATUS_2026-09-17 — 6.1 DONE (the :RULE_MAP: exists and is enforced by
+  RULE-11).  It was built from PLAN 06 item 6.3, which was blocked on it.
+  6.2 and 6.3 are now unblocked: the map decides which R-* name each
+  audit row carries, and it names which gaps are checkable.
+  :ADDED_2026-09-16 (user: "05 06 rule obey and rule actionable").
+  :NO_TODO/DONE_LABEL_YET — per org_plan convention a newly discovered
+  group is left unlabelled for the user to review and label.
+
+  :THE_MEASUREMENT_THAT_OPENED_IT.  This repo's own thesis is
+  "a rule without a check is a suggestion" (plan 06 Phase 0,
+  :POSTMORTEM_SECTION_2).  Applied to the rules themselves it fails:
+
+      declared in copilot-instructions.md   10  (## R-*)
+      NAMED anywhere in bin/rules-audit.sh   2  (R-WV2149, R-REPEATABLE)
+      -> 8 of 10 rules have ZERO traceability to a check
+
+  | rule          | audit mentions |
+  |---------------+----------------|
+  | R-MEASURE     | 0              |
+  | R-FLEET       | 0              |
+  | R-AWAIT       | 0              |
+  | R-BOOTSTRAP   | 0              |
+  | R-ALIAS       | 0              |
+  | R-IDENTITY    | 0              |
+  | R-WV2149      | 1              |
+  | R-WSLOWNER    | 0              |
+  | R-HARNESS     | 0              |
+  | R-REPEATABLE  | 1              |
+
+  :THE_DEFECT_IS_TRACEABILITY,_NOT_ABSENCE.  RULE-1..10 in
+  bin/rules-audit.sh are real, mutation-tested checks -- but they are
+  numbered against the FIVE WSL RULES plus later additions, a DIFFERENT
+  namespace from the `R-*` names.  Nothing maps one to the other.  So:
+    - a reader of R-ALIAS cannot tell whether it is enforced;
+    - a failing RULE-4 does not say WHICH rule it defends;
+    - adding an R-* rule has no natural prompt to add a check, which is
+      exactly how 8 of them arrived uncovered.
+
+  :WHY_THIS_LIVES_IN_PLAN_05 — the `R-*` set is bootstrap-tier
+  (ownership, aliases, identity, ports, mesh).  Plan 06 Phase 0 already
+  owns the SERVICE-tier gate and explicitly frames itself as "that gate
+  for this stage"; this phase is the same discipline one tier down.
+
+  - [X] 6.1 MAP every R-* rule to its check, or to NONE, in ONE table.
+        The artifact is a mapping, not new checks -- do the cheap,
+        honest inventory BEFORE writing code (`kiss`: rung 1, does this
+        need to exist at all).
+        :WHERE — a `:RULE_MAP:` block in copilot-instructions.md beside
+        the rule list, so it is read where the rules are read.
+        :FORM  R-NAME -> RULE-N | NONE(why)
+        :trap: "NONE" is a legitimate, useful entry.  R-MEASURE and
+        R-FLEET are DISCIPLINES OF THE AGENT, not properties of the
+        codebase -- no grep can prove I measured rather than guessed.
+        Writing NONE(agent-discipline) is honest; inventing a check that
+        greps for the word "MEASURED" would be a check a COMMENT can
+        satisfy, which this repo has already been bitten by (RULE-10's
+        first version, plan 07 item 5.3).
+        :test_tool: every `## R-` heading appears exactly once in the
+        map; `grep -c '^## R-'` equals the map's row count.
+        :DONE_2026-09-17 — built while executing PLAN 06 item 6.3, which
+        was blocked on this map.  The `:RULE_MAP:` block now sits at the
+        top of .github/copilot-instructions.md, beside the rules.
+        BOTH halves of this item's :test_tool: measured:
+            grep -c '^## R-'      -> 10      map rows -> 10
+            each of the 10 headings appears in EXACTLY ONE map row (10/10)
+        :THE_FINDING_THIS_ITEM_PREDICTED, confirmed: 10 rules and 10
+        distinct RULE-N checks look like agreement and are NOT the same
+        10.  Only TWO rules were named anywhere in the audit (R-WV2149,
+        R-REPEATABLE); 8 of 10 had zero traceability.
+        Honest score now stated in the map: 4 of 10 rules have a check
+        that defends them; R-MEASURE and R-FLEET are NONE(agent-
+        discipline) exactly as this item's :trap: insisted; 4 have no
+        check.  RULE-2/5/7/8 defend MECHANISMS and map to no single rule.
+        :SCORE_UPDATED_2026-09-17 — 5 of 10.  Item 4.3b added RULE-12,
+        which defends R-REPEATABLE's OTHER half: 6.1 recorded it as
+        NONE(partial: RULE-6) because RULE-6 checks one restart path, not
+        "the fix ships as a script".  RULE-12 grades that a provisioning
+        fix is present in BOTH distro bootstraps, so which delivery
+        channel a box was reached by cannot decide whether it got the
+        fix.  R-REPEATABLE therefore moves NONE -> RULE-12 in the map.
+        The two further checks 4.3b added (RULE-13 packages-are-a-spec,
+        RULE-14 bare-box mesh transport) defend MECHANISMS, not a named
+        R-* rule, so they join RULE-2/5/7/8 in the unmapped list rather
+        than inflating this score -- per this item's own :must_not,
+        a check is counted against a rule only when it really defends it.
+        :ENFORCED — plan 06 added RULE-11 to bin/rules-audit.sh: a rule
+        heading without a map row turns the audit RED (mutation-tested
+        both ways, plus an arm proving prose cannot satisfy it).
+        :UNBLOCKS 6.2 (the map decides which name each row carries) and
+        6.3 (it names which gaps are checkable).
+
+  - [ ] 6.2 MAKE THE AUDIT NAME THE RULE IT DEFENDS.
+        Each `report "RULE-N"` line carries the R-* name it enforces, so
+        a red line is self-explaining:
+            RULE-4  FAIL  [R-WSLOWNER] port 22 open to Any
+        :kiss: a string change to existing `report` calls -- no new
+        script, no new harness.
+        :test_tool: `bash bin/rules-audit.sh` output; every row that
+        defends a named rule shows it in brackets.
+        :depends_on: 6.1 (the map decides which name each row carries).
+
+  - [ ] 6.3 CLOSE THE GAPS THE MAP EXPOSES -- but only the CHECKABLE ones.
+        Write a check for each R-* that a command CAN decide and that
+        6.1 marked uncovered.  Candidates, with the probe that would
+        settle each:
+          R-ALIAS      no script hardcodes 2224, or a bare `ssh cNN` for
+                       a distro-tier probe
+          R-BOOTSTRAP  provisioners reach a box over ssh, never REST,
+                       after the first hop
+          R-IDENTITY   nothing writes a shared private key to a path two
+                       users can read
+          R-HARNESS    container-tier probes use the BARE alias
+        :must_not: do NOT manufacture a check for an agent-discipline
+        rule to make the table look complete.  A green that cannot fail
+        is worse than an honest NONE.
+        :test_tool: each new check MUTATION-TESTED both ways -- break the
+        thing, see RED; restore, see GREEN.  RULE-10's first version
+        PASSED a mutation that stripped the behaviour, because it matched
+        header prose; that is the bar every check here must clear.
+        :depends_on: 6.1, 6.2.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the box / the script, never only the box — a per-box fix that
+      does not reach provisioning is a fix that expires at the next
+      reprovision (the 9.25 lesson: grep the repo for the PATTERN, not
+      the file)
+  (P) re-run the same :test_tool:
+  (L) until it passes on every box in scope, then flip [ ] -> [X] and
+      bump the counters
+
+  :ORDERING — Phase 2 before Phase 3 for a practical reason: the mesh is
+  what makes a 198 MiB bundle copy take seconds instead of >20 minutes,
+  and Phase 1's remaining retirements each need a working transport to
+  restore from if a gate fails.

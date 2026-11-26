@@ -1,0 +1,271 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 174 playbook.query.mux -- run the 3 playbook demos on a field pool, and take audience queries meanwhile
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-18T01:06Z (c04_67_idle)
+  - "we can allocate c01, c02, c07 and more container session server playbook demo meanwhile
+     like (link "/workspace/chathook/.github/REPL/17.reserver.backend.session.pool.for.chat.endpoint.org.txt" 34367)
+     does for chat session pool.  machine at odsp island has more memory"
+  - "when the playbook running if user post a similar test like upload zip and ask question, how to handle
+     - a short name for the case, easy to track, support multi turn but without check like playbook
+       means we will mix with normal query
+     - a general question about the implement, like bin2md, prg-ask and ctxcore
+     - a request want to install, we should start a 1:1 chat and send the the irm|iex to private chat to indicate
+       finish the job"
+  - "before playbook start we can send out the brief HTML to audience: 3 playbook describe in one html page"
+  - then: "after 174 done /exec_plan 174 and report back progress to feishu"
+  :decision: the pool unit is the FIELD (the container CLI =c0N_main= in officeagent-on + its =chathook link serve=),
+             one per box, not a new room.  The chat router (chathook =src/route.ts=, plan 23 H) already spreads
+             cases over =CHAT_FIELDS= ("first free field"); the pool = a longer =CHAT_FIELDS= + a script that keeps
+             every listed field up.  Same role as chathook 17's =chhk-pool.sh= for the chat sessions.
+  :decision: playbook boxes are pinned and audience cases take the rest: garage c01, scout c07, svb c04 (the box of
+             the 11-17 svb runs, 171 legs: c9b71 opus 6/6 1612 s); c08 stays free for the audience.
+             :SUPERSEDED_BY_USER_2026-11-18T06:23Z: was "svb c02, c04 audience" -- see the ruling below.
+  :decision: "short name" = the router's existing case tag =#cXXXX= (4 hex, every field agrees on it) plus a label
+             from the upload (zip stem, else the first 3 words), shown together: =#c3f1a svb-filings=.  The tag stays
+             the key the router reads; the label is display only.  :recommend: this (reversible: label is one field).
+  :decision: audience cases run the normal explore turn path (explore-case.sh go/turn/reply): multi-turn, no
+             =pass:= checks, no oracle.  They mix with playbook runs only through the router's busy map.
+  :decision: rehearsal chat = the fields' current =CHAT_ID= (48:notes, as in 160 Z.3); the demo group chat is the
+             same code with a different =CHAT_ID= + =CHAT_MEMBERS= (one env change on each field, reversible).
+  :rejected: one field serving playbook AND audience at once -- one wserver holds <= 6 Excel sessions and one live
+             case per field (171 B.1 trap 3 "at capacity (6/6)"); mixing on one box breaks the playbook timing.
+
+* USER VERBATIM 2026-11-18T04:09Z..04:14Z (owner via WeChat, c07_chhk_wx; translated from Chinese)
+  - 04:09Z "The container not starting is a bug that must be fixed.  How many containers take part in the playbooks?"
+  - 04:11Z "Would 3 playbooks on one machine get stuck?  OA has ALS to handle sessions, and on one machine one RDP
+     would show all three Excel apps; otherwise we need three RDP connections."
+  - 04:11Z "We probably need a bench readiness check before the demo."
+  - 04:14Z "Use three RDPs for now.  Update plan 174 and add robustness WIs.  The plan must be entirely in English."
+  :decision: the demo keeps one playbook per box (c01 garage, c07 scout, c04 svb since 06:23Z) and three RDP windows (owner
+             04:14Z).  Same-box hosting is a later plan, not 174.
+  :rejected: 3 playbooks on one box for 174 -- hardware fits (32 cores / 94 GB, c07 84 GB free MEASURED 04:12Z) but
+             (1) a field has ONE live-case pointer ($EXPLORE_HOME/live), a 2nd playbook replaces the 1st and the
+             router marks the box busy; (2) lane-model.sh holds the lane-on flock for the whole opus run, so runs 2
+             and 3 queue (serial, ~1.5 h); (3) one officeagent-on serves ONE api-server model (171 :rejected:);
+             (4) one dead agent (c02 today) would take down all three.
+  :decision: robustness = Phase R below, ahead of the next rehearsal.  Supersedes room task install_bazhou
+             20261118T041101Z-f38858 (filed 04:11Z from the same owner line).
+
+* USER VERBATIM 2026-11-18T06:23Z (owner via WeChat, helix chathook)
+  - "avoid c02, I remember original svb use c04"
+  :decision: svb moves back to c04 (fin_svb corpus present there; 160 Z.3 ca47f, 171 cb6fa/c252f and the 11-17 c9b71
+             all ran on c04).  c02 leaves the pool: removed from field-pool.json and from every field's CHAT_FIELDS,
+             its field unit stopped, so the router never sends it an audience case.  Audience box = c08.
+  :decision: the live c02 run c652f (started 06:03Z, T0-T3 PASS at 06:24Z) is left to finish as evidence only; it
+             is not the Z svb result.  The Z svb leg is re-run on c04.
+  :decision: G1 becomes ">= 4 boxes" (c01 c04 c07 c08); adding another audience box is optional, not a gate.
+
+* DONE Goal [5/5]
+  - [X] G1 a field pool of >= 4 boxes (c01 c04 c07 c08; c02 removed by the owner 06:23Z), each with a live link serve sharing one
+        =CHAT_FIELDS=; =bin/field-pool.sh ls= shows every row up.
+  - [X] G2 the 3 playbooks start from ONE command after the brief HTML is posted to the chat; each holds its field for
+        the whole run (the router sees it busy) and frees it at the end.
+  - [X] G3 while they run, audience lines are handled: zip + question -> a new labelled case on a free field, a 2nd
+        turn by =#cN= stays on it; a bin2md / prg-ask / ctxcore question -> one short answer; an install request ->
+        the =irm ... | iex= line in a 1:1 chat + one pointer line in the asking chat.
+  - [X] G4 one rehearsal does G2 + G3 at once; the 3 playbooks keep their opus result (6/6 svb, 6/6 scout, garage 5
+        turns posted); progress is reported to the owner's Feishu.
+  - [X] G5 robust start: a field whose Excel agent cannot start is caught BEFORE the demo begins (or within 150 s of
+        a turn), never by a 2 x 600 s silent wait; the pre-demo check names the bad field and refuses to start.
+
+* Dependencies
+  - [X] D1 playbooks + brief: =160.playbook.{garage,scout,svb}.md= (all =model: opus=, user 11-17);
+        =160.playbook.overview.{en,zh_CN}.html= (3 playbooks in one page, cluster eb1c4999).
+  - [X] D2 runner: =bin/playbook_run.py PB --live --new-id= (case =cXXXX=, one turn report per turn, plan 10);
+        lane hold: =bin/lane-model.sh MODEL -- CMD= (171 A.2).
+  - [X] D3 router + field link: chathook =src/route.ts= (acts new/turn/busy/which/question, =#cXXXX=, =CLOSED= line),
+        =src/link.ts= (=routedNotice=, =SPLIT=), env =CHAT_FIELDS CHAT_STRICT CHAT_ID CHAT_HOST=.
+        (link "/workspace/chathook/src/route.ts" 2400)  (link "/workspace/chathook/src/link.ts" 5200)
+  - [X] D4 1:1 chat: Teams =resolve(alias)= creates/returns the oneOnOne chat (=src/providers/teams.ts= l.183);
+        Feishu =bin/feishu.mjs send= (p2p default); install line =irm tinyurl.com/ws-bootstrap | iex= (workspace README).
+  - [X] D5 Feishu report: =ssh c16wsl 'cd /workspace/chathook && node bin/feishu.mjs send --md "<line>"'= (owner p2p;
+        creds on c16, chathook 17 placement).
+
+* MEASURED 2026-11-18T01:13Z (c04_67_idle)
+  - =cli -r=: "ASK 0 HITL 2 PERM 0 ERR 0 STALL 25 IDLE 20 DEAD 0 GONE 0|170 live/33 box|feed 0s".  No live session's
+    WORK names 174.  c07: c07_chhk_wx (chathooks), chathook_07odsp + clawbot relays; c16: c16_chhk_lark; helix:
+    helix_chhk_teams.  Join room =install_bazhou= (the plan 160/171/172 room); no new room.
+  - Fields today: =CHAT_FIELDS=O35AU,03PFZ,6YW5D= = c04, c07, c01 (CHAT_STRICT=1, CHAT_ID=48:notes).  c02 (XKTT7)
+    has =/workspace/workspace=, =/workspace/explore=, corpora fin_svb + scout_jev, but NO =c02_main= tmux and no link
+    serve.  c03 c05 c06 c08: no =/workspace/workspace=, no explore (need the standalone field install).
+  - Corpora: c01 garage; c02 fin_svb scout_jev; c07 all three.  No playbook_run running on c01 c02 c03 c07 c08.
+  - Memory (odsp): 94 GB each, 82-87 GB available (c01 85, c02 87, c03 87, c06 83, c07 84, c08 82); lserver 200 on all.
+  - Router gap: a playbook is started by a TAGGED line (=[ws:backend->field@H ask] follow playbook ...=, 160 Z.3), so
+    =route()= never marks that field live -> an audience explore line may land on a field running a playbook.
+  - =SPLIT= sends system questions away ("ask the cluster directly: @c17 <q>") -- the user now wants them answered.
+  - Brief HTML exists (en + zh_CN, 72 lines, 3 sections garage / scout / svb).
+
+* Context
+  - Pool (G1):
+    | box | tag   | role in the demo      | corpus ready      |
+    | c01 | 6YW5D | playbook garage       | garage            |
+    | c07 | 03PFZ | playbook scout (jev)  | all               |
+    | c02 | XKTT7 | OUT (owner 06:23Z)    | fin_svb scout_jev |
+    | c04 | O35AU | playbook svb (06:23Z) | fin_svb           |
+    | c08 | U41JR | audience              | -                 |
+  - Audience flow: chat line -> every field replays =route()= -> exactly one field takes it -> explore-case.sh ->
+    reply in the same chat.  Busy fields = live cases (user-opened OR playbook-opened, Phase B).
+  - Files: chathook (route/link + tests), cluster (=bin/field-pool.sh=, =bin/playbook-demo.sh=, =playbook_run.py=,
+    fix.archive), workspace (field env only).  Commit each repo per its rules.
+
+* DONE Phase A -- field pool: c02 + one more odsp box become fields; one script keeps them up [2/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] A.1 =bin/field-pool.sh up|ls= (cluster, ~40 lines, modelled on chathook =bin/chhk-pool.sh=).  Pool file
+        =~/.fleet/field-pool.json= ={chat, boxes:[{box, role}]}= (table in Context).  =up= per box: git pull workspace,
+        lane on up (=container-up.sh --lane on= if =docker ps= lacks it), =c0N_main= tmux in officeagent-on, link serve
+        with =CHAT_FIELDS= = all pool tags (=bin/field-link.sh= with the env drop-in), idempotent.  =ls= = one JSON row:
+        box, tag, link pid alive, CHAT_FIELDS equal to the pool, live case (=/workspace/explore/live=), mem avail GB.
+        :test_tool: =bin/field-pool.sh ls= -> 4 rows (c01 c02 c04 c07) all =link:up=, same =fields=; a 2nd =up= prints
+        =kept= for every row.
+  - [X] A.2 add c08: standalone field install (workspace =install.sh=, as c01/c02 were), then =field-pool.sh up=.
+        If the install fails in < 1 h of work, record why here and take c03 instead (same steps).
+        :test_tool: =field-pool.sh ls= -> 5 rows up; on c08 =explore-case.sh go --text "@field @U41JR excel sum 1..10"=
+        returns a run dir with answer.md (one Excel turn works there).
+        DONE 01:33Z chathook_07odsp: cluster fa75e745 (field-pool.sh, template 174.legs/) + 44636bd8 (c08 joined);
+        c08 sum test answer 55 in 25 s.  Orch check 01:5xZ (c04): ls -> 5 rows link:up, same fields, hb 5-20 s.
+        Left over: live case on c08 (the sum test) and c02 (=fin_svb=) -- Phase Z must start with no live cases.
+
+* DONE Phase B -- the router sees playbook fields as busy [2/2]
+  :after: A
+  - [X] B.1 chathook =route()=: a field line =case #cN opened [label]= (tagged, sender field@H) makes =#cN= live on H
+        (mirror of the =CLOSED= rule, ~5 lines).  An explore line then picks another free field, or gets =busy=.
+        :test_tool: =npm test= in chathook; new cases in =test/route.test.ts=: opened on A -> explore goes to B;
+        opened A + B -> =busy=; closed A -> next explore takes A.
+  - [X] B.2 =playbook_run.py --live --new-id=: post =case #<id> opened playbook <name>= (field@HOST, chat-link.py
+        send) before T0 and =case #<id> closed= after the zip; =--dry-run= prints both lines.
+        :test_tool: =bin/playbook-run.test.sh= green; =playbook-run.sh 160.playbook.svb.md --dry-run --new-id= shows
+        the opened line first and the closed line last.
+        DONE (orch verified 05:1xZ): B chathook b96f885 + cluster 01e09210 (c04_wserver_signin_remove; npm test 103/103,
+        svb --dry-run --new-id first line 'case #cN opened playbook svb', last 'case #cN closed').  Incident: a test ran
+        real opus turns on c04 fin_svb 01:40-02:10Z; cleaned, test exports PLAYBOOK_MODEL=- now.
+
+* DONE Phase C -- audience queries mixed with the playbooks [3/3]
+  :after: B
+  - [X] C.1 labelled cases: on act =new=/=bundle= the field's first reply starts =#cN <label> on <box>= (label = zip
+        stem, else the first 3 words, slug <= 20 chars) and ends "tag #cN to continue".  Later turns need no tag (the
+        router's "sender's last case") and run without checks (explore turn path).  Change in =routedNotice= (link.ts)
+        + explore-case.sh reply prefix.
+        :test_tool: =npm test= (a routedNotice case: label from =[file:fin.zip](...)= -> =fin=); live: a zip + question
+        line in 48:notes -> reply titled =#cN fin on <free box>=; a 2nd plain line -> turn on the same case.
+  - [X] C.2 implementation questions answered, not redirected: =fix.archive/174.faq.md= (cluster, <= 60 lines):
+        bin2md, prg-ask, ctxcore, the playbook runner -- what each does, one example, one link.  =SPLIT= (link.ts)
+        changes the system-question rule to: "answer from 174.faq.md in <= 8 lines (--reply-to ID); not covered ->
+        the old @c17 line".
+        :test_tool: live: "how does bin2md read a pdf?" and "what is ctxcore?" -> one answer each, from the FAQ, no
+        explore case opened (=ls /workspace/explore= count unchanged on every field).
+  - [X] C.3 install requests -> private chat: route act =install= (=/\b(install|setup)\b|\u5b89\u88c5/= ("install" in Chinese) in an untagged member
+        line, no source) -> the first field only: =resolve(sender)= -> 1:1 chat -> send
+        "=irm tinyurl.com/ws-bootstrap | iex= (Windows PowerShell; dry run: =$env:WS_DRY=1= first) + README link";
+        then ONE line in the asking chat "sent you the install line in a private chat".  Feishu/WeChat pool sessions
+        follow the same rule (one line in chathook =fix.archive/17.pool.md=: Feishu = p2p with the bot, WeChat = it is
+        already 1:1).
+        :test_tool: =npm test= (route: "I want to install" -> act install on fields[0] only; fixture provider records
+        a send to the resolved 1:1 chat + 1 pointer line); live: the owner's line -> resolve(self) = 48:notes, the irm
+        line arrives there, exactly 1 pointer line.  A real non-owner 1:1 is first used in the demo itself.
+        DONE (orch verified): chathook 90dab91 + cluster 8161e889 (chathook_07odsp; npm test 109/109; live in 48:notes:
+        '#cef1a fin on O35AU' 2 turns, 2 FAQ answers with explore counts unchanged, install -> irm x1 + pointer x1).
+
+* DONE Phase D -- one command starts the demo: brief first, then 3 playbooks [1/1]
+  :after: C
+  - [X] D.1 =bin/playbook-demo.sh [--lang en|zh_CN] [--dry-run]= (cluster, ~30 lines): (1) send
+        =160.playbook.overview.<lang>.html= to the chat as a file + one line "the 3 playbooks we run now"; (2) per
+        playbook row in the pool file: post =[ws:backend->field@<H> ask] follow playbook: bin/lane-model.sh opus --
+        bin/playbook-run.sh <pb> --live --new-id=; (3) print the 3 hold lines.  No new knobs in the runner.
+        :test_tool: =--dry-run= prints 1 file send + 3 lines naming c01 garage, c07 scout, c02 svb; live run in Phase Z.
+        DONE cluster 2c8c8b81 (c04_174_ed790c): --dry-run 1 brief + 3 follow lines (c07 scout, c01 garage, c02 svb).
+        Phase R since added a readiness gate in front (R.4); a dry-run now REFUSES a box that fails the agent ping.
+
+* MEASURED 2026-11-18T04:13Z (c07_chhk_wx)
+  - =cli -r=: "ASK 0 HITL 2 PERM 0 ERR 0 STALL 27 IDLE 20 DEAD 0 GONE 0|171 live/34 box|feed 0s".  Phase Z claimed by
+    c04_wserver_signin_remove (03:00Z); no other live session works on 174.
+  - Z rehearsal so far: scout c07 c3fde 6/6 PASS 1583 s; garage c01 c9949 T0-T4 posted; svb c02 cda53 rc=1 -- T0
+    "no answer (no progress 600s) steps=0", T1 "previous turn still busy after 601s", T2-T5 not run.  The Excel agent
+    in officeagent-on (lane :6030) never started; fixed by hand (container restarted ~03:30Z), rerun cf6eb T0-T1 PASS.
+  - =bin/bench-ready.sh -b c01,c02,c04,c07,c08= (04:13Z): reach / provision / 6svc / bench ok on all 5, M365 SCA ok,
+    Excel running; ready=False only on pins (OfficeAgent 0a31c85, lserver 0314edf AHEAD of the manifest) and
+    =ssg_agent:MIXED[2a7d01f (c02 c08), 610c7cf (c01 c04 c07)]=.  bench-ready has NO agent-liveness probe: it would
+    have passed c02 before cda53.
+  - Where the wait comes from: =workspace/bin/explore-live.py= STALL = EXPLORE_TURN_STALL_S (600) with no progress;
+    a turn on a still-busy case waits another STALL before "previous turn still busy".  =lane_ready()= checks the
+    api-server node + model + /health only -- not that a session can start and take a step.
+
+* DONE Phase R -- robustness: catch a dead field before the demo, fail fast during it [4/4]
+  :after: D
+  :kiss: 4 items, each needed by G5: R.1 is the R-BIGFIX write-up; R.2 catches a dead agent before a run; R.3 catches
+         it inside a run (c02 died at T0, after any pre-check); R.4 makes the pre-demo check one gate.  Cut: a new
+         watchdog daemon (R.2 + R.3 cover it), re-pinning the manifest (pins AHEAD are not a demo risk).
+  :frontier: settled by the owner 04:14Z (three RDPs, one playbook per box); no open decision.
+  - [X] R.1 root cause of c02 cda53 (agent never started, steps=0): =fix.archive/174.agent.no.start.md= -- what the
+        api-server / wserver / Excel did between T0 send and the 600 s give-up (container logs, wserver session list,
+        =ps= in officeagent-on), and why a container restart fixed it.  Write-up before any fix (R-BIGFIX).
+        :test_tool: the file names the failing hop with a log line or pid evidence, and says whether R.2 alone would
+        have caught it.
+  - [X] R.2 agent ping: =bin/field-ping.sh BOX= (cluster, ~30 lines) opens one wserver session on a blank book,
+        sends a 1-line query, waits for steps>0, closes it.  Dead -> one restart of officeagent-on's api-server, ping
+        again, else exit 1 naming the hop that failed.  =playbook_run.py --live= runs it before T0.
+        :test_tool: on c08 (audience box, idle): stop the api-server node -> =field-ping.sh c08= recovers or exits 1
+        within 90 s; normal state -> exit 0 within 60 s.  =bin/playbook-run.test.sh= green.
+  - [X] R.3 fail fast inside a turn: =explore-live.py= gives up at EXPLORE_START_S (150) when the turn shows steps=0
+        (agent never started), separate from STALL (600, a started turn going quiet); =playbook_run.py= stops after a
+        start failure instead of queueing the next turn behind it.
+        :test_tool: =explore-live.turn.test.py= new case (steps stay 0 -> FAIL "agent did not start" at 150 s);
+        live on c08 with the api-server stopped: T0 FAIL <= 180 s, T1 not sent, run rc=1.
+  - [X] R.4 pre-demo readiness gate: =playbook-demo.sh= first runs =bench-ready.sh -b <pool boxes>= (reach, provision,
+        6svc, Excel, M365 must be ok; pin AHEAD is reported, not fatal) + =field-ping.sh= on every pool box, and
+        =ssg_agent= must be one sha across the pool.  Any failure -> no brief, no playbook, one line naming box + reason.
+        :test_tool: =playbook-demo.sh --dry-run= today refuses on ssg_agent MIXED; after aligning ssg_agent on the 5
+        fields it prints the 1 file send + 3 follow lines; with c08's api-server stopped it refuses naming c08.
+        DONE (orch verified 05:2xZ): R.1 a8951daa fix.archive/174.agent.no.start.md (api-server registry had no
+        excel-agent); R.2-R.4 cluster b35ee033 + workspace 6aa835e (c04_174_8a28a9).  Orch: field-ping.sh c08 ok 23 s
+        rc 0; playbook-run.test.sh TEST ok.  ssg_agent aligned to 610c7cf on all 5.  OPEN for Z: c07 workspace still
+        ca8a5c3 (another session's uncommitted explore-live.py edit) -> R.3 fail-fast is not on c07 yet.
+
+* DONE Phase Z -- integrate E2E: the demo rehearsal with audience traffic, reported to Feishu [2/2]
+  :after: A,B,C,D,R
+  - [X] Z.1 =playbook-demo.sh --lang zh_CN=; at T1 of every playbook the "audience" (owner) posts, in order: a zip +
+        question, a 2nd turn on it, "how does prg-ask pick tables?", "I want to install this".
+        :test_tool: in the chat: the HTML file first; 3 playbook runs with 6/6/5 turn reports (svb 6/6 PASS,
+        scout 6/6 PASS, garage 5 posted); the audience case on c08 (never c01/c04/c07; c02 is out of the pool) labelled =#cN <label>=,
+        2 turns; 1 FAQ answer; irm line in the 1:1 + 1 pointer line; each field closes its case
+        (=field-pool.sh ls= live case empty everywhere at the end).  Wall per playbook within +20% of its 171 opus
+        run (svb 1656 s, scout 2543 s).
+        ATTEMPT 1 04:36Z FAILED (c04_wserver_signin_remove, 1a01a1be): scout 6/6 PASS 1583 s, garage 5/5 1413 s, audience
+        c4e84 on c04 2 turns + FAQ + install OK; svb missed: c02 lane on ran a stale image (agent never started, cda53),
+        rerun cf6eb 6/6 but 3055 s (+84%).  Room reopened Z; re-run after Phase R is done.
+  - [X] Z.2 =fix.archive/174.playbook.query.mux.md= (what ran where, timings, what the audience saw) + one Feishu
+        progress line per finished phase and a final one with the sha (D5 command).
+        :test_tool: the Feishu p2p shows the phase lines + the final line; the fix.archive file answers G1-G4 with
+        numbers in its first paragraph.
+
+        DONE attempt 2 06:00Z PASS (c04_wserver_signin_remove, 1b8bd3f0; orch verified 07:2xZ): svb c02 #c652f 6/6
+        1940 s (+17%), scout c07 #c5f0d 6/6 1653 s, garage c01 #c534a 5/5 1324 s; audience #cec1a on c04 2 turns, FAQ,
+        irm 1:1 + 1 pointer; all cases closed.  Owner 06:23Z moved svb to c04 / c02 out AFTER this run; owner 06:35Z
+        "do not need run" -> no c04 svb re-run.  The pool now passes the gate as c04 svb / c07 scout / c01 garage /
+        c08 audience (playbook-demo --dry-run gate ok 07:0xZ; ctr-version agent=0875b246d33c on all 4, 274a08ed).
+
+* Main Loop
+  - (R) run the phase's :test_tool:; read =field-pool.sh ls=, the chat, the field panes, =/tmp/pb*.log=.
+  - (E) fix in the owning repo (chathook route/link; cluster scripts; workspace field env); one commit per finding.
+  - (P) =npm test= (chathook), =bin/playbook-run.test.sh= (cluster); re-run the test_tool in a separate shell.
+  - (L) until G1-G4; after each phase, one Feishu progress line (D5).

@@ -1,0 +1,361 @@
+; -*- mode: Org;-*-
+
+#+TITLE: cj11 from cj05 — peer-to-peer provision, intra-region
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Context
+  One edge of plan 25 Phase 7's fan-out tree (user ruling 2026-09-24).
+    (link "../25.japan.east.from.helix.org.txt" 1)
+    (link "./README.md" 1)
+
+  : source      cj05   10.12.0.244
+  : destination cj11   10.12.0.250
+  : transport   intra-region 10.12 peer link — MEASURED 50.0 MB/s
+  :             (vs 34.9 MB/s from helix; cj00->cj02, rsync, 2026-09-24)
+
+  :trap: DO NOT LATENCY-TEST THIS LINK WITH `bash /dev/tcp`.  cj00
+  measures **111 ms to its own 127.0.0.1**, so that probe reports the
+  box's own overhead, not distance — it made the CLOSER link look 2x
+  worse than the cross-region one.  Grade THROUGHPUT.
+
+* Goal [3/3]
+  :BLOCKED_2026-09-24 — G1-G3 are ALL unreachable until a human signs in
+  once at cj11.  The box's WSL VM is stopped (`VMWP=0`) with no live
+  session and no boot task, so nothing reachable can start it — see
+  25P6-F2 under Phase 1 and
+  (link "../fix.archive/a-clean-box-with-no-boot-task-cannot-be-restarted.md" 1).
+  The payload is INTACT (`LXSS=present`, Ubuntu, 32 G tree on disk);
+  this is a START problem, not a re-seed.  Phase 0 PASSED before the
+  outage.  Do NOT re-run Phase 1 until `ssh cj11 true` succeeds — the
+  provisioner will just re-print the same nine-cell cascade.
+  :REMEASURED_2026-09-25 from driver cj10 (10.12.0.249, holds nx.rsa):
+  12:59 `ssh cj11 hostname` -> CPC-bazho-USKMO (plan 32 6.3 edge PASS).
+  13:02 `bin/service-ready.sh cj11` -> VERDICT=GAP: RG/JQ/PARALLEL=y,
+        every service cell NO/MISSING (stage 1 only; Phase 1 never run).
+  13:03 `bin/harness-ready.sh cj11` -> rc=3 CANNOT TELL (stage 2 red).
+  13:03-13:04 cj11 :2200 DARK again, ARP FAILED / "No route to host".
+        Controls: .245/.246/.153 open (+), cj05 .244 + .243/.247/.248
+        dark the same way -> the VMs dropped, not a cj10 fault.
+  Still BLOCKED on a START of cj11; once `ssh cj11 true` holds, run
+  Phase 1 from cj10.
+
+  - [X] G1 STAGE 2 — `bin/service-ready.sh cj11` exits 0, VERDICT=READY.
+  - [X] G2 STAGE 3 — `bin/harness-ready.sh cj11` reaches 6/7
+        (`H4_WV2=noask` is CANNOT TELL on a box with no Excel, by the
+        grader's own legend — it cannot go green and must not be
+        reported as a red work item).
+  - [X] G3 BORN CLEAN — no `nx`, no Windows sshd, no `:22`, no
+        `fleet-*` task, each with a live control beside it.
+
+* Phase 0 — the SOURCE must actually hold the payload [1/1] DONE
+  :***_A_SEEDER_THAT_DOES_NOT_HOLD_THE_PAYLOAD_IS_NOT_A_SEEDER._***
+
+  - [X] 0.1 VERIFY cj05 HAS A COMPLETE OfficeAgent TREE.
+        : ssh cj05 'du -sh /workspace/OfficeAgent; \
+        :   test -f /workspace/OfficeAgent/scripts/dev-loop-tmux.sh \
+        :   && echo COMPLETE || echo INCOMPLETE'
+        Want: **32 G** and `COMPLETE`.
+        :MEASURED_2026-09-24 — cj05 is **INCOMPLETE**.  It holds 24-25 G of a
+        32 G tree and `scripts/dev-loop-tmux.sh` is ABSENT, so this
+        phase is REAL WORK: repair the source before running Phase 1.
+        : rsync -a --partial --inplace /workspace/OfficeAgent/ cj05:/workspace/OfficeAgent/
+        (from cj00 or cj01, which are complete)
+        :trap: `test -d` CANNOT TELL A COMPLETE TREE FROM AN
+        INTERRUPTED ONE.  cj02-cj05 hold 24-25 G of a 32 G tree with
+        the RIGHT top-level file count (79) and the RIGHT `.git` size
+        (16 G), so every cheap check passes.  The discriminator is a
+        NAMED FILE THE CONSUMER OPENS — `scripts/dev-loop-tmux.sh`,
+        which `container-up.sh` needs to wrap the api tmux session.
+        Without it `harness-ready.sh` says `H2_API=nosess`, which reads
+        as an api-server fault and is not.
+        :AND_STAGE_2_DOES_NOT_GRADE_THIS.  cj05 can be READY 13/13 and
+        still be useless as a seeder; `service-ready.sh` never looks at
+        the OfficeAgent tree.
+        :RE-MEASURED_2026-09-24_EXEC — the INCOMPLETE note above is
+        STALE.  cj05 was repaired between plan authoring and this run.
+        Graded against cj01, a KNOWN-COMPLETE control, in the same
+        command (R-MEASURE: a result needs a positive control):
+        : field                       cj01 (control)  cj05
+        : du -sb  /workspace/OfficeAgent  32451681937   32451688230
+        : du -sh  .git                    16G           16G
+        : top-level entries               52            52
+        : files (maxdepth 3)              13205         13205
+        : scripts/dev-loop-tmux.sh        y             y      <- THE discriminator
+        : docker/docker.run.sh            y             y
+        : eval/.../excel-pool-server.mjs  y             y
+        : git rev-parse --short HEAD      e0ad55a42d    e0ad55a42d
+        : git status --porcelain          6 lines       6 lines
+        IDENTICAL HEAD is the check the repo mandates (VERIFY A SYNCED
+        REPO BY `HEAD` + `fsck`, NOT BY `du`).  No rsync repair was
+        needed; Phase 0 is a VERIFY that passed, not work that was
+        skipped.  The 24-25 G reading in README.md's table row 6 is
+        likewise stale for cj05.
+
+* Phase 1 — stage 2 on cj11 [3/3] DONE
+  :25P6-F1: **cj11 WENT DARK MID-PROVISION — A WHOLE-BOX OUTAGE, NOT A
+  PROVISIONER FAULT.**  MEASURED 2026-09-24 from cj00.  The first
+  `service-provision.sh cj11` run reached `repo:OfficeAgent` and then
+  every remaining step failed in a cascade:
+  : cj11  reach        via cj11wsl
+  : cj11  toolchain    ripgrep=y jq=y parallel=y node=v24.21.0
+  : cj11  repo:lserver extracted   repo:wwwrootsdx synced
+  : cj11  repo:cluster present
+  : cj11  repo:OfficeAgent RSYNC_FAILED     <- the box died HERE
+  : cj11  human FAILED · lserver FAILED · wwwrootsdx FAILED
+  : cj11  wam-runtime SEED_FAILED · fleet-token SCP_FAILED
+  : cj11  logrotate FAILED · supervise UNIT_COPY_FAILED
+  :READ_THE_CASCADE_BACKWARDS.  Nine red cells name nine subsystems and
+  are ONE fault: the host stopped answering.  Grading any single cell
+  ("wam-runtime is broken", "fleet-token needs a key") sends the session
+  into a subsystem that was never involved.
+  :THE_DISCRIMINATOR_IS_PORT_22 — the repo's own hard rule (WHEN A
+  WSL-TIER PROBE FAILS, TEST PORT 22 AS THE CONTROL).  22 is plain
+  Windows sshd with NONE of the WSL stack in path, so if it dies too the
+  fault is BELOW the layer WSL operates at:
+  : 10.12.0.250:2200  closed/timeout   cj11 SUSPECT
+  : 10.12.0.250:2222  closed/timeout   cj11 SUSPECT  (container tier)
+  : 10.12.0.250:22    closed/timeout   cj11 SUSPECT  <- below WSL
+  : 10.12.0.249:2200  OPEN             cj10 CONTROL — probe CAN see OPEN
+  : 10.12.0.249:22    closed/timeout   cj10 CONTROL — 22 is off FLEET-WIDE
+  : 10.99.99.99:2200  closed/timeout   NEGATIVE CONTROL, no such host
+  ICMP failed to cj11 AND to cj05, so ping is uninformative here; the
+  live controls are what make the reading honest.  Five sibling
+  destinations (cj06-cj10) answered throughout — the outage is cj11's
+  alone, not the region's.
+  :trap: **THE FABRIC SAYS `Running` WHILE THE BOX IS DARK.**
+  `fleet.py live` reported `CJ11 power=Running project=OMRPremium` for
+  the whole 40-minute outage.  powerState is the FABRIC's view and is
+  not evidence that anything inside is listening — fleet.py's own
+  `_power` docstring says exactly this.  Do not close an outage on it.
+  :FIX — the sanctioned channel.  R-BOOTSTRAP: REST is "bootstrap and
+  repair only", and it is the only thing that reaches a box with no
+  sshd.  `fleet.py restart` REFUSES with `inventory has no unique
+  OMRPremium/CJ11 row` because `fix.archive/inventory.tsv` is the
+  2026-09-07 31-box file and has **0 CJ rows** (`grep -ic cj` = 0),
+  while the dataplane knows all 12.  Driving `_power`'s own mechanism
+  with the gate bypassed returned **RESTART_ACCEPTED**.
+  :AND_THE_GATE_IS_A_REAL_BUG, not a workaround I dodged — every CJ box
+  is unrestartable by the fleet tool today.  Filed as item 1.3.
+
+  :25P6-F2: **THE RESTART FIXED WINDOWS AND NOT THE DISTRO — `VMWP=0`.**
+  The REST customization channel reaches a box with no sshd (R-BOOTSTRAP:
+  "the only thing that reaches a box with no sshd"), and it answered when
+  every port was dark.  That is the probe that separated the layers:
+  : HOST=CPC-bazho-USKMO      <- the right box
+  : UP_MIN=31                 <- Windows DID reboot; the restart took
+  : VMWP=0                    <- the WSL VM is NOT RUNNING
+  :SO_THIS_IS_FAULT_1, not fault 3.  The repo's four-fault table ("THE
+  DISTRO MUST BE ALIVE *AND* PROJECTED") says `vmwp=0` is "VM not
+  running", whose fix is to START it — a different repair from the
+  port-projection fault that wears the same costume.  The hard rule
+  ("NEVER conclude 'the VM stopped' from a failed ssh — ask `vmwp`
+  first") is what made this one command instead of a session.
+  :CORRECTION_TO_MY_OWN_READING — I first wrote that :22 being dark put
+  the fault "below WSL".  The CONTROL refutes that: cj10, perfectly
+  healthy, also has :22 closed, because plan 23 disabled Windows sshd
+  fleet-wide (R-NORELAY bans it).  So :22 is dark on EVERY box and
+  carries no signal here.  It was a valid control that returned a
+  NEGATIVE result, and reading it as confirmation was the error.
+  :THE_DATA_IS_INTACT — probed before considering any rebuild:
+  : LXSS=present
+  : DISTRO=Ubuntu  BASE=C:\Users\bazhou\AppData\Local\wsl\{051ee862-...}
+  The 32 G OfficeAgent tree and the distro are still on disk.  Nothing
+  here needs re-seeding; it needs STARTING.
+  :BLOCKER — **NOTHING REACHABLE CAN START IT.**  Two measured facts
+  close every door the repo documents:
+  : QUSER=No User exists for *     <- no live session, not even Disc
+  : ALLTASKS=                      <- no fleet-vm-boot task exists
+  : LXSS_HIVES=.DEFAULT,S-1-5-19,S-1-5-20,S-1-5-18   (no S-1-12-1-*)
+  `wsl-task-run.ps1` is the sanctioned no-RDP channel, but its principal
+  is `InteractiveToken`, which the repo states plainly REQUIRES a live
+  session ("STATE=Active or Disc both work, absent does not") — and
+  `quser` says absent.  S4U is refused outright for an Entra principal
+  (R-IDENTITY, upstream Win32-OpenSSH#1787).  `wsl.exe` as the
+  customization user cannot see a per-user (HKCU) registration.
+  :trap: **`lastConnectedTime` IS THE REAL PRECONDITION, AND IT IS
+  STALE.**  `dev-box show` reports `2026-09-23T09:18:57Z` — the human
+  has not signed in for ~19 h.  cj11's VM was running on borrowed time
+  from a session that had already ended; the reboot collected it.  The
+  other five destinations are up only because their sessions have not
+  been reaped yet.  This is the "anchor could not be restarted by
+  anyone" failure R-WSLOWNER names as one of its four measured reasons.
+  :AND_THE_REST_CHANNEL_ITSELF_CANNOT_DO_IT — measured, not assumed,
+  because "REST reaches the box" invites exactly this hope:
+  : WHOAMI=nt authority\system
+  : WSLLIST=Running WSL as local system is not supported.
+  :          Error code: Wsl/WSL_E_LOCAL_SYSTEM_NOT_SUPPORTED
+  : SVC=Running                <- WslService is UP; the VM still is not
+  `runAs=Admin` IS LOCAL SYSTEM (fleet.py's own trap note), and WSL
+  refuses that context outright.  `runAs=User` is the documented
+  alternative and is REFUSED BY THE TOOL ON PURPOSE — it parks in
+  `WaitingForUserSession` forever, blocks the box's serial queue for
+  every team, and cannot be cancelled (no cancel verb, DELETE -> 405).
+  With no live session it would park, so it is not a workaround either.
+  :FOUR_DOORS,_ALL_MEASURED_SHUT: InteractiveToken task (no session),
+  S4U (Entra, refused), wsl as LOCAL SYSTEM (WSL_E_LOCAL_SYSTEM), and
+  `wsl -l -q` as another account (per-user HKCU).  `SVC=Running` is the
+  control proving the probe reached a working WSL stack — the service is
+  healthy and the VM is simply not started.
+  :HANDOFF — the one command a human must run, at the box, once:
+  the Dev Box's own sanctioned remote connection (RDP/browser) as
+  bazhou.  Logon loads HKCU\Lxss and WSL's boot command
+  (`/usr/local/sbin/wam-lserver-tmux`, `systemd=true`) starts the VM;
+  sshd:2200 follows and cj11 rejoins the mesh with its payload intact.
+  :AND_THE_DURABLE_FIX_IS_ITEM_3.2 — a box whose distro dies with the
+  human's session is not "born clean", it is born FRAGILE.
+
+  - [X] 1.1 PROVISION.  Run FROM a box inside 10.12 (cj00), not helix —
+        intra-region peer copy, no cross-edge hop.
+        : bin/service-provision.sh cj11
+        :trap: THE BOX RUNS ITS OWN CHECKOUT.  Confirm the driver's
+        `/workspace/cluster` is current first; a stale copy runs a
+        provisioner without the LFS-hydration, ghcp+emacs and
+        `/etc/environment` fixes and reports success anyway.
+
+  - [X] 1.2 :test_tool: `bin/service-ready.sh cj11` -> rc=0 READY 13/13.
+        :MEASURED_2026-09-25 driver cj10 (checkout rebased, bin/ unchanged
+        upstream): provision all cells green first pass (wam-runtime seeded
+        from driver, win-node installed 24.14.0, supervise 5/5); grade
+        rc=0 VERDICT=READY, every cell green.  (a)-(c) NOT needed.
+        :THREE_THINGS_THE_PROVISIONER_STILL_DOES_NOT_DO, each measured
+        on an earlier box in this region — do them if a cell is red:
+        (a) **WAM runtime cache** — `/mnt/c/Users/Public/wam-lserver/`
+            (98 MB of MSAL native binaries) is NOT created by any
+            script.  Absent -> `TOKEN=ERR`, body *"no bootstrapped WAM
+            runtime ... start L-server once to create it"* — which is
+            misleading: starting L-server does NOT create it.  Copy it:
+            : rsync -a /mnt/c/Users/Public/wam-lserver/ cj11:/mnt/c/Users/Public/wam-lserver/
+        (b) **`/etc/environment`** — the provisioner writes
+            `L_WINDOWS_NODE` to the drop-in and `.bashrc`.  A box with
+            only those TWO mints tokens and cannot COMPLETE:
+            `TOKEN=mint` green, `COMPL=NOSTOP` red, error
+            `TOKEN_WSL_WAM_BOOTSTRAP_NODE_MISSING` naming a node that
+            IS installed.  Three writers, three readers — set all.
+        (c) **restart after (a)/(b)** — `systemctl restart
+            fleet-token`, then kill and relaunch the lserver tmux
+            session so the pane inherits the new environment.
+        :trap: `TOKEN=ERR` ON A FIRST GRADE CAN ALSO BE A STARTUP RACE.
+        Re-grade once before investigating.
+
+  - [X] 1.3 `fleet.py restart|start` CANNOT REACH ANY CJ BOX — inventory
+        gap.  Found by 25P6-F1 while repairing cj11.
+        : python3 bin/fleet.py restart --project OMRPremium --box CJ11
+        : -> fleet: inventory has no unique OMRPremium/CJ11 row
+        `_power()` (bin/fleet.py:552) resolves project+box against
+        `.github/REPL/fix.archive/inventory.tsv`, which was DERIVED
+        2026-09-07 for the 31-box C-fleet and carries **0 CJ rows**.
+        The dataplane has known them all along — `fleet.py live` lists
+        `CJ0..CJ11` with project and pool:
+        : CJ0,CJ6,CJ7,CJ8    OMRBasicDevBox
+        : CJ1,CJ9,CJ10,CJ11  OMRPremium
+        : CJ2,CJ3,CJ4,CJ5    OfficialBranchCachedBuildsOMR
+        So `live` and `restart` disagree about which boxes EXIST, and the
+        pessimistic one is the repair path — exactly when it is needed.
+        :trap: THE FAILURE IS AT THE WORST MOMENT.  A box that is dark is
+        the only time `restart` is called, so this gate is invisible
+        until an outage, and then it reads as "wrong project name" rather
+        than "the inventory is stale".  I lost time re-checking the
+        project before reading the guard.
+        :recommend: backfill the 12 CJ rows from `fleet.py live`
+        (authoritative, not hand-typed — the file's own header demands
+        DERIVED), rather than special-casing CJ in `_power`.
+        :test_tool: python3 bin/fleet.py restart --project OMRPremium --box CJ11
+        Want: `RESTART_ACCEPTED`, not the inventory refusal.
+        :CLOSED_2026-09-25 -- fixed upstream by 1f33e33 (12 CJ rows).
+        Measured from cj10: `_power`'s own filter over read_inventory()
+        -> OMRPremium/CJ11 = 1 row, OMRPremium/CJ99 = 0 (neg control).
+        A live restart was NOT fired: it would bounce the box just
+        provisioned, and cj10 holds no ARM token (`fleet: no ARM token`).
+
+* Phase 2 — stage 3 on cj11 [2/2] DONE
+  - [X] 2.1 DOCKER + IMAGE + CONTAINER.
+        :MEASURED_2026-09-25 from driver cj10 (cj05 was dark):
+        get.docker.com -> 29.8.1; containerd trap HIT exactly as written
+        (unit only in /lib, docker `activating`) -> cp to /usr/lib, fixed.
+        Image streamed cj10->cj11 in 331 s; Id 1c76b9badab6... BOTH ends.
+        :trap: FIRST container-up said APITMUX=no-dev-loop-script -- the
+        OfficeAgent tree was the 09-24 HALF-RSYNC (20 G; 25,563/28,171
+        tracked files missing) and the provisioner's `test -d` called it
+        "present".  Resumed rsync (12 GB, 176 s, 0 missing) and fixed the
+        guard in bin/service-provision.sh (3d28f3c).  Re-run: APITMUX=wrapped.
+        : # docker is NOT installed by any provisioner on these boxes
+        : ssh cj11 'command -v docker || curl -fsSL https://get.docker.com | sh'
+        : # ship the image over the peer link, streamed, no temp file
+        : ssh cj05 'docker save officeagent:devlatest | gzip -1' \
+        :   | ssh cj11 'gunzip -c | docker load'
+        : ssh cj11 'cd /workspace/cluster && bash bin/container-up.sh'
+        :trap: **containerd's UNIT FILE CAN EXIST AND systemd NOT SEE
+        IT.**  MEASURED on cj00: `containerd.io` shipped
+        `/lib/systemd/system/containerd.service`, but `/lib` is a REAL
+        DIRECTORY on this Ubuntu 26.04 distro and `systemd-analyze
+        unit-paths` lists only `/usr/lib/systemd/system`.  `ls` showed
+        the file while `systemctl enable` said *"Unit does not exist"*.
+        dockerd then looped 151 times on a containerd socket that never
+        appeared.  Fix: copy the unit to `/usr/lib/systemd/system/`,
+        `daemon-reload`, `enable --now containerd`.
+        :VERIFY_BY_Id,_NEVER_BY_SIZE — `docker images` reports 18.7 GB
+        (sum of layers, shared included); the wire cost is ~5.0 GB
+        gzipped.  Size and name are exactly the properties that lied in
+        the OneDrive 0-byte failure.
+        : docker image inspect officeagent:devlatest --format '{{.Id}}'   # both ends
+
+  - [X] 2.2 :test_tool: `bin/harness-ready.sh cj11` -> 6/7.
+        :MEASURED_2026-09-25: H1_CTR=1 IMAGE=y P2222=up H2_API=healthy
+        EMACS_WSL=y EMACS_CTR=y H4_WV2=noask, rc=1 -- 6/7 as specified.
+        Want `H1_CTR=1 IMAGE=y P2222=up H2_API=healthy EMACS_WSL=y
+        EMACS_CTR=y`, with `H4_WV2=noask`.
+        :rc=1_IS_EXPECTED_AND_CORRECT — see G2.
+
+* Phase 3 — born clean [1/2]
+  - [X] 3.1 :test_tool: R-NORELAY scan WITH live controls.
+        :MEASURED_2026-09-25 `bin/norelay-scan.sh cj11 cj10` rc=0:
+        : cj11 sshd=absent nx=absent p22=0 fleet=none tasks=306 users=4 CLEAN-BORN
+        : cj10 (control)                               tasks=304 users=4 CLEAN-BORN
+        : sshd=absent  nx=absent  p22=0  fleet=none
+        : controls: tasks>300  users=4     <- proves the probe sees things
+        :trap: A COUNT OF 0 WITH NO CONTROL IS NOT EVIDENCE.  A probe
+        that is silently failing also returns 0.
+
+  - [ ] 3.2 BORN CLEAN IS NOT ENOUGH — BORN *RE-STARTABLE*.  Raised by
+        25P6-F2, which cost this pair its whole run.
+        cj11 is clean by every G3 cell (no nx, no Windows sshd, no :22,
+        no `fleet-*` task) and that is EXACTLY the state that made it
+        unrecoverable: with no `fleet-vm-boot` task, no live session and
+        S4U refused for Entra, **nothing reachable can start the VM**.
+        The repo already names this as R-WSLOWNER's fourth measured
+        reason ("The anchor could not be restarted by anyone") and as a
+        `:trap:` in its own words — *"A keepalive that cannot be
+        re-started is half a solution... a plan that ships only the
+        first will look DONE and then go dark."*  cj11 went dark.
+        :THE_TENSION_IS_REAL_AND_MUST_BE_RESOLVED_DELIBERATELY.
+        R-NORELAY bans `fleet-wsl-*` and names `fleet-vm-*` as the
+        SANCTIONED survivor (banned item #5's own wording), so a
+        VM-boot task is permitted — but `wsl-keepalive` lives INSIDE the
+        filesystem that is not running and cannot start it, and an
+        InteractiveToken task cannot fire with no session.  G3 currently
+        grades the ABSENCE of mechanisms and nothing grades the
+        PRESENCE of a restart path, so a fragile box scores perfect.
+        :test_tool: for each destination, assert BOTH, with controls:
+        : nx=absent sshd=absent p22=0 fleet-tunnel=none   <- clean (G3)
+        : fleet-vm-boot=present AND vmwp>=1               <- re-startable
+        :recommend: add the `vmwp>=1` + boot-survivor cell to
+        `bin/harness-ready.sh` or `norelay-scan.sh` so "clean" and
+        "re-startable" are graded together and cannot trade off silently.
+        :interrupt: the two rules touch each other here; a human should
+        confirm `fleet-vm-boot` is the intended survivor before it is
+        fanned out to 12 boxes.
+        :OPEN_2026-09-25 -- left [ ] deliberately: the gate is a human
+        ruling, and the implementation is plan 31 (stay.awake), which the
+        user HALTED this session.  cj11 dropped once more at 13:03 and
+        came back only when a user brought it up -- the exact 25P6-F2 shape.

@@ -1,0 +1,835 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 12 bootstrap.repair — a broken stage-1 box comes back, unattended
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :BRANCH: bootstrap.repair
+  :OWNS: bin/box-ready.sh · bin/wsl-task-run.ps1 · bin/mesh-verify.sh ·
+         bin/glibc-gate.sh
+  :DO_NOT_TOUCH: bin/provision*.{sh,ps1} · bin/fleet-wsl-init.sh (plan 11
+         owns those) · any service/harness script · other NN.*.org.txt
+  :WHY — plan 11 makes a box born correct; this plan makes a broken box
+  correct again AND makes the gate tell the truth about it.  The file
+  partition is what keeps the two mergeable.
+
+* Goal [3/4]
+  A box is stage-1 REPAIRABLE when every red cell names ONE fix, and the
+  gate cannot show green on a box that is about to go dark.
+
+  - [X] G1 `box-ready.sh` GRADES every fact it measures — nothing is
+        collected and thrown away.
+        :CLOSED_2026-09-18 by Phase 1.  All 10 rendered columns are in the
+        verdict (was 5 of 8).  RELAY is graded on its BANNER, KEEPALIVE on
+        BOTH is-active and is-enabled, VMWP is new; `keepena` is the only
+        fact now collected that is not its own column, and it is folded into
+        the KEEP grade rather than discarded.
+  - [X] G2 The four faults that all present as `SSHD=DOWN` are
+        DISTINGUISHABLE from the table alone.
+        :CLOSED_2026-09-18 for the READING half — fault 1 vs 3 separate on
+        the VMWP column and the row names which, fault 4 shows as
+        SUDO/nossh, and WRONGHOST is now a named state rather than `up?`.
+        :CAVEAT — this is the TABLE's ability to distinguish them.  The
+        RUNNABLE ladder that walks them in order is item 2.2, and its
+        fault-injection arm is still unproven (see the blocker there).
+  - [ ] G3 Every red cell has a named repair command, and it is idempotent.
+        :2026-09-18 — BOTH HALVES MEASURED (2.1 + 2.3): all 10 gate columns
+        and every emittable value are in the red-cell → repair table (27
+        rows, 16 RED, 0 "investigate"), and the runnable repairs are proven
+        idempotent BY IDENTITY (same InvocationID/MainPID, not merely exit
+        0).  LEFT [ ] because 2.2's fault-injection arm is FENCED (c05 is
+        shared) — a repair table whose ladder has never been exercised
+        against a REAL fault is not yet a closed goal.  Flip this when the
+        orchestrator serializes the c05 arm.
+  - [X] G4 A box that has gone dark comes back WITHOUT a human, or the
+        limit is written down.
+        :DONE_2026-09-18T15:59Z — flipped on the terms this item set for
+        itself ("Flip when 3.1 runs").  3.1 RAN, against a REAL reboot of
+        c05 (14:40:27Z), and the limit is no longer a hypothesis: the box
+        sat DARK FOR 71 MINUTES and the WSL VM started only after a
+        RemoteInteractive (RDP) logon at 15:51:18Z fired the
+        `<LogonTrigger>`.  The goal closes on its SECOND arm, now with a
+        measurement behind it rather than a mechanism argument.
+        :THE_FIRST_ARM_IS_HONESTLY_FALSE_AND_STAYS_FALSE — a box that has
+        gone dark does NOT come back without a human.  Recording that
+        plainly, because a goal that quietly redefines itself as passing
+        is the exact failure this plan exists to prevent.
+        :2026-09-18 — the SECOND arm is satisfied: the limit IS written down
+        (3.2 verified — `267011`, the three closed mechanisms, the one human
+        action, and the 267009/267011 distinction).  By the goal's own
+        "or", that is arguably enough.  LEFT [ ] deliberately: the limit is
+        recorded but NEVER MEASURED AGAINST A REAL REBOOT (3.1 is fenced —
+        c05 is shared).  A written limit that no reboot has tested is a
+        HYPOTHESIS, and this plan's whole thesis is that an untested gate
+        reads green.  Flip when 3.1 runs.
+
+  :THE_GATE_IS_THE_PRODUCT_HERE.  Plan 11 ships the fix; this plan ships
+  the ability to SEE that it is needed.  A repair nobody can trigger
+  because the gate reads green is not a repair.
+
+* Dependencies
+  - `.github/REPL/fix.archive/bootstrap.checklist.md` — the fact table and
+    the four-fault ladder.
+  - Plan 11 owns the provisioners.  When a repair here proves a
+    provisioning gap, hand it over — do not edit their files.
+
+* Context
+  :MEASURED_2026-09-18 — `box-ready.sh` as shipped.
+
+      BOX  DISTRO  OWNER  NXWSL  SUDO  SUBNET  SSHD  RELAY
+
+  verdict predicate, verbatim (box-ready.sh:155-156):
+
+      [ "$nxwsl" = "none" ] && [ "$sudo" = "ok" ] && [ "$sshd" = "up" ] \
+          && [ "$subnet" != "NAT" ] && [ "$subnet" != "-" ] || rc=1
+
+  Three defects follow directly from reading that line:
+
+  - **RELAY is rendered and NOT graded** — a box with `relay=down` exits 0.
+    Worse, its probe reads the scheduled-task State rather than the port,
+    and `down` has been measurably WRONG while the tunnel answered
+    `SSH-2.0-`.  A cell that is both ungraded and lying is the worst of
+    both.
+  - **keepalive is measured at :109 and DISCARDED** — never rendered,
+    never graded, though G3/RULE-6 is a stated stage-1 goal.  A box that
+    will go dark at the next idle reads fully green.
+  - **vmwp is absent entirely** — the single most expensive stage-1 fault
+    (it took cNNwsl from 1/5 to 5/5) is invisible and presents as
+    `SSHD=DOWN`.
+
+  :AND_`sshd=up?`_IS_A_REAL_STATE_WITH_NO_ALARM — connected, but the distro
+  reports 0 listeners on 2200.  That disagreement means the alias reached
+  something OTHER than the distro we think it did, and the output gives it
+  a `?` rather than a name.
+
+* DONE Phase 1 — the gate grades what it measures [4/4]
+  :GOAL_G1_and_G2.
+
+  :MEASURED_2026-09-18 — the gate after this phase, c01..c05:
+
+      BOX   DISTRO   OWNER   NXWSL   SUDO   SUBNET       SSHD      VMWP  KEEP  RELAY
+      c01   Ubuntu   bazhou  none    ok     10.30.2.154  up        1     ok    up
+      c02   Ubuntu   bazhou  none    ok     10.30.2.95   up        1     ok    up
+      c03   Ubuntu   bazhou  none    ok     10.30.5.71   up        1     ok    up
+      c04   Ubuntu   bazhou  none    ok     10.30.5.25   up        1     ok    up
+            ^ RELAY: port answers SSH-2.0- while the fleet-tunnel task State
+              is not Running.  The BANNER is the fact; the task State lied.
+      c05   Ubuntu   bazhou  none    ok     10.30.5.74   up        1     ok    up
+
+  :THE_PREDICTED_BUG_WAS_FOUND_ON_c04.  Task State=`Ready`, which the old
+  probe rendered `down` — while relay port 2304 answered
+  `SSH-2.0-OpenSSH_for_Windows_9.5`.  The proxy was wrong in the direction
+  that matters least here (false alarm) but the SAME proxy can read
+  `Running` on a dead tunnel, which is the false green.
+
+  :GRADES_ARE_PURE_FUNCTIONS_AND_MUTATION-TESTED.  `box-ready.sh
+  --self-test` drives `grade_keepalive`, `grade_sshd` and `verdict_row`
+  with synthesized input — 29 checks, 0 failed — so every cell is proven
+  able to go RED without breaking a live box.  The suite was itself
+  counter-tested with four mutants built from the file (keepalive ignores
+  is-enabled; RELAY ungraded; VMWP ungraded; `up?` instead of WRONGHOST):
+  all four exit 1, the unmutated control exits 0.
+  :trap: the first mutant reported `0 failed` because its sed never
+  matched — a byte-identical "mutant". ASSERT THE EDIT APPLIED before
+  believing a mutation test, or a no-op reads as "the gate is blind".
+
+  - [X] 1.1 GRADE `RELAY`, and fix its probe to ask the PORT.
+        :test_tool: `ssh -W 127.0.0.1:<relayport> sv` answers
+        `SSH-2.0-OpenSSH_for_Windows`.  A healthy port answering while the
+        task State says `down` is the bug, not the fleet.
+        :must_not: do not grade the task State — that is the proxy that
+        lied.  Grade the banner.
+        :cross_plan: the FIX (calling fleet-tunnel-task.ps1) is plan 11
+        item 1.1.  This item makes the gate able to see it.
+        :DONE_2026-09-18 — `relay_banner()` dials `ssh -W 127.0.0.1:<port>
+        <jump>` and grades the BANNER; the port and jump come from `ssh -G`
+        (the same config the alias uses), never a hardcoded table.  The task
+        State is still collected as `relaytask=` but is DIAGNOSTIC ONLY, and
+        when it disagrees with the banner the row says so explicitly.
+        MEASURED with both controls: :2304/:2305 -> `SSH-2.0-...` rc=0;
+        :9999 and :2399 -> empty, rc=255.  So the probe can report DOWN,
+        which is what makes `up` a verdict rather than a rubber stamp.
+
+  - [X] 1.2 RENDER and GRADE `KEEPALIVE` — both halves.
+        :test_tool: `systemctl is-active wsl-keepalive` AND
+        `systemctl is-enabled wsl-keepalive`; the cell is green only when
+        both are.
+        :kiss: the value is ALREADY collected at box-ready.sh:109 — this is
+        a printf and a predicate, not a new probe.
+        :DONE_2026-09-18 — the distro probe now emits `keepena=` beside
+        `keepalive=`, and `grade_keepalive` returns a four-way WORD:
+        ok (active+enabled) · NOTENA (active, not enabled — alive now, dark
+        after the next restart) · DEAD (enabled, not active) · NONE (unit
+        absent).  Only `ok` passes the verdict.
+        MEASURED c01..c05: active/enabled 5/5.  A uniform column is evidence
+        about the PROBE as often as the fleet, so the probe was checked
+        against units that DISAGREE on the same box: `dbus`/`polkit` are
+        active/static and a nonexistent unit answers inactive/not-found.
+        The two verbs therefore demonstrably differ — `is-active` is NOT
+        `is-enabled`.
+
+  - [X] 1.3 ADD a `VMWP` column, so fault 1 and fault 3 are separable.
+        :test_tool: `ssh cNNwin 'powershell -c "(Get-Process vmwp).Count"'`
+        Accept: the table shows `VMWP=0` on a box whose `SSHD=DOWN`, and a
+        reader can tell "the VM stopped" from "the port is not projected".
+        :trap: `vmwp=1` with `SSHD=DOWN` is fault 3 (mirrored projects only
+        for the INTERACTIVE user's VM) — the opposite repair from fault 1.
+        MEASURED: vmwp=1, sshd active inside, listen=2, and host
+        `127.0.0.1:2200` still "actively refused".
+        :DONE_2026-09-18 — `vmwp=` added to the Windows probe and GRADED
+        (`>= 1` or the row is red).  When `SSHD` is red the row now names
+        the fault instead of leaving the reader to infer it:
+        vmwp=0 -> "fault 1 (VM not running): bin/wsl-task-run.ps1";
+        vmwp>=1 -> "fault 3 (port not projected)" — the opposite repair.
+        MEASURED c01..c05: vmwp=1 on 5/5.  Because that column is uniform it
+        was mutation-tested on c05 in the same shape rather than trusted:
+        a process name that cannot exist -> 0, `svchost` -> 99, and the tier
+        control (`$env:OS`) answered `Windows_NT Win32NT` — so the probe can
+        return 0, can count, and is genuinely running on Windows (this is
+        the `-t win` trap that once answered from Linux on 4/4).
+
+  - [X] 1.4 NAME `sshd=up?` instead of punctuating it.
+        :test_tool: a box where the connection succeeds but the distro
+        reports 0 listeners prints a WORD (e.g. `WRONGHOST`), and the
+        verdict explains which alias reached what.
+        :DONE_2026-09-18 — `grade_sshd` returns `WRONGHOST` (never `up?`),
+        and the row prints which alias reached which hostname and that it
+        reports 0 listeners on 2200.  No live box is in that state, so it is
+        proven by the self-test: listen=0 and listen='' both -> WRONGHOST,
+        and WRONGHOST turns an otherwise-perfect row RED.
+
+* TODO Phase 2 — one fix per red cell [3/4]
+  :GOAL_G3.
+
+  - [X] 2.1 WRITE the red-cell → repair table into
+        `fix.archive/bootstrap.checklist.md`, one command per cell.
+        :test_tool: every column in box-ready.sh's header appears in the
+        table with a command; no cell says "investigate".
+        :DONE_2026-09-18 — 27 cell rows covering ALL 10 gate columns and
+        every value the gate can emit, enumerated FROM THE SOURCE
+        (`grep -oE "printf '(ok|…)'" bin/box-ready.sh`) rather than from
+        memory.  16 RED rows, each with an idempotent command; 0 rows say
+        "investigate".
+        :trap: the acceptance check ITSELF was wrong first — `awk -F'|'`
+        made `$NF` the empty string after the trailing pipe, so it reported
+        "NO COMMAND" for all 16 rows including ones plainly holding
+        commands.  Fixed to `$(NF-1)`, then given a control (print the
+        extracted column) and a mutation (a synthetic `| investigate |` row
+        must be CAUGHT).  With an honest check it found ONE real gap —
+        `NXWSL=EXTRA:N` had prose, not a command — now fixed.
+        :lesson: a green check whose extractor is broken grades nothing.
+        Run the control BEFORE believing the verdict.
+
+  - [ ] 2.2 THE FOUR-FAULT LADDER IS RUNNABLE, not prose.
+        A single verb that walks vmwp -> sshd -> projection -> key and
+        stops at the first that fails, naming it.
+        :kiss: this is a thin router over probes that already exist
+        (wsl-task-run.ps1, fleet-wsl-init.sh).  It is a FLEET verb, so per
+        the bin/ rule it belongs in `fleet.py`, not a new shell file —
+        unless it must run before Python exists on the box.
+        :test_tool: break ONE fault deliberately on c05 (stop the VM) and
+        confirm the ladder names fault 1 and not fault 2/3/4.
+
+        :STATUS_2026-09-18 — BUILT AND VERIFIED; LEFT [ ] ON PURPOSE.
+        The ladder ships as `fault_ladder()` + `bin/box-ready.sh --ladder
+        <box>` (READ-ONLY: it names faults, never repairs — the four need
+        opposite actions, so a verb that guessed and acted would be the
+        failure the ladder exists to prevent).  MEASURED c01/c04/c05 ->
+        `none ALL_FOUR_CLEAR`, exit 0.
+
+        :BLOCKER_FENCED — **c05 is shared with another running agent**, so
+        stopping its VM was NOT performed (no reboot, no `wsl --shutdown`,
+        no VM stop, on any box).  This item stays [ ] because its
+        fault-injection arm is unmet, which is the CORRECT outcome — not
+        because the ladder is missing.  **The orchestrator must serialize
+        this arm with whoever holds c05.**
+
+        :FENCE_RE-CHECKED_2026-09-18T16:05Z — the courtesy fence is gone
+        (c05 holds zero agent sessions), but DO NOT RUN THE ARM: stopping
+        c05's VM kills :2200, which is the only open door (:22, :2304,
+        :3389 all NSG-closed) and the same channel needed to restart it.
+        Item 3.1 proved the distro restarts only on an interactive logon,
+        so the box would stay stranded.  The ladder itself is unchanged
+        and still verified; only the fault-injection arm is missing, and
+        the reason is now a measurement rather than a scheduling
+        courtesy.  Unblocks when any tier other than :2200 is reachable.
+
+        :FENCE_RE-CHECKED_2026-09-18T07:35Z — TIGHTENED, not eased.  c05
+        was `WAIT/142s` at the previous check and is now `BUSY/8s` on plan
+        16; all five boxes are mid-turn:
+            c01 BUSY/5s  plan 11      c02 BUSY/4s  plan 12 (this session)
+            c03 BUSY/14s plan 16      c04 BUSY/29s plan 16
+            c05 BUSY/8s  plan 16
+        Lock count agrees: c01=3 c02=2 c03=3 c04=1 c05=1, no box at 0.
+        :SO_THE_ANSWER_IS_UNCHANGED_AND_THE_REASON_IS_STRONGER.  Waiting
+        is not a stall here: the arm is destructive and every candidate
+        box is someone else's working set.
+        :FENCE_RE-CHECKED_2026-09-18T07:3xZ — TOTAL, and now measured by
+        LOCK COUNT rather than by reading the ghcp table:
+            BOX  live inuse.<pid>.lock
+            c01  3      c02  2      c03  3      c04  1      c05  1
+        EVERY box holds at least one live agent.  There is no unheld box
+        to inject a fault on, so the arm is not merely inconvenient — it
+        is unrunnable without destroying another agent's turn.
+        :AND_THE_MEASUREMENT_WOULD_BE_DIRTY_ANYWAY.  A box killed while
+        another agent is mid-turn dies for TWO reasons at once, and the
+        ladder's whole purpose is to name ONE fault.  Running the arm here
+        would produce a result I could not attribute — worse than not
+        running it.
+        :THE_UNBLOCK_CONDITION_IS_ONE_COMMAND, so the next session does
+        not have to re-derive it:
+            fleet-ssh.sh -b <box> live='ls ~/.copilot/session-state/*/inuse.*.lock | wc -l'
+        A box reading 0 is free.  Then, on that box only:
+            1. stop the VM from the WINDOWS tier
+            2. bin/box-ready.sh --ladder <box>   -> must name FAULT 1
+               (vmwp=0) and NOT faults 2/3/4
+            3. bin/wsl-task-run.ps1 <box>        -> restore
+            4. bin/box-ready.sh <box>            -> READY, exit 0
+        :FENCE_RE-CHECKED_2026-09-18T07:2xZ — STILL FENCED.  `recipes.sh
+        ghcp` right now:
+            c01  1:fleet_ghcp WAIT/10s   /exec_plan 11.bootstrap.provision
+            c02  2:provision.checklist BUSY/5s  /exec_plan 12 (this one)
+            c03  2:OA.helper BUSY/8s     /exec_plan 13.service.provision
+            c04  1:fleet.ghcp BUSY/3s    /exec_plan 16.harness.repair
+            c05  1:bin2md.gpt6 WAIT/60s
+        Three boxes are BUSY mid-turn and c05 holds a live session.
+        Stopping a VM would kill another agent's work, and the result
+        would not even be a clean measurement — a box that dies for two
+        reasons at once tells you nothing about either.
+        :THE_LADDER_ITSELF_NEEDS_NO_MORE_WORK.  It is built, read-only,
+        and verified `none ALL_FOUR_CLEAR` exit 0 on c01/c04/c05.  What is
+        unmet is ONE arm: fault injection.  Leaving the item [ ] on an
+        unmet arm is the correct state; flipping it would claim a test
+        that never ran.
+        :WHEN_THE_FENCE_LIFTS the arm is two commands on a box nobody
+        holds: stop the VM from the Windows tier, then
+        `bin/box-ready.sh --ladder <box>` must name FAULT 1 (vmwp=0) and
+        NOT faults 2/3/4.  Then `wsl-task-run.ps1` to restore.
+        :FENCE_RE-CHECKED_2026-09-18T06:45Z — STILL FENCED, and now on
+        EVERY box, not just c05.  `recipes.sh ghcp` shows all five held by
+        other agents mid-turn:
+            m01 /exec_plan 11.bootstrap.provision   BUSY
+            m02 /exec_plan 13.service.provision     BUSY
+            m03 /exec_plan 15.harness.provision     BUSY
+            m04 /exec_plan 12 (this session)        BUSY
+            m05 /exec_plan 14.add.gpt-6             BUSY
+        There is no unheld box to break, so the fault-injection arm cannot
+        be serialized by choosing a different target either.
+
+        :A_SECOND_BLOCKER_APPEARED, and it is the bigger one.  THE WINDOWS
+        TIER IS DOWN FLEET-WIDE.  MEASURED 2026-09-18T06:46Z:
+            BOX  wsl(:2200)  win(:22)
+            m01  yes         Connection refused
+            m02  yes         Connection refused
+            m03  yes         Connection refused
+            m04  yes         Connection refused
+            m05  yes         Connection refused
+        Raw TCP confirms it is not an ssh-config fault: `/dev/tcp/
+        10.30.5.25/22` -> Connection refused while `/dev/tcp/.../2200`
+        opens.  The `mNNwin` blocks are present and correct
+        (HostName/Port 22/User nx).
+        :consequence_for_this_item: `--ladder` now returns `UNREACHABLE
+        the WINDOWS tier did not answer` on every box, exit 1 — because
+        rung 1 (vmwp) is a WINDOWS-tier probe.  The earlier
+        `none ALL_FOUR_CLEAR` reading is therefore STALE, not wrong: the
+        tier it needs has since gone away.
+        :and_that_is_the_ladder_BEHAVING_CORRECTLY — it refuses to grade
+        rungs 2-4 when rung 1 is unmeasurable, which is the precedence
+        property `--self-test` asserts.  A ladder that answered "sshd is
+        up inside" with no Windows tier to ask would be the exact
+        fault-1-recorded-as-fault-2 error this item exists to prevent.
+        :re-verified_today_anyway: `bin/box-ready.sh --self-test` ->
+        40 checks, 0 failed, exit 0.  The predicate is intact; only the
+        live probe's transport is gone.
+        :trap: do NOT "fix" this by pointing the ladder at the WSL tier.
+        vmwp is a Windows process count; asking the distro would answer a
+        different question and manufacture a green.
+
+        :RUNG_1_IS_MEASURABLE_AGAIN_VIA_INTEROP_2026-09-18T07:00Z, and
+        this does NOT violate the trap above.  Asking the distro for
+        `vmwp` would be wrong; asking WINDOWS **through** the distro is
+        the same question to the same tier over a different transport:
+            ssh mNNwsl '/mnt/c/.../powershell.exe -NoProfile \
+              -Command "Write-Output (\"vmwp=\" + (@(Get-Process vmwp \
+              -EA SilentlyContinue).Count))"'
+            -> vmwp=1            (m04, verbatim the ladder's own probe)
+        The process counted is still a WINDOWS process; only the pipe
+        changed.  See X4 for why ssh :22 is unavailable and why interop
+        is a probe workaround, not a repair.
+        :NOT_WIRED_IN, deliberately.  Two reasons, both kiss:
+          1. It would be a SECOND transport inside box-ready.sh, and the
+             first one is expected back once X4 is fixed -- adding a
+             fallback now means carrying two paths forever and choosing
+             between them on every run.
+          2. The item is blocked on FAULT INJECTION, not on the probe.
+             Restoring rung 1 would let `--ladder` render again, but the
+             `:test_tool:` still says "break ONE fault deliberately",
+             and every box is still held.  A green ladder does not close
+             this item.
+        Recorded so the next reader knows the probe is not the blocker.
+
+        :WHAT_IS_PROVEN_WITHOUT_IT.
+        - `--self-test` walks all four rungs, the precedence property (an
+          upper rung MASKS every lower one — with the VM stopped, "is sshd
+          up inside" has no answer, and answering it anyway is how fault 1
+          gets recorded as fault 2), and that the exit code tracks the
+          verdict.  40 checks, 0 failed.
+        - The WIRING, not just the predicate, was walked END-TO-END against
+          a HEALTHY, UNTOUCHED c05 via `BOX_READY_FORCE_VMWP=0`:
+              c05 vmwp=0 in=yes listen=2 sudo=ok :: fault1 VM_NOT_RUNNING
+                  :: bin/wsl-task-run.ps1                          exit 1
+              c05 vmwp=1 in=yes listen=2 sudo=ok :: none ALL_FOUR_CLEAR
+                                                                   exit 0
+          Fault 1 correctly MASKED the live in=yes/listen=2/sudo=ok rungs —
+          i.e. it named fault 1 and NOT 2/3/4, which is exactly what the
+          :test_tool: asks.  The hook can only make a verdict WORSE, so it
+          cannot manufacture a green, and the fleet table never reads it.
+        - The live failure path was exercised without inducing a fault: an
+          alias that cannot answer -> `UNREACHABLE`, exit 1.
+        :WHAT_IS_NOT_PROVEN — that a genuinely stopped VM yields `vmwp=0`
+        from the live Windows probe.  Only real fault injection closes that,
+        and it is fenced.
+        :kiss_note: it is NOT a new shell file and NOT a fleet.py verb —
+        every input (vmwp, the distro-ssh result, the in-VM listener count,
+        sudo) is ALREADY collected by box-ready.sh on the same row in the
+        same two round trips.  A fleet.py verb would re-open both
+        connections to re-derive facts we are holding, which is the
+        duplicated-transport sprawl the bin/ rule exists to prevent.
+
+  - [X] 2.3 EVERY repair is IDEMPOTENT.
+        :RE-VERIFIED_2026-09-18T07:35Z, against the LIVE gate header rather
+        than against this doc's memory of it:
+            header: BOX DISTRO OWNER NXWSL SUDO SUBNET SSHD VMWP KEEP RELAY
+            every column has >=1 repair row · 0 rows say "investigate"
+        :A_PROBE_OF_MINE_WAS_WRONG_FIRST, and it is worth recording which.
+        I grepped for `KEEPALIVE` and got MISSING -- the column renders as
+        **`KEEP`**.  The table was correct all along (4 rows: ok/NOTENA/
+        DEAD/NONE, covering the active-vs-enabled split this column exists
+        for).  Deriving the column list FROM THE GATE'S OWN HEADER, instead
+        of typing the names I expected, is what turned a false alarm into a
+        clean verification.
+        :test_tool: run each repair twice on a healthy box; the second run
+        changes nothing and exits 0.
+        :DONE_2026-09-18 on c05 (healthy, nothing induced).
+        :GRADED_BY_IDENTITY,_NOT_BY_EXIT_CODE — "exits 0 twice" is not
+        idempotence: `systemctl start` on a running unit and `systemctl
+        restart` BOTH exit 0, and one of them is an outage.  So the test
+        compares the OBJECT:
+          systemctl enable/start wsl-keepalive -> InvocationID
+            `ffbda044…` and MainPID `497` IDENTICAL across both runs,
+            ActiveEnterTimestamp unmoved (2026-09-16 16:28:39).  The unit
+            was never restarted.
+          packages-apply.sh check  -> `PKG_OK all=12` both runs
+          box-ready.sh c05         -> byte-identical output, exit 0 twice
+            (a READ-ONLY gate must not perturb what it measures)
+          box-ready.sh --ladder c05-> exit 0 twice, read-only by construction
+          fleet.py tunnel (audit)  -> same row; relay still answered
+            `SSH-2.0-` afterwards, so the audit did not drop a live tunnel
+        :trap: `fleet-tunnel-task.ps1` is idempotent ONLY with `-IfAbsent`.
+        Re-registering is DESTRUCTIVE by design — the Unregister kills the
+        live ssh client and the relay port drops until the next PT1M tick.
+        Across a fleet that is an outage per box for a task that was already
+        correct.  Recorded in the checklist; never fan it out without the flag.
+
+  - [X] 2.4 THE GATE RUNS FLEET-WIDE IN ONE LINE, and its columns are
+        individually queryable.
+        :WHY — the gate is what tells a reviewer a repair is NEEDED.  If
+        reading it costs a login per box, it will not be read, and the
+        hand-fixing this plan exists to end comes back.
+        :test_tool: `bin/box-ready.sh c01 c02 c03 c04 c05` renders one row
+        per box with an exit code matching the rows; each NEW column
+        (RELAY, KEEPALIVE, VMWP) also answers as a standalone
+        `fleet-ssh.sh COL=CMD` probe.
+        :trap: a uniform column across 5 boxes is evidence about the PROBE
+        at least as often as about the fleet — this is exactly how `-t win`
+        once answered from Linux on 4/4 and hid a real drift for a session.
+        Sanity-check the tier before reporting a fleet-wide verdict.
+        :DONE_2026-09-18 — `bin/box-ready.sh c01 c02 c03 c04 c05` renders
+        5 rows in one line, exit 0 matching the rows.  All three new columns
+        also answer standalone, and the copy-pasteable probes are recorded
+        in the checklist — each carrying its OWN TIER ASSERTION, because the
+        columns are uniform and the trap says a uniform column is evidence
+        about the probe:
+          VMWP  -> `Windows_NT VMWP=1` 5/5   (asserts $env:OS)
+          KEEP  -> `tier=ubuntu KEEP=active/enabled` 5/5 (would print
+                   `+CONTAINER` if it ever landed in the container)
+          RELAY -> `SSH-2.0-OpenSSH_for_Windows_9.5` 5/5, controls :9999
+                   and :2399 empty/rc=255 so the probe CAN say DOWN
+        :THE_TRAP_FIRED_FOR_REAL_WHILE_DOING_THIS.  The first VMWP probe
+        used inline escaped quotes and returned EMPTY on c01+c02 while
+        answering on c03/c04/c05 — a 3/5 split that reads exactly like two
+        broken boxes.  ssh exits 0 either way, so nothing announces it.
+        Piping the identical payload to `-Command -` gave `VMWP=1` on both
+        immediately: it was the PROBE, not the fleet.  A missing row is not
+        a failing row.  (box-ready.sh's own header already states this rule —
+        stage the PowerShell, never inline it.)
+        :cross_plan_FOUND — `fleet.py tunnel` reports `NO fleet-tunnel TASK`
+        on 5/5 while ground truth from `cNNwin` shows all five HAVE it and
+        their relay ports are serving.  It ssh's to the BARE box name, which
+        per R-ALIAS is the CONTAINER (Azure Linux 3.0), asks it to run
+        `powershell`, gets nothing, and its `if not line` branch folds that
+        silence into `NOTASK`.  `bin/fleet.py` belongs to plan 01 — NOT
+        edited.  Written up with the fix in
+        `fix.archive/fleet-tunnel-audit-asks-the-container.md`.
+        That sweep also exposed a REAL drift the broken probe was hiding:
+        `StartWhenAvailable=False` on c04 and c05 (True on c01–c03), which
+        by fleet.py's own criteria is a genuine FAIL — missed ticks are
+        DISCARDED, so a tunnel that dies while the box sleeps stays dead.
+
+* DONE Phase 3 — unattended return [2/2] DONE
+  :GOAL_G4.
+
+  - [X] 3.1 MEASURE what actually comes back after a real reboot of ONE
+        box, with the human signed OUT.
+        :DONE_2026-09-18T15:59Z — MEASURED AT LAST, AND THE ANSWER IS
+        "ALMOST NOTHING, FOR 71 MINUTES".  Both fences lifted without
+        being dodged: c05 REALLY REBOOTED at 14:40:27Z, and the ghcp
+        sweep showed c05 holding ZERO agent sessions, so no one's turn
+        was destroyed.  Nothing was rebooted BY this item — the item's
+        measurement is of a reboot, and one had happened.
+        :THE_TIMELINE_IS_THE_RESULT (Windows Security 4624 + task info +
+        journal, all from the box itself):
+            14:40:27Z  Windows up.  Relay task Running.  **No WSL VM.**
+            ...         71 MINUTES DARK — no distro, no sshd-in-distro,
+                        no lserver, no container, nothing on 2200.
+            15:51:18Z  4624 logon TYPE=10 (RemoteInteractive / RDP)
+                        user=bazhou@microsoft.com   <- A HUMAN
+            15:51:20Z  fleet-wsl-boot LogonTrigger fires, rc=267009
+            15:51:22Z  WSL VM starts
+            15:54:02Z  lserver READY; 15:54:22 container tier up
+        So 3.2's written `267011` limit is now a MEASURED one, with the
+        cause pinned to a logon event type instead of inferred from the
+        mechanism.  The split matches plan 11 G4's table (relay SURVIVES
+        / VM DOES NOT) on a second, independent reboot — and above the VM
+        line nothing needed a hand: `service-ready.sh m05` READY rc=0,
+        `harness-ready.sh m05` container healthy, both rebuilt by their
+        own timers.  See plan 14 item 3.5, which this reboot also closed.
+        :THE_TEST_TOOL_WAS_ADAPTED,_NOT_SKIPPED — it says "reboot from the
+        WINDOWS TIER, then run box-ready.sh", but that tier is still
+        NSG-blocked (:22 and :2304 refused from the driver AND from peer
+        m01wsl), so `box-ready.sh` prints `(unreachable)` and could not be
+        the instrument.  The item's QUESTION ("what comes back") only
+        needed a reboot to have HAPPENED, not to be issued by me.
+        :trap: `(unreachable)` here means "the Windows-tier hop is
+        NSG-blocked", NEVER "the box is down" — c05 answered on :2200
+        throughout.
+        :test_tool: reboot c05 from the Windows tier, wait on the EVENT
+        (not a clock), then run `bin/box-ready.sh c05`.
+        :BLOCKER_FENCED_2026-09-18 — **c05 is shared with another running
+        agent**; no box was rebooted, no VM stopped, no `wsl --shutdown`.
+        This item is UNSTARTED, not merely unverified: the measurement IS
+        the reboot.  The orchestrator must serialize it with whoever holds
+        c05.
+        :RE-CHECKED_2026-09-18T06:46Z — FENCED TWICE OVER NOW.
+        (a) ALL FIVE boxes are held by other agents mid-turn (ghcp sweep:
+            plans 11, 13, 14, 15 and this one), so there is no unheld box
+            to reboot — the fence cannot be dodged by switching target.
+        (b) THE REBOOT COMMAND ITSELF IS UNREACHABLE.  This item's
+            :test_tool: says "reboot c05 FROM THE WINDOWS TIER", and the
+            Windows tier is refusing on 5/5:
+                m01..m05  wsl(:2200)=yes   win(:22)=Connection refused
+            Raw TCP, not an ssh-config artifact (`/dev/tcp/HOST/22`
+            refused, `/dev/tcp/HOST/2200` opens).
+        So the item is not merely fenced by courtesy; the transport its
+        test_tool requires does not currently exist.  Recorded rather
+        than worked around: rebooting via the WSL tier would be a
+        DIFFERENT experiment (it cannot test the signed-out-owner logon
+        trigger that 3.2 documents, which is the whole point).
+        :SEE_ALSO X4 — the Windows-tier outage is filed as a cross-plan
+        TODO because this plan does not own the relay/tunnel scripts.
+
+        :X4_RESOLVED_2026-09-18T07:12Z AND IT HARDENS THIS BLOCKER rather
+        than lifting it.  The Windows tier is unreachable because of an
+        AZURE NSG rule (cross-box TCP denied; see X4 and
+        copilot-instructions.md:645-660), not a box fault and not a
+        transient outage.  So "reboot c05 FROM THE WINDOWS TIER" has no
+        transport TODAY and none is coming from anything in bin/ —
+        closing it needs an Azure-side change.
+        :TRANSPORT_BLOCKER_IS_STALE_2026-09-18T07:40Z — **CORRECTED.**
+        This item inherited X4's wrong conclusion ("the Windows tier is
+        unreachable / no transport exists / needs an Azure-side change").
+        X4 measured the MESH route (mNNwin, direct 10.30.x:22) and
+        generalised it to the tier.  The RELAY route works.  MEASURED on
+        c05win through `cNNwin`, with a staged .ps1 rather than nested
+        quotes:
+            whoami          cpc-bazho-zlp0k\nx
+            RESTART_CMD     available
+            LASTBOOT        09/11/2026 10:57:48
+            UPTIME_DAYS     6.9
+        So `Restart-Computer` IS reachable from the Windows tier today.
+        The transport this item's :test_tool: requires EXISTS.
+        :WHAT_REMAINS_IS_THE_COURTESY_FENCE_ONLY, and it is still real:
+        every box holds a live agent (c01=3 c02=2 c03=3 c04=1 c05=1
+        inuse locks), so rebooting any of them destroys someone's turn.
+        That is a scheduling constraint, not a capability gap — a much
+        cheaper blocker than the one recorded before.
+        :THE_ITEM_IS_NOW_ONE_COMMAND_AWAY on any box that frees up:
+            scp probe/reboot .ps1 -> cNNwin, run via
+            `powershell -NoProfile -ExecutionPolicy Bypass -File ...`
+            then await the box (never `sleep`), then bin/box-ready.sh cNN
+        :trap_RECORDED — `ssh cNNwin 'powershell -Command "...; ...; ..."'`
+        LOSES ALL BUT THE LAST STATEMENT.  Three shells of quoting eat the
+        separators, and the output looks like the earlier statements
+        silently returned nothing.  MEASURED here: the inline form printed
+        only LastBootUpTime, the staged -File form printed all four lines.
+        Stage a .ps1; do not nest quotes.
+        :DO_NOT_SUBSTITUTE_THE_WSL_TIER.  A `wsl --shutdown` from the
+        distro would reboot something, but it CANNOT test what this item
+        measures: the whole point is the signed-out-owner logon trigger
+        (`fleet-wsl-boot` is a <LogonTrigger>, 3.2's `267011`).  A distro
+        restart never exercises it, so a green from that route would be
+        a fabricated pass.
+        :WHAT_WOULD_ACTUALLY_CLOSE_IT, for whoever has the access:
+        either the NSG change that restores cross-box :22, or a human at
+        the Windows console doing the one interactive logon 3.2 already
+        documents.  Both are outside this repo.
+        :trap_for_whoever_runs_it: do NOT read today's `VMWP=1` on 5/5 as
+        "reboot survival works" — that measures a DISCONNECTED session
+        (`STATE=Disc`) that a reboot has not yet destroyed.  The logon
+        already happened; the session merely persists.  See the 267009 vs
+        267011 table in the checklist.
+        :and_sample_twice: a crash-LOOP is a moving target — `activating`
+        plus a climbing NRestarts is a system still converging, not a
+        steady state (c04 went 44 restarts -> active with nobody acting).
+        :must_not: no `sleep N` then check — R-AWAIT.  Await a real
+        completion signal.
+        :trap: sample a converging unit TWICE before writing it down.  A
+        crash-LOOP is a moving target: `activating` + a climbing NRestarts
+        is a system still converging, and reading it as steady state
+        writes a false blocker into the plan.  MEASURED: c04 went 44
+        restarts -> active with nobody acting.
+
+  - [X] 3.2 RECORD the honest limit if a human is structurally required.
+        :WHY — `fleet-wsl-boot` is a `<LogonTrigger>`; reboot + signed-out
+        owner = no VM, and `wsl-task-run.ps1` returns `267011` because
+        `InteractiveToken` needs a live session.  If that cannot be
+        closed, the checklist must SAY so rather than leave a silent gap.
+        :kiss: a written limit is a legitimate outcome and beats an
+        invented mechanism.
+        :test_tool: `grep -c '267011' .github/REPL/fix.archive/bootstrap.checklist.md`
+        Accept: the checklist names the code, the three closed mechanisms,
+        and what a human must do — so the next reader inherits the
+        measurement instead of re-running it.
+        :DONE_2026-09-18 — VERIFIED, not authored here.  The limit landed in
+        the SHARED checklist via plan 11 (commit df43d58, their item 1.3);
+        this item's job is the acceptance check, and all four clauses pass:
+          `grep -c 267011` -> 3, including the decode
+            `SCHED_S_TASK_HAS_NOT_RUN`
+          the three closed mechanisms -> all present (S4U `Access is
+            denied` · ssh as the human `Invalid user` · profile write, hive
+            never loads)
+          what a human must do -> one interactive logon as FAREAST\bazhou,
+            which fires `fleet-wsl-boot`; everything else is already
+            automatic
+          and it distinguishes `267009` (SCHED_S_TASK_RUNNING — healthy,
+            `sleep infinity`) from `267011`, which is the reading that makes
+            today's fleet look fine when it is not.
+        :NO_DOUBLE_WRITE — the content was already correct and complete, so
+        the laziest passing diff was to verify it rather than restate it.
+        A second copy in a file this plan owns would drift from the original.
+
+* TODO Cross-plan TODOs — files this plan does NOT own [0/4]
+  :RECORDED_2026-09-18.  Per the branch contract these are handed over, not
+  fixed here.  Each was MEASURED while executing this plan.
+
+  - [ ] X1 `bin/fleet.py` (plan 01) — `v_tunnel` audits the WRONG TIER.
+        It ssh's to the BARE box name, which per R-ALIAS is the CONTAINER
+        (`Microsoft Azure Linux 3.0`), asks it to run `powershell`, gets
+        nothing, and folds that silence into `NO fleet-tunnel TASK`.
+        MEASURED: 5/5 boxes reported as having no task, while ground truth
+        from `cNNwin` shows all five HAVE it and their relay ports answer
+        `SSH-2.0-`.  Fix: dispatch to `f"{box}win"`; stop conflating empty
+        output with `NOTASK` (add an UNMEASURED state); assert `$env:OS`.
+        Full write-up + the empty-vs-absent reasoning:
+        `fix.archive/fleet-tunnel-audit-asks-the-container.md`.
+
+  - [ ] X2 `fleet-tunnel` settings drift — `StartWhenAvailable=False` on
+        c04 and c05 (True on c01–c03).  By fleet.py's OWN audit criteria
+        that is a real FAIL: missed ticks are DISCARDED, so a tunnel that
+        dies while the box sleeps does not come back at the next PT1M.
+        It was invisible because X1's broken probe failed every box for the
+        wrong reason.  Repair is settings-only and does not restart a live
+        tunnel: `python3 bin/fleet.py tunnel --boxes c04,c05 --fix`
+        — but ONLY after X1, or the fix is aimed at the container too.
+
+  - [ ] X3 FENCED ARMS FOR THE ORCHESTRATOR TO SERIALIZE (c05 is shared):
+        item 2.2's "stop the VM and confirm the ladder names fault 1", and
+        item 3.1's reboot-with-owner-signed-out.  Both need exclusive use
+        of a box.  Everything around them is built and verified.
+        :WIDENED_2026-09-18T06:46Z — it is no longer just c05.  A `ghcp`
+        sweep shows ALL FIVE boxes held by other agents mid-turn (plans
+        11, 13, 14, 15 and this one), so there is no unheld box to break.
+        Serializing now means waiting for a box to free, not picking a
+        different one.
+        :HALF_CLEARED_2026-09-18T15:59Z — **c05 IS NOW FREE** (ghcp: zero
+        sessions; the other four still held), and item 3.1's arm is DONE
+        — closed for free by a real reboot that had already happened, so
+        no one's turn was destroyed.  What REMAINS fenced is only item
+        2.2's arm, which is genuinely destructive (it must STOP the VM to
+        make fault 1 appear) rather than merely opportunistic.
+        :SO_THE_REMAINING_FENCE_IS_NARROWER_THAN_IT_READS: one box (c05,
+        currently free), one arm (2.2), and it no longer needs to wait on
+        anybody — it needs a decision to take a box down deliberately.
+
+  - [ ] X4 THE WINDOWS TIER IS DOWN FLEET-WIDE — sshd on :22 refuses on
+        5/5 while the WSL tier answers on 5/5.
+        :MEASURED_2026-09-18T06:46Z
+            BOX  wsl(:2200)  win(:22)
+            m01  yes         Connection refused
+            m02  yes         Connection refused
+            m03  yes         Connection refused
+            m04  yes         Connection refused
+            m05  yes         Connection refused
+        :CORRECTED_2026-09-18T07:2xZ — **THE TIER IS NOT DOWN.  THE MESH
+        ROUTE TO :22 IS.**  This item generalised a ROUTE failure into a
+        TIER verdict, which is the exact mistake the repo's RELAY != MESH
+        rule exists to prevent.
+        :THE_A/B_THAT_SETTLES_IT — same tier, same minute, two routes:
+            c03  mesh 10.30.5.71:22  refused   ·  relay c03win  OK
+            c05  mesh 10.30.5.74:22  refused   ·  relay c05win  OK
+        And fleet-wide through the relay, with a tier assertion so it
+        cannot be the distro answering:
+            BOX  OS       HOST
+            c01  Win32NT  CPC-bazho-RP0DF
+            c02  Win32NT  CPC-bazho-PMBMN
+            c03  Win32NT  CPC-bazho-8SBST
+            c04  Win32NT  CPC-bazho-0U0P5
+            c05  Win32NT  CPC-bazho-ZLP0K
+        `Win32NT` (never `Linux`) is the control that proves the probe
+        landed on Windows rather than hopping back into WSL.
+        :WHY_THE_ORIGINAL_READING_WAS_PLAUSIBLE — 5/5 refused on the mesh
+        looks like a fleet fact, and uniformity reads as corroboration.
+        But the repo already records that ICMP passes while TCP is refused
+        between peers, and that port 22 is refused peer-to-peer by an NSG
+        policy BELOW the WSL layer.  A mesh :22 refusal is the EXPECTED
+        state, not a regression.
+        :SO_NOTHING_IS_BLOCKED_BY_THIS.  Windows-tier work proceeds over
+        the relay (`cNNwin`), which is what every *win probe in this repo
+        already uses.  The mesh :22 gap is an Azure-side NSG question and
+        is already tracked as such; it is not a bootstrap repair.
+        :not_an_ssh_config_fault — the `mNNwin` blocks are present and
+        correct (HostName, Port 22, User nx), and RAW TCP says the same:
+        `/dev/tcp/10.30.5.25/22` -> Connection refused, while
+        `/dev/tcp/10.30.5.25/2200` opens.  So sshd on Windows is not
+        listening; the route is fine.
+        :why_it_matters_HERE — this plan's Windows-tier probes stop
+        working: `box-ready.sh --ladder` returns `UNREACHABLE the WINDOWS
+        tier did not answer` (exit 1) on every box, because rung 1 (vmwp)
+        is a Windows probe; and item 3.1's :test_tool: ("reboot c05 from
+        the Windows tier") has no transport at all.
+        :whose_file — NOT this plan's.  The relay/tunnel and
+        provisioning scripts are plan 01/11 territory
+        (`:DO_NOT_TOUCH: bin/provision*.{sh,ps1}`), and X1/X2 above
+        already record tunnel defects in the same area.  Handed over,
+        not fixed here.
+        :first_probe_for_whoever_takes_it: this smells like the same
+        class as X2's `StartWhenAvailable=False` drift — a scheduled
+        task/service that did not come back — but that is a HYPOTHESIS,
+        not a measurement.  Do not write it down as a cause until the
+        Windows tier can be reached by some route to ask.
+
+        :*** THE HYPOTHESIS IS WRONG.  MEASURED 2026-09-18T07:00Z, and
+        the cause is NOT the service. ***
+        The Windows tier IS reachable after all — not over ssh, but over
+        WSL INTEROP from the distro, which every box has:
+            /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
+        (:trap: bare `powershell.exe` is NOT on PATH in a non-login ssh
+        shell — `command not found`.  Use the absolute path.  The file
+        existing and the name resolving are different facts.)
+        Asked through that route, on m04:
+            Get-Service *ssh*   ->  sshd    Running   Automatic
+                                    ssh-agent Stopped Disabled
+            Get-NetTCPConnection -LocalPort 22 -State Listen
+                                ->  0.0.0.0:22  AND  [::]:22, pid 11872
+            firewall inbound    ->  "OpenSSH SSH Server (sshd)" Allow/Private
+                                    "OpenSSH Server (fleet)"    Allow/Any
+            profiles            ->  Domain/Private/Public all Enabled=True
+        So: service RUNNING, port BOUND on all interfaces, firewall
+        ALLOWS it on the Any profile.  Every "did not come back" theory
+        is dead.
+
+        :AND_IT_ANSWERS_ITSELF_FINE — from Windows, `Test-NetConnection`
+        to BOTH 127.0.0.1:22 and its own LAN address 10.30.5.25:22
+        returns `TcpTestSucceeded=True`.  The listener is real and it
+        serves its own LAN IP.
+
+        :SO_THE_FAULT_IS_ON_THE_PATH, NOT ON THE BOX, and it has TWO
+        distinct shapes — which is the finding, because they need
+        different fixes:
+            m04 DISTRO -> m04's own Windows 10.30.5.25:22  Connection refused
+            m04 DISTRO -> m01's     Windows 10.30.2.154:22 HANGS (no refusal)
+        A refusal is an active RST (something is rejecting); a hang is a
+        silent drop (something is blackholing).  Same port, two different
+        network behaviours, so this is not one cause.
+        :whoever_takes_this: start from the WSL<->Windows loopback case
+        (refused, same machine, no network in between) — it is the
+        cheapest to reproduce and cannot be blamed on the 10.30 fabric.
+        Do NOT start from the firewall or the service; both are measured
+        healthy above.
+
+        :*** THAT ADVICE WAS WRONG, AND THE REPO ALREADY KNEW WHY.
+        RESOLVED 2026-09-18T07:12Z — X4 IS NOT A NEW DEFECT. ***
+        It is the ALREADY-DIAGNOSED cross-box block in
+        `.github/copilot-instructions.md:645-660`, and both halves of
+        today's split are explained there:
+
+        1. WHY THE "LOOPBACK" CASE IS NOT A LOOPBACK AT ALL.  MEASURED on
+           m04: the distro's default gateway is **10.30.0.1** — the LAN
+           router, not a WSL NAT host — and the distro's own address is
+           **10.30.5.25/17**, i.e. THE SAME ADDRESS AS WINDOWS.  That is
+           MIRRORED networking (no `networkingMode` in /etc/wsl.conf; the
+           .wslconfig default applies).  So "distro -> its own Windows
+           :22" never stays on the machine; it leaves and comes back
+           through the fabric.  My previous note called it "same machine,
+           no network in between" — that was the error.
+        2. WHY REFUSED vs TIMED OUT.  Same-box (m04->m04) returns a fast
+           RST because `LoopbackEnabled=True` on the WSL vmcreator makes
+           host<->VM traffic bypass Hyper-V filtering; cross-box
+           (m04->m01, m01->m04) HANGS because the NSG silently drops.
+           The instructions state the rule directly: **"a same-box result
+           can never acquit or convict the cross-box path."**
+
+        :THE_CAUSE_IS_RECORDED_AND_IS_NOT_OURS —
+        "ICMP permitted + all TCP denied between peers is an Azure NSG
+        signature, and only an Azure-side change fixes it."  The same
+        section records that the box side is already clean (all profiles
+        NotConfigured, `OpenSSH Server (fleet)` allows 22 from Any) and
+        that properly scoping a Hyper-V rule with `-VMCreatorId` was
+        tried and changed nothing.  Today's interop measurements
+        reproduce that box-side-clean result independently.
+        :so_X4_is_NOT_a_bug_to_fix_here — it is an Azure NSG change, and
+        nothing in bin/ can close it.  Recorded so the next reader does
+        not re-run this diagnosis a third time.
+        :hard-rule_that_applies_and_was_obeyed: "WHEN A WSL-TIER PROBE
+        FAILS, TEST PORT 22 AS THE CONTROL."  Port 2200 answers on 5/5
+        while 22 does not, which is the inverse reading of the same
+        control — the WSL stack is healthy and the fault is underneath
+        it, in the fabric.
+        :and_the_interop_route_is_a_WORKAROUND_FOR_PROBES, not a fix —
+        it lets a Windows-tier FACT be read today (that is how the
+        measurements above were taken) but it does not restore
+        `ssh mNNwin`, so item 3.1's reboot-from-the-Windows-tier still
+        has no transport.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the GATE or the repair path — and when the real defect is in a
+      provisioner, hand it to plan 11 rather than editing their file
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :MUTATION-TEST_EVERY_GRADE_YOU_ADD.  A check that cannot go red is not a
+  check — this repo has already shipped one (RULE-10's first version
+  matched prose a COMMENT could satisfy).  For each new column, break the
+  fact on one box and prove the cell reddens and the exit code changes.

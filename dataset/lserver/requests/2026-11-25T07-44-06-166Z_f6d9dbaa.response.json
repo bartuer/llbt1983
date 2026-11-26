@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "f6d9dbaa",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-44-06-166Z_f6d9dbaa.json",
+  "ts": "2026-11-25T07:44:08.893Z",
+  "durationMs": 2727,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "",
+    "toolInvocations": [
+      {
+        "id": "toolu_01Tx21JsthExauWWEu5bNRQE",
+        "type": "function",
+        "function": {
+          "name": "bash",
+          "arguments": {
+            "command": "rg -n -i -C2 'workbuddy' /workspace/chathook/src/providers/clawbot.ts /workspace/chathook/bin/clawbot.mjs | head -20",
+            "description": "See WorkBuddy mention in code"
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 142646,
+      "outputToken": 139
+    }
+  }
+}

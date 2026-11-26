@@ -1,0 +1,180 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 67 core.ready.wsl -- prg+bin2md ready on ALL 31 WSL hosts (Ubuntu bundle), so host-tier LLM load spreads and 429 stays rare
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `core` (hub cj00wsl, dispatched).  Driver: cj04 oa_smoke.
+
+* TODO Goal [0/3]
+  :USER_VERBATIM_2026-10-02T09:2xZ: "I think a bottle neck for our whole cluster is the
+   ready image, branch and container limited to several box, not evenly spread in whole
+   cluster which easy to laod balance"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "create plan in cluster to push the readiness of wsl
+   host and container on whole cluster to well balance the LLM request, it they only
+   happen on several box, we will see lots of 429 again"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "we need ... box ready with container already have
+   bin2md built in we can join 2222 listen session into the room, we also need ... box
+   which wsl bin2md ready (inclure or other bundle) yes we need the archive have both wsl
+   unbuntu 26.04 and container Azure Linux bundle, and populte to the whole cluster"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "in ssg_agent there is already have the container
+   bundle in archive, check out it" / "cluster need the similar 2 bundle and populate to
+   the whole cluster"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "let me make it clear, not the at least 20 box, but
+   every 31 box!"
+  :USER_VERBATIM_2026-10-02T09:3xZ: "split plan 67 into 2 target, the wls and the container"
+  :USER_VERBATIM_2026-10-02T09:4xZ: "finally either on wsl or container sesison we can test
+   the prg skill with the powerful bin2md"
+  - Sibling: (link "/workspace/cluster/.github/REPL/68.core.ready.container.org.txt") is
+    the container target.  This plan owns the bin2md PIN (A1); 68 consumes it.
+  - [ ] G1 archive/amd64.core.prg_26.04.tar.gz (LFS, split if >128 MiB) + archive/core.PIN
+        (ONE bin2md sha shared with 68) + bin/core-install.sh.
+  - [ ] G2 31/31 WSL hosts: `recipes.sh core -t wsl` -> CORE=ok, ONE B2M_SHA, tools
+        complete, ssg_agent prg skill at the pinned sha, one idle session joined to room `core.wsl`.
+  - [ ] G3 31-task host burst lands on >= 25 distinct boxes, max BUSY/box <= 2,
+        `cli llm` 429% < 5% over the burst.
+  - [ ] G4 a WSL session (any box) runs the ssg_agent prg skill end-to-end on bin2md:
+        folder -> --corpus -> SQL -> rowid addresses (Z1 is the 31-box form of this).
+
+* Dependencies
+  - cluster two-flavour precedent: archive/amd64.emacs30.1_26.04.tar.gz.NN, picked by
+    bin/wsl-emacs.sh (DETECT THE DISTRO, THEN CHOOSE); LFS cap 128 MiB -> split parts.
+    (link "/workspace/cluster/bin/wsl-emacs.sh" 1200)
+    (link "/workspace/cluster/archive/README.split.md")
+  - cross-island delivery: recipes.sh populate / bin/dataset-populate.sh (plan 53).
+  - bin/bundle-verify.sh (anchored .git/.github check).
+  - dispatcher spread already DONE (66 B per-box RPM share, 66 C1 wake pacing, 40-D4
+    least-loaded first) -- it only helps when the candidate set is the whole fleet.
+
+* Context
+** C1 why readiness == load balance
+   - 429 = one shared Scenario-RPM bucket (66 C1, L~41 rpm) + per-box lserver share
+     (66 B).  A task lands only on a READY box; k ready boxes -> every BUSY session
+     crowds k lservers -> their shares exhaust -> 429 while the fleet is under L.
+** C2 bin2md is static -> one binary, both tiers
+   - `ldd bin2md` = not a dynamic executable.  MEASURED 09:24Z: the cj04 build (sha256
+     a13c2627, src 94ce005) runs --corpus + --query unchanged inside the azl3 container.
+   - So the 26.04 bundle = bin2md + prg skill + installer; the non-static tools come from
+     apt (jq ripgrep parallel sqlite3 poppler-utils libreoffice-{calc,writer,impress}-nogui).
+   - :trap: /workspace/bin2md origin/HEAD = e69e739 scaffold; 94ce005 is LOCAL ONLY on
+     cj04.  The pin must name a PUSHED commit.
+   - Two shas live today: host a13c2627 (cj04 build), image 122f9048 (merge-43f1923,
+     267 A.4/A.5).  A1 picks ONE for both plans.
+
+* MEASURED 2026-10-02T09:25Z
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|27 live/16 box`
+    -> no live session on c02 c04 c06 c08 c14 c15 c16 c17 cj01 cj02 cj03 cj05 cj06 cj08
+    cj09.  `cli llm`: 0/41 rpm, 4 busy (c10 c12 cj00 cj04).
+  - Same ground, do not collide: c10_267_bin2md-study + c12_267_prg-study (room core,
+    skill side), c13 orch_maintainer (plan 58, owns svc-reconcile.py), cj04 oa_smoke.
+  - Groups to JOIN: `core`, `repair`.
+  - WSL tier, 31 boxes (fleet-ssh -t wsl):
+      | check                                    | ok | red                       |
+      |------------------------------------------+----+---------------------------|
+      | OS ubuntu-26.04                          | 30 | helix 24.04               |
+      | /usr/local/bin/bin2md a13c2627           | 30 | helix (none)              |
+      | jq rg parallel sqlite3 pdftotext soffice | 30 | helix (soffice)           |
+      | lserver :11434 200                       | 30 | helix not probed          |
+      | ssg_agent at master adaaba4              |  2 | 28 (c5b64bb..dabd2c5)     |
+    The 30 green were made by an AD HOC scp+apt from cj04 at 09:2xZ -- not reproducible,
+    not pinned.  This plan replaces that with the bundle.
+
+* Main Loop
+** :test_tool:
+   - .github/skills/fleet_ssh/recipes.sh core -t wsl   (B1 adds it) -> one row/box
+       BOX OS B2M_SHA MISS SKILL_SHA JOINED CORE
+     green = 31 rows CORE=ok and exactly ONE distinct B2M_SHA == archive/core.PIN.
+** loop: sweep -> red cells -> fix through bundle/installer only (never ad hoc) ->
+   re-sweep -> until 31/31.
+
+* DONE Phase S -- `ssh devcontainer` on every WSL host (WSL -> own container by name)
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-10-02T10:0xZ: "why docker exec? wsl -> container like ssh devcontainer,
+   and container -> wsl like ssh host, we need such ssh configure update and populate to all
+   31 box and container"
+  MEASURED 2026-10-02T09:56Z: 0/31 WSL configs have `Host devcontainer`; `ssh devcontainer`
+   -> "Could not resolve hostname" 31/31.  ~/.ssh/config is rendered WHOLE by
+   (link "bin/ssh-config-islands.sh" 7105) (user ruling 2026-09-26: 64 entries); the self
+   container is already there as `<self>c` (cj05: `Host cj05c CJ05c` 10.12.0.92:2222 ->
+   CPC-bazho-L9RPOctr).  bin/ssh-devcontainer-fix.sh refuses islands-owned configs, correctly.
+   Reverse leg (container -> `ssh host`) is plan 68 L4: 30/30 green.
+  - [X] S1 renderer: when the box being rendered is the VIEWER's own box (SELF_IPS match, as
+        in --verify ~L258), append `devcontainer` to that `<box>c` Host line -- an alias on the
+        existing block, NOT a new block (ssh merges duplicate Host blocks per keyword, first
+        wins).  Entry count stays 64; note the alias in the ruling comment.  helix renders the
+        alias too (container lands with 68 C2).
+  - [X] S2 roll: fleet pull (WSL tier only) -> `bin/ssh-config-islands.sh --apply` on 31/31
+        (cross-island via its own --push routing).  Diff = one Host line per box.
+  - [X] S3 ssh-devcontainer-fix.sh: on an islands-owned config, report OK when
+        `ssh -G devcontainer` resolves to port 2222 instead of "helix and <self>c cover it".
+  :test_tool: fleet-ssh.sh -b $B dc='ssh -o BatchMode=yes -o ConnectTimeout=8 devcontainer uname -n'
+      -> `<host>ctr` (same host as the row) on 30 rows; helix `no route` until 68 C2.
+      And `ssh devcontainer ssh host uname -n` -> <host> (round trip with 68 L4).
+  MEASURED 2026-10-02T10:00Z @8f4612b: renderer --for-box (default = self by ip; --push
+   passes the target) -> `Host <box>c <BOX>c [mNNc] devcontainer`; Host count 66 unchanged.
+   ssh-devcontainer-fix.sh re-renders through the owner when stale (FIXED 30, OK cj04).
+   fleet sweep dc=`ssh devcontainer 'uname -n; ssh host uname -n'` -> <host>ctr/<host> on
+   30/30; helix `-` (no container, 68 C2).  container-up.sh emits SSH_DEVCONTAINER_FIX=OK.
+
+* Phase A -- pin + Ubuntu core bundle + installer
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] A1 pin: agree the bin2md commit with c10_267_bin2md-study (room core); push it to
+        bin2md origin; static build (`make fetch-zlib && make -j8`); write archive/core.PIN
+          b2m_src=<sha> b2m_sha256=<sha> prg_skill=<ssg_agent sha> built_utc=<ts>
+  - [ ] A2 bin/core-install.sh: detect distro (wsl-emacs.sh pattern) -> on Ubuntu
+        apt-get the C2 tool list (missing only), untar bundle at /, link prg skill into
+        /root/.copilot/skills/prg when absent; idempotent.  `--check` prints ONE line
+          <host> CORE=ok|FAIL tier=wsl os=.. b2m=<sha8> miss=<list|none>
+        after a 3-file smoke (csv+xlsx+pdf -> --corpus -> --query rowid -> address a=).
+        (68 reuses this script with its azl3 branch.)
+  - [ ] A3 bin/core-bundle.sh wsl: usr/local/bin/bin2md + usr/local/share/core/{prg/,
+        install.sh,PIN} -> archive/amd64.core.prg_26.04.tar.gz; LFS commit + push.
+        :test_tool: bin/bundle-verify.sh archive/amd64.core.prg_26.04.tar.gz && bash bin/core-install.sh --check | grep -q 'CORE=ok'
+
+* Phase B -- populate 31/31 WSL hosts
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] B1 recipes.sh `core` recipe (wsl columns above).
+  - [ ] B2 every box: git pull cluster (LFS) -> bin/core-install.sh; ssg_agent pull master.
+        Cross-island via populate routing (main / odsp / sydney), never the sea relay.
+  - [ ] B3 helix (24.04): static bin2md runs on any glibc; apt soffice; must grade ok.
+        :test_tool: .github/skills/fleet_ssh/recipes.sh core -t wsl | grep -c 'CORE=ok'  -> 31
+
+* Phase C -- drift becomes a repair task
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] C1 svc-reconcile `core` cell: host B2M sha vs archive/core.PIN -> `old:`/DOWN ->
+        box-pinned repair task.  Hand to c13 orch_maintainer (plan 58 owns the file).
+        :test_tool: python3 bin/svc-reconcile.py --dry-run | grep ' core '
+
+* Phase D -- one idle host session per box joined to `core.wsl`
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] D1 plan-route.sh slot start per box (skip boxes at SLOT_CAP 5), prompt =
+        `room -c core.wsl post join .. --repos cluster,ssg_agent`, then idle.  Idle = 0 rpm (66 MEASURED); 66 C1 pacing and the
+        ~L/3 BUSY cap are unchanged -- this widens WHERE, not HOW MUCH.
+        :test_tool: room rooms | jq -r 'select(.chan=="core.wsl").joined[]' | grep '_67_' | cut -d_ -f1 | sort -u | wc -l  -> 31
+
+* Phase Z -- integrate E2E: host burst + 429 check
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] Z1 post 31 unpinned tier-wsl tasks to `core.wsl`: run the ssg_agent `prg` skill on
+        a 3-file folder (csv+xlsx+pdf) -> bin2md --corpus -> schema -> SQL -> rowid
+        addresses; done_when = answer cites rowid addresses from bin2md --query.
+  - [ ] Z2 record distinct claimant boxes (>= 25), max BUSY/box (<= 2), `cli llm` 429%
+        (< 5%) as MEASURED here + fix.archive/core-ready-everywhere.md.
+        :test_tool: room -c core.wsl tasks | jq -r 'select(.state=="done").claimant' | sort -u | wc -l ; cli llm
+  - [ ] Z3 flip Goal; tell ssg_agent 267 (room core) stage-1 can use any of 31 hosts.

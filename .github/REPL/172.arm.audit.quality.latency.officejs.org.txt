@@ -1,0 +1,96 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 172 arm.audit.quality.latency.officejs
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-16T11:59Z (Teams, relayed by c17_installer)
+  :USER_VERBATIM_2026-11-16: "@backend /prg all astra and opus case with quality, latency, officejs generate pass rate
+   table, and for quality dimension all 3 playbook run have a detailed turn by turn audt/review generate a like askbench
+   debug folder analyse corpus, finish the job in parallel way in room topic"
+
+* MEASURED 2026-11-16T12:05Z (c17_installer)
+  - Valid arm runs (plan 171 B.1, after the 10:20-10:45Z invalid first wave -- cf3d5 lane off, cf0b2 lane off,
+    c1b21 capacity -- are EXCLUDED):
+    | playbook | box | arm       | case  | result                     | log (in officeagent-on)        |
+    | svb      | c04 | sol (A0)  | ca47f | 6/6 1274 s (160 Z.3)       | /tmp/pb160svb.log              |
+    | svb      | c04 | opus      | cb6fa | 6/6 1656.5 s               | /tmp/pb171-svb-opus.log        |
+    | svb      | c04 | gpt6astra | c252f | 6/6 1614.5 s               | /tmp/pb171-svb-gpt6astra.log   |
+    | scout    | c07 | sol (A0)  | cc1b5 | 6/6 3890 s (160 Z.3)       | /tmp/pb160_live*.log           |
+    | scout    | c07 | opus      | ca2e9 | 6/6 2542.8 s               | /tmp/pb171-scout-opus.log      |
+    | scout    | c07 | gpt6astra | c463a | running (T4 at 11:59Z)     | /tmp/pb171-scout-gpt6astra.log |
+  - "all 3 playbook run" = the 3 arms (sol, opus, astra) of each playbook.  garage (c01, plan 10) is not an arm run.
+  - Per turn: /workspace/explore/<case>/runs/<ts>/{rec.json (lane, secs, t.turn), answer.md, sheets.json,
+    <case>-tN.xlsx, <case>-tN.pane.html, ask/answer.json (session_dir)}.  session_dir is in the CONTAINER:
+    /root/.officeagent-on/copilot/session-state/<sid>/events.jsonl = every tool call; the ctxcore officejs step is a
+    bash call whose result carries {"apply":"pass|fail","scripts":N,"cells":N,...} (cb6fa T0: apply pass, 2 scripts,
+    37 cells; 13/13 tool calls ok).
+  - askbench debug folder shape: .github/skills/askbench/cihc/debug-collect.py (session.json link, officejs/w-NNN.js,
+    answers) -- reuse its layout, not its row source (it reads bench ledgers, not playbook cases).
+
+* TODO Goal [0/3]
+  - [ ] G1 one table, playbook x arm (6 rows): quality (playbook pass lines + oracle: svb fin-check O1-O4, scout
+        scout-check; cell rule), latency (T0 s, mean/median turn s, total s), officejs (apply pass / ctxcore calls,
+        scripts, cells written; excel tool calls ok/total) -- posted to 48:notes + fix.archive/172.arm.audit.md.
+  - [ ] G2 a debug folder per arm: askbench-eval/playbook171/<playbook>/<arm>/<case>/T<n>/{rec.json, answer.md,
+        sheets.json, xlsx, pane.html, events.jsonl, officejs/*.js, tools.tsv} + INDEX.md (askbench-like).
+  - [ ] G3 a turn-by-turn quality review per playbook (3 arms side by side per turn): what each arm answered, the
+        key number vs oracle, sheet/structure, officejs result, errors/retries -> fix.archive/172.<playbook>.review.md.
+
+* Dependencies
+  - plan 171 (arms, cases, logs) (link "/workspace/cluster/.github/REPL/171.try.advanced.model.on.playbook.org.txt" 0)
+  - oracles: bin/fin-check.sh (svb), scout-check (160 E); askbench-eval repo for the debug corpus (LFS for > 2 MB).
+
+* TODO Phase A -- collect svb arms on c04 -> debug folder + per-turn metrics [0/1]
+  :needs: {"tier":"wsl","island":"odsp","box":"c04"}
+  :test_tool: test -s askbench-eval/playbook171/svb/INDEX.md && wc -l askbench-eval/playbook171/svb/turns.tsv  (>= 19: header + 3 arms x 6)
+  - [ ] A.1 bin/playbook-audit.py collect CASE --arm A --playbook P --out askbench-eval/playbook171 (new, cluster):
+        per turn copy the run dir files + the container session events.jsonl + officejs scripts; write tools.tsv and
+        one turns.tsv row {playbook,arm,case,turn,intent,pass,check,cell,secs,first_s,lane,model,tools,tools_ok,
+        officejs_apply,officejs_scripts,officejs_cells,excel_calls,excel_ok,errors}.  Run for ca47f/sol, cb6fa/opus,
+        c252f/gpt6astra.  Push askbench-eval (LFS rule for big files).
+
+* TODO Phase B -- collect scout arms on c07 [0/1]
+  :needs: {"tier":"wsl","island":"odsp","box":"c07"}
+  :test_tool: same as A for askbench-eval/playbook171/scout (>= 19 rows); wait for c463a to finish first.
+  - [ ] B.1 same tool (pull A's commit; if A is not pushed yet, write it here and A reuses) for cc1b5/sol, ca2e9/opus,
+        c463a/gpt6astra.
+
+* TODO Phase C -- svb turn-by-turn quality review [0/1]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: test -s .github/REPL/fix.archive/svb/172.svb.review.md && grep -c '^## T[0-5]' it -> 6
+  - [ ] C.1 read the 3 arms' T0..T5 from the debug folder; per turn: the ask, each arm's answer (key numbers vs O1-O4
+        oracle values), sheet layout, officejs apply/cells, tool errors/retries, wall; one verdict line per arm per turn.
+
+* TODO Phase D -- scout turn-by-turn quality review [0/1]
+  :after: B
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: test -s .github/REPL/fix.archive/jev/172.scout.review.md && grep -c '^## T[0-5]' it -> 6
+  - [ ] D.1 same as C for scout (source coverage arxiv/github/hn/openalex counts, compare/rank quality, formulas).
+
+* TODO Phase Z -- integrate E2E: the table in Teams + fix.archive [0/1]
+  :after: A,B,C,D
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: fix.archive/172.arm.audit.md first table has 6 rows (2 playbooks x 3 arms) with quality/latency/officejs
+              columns, links both reviews + the debug folder; the same table posted to 48:notes (chat-link send --report).
+  - [ ] Z.1 join both turns.tsv -> the table (per arm: pass rate turns+oracles, T0/median/total s, officejs apply pass
+        rate, excel tool ok rate); 3-line verdict on top; post to the chat; close plan 171 B.2 with this sha.

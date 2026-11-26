@@ -1,0 +1,133 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 63 tallwc.first.class -- alserver is a first-class WSL relay service (t al l w c)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-01T15:43Z (helix, cli -r + recipes.sh svc --tsv)
+  - header `ASK 0 HITL 0 PERM 0 ERR 0 STALL 1 IDLE 2 DEAD 0 GONE 0|26 live/18 box`.
+  - busy: c00 c01 c03 c05 c07-c10 c13-c15 cj00 cj04 cj07 cj10 helix.
+    STALL cj07 sentinel-main-b (repair,reboot).  Nobody's WORK names 63,
+    room.py SVCS, room_gate.py or svc-reconcile OWNER56.
+  - group: join `al_build` (this session `al_first_class`); no new group.
+  - svc problem cells: cserver old:9781d16 x31 (58's roll, not ours),
+    helix tserver DOWN, helix alserver DOWN (`alserver status` = session
+    absent, DARK) -- and svc-reconcile filed it as `owner=56`, i.e. to a
+    DONE plan.  That is the bug this plan removes, live.
+  - AL 30/30 remote boxes ok (plan 02 al-smoke, augloop 0610ea53b).
+
+* DONE Goal [4/4]
+  - [X] G1 user ruling 2026-10-01: "alserver should be one of the WSL layer
+        service (t,al,l,w,c) all for relay to other resource (LLM endpoint,
+        UI/App, Auth/token, Chat room, Workflows)".  Every place the
+        cluster names the WSL service set names all five: tserver alserver
+        lserver wserver cserver.
+  - [X] G2 a room task can declare `needs.svc:["alserver"]` (or cserver),
+        and the claim gate refuses a box whose :11040 is dark.
+  - [X] G3 a dead alserver is PROVISIONED, GRADED and REPAIRED by the same
+        machinery as l/t/w: service-provision step, service-ready field,
+        svc-reconcile repair task with a fix line -- no `owner=56`.
+  - [X] G4 E2E (Phase D) green.
+
+* Dependencies
+  - plan 56 populate (alserver on 31 boxes) DONE; plan 02 al-smoke 30/30.
+  - plan 57 svc probe already grades AL (L T W C AL A) -- reference model.
+  - plan 58 repair runbook; this plan revises its "alserver is 56's" text.
+  - aserver (:6010, container) is NOT a WSL-layer service: stays OWNER56 /
+    out of tallwc.
+
+* Context -- tallwc, one row per WSL relay service
+  | ltr | svc      | relays to           | port / probe                          | provision            | guard unit              |
+  |-----+----------+---------------------+---------------------------------------+----------------------+-------------------------|
+  | t   | tserver  | Auth/token          | :11435 /token/ado MINTS               | step 6               | fleet-token.service     |
+  | al  | alserver | Workflows (AugLoop) | :11040 /health 200/204 (exact port)   | (none) -> step 9 AL  | alserver.timer          |
+  | l   | lserver  | LLM endpoint        | :11434 /health                        | step 4               | lserver-supervise.timer |
+  | w   | wserver  | UI/App (Excel MCP)  | :47390 tools/list + mcp.sock          | step 5               | wwwrootsdx-mcp.timer    |
+  | c   | cserver  | Chat room           | `copilot mcp get cserver` Source:User | step 8               | room-dispatch (hubs)    |
+  Gaps (MEASURED by grep, 2026-10-01):
+  - (link "/workspace/cluster/bin/room.py" 4300) `SVCS = ("lserver","tserver","wserver")`
+  - (link "/workspace/cluster/bin/room_gate.py" 400) GATE_SH has no :11040 / cserver probe
+  - (link "/workspace/cluster/bin/svc-reconcile.py" 3200) `OWNER56 = ("alserver","aserver")`, no AL fix_hint
+  - (link "/workspace/cluster/bin/service-provision.sh" 3600) steps 1-8, no alserver
+  - (link "/workspace/cluster/bin/service-ready.sh" 15000) no ALSERVER / ALT field
+  - (link "/workspace/cluster/.github/REPL/58.service.repair.org.txt" 2000) "58 never files an alserver task"
+  - (link "/workspace/cluster/.github/skills/room/SKILL.md") needs.svc doc
+  (2026-10-01: alserver is managed by augloop-workflows/boot (64); the
+  bin/al* names below are forwarders to /workspace/augloop-workflows/boot.)
+  :trap: alserver repair = `bin/alserver stop; fuser -k 12000/tcp; bin/alserver start`
+  (orphan TokenServer on :12000 -> SIGABRT); dist missing -> `al-delta/apply.sh`
+  first.  Never an unconditional restart (cold start ~60 s; `ensure` has
+  a 240 s grace).  AGENT_ID must be unset.  helix has no systemd.
+
+* DONE Phase A -- room needs.svc + claim gate know all five
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 room.py `SVCS = ("tserver","alserver","lserver","wserver","cserver")`;
+        the gate defaults every svc not in needs.svc to pass (one loop, not
+        the lserver/tserver special case + wserver special case).
+  - [X] A.2 room_gate.py GATE_SH: `echo alserver=<http code :11040/health>`;
+        `_refuse` grades alserver only when present in g and != 200/204
+        (room.py already forces un-needed svcs to pass).  cserver: no gate
+        probe -- a claimant that can read the room HAS cserver.
+  - [X] A.3 room SKILL.md needs.svc line -> tallwc set.
+  - [X] :test_tool: `python3 -c 'import sys;sys.path.insert(0,"bin");import room,room_gate'`
+        and `bash bin/room-e2e*.sh` unchanged-green where cheap; plus
+        `ROOM_DRY=... room post task --needs '{"tier":"wsl","svc":["alserver"]}'`
+        is accepted (scratch channel).
+
+* DONE Phase B -- provision + ready grade alserver
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B.1 service-provision.sh step 9 "alserver" (and `SERVICE_PROVISION_ONLY=9`):
+        ship al-box-setup.sh is already in the repo -> on box run
+        `bin/al-box-setup.sh service` only when :11040 is not 200/204 or
+        alserver.timer is not enabled; assert `al=ok alt=active/enabled`.
+        Full toolchain/install/build stays plan 56 CKP-B (20 min, nohup).
+  - [X] B.2 service-ready.sh: `ALSERVER` (:11040 200/204 -> ok, else DOWN)
+        and `ALT` (`u alserver.timer`; no systemd -> `ok` when the tmux
+        session answers, as helix) fields, columns, whitelist, name_gap
+        line pointing at `SERVICE_PROVISION_ONLY=9`.
+  - [X] :test_tool: `bash -n` both; `bash bin/service-ready.sh c02 c16` shows
+        ALSERVER=ok ALT=ok; `SERVICE_PROVISION_ONLY=9 bin/service-provision.sh c02`
+        is a no-op `al=ok`.
+
+* DONE Phase C -- repair: alserver is 58's like l/t/w
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] C.1 svc-reconcile.py `OWNER56 = ("aserver",)`; fix_hint for
+        alserver = the :trap: line above; docstring.
+  - [X] C.2 plan 58 text: alserver row "not ours" -> "63: ours"; keep history.
+  - [X] C.3 recipes.sh svc: `SVC_AL_REQUIRED` default 1 (56 G2 is DONE:
+        an OFF alserver is now a problem).
+  - [X] :test_tool: `python3 bin/svc-reconcile.py --dry-run` lists a helix
+        alserver task WITHOUT `owner=56` and with the alserver fix line.
+
+* DONE Phase D -- integrate / E2E
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] D.1 commit + push cluster master; fleet pull (fleet_ssh recipe).
+  - [X] D.2 repair helix alserver via the fix line; `recipes.sh svc` 0
+        alserver problem cells on 31.
+  - [X] D.3 `bash bin/service-ready.sh` on a sample of 3 boxes: ALSERVER/ALT ok.
+  - [X] D.4 room al_build progress post; flip Goal.
+  - [X] :test_tool: D.2 + D.3 + Phase C dry-run, all green.
+        MEASURED 2026-10-01T16:1xZ: cluster 6d1cfc5 pulled 30/30; helix alserver
+        repaired by the C.1 fix line (204 after 20 s); `recipes.sh svc -b all --tsv`
+        alserver cells = 0 / 31 with SVC_AL_REQUIRED=1; service-ready c07 c14
+        cj05 ALSERVER=ok ALT=ok READY; ONLY=9 c02 c16 al=ok alt=active/enabled;
+        gate on helix (dark :11040): needs alserver -> 'alserver 000', no need
+        -> not graded; stub sweep -> alserver task w/o owner=56, aserver keeps it.

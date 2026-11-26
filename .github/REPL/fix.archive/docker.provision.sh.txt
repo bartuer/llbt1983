@@ -1,0 +1,599 @@
+root@CPC-bazho-DOABL:~# docker ps
+CONTAINER ID   IMAGE     COMMAND   CREATED   STATUS    PORTS     NAMES
+root@CPC-bazho-DOABL:~# cd /workspace/
+root@CPC-bazho-DOABL:/workspace# ls
+backup	 datasets   ebr		   fix-nx-key.sh    fix-wsl-ssh.sh  OfficeAgent  reclaim-archive  ssg-sim  wiki
+crawler  dot-emacs  evn_artifacts  fix-wsl-ssh.out  L-server	    ojrt	 research	  tmp	   win-check.ps1
+root@CPC-bazho-DOABL:/workspace# cd research/
+root@CPC-bazho-DOABL:/workspace/research# cd ..
+root@CPC-bazho-DOABL:/workspace# cd OfficeAgent/
+root@CPC-bazho-DOABL:/workspace/OfficeAgent# cd docker
+root@CPC-bazho-DOABL:/workspace/OfficeAgent/docker# ./docker.run.sh 
+WARNING: OFFICE_AGENT_LOCAL_API is not set to 'true'. AugLoop will not route to localhost:6010.
+  Fix: export OFFICE_AGENT_LOCAL_API=true  (add to your shell profile for persistence)
+
+State already persistent: /agent/logs/ws-capture → /root/.officeagent/ws-capture
+State already persistent: /agent → /root/.officeagent/agent-state
+State already persistent: /home/jovyan/.claude/projects → /root/.officeagent/claude-projects
+officeagent-dev
+Mounting OfficeAgent runtime state from /root/.officeagent/agent-state
+Mounting Claude SDK project history from /root/.officeagent/claude-projects
+L-server hijack enabled: LLM traffic → http://host.docker.internal:11434
+WS recording enabled: frames → /root/.officeagent/ws-capture
+L-server prompts come from the blanket /workspace mount (/workspace/L-server) — dedicated mount skipped.
+CDP host-browser bridge: container dials http://host.docker.internal:9222
+  Host prereq: run eval/host/start-edge-cdp.ps1 (+ -ShowRelayHelp for the relay)
+Mounting ext4 workspace /workspace → /workspace (source + L-server + siblings)
+WARNING: GitHub Copilot config not found at /root/.config/github-copilot
+  GHCP SDK auth may not work. Run 'gh auth login' or 'npx @github/copilot-cli auth' on host first.
+Mounting GHCP-CLI state from /root/.officeagent/copilot (bind)
+Starting container 'officeagent-dev' from image 'officeagent:devlatest'...
+94236c402c62382cfaa4a8e30b1fac9af458e2ab03d352c63b645e642004da3f
+Root shell Copilot CLI: /app/node_modules/@github/copilot-next/node_modules/@github/copilot-linux-x64/copilot
+
+Container started successfully!
+  OfficePy service:   http://localhost:5000
+  Extension API:      http://localhost:6010
+  SSH:                ssh root@localhost -p 2222
+  Node.js debugger:   localhost:6020
+  L-server (LLM):     http://host.docker.internal:11434
+  WS capture (host):  /root/.officeagent/ws-capture
+  CDP browser bridge: http://host.docker.internal:9222  (host: eval/host/start-edge-cdp.ps1)
+  Probing CDP from inside the container ...
+  CDP NOT reachable from container at http://host.docker.internal:9222.
+    On the host run:  eval/host/start-edge-cdp.ps1
+    (it launches Edge on 9222 AND auto-applies the portproxy relay).
+    Re-verify: docker exec officeagent-dev curl -s http://host.docker.internal:9222/json/version
+
+Append this to your Excel Online workbook URL:
+  &wdtf=+Microsoft.Office.Excel.TestGate.AugLoopEventServiceDevBypass:true,+Microsoft.Office.Excel.Augloop.EndpointOverride:5,+Microsoft.Office.Excel.FA000000124.AugLoop.AgentInContainer:true
+root@CPC-bazho-DOABL:/workspace/OfficeAgent/docker# docker ps
+CONTAINER ID   IMAGE                   COMMAND                  CREATED          STATUS          PORTS                                                                                                                                                                            NAMES
+94236c402c62   officeagent:devlatest   "/officepyapp/entryp…"   13 seconds ago   Up 12 seconds   0.0.0.0:5000->5000/tcp, [::]:5000->5000/tcp, 0.0.0.0:6010->6010/tcp, [::]:6010->6010/tcp, 0.0.0.0:6020->6020/tcp, [::]:6020->6020/tcp, 0.0.0.0:2222->22/tcp, [::]:2222->22/tcp   officeagent-dev
+root@CPC-bazho-DOABL:/workspace/OfficeAgent/docker# docker cp ~/.ssh/nx.rsa officeagent-dev:/root/.ssh/nxrsa
+Successfully copied 1.68kB (transferred 3.58kB) to officeagent-dev:/root/.ssh/nxrsa
+root@CPC-bazho-DOABL:/workspace/OfficeAgent/docker# docker cp ~/.ssh/nx.rsa officeagent-dev:/root/.ssh/nx.rsa
+Successfully copied 1.68kB (transferred 3.58kB) to officeagent-dev:/root/.ssh/nx.rsa
+root@CPC-bazho-DOABL:/workspace/OfficeAgent/docker# cd ~
+root@CPC-bazho-DOABL:~# ls
+ amd64.arcadia.dev.base.azl3.0.tar.gz	 bashrc_ollama				  commit_msg.txt				      etc	       NUL
+ amd64.arcadia.emacs30.1_azl3.0.tar.gz	 bashrc_patch				 '"C:\Temp\C2RInstall\disable_updater_payload.ps1"'   GHCP_SDK_Agent
+ amd64.dev.base.24.04.tar.gz		 C:augloop-workflows			 'C:\Temp\C2RInstall\disable_updater_payload.ps1'     local
+ amd64.emacs30.1_24.04.tar.gz		'C:\OfficeAgent\eval\host\al_start.ps1'   devcontainer.exec.sh				      nul
+root@CPC-bazho-DOABL:~# ./devcontainer.exec.sh 
+root [ /app ]# cd ~/.copilot
+cd ~/.copilot
+root [ ~/.copilot ]# tar -zxf  amd64.arcadia.dev.base.azl3.0.tar.gz -C /
+tar -zxf  amd64.arcadia.dev.base.azl3.0.tar.gz -C /
+root [ ~/.copilot ]# tar -zxf amd64.arcadia.emacs30.1_azl3.0.tar.gz -C /
+tar -zxf amd64.arcadia.emacs30.1_azl3.0.tar.gz -C /
+root [ ~/.copilot ]# chmod 644 ~/.ssh/{authorized_keys,config}
+chmod 644 ~/.ssh/{authorized_keys,config}
+root [ ~/.copilot ]# /bin/entry &
+/bin/entry &
+[1] 488
+root [ ~/.copilot ]# cd /workspace/OfficeAgent/
+cd /workspace/OfficeAgent/
+root [ /workspace/OfficeAgent ]# cd scripts/
+cd scripts/
+root [ /workspace/OfficeAgent/scripts ]# ls
+ls
+__init__.py                cpnb            dev-resource-files.sh  evalset               log-split.py                 smoke_offline_eval_scheduler.ps1
+backup-container-state.js  dc-bench        dev-rsync.sh           host.full.build.ps1   measure-resources.sh         start-eval-proxy.js
+boot-9p-profiler.sh        dev             dev-server.sh          isolation-mode.sh     pool-status.mjs              test_prepare_omni_fix.ps1
+ci                         dev-compile.sh  dev-watch.sh           link-eval-backups.js  request-dev-loop-restart.sh  tests
+clean_tsc_watcher.sh       dev-loop.sh     eval                   log-reap.sh           sanitize_office_document.py  velixo-catalog
+root [ /workspace/OfficeAgent/scripts ]# ./dev-loop.sh
+./dev-loop.sh
+[dev-loop] OA_AGENT_STATE_PERSISTENCE=false (plan-28 §28.5.5.7g)
+[dev-loop] OA_BOOTED_VIA_DEV_LOOP=1 (plan-29 §3.2 sole-launcher token)
+[dev-loop] initial compile + sync...
+=== Fixing workspace symlinks ===
+=== Compiling packages ===
+  modules/message-protocol                      up-to-date
+  modules/core                                  up-to-date
+  modules/excel-formula-translation             up-to-date
+  modules/excel-headless                        up-to-date
+  modules/grounding                             up-to-date
+  modules/orchestrator                          up-to-date
+  agents/notebooks-cowork-agent                 up-to-date
+  agents/excel-agent                            up-to-date
+  modules/api                                   up-to-date
+  compile total                                   1s
+=== Copying non-TypeScript resources src -> dist ===
+=== Checking source -> dist resource parity ===
+=== Syncing to /app/api ===
+=== Done ===
+[dev-loop] starting tsc watchers...
+[dev-loop] starting dist->/app sync loop...
+[dev-loop] starting log session-splitter sidecar (officeagent.log + OTel + agentlog)...
+[dev-loop] starting log retention reaper sidecar (hourly)...
+Polling dist/ directories for changes (every 2s)...
+Starting tsc --watch for all packages (polling mode)...
+[dev-watch] non-TypeScript resource watcher starting...
+[dev-loop] starting node dev server (Ctrl-C in this terminal stops everything)...
+[dev-server] plan-29 F83: appended GuardSettingsReinit:true -> OAGENT_ENV_FLIGHT_OVERRIDES=Microsoft.Office.Augloop.OfficeAgent.HarnessV2:true;ExcelAgent.EnableRaiCheck:false;Microsoft.Office.Excel.Agent.GuardSettingsReinit:true
+[dev-server] plan-29 F85: pinned GPT-5.5 L-server deployment -> OAGENT_ENV_FLIGHT_OVERRIDES=Microsoft.Office.Augloop.OfficeAgent.HarnessV2:true;ExcelAgent.EnableRaiCheck:false;Microsoft.Office.Excel.Agent.GuardSettingsReinit:true;ExcelAgent.CopilotModel:Gpt5Slot1;ExcelAgent.Gpt5Slot1ModelId:dev-gpt-55-reasoning
+[dev-server] plan-40: disabled 3P connector tools (128-tool cap) -> OAGENT_ENV_FLIGHT_OVERRIDES=Microsoft.Office.Augloop.OfficeAgent.HarnessV2:true;ExcelAgent.EnableRaiCheck:false;Microsoft.Office.Excel.Agent.GuardSettingsReinit:true;ExcelAgent.CopilotModel:Gpt5Slot1;ExcelAgent.Gpt5Slot1ModelId:dev-gpt-55-reasoning;ExcelAgent.SourceConnectorsEnabled:false
+Pre-launch: materializing @officeagent 9P symlinks → overlay ...
+[10:05:02] materialize: 0/0 @officeagent 9P symlinks (nothing to do, 0s)
+Pre-launch: syncing workspace dist → /app/api ...
+[10:05:02] materialize: 0/0 @officeagent 9P symlinks (nothing to do, 0s)
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:03 AM] Starting compilation in watch mode...
+
+[10:05:04] Synced to /app/api
+Checking for existing app.js processes...
+Stopping legacy /app/api/src/app.js PID(s): 123
+Starting dev server as MAIN process (debug port 6020)...
+  App:           /app/api/src/app.js
+  cwd:           /app/api
+  NODE_PATH:     /app/node_modules:/app/api/node_modules
+  PORT=6010   INTERNAL_PORT=6011
+  Inspect flag:  --inspect=0.0.0.0:6020
+  WATCH=0 DEBUG_BRK=0
+  Attach VS Code on  localhost:6020  (port-forwarded from container)
+Rotating /agent/logs/officeagent.log → /agent/logs/officeagent.log.boot-20260910T100504
+  pruning old boot log: /agent/logs/officeagent.log.boot-20260901T144454
+Debugger listening on ws://0.0.0.0:6020/96935296-e06c-4ed5-a03f-2250974e1f6b
+For help, see: https://nodejs.org/en/docs/inspector
+[2026-09-10T10:05:04.526Z][I][4d2ca] 📼 WsRecorder enabled — capture dir: /agent/logs/ws-capture
+[2026-09-10T10:05:04.531Z][I][4d2ea] [ws-registry] enabled, path=<file_path>
+[2026-09-10T10:05:05.966Z][I][4c2hm] ✅ Loaded: /app/anthropic.env
+[2026-09-10T10:05:05.967Z][I][4c2hm] ✅ Loaded: /app/copilot.env
+[2026-09-10T10:05:05.967Z][I][4c2hm] ✅ Loaded: /app/version.env
+[2026-09-10T10:05:05.968Z][I][4c2hl] 📝 Environment configuration loaded
+[2026-09-10T10:05:05.968Z][I][4c2hk] 🖼️ IMAGE_SEARCH_ENABLED: true
+[2026-09-10T10:05:05.968Z][I][4c2hj] 🔑 ANTHROPIC_API_KEY: ***set***
+[2026-09-10T10:05:05.968Z][I][4c2hi] 🔑 OPENAI_API_KEY: not set
+[2026-09-10T10:05:05.969Z][I][4c2hh] 🌐 ANTHROPIC_BASE_URL: [URL redacted]
+[2026-09-10T10:05:05.969Z][I][4c2hg] 🤖 OFFICE_AGENT_MODEL: not set
+[2026-09-10T10:05:05.969Z][I][4c2hf] 🔵 AZURE_OPENAI_ENDPOINT: not set
+[2026-09-10T10:05:05.969Z][I][4c2he] 🔵 AZURE_OPENAI_DEPLOYMENT_NAME: not set
+[2026-09-10T10:05:05.969Z][I][4c2hd] 🔵 AZURE_OPENAI_API_KEY: not set
+[2026-09-10T10:05:05.969Z][I][4c2hc] 🔵 RELAY_URL: not set
+[2026-09-10T10:05:05.969Z][I][4c2hb] 🆔 OAGENT_AGENTID: not set (default: create-agent)
+[2026-09-10T10:05:05.969Z][I][381tj] 🔵 LD_PRELOAD: /usr/libexec/coreutils/libstdbuf.so
+[2026-09-10T10:05:05.969Z][I][37fcq] 🤖 COPILOT_CLI_PATH: /app/copilot/bin/copilot
+[2026-09-10T10:05:05.970Z][I][4c2ha] 📦 OFFICEPY_EXT_BUILD_SPEC: 16.0.20330.43250
+[2026-09-10T10:05:05.970Z][I][4c2g9] 📦 OFFICEPY_CODEEXEC_IMAGE_NAME: mcr.microsoft.com/officepy/officepyjupyterbase4:16.0.20224.44901
+[2026-09-10T10:05:05.970Z][I][4c2g8] 📦 OfficeAgentVersion: 0.0.1-dev
+[2026-09-10T10:05:05.981Z][I][4bmbh] [Routes] Upload endpoint registered
+[2026-09-10T10:05:05.983Z][I][4d2gp] Initializing default internal message handlers...
+[2026-09-10T10:05:05.983Z][I][4d2gm] Registered handler for 'web-search' (timeout: 30000ms)
+[2026-09-10T10:05:05.983Z][I][4d2gm] Registered handler for 'web-fetch' (timeout: 60000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'web-url-fetch' (timeout: 60000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'enterprise-search' (timeout: 2700000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'enterprise-fetch' (timeout: 60000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'file-created' (timeout: 30000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'enterprise-fetch-user-attachment' (timeout: 60000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'user-context' (timeout: 30000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'notebook-pages' (timeout: 60000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'image-search' (timeout: 180000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'pulse-image-generation' (timeout: 330000ms)
+[2026-09-10T10:05:05.984Z][I][4d2gm] Registered handler for 'resolve-brand-asset' (timeout: 80000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'pptx-slide-count-notification' (timeout: 30000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'citation-injection' (timeout: 60000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'docx-statistics-notification' (timeout: 30000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'excel-parse' (timeout: 60000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'telemetry-log' (timeout: 5000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'enterprise-search-excel-bridge' (timeout: 620000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'outlook-graph-api' (timeout: 55000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'ppt-atmention-notify' (timeout: 30000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'connector-search' (timeout: 15000ms)
+[2026-09-10T10:05:05.985Z][I][4d2gm] Registered handler for 'connector-fetch' (timeout: 320000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'document-conversion' (timeout: 120000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'ask-user-clarification' (timeout: 640000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'schedule' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'enterprise-enumerate-folder' (timeout: 30000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'read-page' (timeout: 45000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'read-cowork-page' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'modify-cowork-page' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'write-page' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'work-bundle-upload' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'work-bundle-read' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'work-bundle-edit' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'aicanvas-work-persist' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'schedule-manage' (timeout: 60000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'm365cowork-schedule' (timeout: 600000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'excel-brand-kit-list' (timeout: 80000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'excel-brand-kit-search' (timeout: 80000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'excel-brand-kit-download' (timeout: 80000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'proactive-setup' (timeout: 1800000ms)
+[2026-09-10T10:05:05.986Z][I][4d2gm] Registered handler for 'preferences-update' (timeout: 5000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-create' (timeout: 10000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-state-update' (timeout: 10000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-list' (timeout: 10000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-lifecycle' (timeout: 10000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-export' (timeout: 15000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'workflow-import' (timeout: 15000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'catchup' (timeout: 120000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'clipchamp' (timeout: 900000ms)
+[2026-09-10T10:05:05.987Z][I][4d2gm] Registered handler for 'project-signals' (timeout: 300000ms)
+[2026-09-10T10:05:05.988Z][I][4d2gm] Registered handler for 'ppt-grounding-confirmation-gate' (timeout: 5000ms)
+[2026-09-10T10:05:05.988Z][I][4d2go] Default handlers initialized successfully
+[2026-09-10T10:05:05.988Z][I][4d2fm] 🔧 Registering internal API endpoint: POST /internal/v1/message
+[2026-09-10T10:05:05.988Z][I][4d2fg] Internal API routes registered successfully
+[2026-09-10T10:05:05.989Z][I][4d2ay] 📝 Registered WebSocket handler for: llm_response
+[2026-09-10T10:05:05.990Z][I][4d2ay] 📝 Registered WebSocket handler for: openai_response
+[2026-09-10T10:05:05.991Z][I][4c4hk] OpenAI proxy handlers registered: /v1/openai{,/chat/completions,/responses} (+ /conv/:conversationId variants), /v1/openai/embeddings
+[2026-09-10T10:05:05.991Z][I][4d2ay] 📝 Registered WebSocket handler for: mcp_response
+[2026-09-10T10:05:05.992Z][I][4d2df] ✅ MCP handlers registered
+[2026-09-10T10:05:05.992Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_run_local_script_response
+[2026-09-10T10:05:05.992Z][I][4d2dt] ✅ <filename>.js bridge registered at POST /api/execute-officejs
+[2026-09-10T10:05:05.992Z][I][4d2dx] ✅ <filename>.js validator registered at POST /api/validate-officejs
+[2026-09-10T10:05:05.993Z][I][4d2ex] [chat-inject] Registered POST /api/chat-inject
+[2026-09-10T10:05:05.993Z][I][4d2e5] [case-queue] Registered POST /api/case-queue/{push,ack} + GET /api/case-queue/next
+[2026-09-10T10:05:05.994Z][I][4d2ay] 📝 Registered WebSocket handler for: enterprise_search_sydney_response
+[2026-09-10T10:05:05.994Z][I][4d2ay] 📝 Registered WebSocket handler for: enterprise_search_error
+[2026-09-10T10:05:05.994Z][I][4d2ew] 📊 [EXCEL-HEADLESS-HANDLER] Registering @officeagent/excel-headless module handlers
+[2026-09-10T10:05:05.994Z][I][4d165] [EXCEL-HEADLESS] Registering WebSocket message handlers
+[2026-09-10T10:05:05.995Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_execute_officejs_response
+[2026-09-10T10:05:05.995Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_create_file_response
+[2026-09-10T10:05:05.995Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_get_file_metadata_response
+[2026-09-10T10:05:05.995Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_download_file_response
+[2026-09-10T10:05:05.995Z][I][4d2ay] 📝 Registered WebSocket handler for: excel_hyperlink_injection_response
+[2026-09-10T10:05:05.995Z][I][4d164] [EXCEL-HEADLESS] WebSocket message handlers registered
+[2026-09-10T10:05:05.995Z][I][4d2ev] ✅ [EXCEL-HEADLESS-HANDLER] Excel headless module handlers registered
+[2026-09-10T10:05:05.996Z][I][4dyrr] 🛡️ [RAI-HANDLER] Registering @officeagent/rai module handlers
+[2026-09-10T10:05:05.996Z][I][4dyhk] [RAI] Registering WebSocket message handlers
+[2026-09-10T10:05:05.996Z][I][4d2ay] 📝 Registered WebSocket handler for: rai_validation_response
+[2026-09-10T10:05:05.996Z][I][4dyhj] [RAI] WebSocket message handlers registered
+[2026-09-10T10:05:05.996Z][I][4dyrq] ✅ [RAI-HANDLER] RAI module handlers registered
+[2026-09-10T10:05:05.997Z][I][4d2ay] 📝 Registered WebSocket handler for: web_search_response
+[2026-09-10T10:05:05.997Z][I][4d2ay] 📝 Registered WebSocket handler for: web_search_error
+[2026-09-10T10:05:05.997Z][I][4d2ay] 📝 Registered WebSocket handler for: web_fetch_response
+[2026-09-10T10:05:05.997Z][I][4d2ay] 📝 Registered WebSocket handler for: web_fetch_error
+[2026-09-10T10:05:05.998Z][I][4d2dv] 🔧 Initializing image search handler...
+[2026-09-10T10:05:05.998Z][I][4d2ay] 📝 Registered WebSocket handler for: image_search_result_item
+[2026-09-10T10:05:05.998Z][I][4d2ay] 📝 Registered WebSocket handler for: image_search_response
+[2026-09-10T10:05:05.998Z][I][4d2ds] ✅ Image search handler initialized
+[2026-09-10T10:05:05.998Z][I][4d2dr]    📍 HTTP endpoint: POST /imagesearch
+[2026-09-10T10:05:05.998Z][I][4d2dq]    📍 Status endpoint: GET /imagesearch/status
+[2026-09-10T10:05:05.998Z][I][4d2dp]    🔌 WebSocket handlers: ImageSearchResultItem, ImageSearchResponse
+[2026-09-10T10:05:05.998Z][I][4d2a4] 🔧 Initializing Ping handler...
+[2026-09-10T10:05:05.999Z][I][4d2ay] 📝 Registered WebSocket handler for: ping
+[2026-09-10T10:05:05.999Z][I][4b2j6] Registered verification component: ElementOverflowComponent
+[2026-09-10T10:05:05.999Z][I][4b2j6] Registered verification component: OpacityViolationComponent
+[2026-09-10T10:05:06.000Z][I][4b2j6] Registered verification component: ChartContainerComponent
+[2026-09-10T10:05:06.000Z][I][4b2j6] Registered verification component: DuplicateImageComponent
+[2026-09-10T10:05:06.000Z][I][4b2j6] Registered verification component: ImageAccessibilityComponent
+[2026-09-10T10:05:06.000Z][I][4b2j6] Registered verification component: UnicodeCorruptionComponent
+[2026-09-10T10:05:06.000Z][I][4b2j6] Registered verification component: ColorContrastComponent
+[2026-09-10T10:05:06.001Z][I][4buwk] ✅ Verify Slide HTML routes registered at /verify-slide-html
+[2026-09-10T10:05:06.002Z][I][4d2ay] 📝 Registered WebSocket handler for: notebook_berry_response
+[2026-09-10T10:05:06.002Z][I][4d2ay] 📝 Registered WebSocket handler for: notebook_berry_error
+[2026-09-10T10:05:06.003Z][I][38q0x] [SEARCH] Registered GET /conversations/search endpoint
+[2026-09-10T10:05:06.003Z][I][4ajph] 🔭 OTLP trace receiver: POST [URL redacted] → /agent/logs/trace.otel.jsonl
+[2026-09-10T10:05:06.007Z][I][4d2hq] 🌐 External server will start on port: 6010
+[2026-09-10T10:05:06.007Z][I][4d2hp] 🌐 Internal server will start on port: 6011
+[2026-09-10T10:05:06.008Z][I][4d2ay] 📝 Registered WebSocket handler for: ppt_agent_session_start
+[2026-09-10T10:05:06.008Z][I][4blkm] [PptAgentSessionHandler] Registered ppt_agent_session_start handler on wsRouter
+[2026-09-10T10:05:06.008Z][I][4d2ay] 📝 Registered WebSocket handler for: ppt_bizchat_creation_request
+[2026-09-10T10:05:06.009Z][I][395jj] [PptAgentSessionHandler] Registered ppt_bizchat_creation_request handler on wsRouter
+[2026-09-10T10:05:06.018Z][I][4c2hp] [Agent Registration] Registering all agents
+[2026-09-10T10:05:07.142Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/create-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/create-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.144Z][I][38m78] Registered agent: create-agent (0.0.0)
+[2026-09-10T10:05:07.310Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/collab-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/collab-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.311Z][I][38m78] Registered agent: collab-agent (0.0.0)
+[2026-09-10T10:05:07.543Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/pulse-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/pulse-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.544Z][I][38m78] Registered agent: pulse-agent (0.0.0)
+[2026-09-10T10:05:07.635Z][I][38k6x] [WORD-HEADLESS] HeadlessPackagePath /app/node_modules/@1js/word-headless/dist/headlessWord.cjs
+[2026-09-10T10:05:07.888Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/word-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/word-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.889Z][I][38m78] Registered agent: word-agent (0.0.0)
+[2026-09-10T10:05:07.906Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/dw-accountant-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/dw-accountant-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.907Z][I][38m78] Registered agent: dw-accountant-agent (0.0.0)
+[2026-09-10T10:05:07.913Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/dw-paralegal-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/dw-paralegal-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.914Z][I][38m78] Registered agent: dw-paralegal-agent (0.0.0)
+[2026-09-10T10:05:07.920Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/dw-marketer-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/dw-marketer-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.920Z][I][38m78] Registered agent: dw-marketer-agent (0.0.0)
+[2026-09-10T10:05:07.937Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/workspace-agent
+10:05:07 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/workspace-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:07.937Z][I][38m78] Registered agent: workspace-agent (0.0.0)
+[2026-09-10T10:05:08.348Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/odsp-agent
+10:05:08 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/odsp-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:08.349Z][I][38m78] Registered agent: odsp-agent (0.0.0)
+[2026-09-10T10:05:08.353Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/ppt-creation-agent
+10:05:08 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/ppt-creation-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:08.354Z][I][4d2i3] ConcurrentRunner - max concurrency set to 8
+[2026-09-10T10:05:08.354Z][I][38m78] Registered agent: ppt-creation-agent (0.0.0)
+[2026-09-10T10:05:08.358Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/ppt-edit-agent
+10:05:08 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/ppt-edit-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:08.358Z][I][38m78] Registered agent: ppt-edit-agent (0.0.0)
+[10:05:10 AM] Found 0 errors. Watching for file changes.
+
+[2026-09-10T10:05:11.529Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/ppt-agent
+10:05:11 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/ppt-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:11.531Z][I][38m78] Registered agent: ppt-agent (0.0.0)
+[2026-09-10T10:05:11.538Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/excel-js-runner-agent
+10:05:11 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/excel-js-runner-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:11.539Z][I][38m78] Registered agent: excel-js-runner-agent (0.0.0)
+modules/excel-headless/src/execution/callback-factory.ts:6:39 - error TS2307: Cannot find module '@officeagent/document-identity' or its corresponding type declarations.
+
+6 import { graphDriveItemFromUrl } from '@officeagent/document-identity';
+                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+[10:05:12 AM] Found 1 error. Watching for file changes.
+
+[10:05:12] Synced to /app/api
+[2026-09-10T10:05:13.555Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/excel-agent
+10:05:13 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/excel-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:13.557Z][I][38m78] Registered agent: excel-agent (0.0.0)
+[2026-09-10T10:05:13.645Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/grounding-agent
+10:05:13 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/grounding-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:13.646Z][I][4d2ay] 📝 Registered WebSocket handler for: outlook_graph_api_response
+[2026-09-10T10:05:13.646Z][I][38m78] Registered agent: grounding-agent (0.0.0)
+[2026-09-10T10:05:13.649Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/cpn-grz-agent
+10:05:13 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/cpn-grz-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:13.650Z][I][38m78] Registered agent: cpn-grz-agent (0.0.0)
+[2026-09-10T10:05:13.716Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/memory-agent
+10:05:13 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/memory-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:13.717Z][I][38m78] Registered agent: memory-agent (0.0.0)
+[2026-09-10T10:05:13.972Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/outlook-background-agent
+10:05:13 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/outlook-background-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:13.972Z][I][38m78] Registered agent: outlook-background-agent (0.0.0)
+[2026-09-10T10:05:14.005Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/experimental-office-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/experimental-office-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.006Z][I][38m78] Registered agent: experimental-office-agent (0.0.0)
+[2026-09-10T10:05:14.025Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/notebooks-cowork-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/notebooks-cowork-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.027Z][I][38m78] Registered agent: notebooks-cowork-agent (0.0.0)
+[2026-09-10T10:05:14.039Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/claude-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/claude-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.040Z][I][38m78] Registered agent: claude-agent (0.0.0)
+[2026-09-10T10:05:14.071Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/word-agent-next
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/word-agent-next [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.071Z][I][38m78] Registered agent: word-agent-next (0.0.0)
+[2026-09-10T10:05:14.094Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/outlook-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/outlook-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.095Z][I][38m78] Registered agent: outlook-agent (0.0.0)
+[2026-09-10T10:05:14.101Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/channel-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/channel-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.102Z][I][38m78] Registered agent: channel-agent (0.0.0)
+[2026-09-10T10:05:14.109Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/podcast-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/podcast-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.110Z][I][38m78] Registered agent: podcast-agent (0.0.0)
+[2026-09-10T10:05:14.122Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/design-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/design-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.123Z][I][38m78] Registered agent: design-agent (0.0.0)
+[2026-09-10T10:05:14.137Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/clipchamp-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/clipchamp-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.138Z][D][aaaaa] ClipchampAgent constructor called
+10:05:14 DBG logDebug ClipchampAgent constructor called [node_modules/@officeagent/clipchamp-agent/dist/src/clipchamp-agent.js:96]
+[2026-09-10T10:05:14.139Z][I][38m78] Registered agent: clipchamp-agent (0.0.0)
+[2026-09-10T10:05:14.144Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/teams-facilitator-doc-gen-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/teams-facilitator-doc-gen-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.144Z][I][38m78] Registered agent: teams-facilitator-doc-gen-agent (0.0.0)
+[2026-09-10T10:05:14.149Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/memory-recommendation-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/memory-recommendation-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.150Z][I][38m78] Registered agent: memory-recommendation-agent (0.0.0)
+modules/orchestrator/src/ask-user/ask-user-question.ts:16:29 - error TS2307: Cannot find module '@officeagentskills/genui' or its corresponding type declarations.
+
+16 import { generateSdl } from '@officeagentskills/genui';
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/coa-adapter.ts:16:39 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+16 import { ChainOfActionsEmitter } from '@officeagent/chain-of-actions';
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/coa-adapter.ts:18:105 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+18 import type { ChainOfActionsHookEvent, ChainOfActionsPayloadMetadata, ChainOfActionsSemanticKind } from '@officeagent/chain-of-actions';
+                                                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/cot-adapter.ts:14:39 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+14 import { ChainOfThoughtMessage } from '@officeagent/chain-of-thought';
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/harness-builder.ts:30:39 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+30 import { ChainOfActionsEmitter } from '@officeagent/chain-of-actions';
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/harness-builder.ts:41:198 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+41 import { CotConfig, CotAgentOptions, initChainOfThought, createClaudeSummarizerClient, createOpenAiSummarizerClient, shouldShowCOTForRequestInterceptionFlow, RawStrategy, SummarizedStrategy } from '@officeagent/chain-of-thought';
+                                                                                                                                                                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/harness-builder.ts:42:81 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+42 import type { ChainOfThoughtMessage, RawCotPayload, ICotDeliveryStrategy } from '@officeagent/chain-of-thought';
+                                                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/harness-builder.ts:43:29 - error TS2307: Cannot find module '@officeagent/model-router' or its corresponding type declarations.
+
+43 import { ModelRouter } from '@officeagent/model-router';
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/harness-builder.ts:44:75 - error TS2307: Cannot find module '@officeagent/model-router' or its corresponding type declarations.
+
+44 import type { ModelRouterInput, ModelRouterResult, ModelRouterDeps } from '@officeagent/model-router';
+                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/index.ts:176:8 - error TS2307: Cannot find module '@officeagent/model-router' or its corresponding type declarations.
+
+176 } from '@officeagent/model-router';
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/prior-turns-from-conversation-manager.ts:23:39 - error TS2307: Cannot find module '@officeagent/model-router' or its corresponding type declarations.
+
+23 import type { PriorTurnContext } from '@officeagent/model-router';
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1191:26 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1191     sink: (event: import('@officeagent/chain-of-actions').ChainOfActionsHookEvent) => void;
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1208:47 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1208     toolMetadata?: ReadonlyMap<string, import('@officeagent/chain-of-actions').ToolChainOfActionsMapping>;
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1214:38 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1214     fallbackRegistrar?: (map: import('@officeagent/chain-of-actions').ToolActionMap) => void;
+                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+[10:05:14 AM] Found 14 errors. Watching for file changes.
+
+[2026-09-10T10:05:14.950Z][I][38m78] Registered agent: office-agent (1.0.0)
+[2026-09-10T10:05:14.952Z][I][38m78] Registered agent: onenote-agent (1.0.0)
+[2026-09-10T10:05:14.957Z][D][aaaaa] [BaseAgent] Created agent with registry: @officeagent/octopus-agent
+10:05:14 DBG logDebug [BaseAgent] Created agent with registry: @officeagent/octopus-agent [node_modules/@officeagent/core/dist/src/agent/base-agent.js:61]
+[2026-09-10T10:05:14.958Z][I][38m78] Registered agent: octopus-agent (0.0.0)
+[2026-09-10T10:05:14.958Z][I][4d2cv] [SESSION-INIT] Generated container instance ID: ac00e533-791e-478a-b305-8ae14bfa7b7f
+[2026-09-10T10:05:14.958Z][I][4d2ay] 📝 Registered WebSocket handler for: session_init
+[2026-09-10T10:05:14.958Z][I][4d2ay] 📝 Registered WebSocket handler for: conversation_create
+[2026-09-10T10:05:14.958Z][I][38m8m] [CONV-INIT] Conversation handlers registered
+[2026-09-10T10:05:14.958Z][I][4d2ay] 📝 Registered WebSocket handler for: app_lifecycle
+[2026-09-10T10:05:14.959Z][I][4d2g0] 🌟 Starting Office Agent...
+[2026-09-10T10:05:14.959Z][I][4d2gz] 🔄 Initializing Claude Code SDK...
+[2026-09-10T10:05:14.959Z][I][4d2gy]   Setting ANTHROPIC_BASE_URL: [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16j] 🚀 NEW: Unified internal API: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16i] 🔍 Health check: GET [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16h] 📋 Message types: GET [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16g] 🤖 Anthropic API proxy: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4c4hm] 🔷 OpenAI API proxy (generic): POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][386ph] 🔷 OpenAI API proxy (embeddings): POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16f] 🔗 MCP endpoints: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d2du] 📊 <filename>.js bridge: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d2ey] 💬 Chat-inject (observer mode): POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d2e5] 📥 Case-queue (browser trigger): POST [URL redacted]{push,ack}, GET /api/case-queue/next
+[2026-09-10T10:05:14.961Z][I][4d16c] 💡 Enterprise search Sydney endpoint: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16b] 🌐 Web search endpoint: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d16a] 🌐 Web fetch endpoint: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d159] 🖼️ Image search endpoint: POST [URL redacted]
+[2026-09-10T10:05:14.961Z][I][4d158] 📊 Excel headless endpoint: POST [URL redacted]
+[2026-09-10T10:05:14.962Z][I][4d156] ✅ All internal handlers registered and ready!
+[2026-09-10T10:05:14.962Z][I][4d2ho] 🚀 HTTP API server is running on [URL redacted]
+[2026-09-10T10:05:14.962Z][I][4d2hn] 📡 WebSocket server is running on [URL redacted]
+[2026-09-10T10:05:14.962Z][I][4d2hm] ❤️ Health check endpoint: GET [URL redacted]
+[2026-09-10T10:05:14.962Z][I][4d2hl] ✅ All external handlers registered and ready!
+agents/notebooks-cowork-agent/src/hooks/notebooks-cowork-agent-hooks.ts:15:73 - error TS2307: Cannot find module '@officeagent/create-agent' or its corresponding type declarations.
+
+15 import { createFileObserverHooks, initOutputDirsWithNotification } from '@officeagent/create-agent';
+                                                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/hooks/notebooks-cowork-agent-hooks.ts:20:8 - error TS2307: Cannot find module '@officeagent/comprehension' or its corresponding type declarations.
+
+20 } from '@officeagent/comprehension';
+          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/hooks/orchestrator-hooks.ts:2:44 - error TS2307: Cannot find module '@officeagent/create-agent' or its corresponding type declarations.
+
+2 import { ClaudeMessageLoggerService } from '@officeagent/create-agent';
+                                             ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/hooks/orchestrator-hooks.ts:4:37 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+4 import { trackChainOfThought } from '@officeagent/chain-of-thought';
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/hooks/orchestrator-hooks.ts:26:100 - error TS7006: Parameter 'error' implicitly has an 'any' type.
+
+26                 trackChainOfThought(cotMessage as Parameters<typeof trackChainOfThought>[0]).catch(error => {
+                                                                                                      ~~~~~
+
+agents/notebooks-cowork-agent/src/notebooks-cowork-agent.ts:29:49 - error TS2307: Cannot find module '@officeagent/comprehension' or its corresponding type declarations.
+
+29 import { createComprehensionRunTelemetry } from '@officeagent/comprehension';
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/notebooks-cowork-agent.ts:63:8 - error TS2307: Cannot find module '@officeagent/create-agent' or its corresponding type declarations.
+
+63 } from '@officeagent/create-agent';
+          ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/notebooks-cowork-agent.ts:64:72 - error TS2307: Cannot find module '@officeagent/create-agent' or its corresponding type declarations.
+
+64 import type { DocumentGenerationCallbacks, ExternalDocumentInfo } from '@officeagent/create-agent';
+                                                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/notebooks-cowork-agent.ts:94:8 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+94 } from '@officeagent/chain-of-thought';
+          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/notebooks-cowork-agent.ts:1285:51 - error TS7006: Parameter 'error' implicitly has an 'any' type.
+
+1285                 await closeChainOfThought().catch(error => {
+                                                       ~~~~~
+
+agents/notebooks-cowork-agent/src/persona-utils.ts:3:52 - error TS2307: Cannot find module '@officeagent/create-agent' or its corresponding type declarations.
+
+3 import { sendArtifactGenerationNotification } from '@officeagent/create-agent';
+                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/src/telemetry/notebooks-trajectory-telemetry.ts:30:8 - error TS2307: Cannot find module '@officeagent/trajectory' or its corresponding type declarations.
+
+30 } from '@officeagent/trajectory';
+          ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/tests/trajectory-telemetry.test.ts:8:47 - error TS2307: Cannot find module '@officeagent/trajectory' or its corresponding type declarations.
+
+8 import { TelemetryCollector, EventKind } from '@officeagent/trajectory';
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/tests/trajectory-telemetry.test.ts:9:52 - error TS2307: Cannot find module '@officeagent/trajectory' or its corresponding type declarations.
+
+9 import type { TelemetryEvent, TelemetrySink } from '@officeagent/trajectory';
+                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+agents/notebooks-cowork-agent/tests/trajectory-telemetry.test.ts:28:45 - error TS7006: Parameter 'event' implicitly has an 'any' type.
+
+28     const sink: TelemetrySink = { onEvent: (event) => events.push(event) };
+                                               ~~~~~
+
+modules/orchestrator/src/ask-user/ask-user-question.ts:16:29 - error TS2307: Cannot find module '@officeagentskills/genui' or its corresponding type declarations.
+
+16 import { generateSdl } from '@officeagentskills/genui';
+                               ~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/cot-adapter.ts:14:39 - error TS2307: Cannot find module '@officeagent/chain-of-thought' or its corresponding type declarations.
+
+14 import { ChainOfThoughtMessage } from '@officeagent/chain-of-thought';
+                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1191:26 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1191     sink: (event: import('@officeagent/chain-of-actions').ChainOfActionsHookEvent) => void;
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1208:47 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1208     toolMetadata?: ReadonlyMap<string, import('@officeagent/chain-of-actions').ToolChainOfActionsMapping>;
+                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+modules/orchestrator/src/types.ts:1214:38 - error TS2307: Cannot find module '@officeagent/chain-of-actions' or its corresponding type declarations.
+
+1214     fallbackRegistrar?: (map: import('@officeagent/chain-of-actions').ToolActionMap) => void;
+                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+[10:05:15 AM] Found 20 errors. Watching for file changes.
+
+[10:05:16 AM] Found 0 errors. Watching for file changes.
+
+[10:05:16] Synced to /app/api

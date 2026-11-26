@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "requestId": "589376e9",
+  "model": "gpt-6.1-sol",
+  "promptFile": "/workspace/L-server/2026-11-25T07-56-40-633Z_589376e9.json",
+  "ts": "2026-11-25T07:56:41.616Z",
+  "durationMs": 983,
+  "httpStatus": 200,
+  "output": {
+    "transport": "responses",
+    "stream": true
+  }
+}

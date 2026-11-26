@@ -1,0 +1,17 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 37 dispatch.toy — 3-unit fixture for plan 37 2.3 — unit 1
+#+STARTUP: overview
+
+* Dev process setup
+  Obey .github/copilot-instructions.md (mirrored in CLAUDE.md).
+
+* Unit
+  Phase 1 of (link ".github/REPL/37.dispatch.toy.org.txt" 1), dispatched by
+  `fleet.py dispatch` (plan 37).  Edit ONLY this file; the
+  parent's progress is derived from it.  When every item is
+  [X], commit, push, and call task_complete.
+
+* DONE Phase 1 — alpha [1/1]
+  - [X] 1.1 run `hostname > /tmp/p37toy.1 && sleep 60`; then flip this
+        item, commit this unit file only, push, call task_complete.

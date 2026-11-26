@@ -1,0 +1,154 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 153 final.gate -- one final-gate command for the integrate phase of every plan (owner cj10_w3g9_orch)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:08Z (cj10_w3g9_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 1 STALL 36 IDLE 5 DEAD 0 GONE 0|193 live/34 box|feed 0s`
+  - No live session's WORK names w7_z.py or a final-gate script.  cj10 workers cj10_14_773317 and
+    cj10_14_838e5c sit idle in core waiting for 153 children.
+  - Gate code today (EAEval a0ecdf43539, src/evnlocal): w7_z.py (81 lines, the wave-7 touched-case x1
+    gate, cited by 9 plan docs), w6_z137.py (161 xN vs cloud61, per kind; 149 adds `--strict KIND`),
+    w5_z134.py, w5_assert134.py, whole132z.py (older per-wave copies).  The cluster files bin/bench_gate.py
+    and bench-verdict.py are pre-launch spend gates, not result gates.
+  - Replay of w7_z.py with 0 model calls matches the written verdicts:
+    141F (w7zf + w7zfflip) `33 PASS vs w6 mean 31.3 | REGRESS 0 GAIN 1`, gate=PASS;
+    w7z3 `REGRESS 4`, gate=FAIL;
+    142Z vs w6final r1 only (passed 3 times) `47 PASS vs w6 mean 47.0 | REGRESS 2 GAIN 2`, gate=FAIL.
+  - Gaps: the exit code is always 0, so an integrate :test_tool: has to grep the text.  `--w6`
+    accepts exactly 3 runs, so the cold r1-only compare has to pass r1 three times.  There is no test file.
+  - Groups: JOIN `core` (execute) and `wave` (progress).  No bench box is needed.
+
+* MEASURED 2026-11-01T08:58Z (c00_wave) -- fold ask calls
+  - Source: 16 onx traces (w7zf 5 + w144c3 11) in /workspace/ssg-sim/pair_*/r1/onx/traces, and prg code.
+  - Model calls inside prg-ask: intent 0 (ONECALL=1), plan 1 (0 on a plan-cache hit 5/16, 2 on a retry
+    1/16), ingest/query/answer 0, the JS twin ask-js.js l.261 1 batched call + up to 2 fix rounds (4/16 used 2-3).
+  - Agent turns per case are 6-8 (outliers 14, 16): skill, Excel read, prg-ask, `ctxcore-officejs.js
+    --apply` (its own turn, from prg-ask's NEXT l.2820-2823), Excel verify 1-2, reply.
+  - Per-case think/tool (w144c3): excel 3.3 turns 41.2s think + 34.4s tool | prg-ask 4.2s + 23.4s |
+    apply 15.0s think + 3.2s tool | reply 8.2s.  The cost is in agent turns, not in prg-ask.
+  - Baseline (HEAD arm, same 41 touched): w144cf PASS 31/41, calls 389, wall median 108.0s
+    (offp 53.3s).  w7_z.py: REGRESS 2 (S5/baseline-compete-fixed_29,_34), so the bar is per-case, not the total.
+  - No live session names ask-call folding.  cj10_w3g9_orch (owner) is in WAIT; c00_wave runs Phase C/Z2.
+
+* TODO Goal [3/5]
+  - [X] G1 One final-gate command: `w7_z.py RUN.. [--w6 R..]` exits 0 iff gate=PASS (REGRESS 0 and
+        acc >= w6 mean - 1).  `--w6` takes 1-3 runs.  A unit test covers it, and the replay of
+        141F/w7z3/142Z reproduces the written verdicts.
+  - [X] G2 Recipe fix.archive/final-gate.md: the integrate-phase command for touched x1 (w7_z.py) and for
+        the 161 run (w6_z137.py, incl. 149 `--strict ojs`).  Posted to the 144-152 owners in core.
+  - [X] G3 Integrate: EAEval + cluster pushed, backlog.144 row 16 closed with its sha, fleet 0 DRIFT.
+  - [ ] G4 Fewer agent turns per ask: prg-ask applies the commits itself (knob), and the
+        reply needs no separate apply or Excel verify call.  Offline tests pass.
+  - [ ] G5 Integrate: the 41 touched x1 with the fold ON pass w7_z.py (REGRESS 0 after the flip rerun) and
+        PASS >= 31; calls < 389 and wall median < 108.0s are reported.  Pushed, fleet 0 DRIFT.
+        2026-11-01 w153f: accuracy met (33/41, REGRESS 0), wall 102.5s met, calls 431 NOT met -> Phase D.
+        2026-11-01 13:11Z KEEP (user): paired w153f vs w144cf = 28/41 faster, wall sum 5822->4391, but s/call 15.0->10.2
+          and same-call-count cases -32% => gain is endpoint/time-of-day, NOT 153. Code kept: PRG_ASK_APPLY default 0 (off),
+          C.2 JS-cache always on (removes calls only). Revert path if ever needed: git revert b646b5d5 ccba2b49 (clean) + ssg_agent f162122.
+          Real latency claim deferred to 144 Phase C same-hour paired control.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) row 16 (shares row 12 with 149).
+  - Gate: (link "/workspace/datasets/EAEval_Codebase/src/evnlocal/w7_z.py" 1).
+  - Ledger: (link "/workspace/datasets/EAEval_Codebase/report/w7.final.md" 1) 141F l.132, w7z3 l.103-104, 142Z l.124.
+  - 149 (cj05): `w6_z137.py --strict KIND`, the per-run cloud bar.  This plan only cites it and never edits it.
+  - 144 Phase C (c00_wave): the series ledger line uses this command.
+
+* Context
+  - HARD RULE: no accuracy for latency.  The gate verdict is accuracy only.  lat_beat stays a printed
+    signal and never makes the exit code 0.
+  - TOKEN BUDGET: zero bench.  Every check replays existing ledgers in /workspace/askbench-eval.
+  - kiss: extend w7_z.py instead of writing a new script.  9 plans already cite it.  The older per-wave
+    copies stay as history: they are not called by any open plan, and deleting them would only churn.
+
+* DONE Phase A -- exit code + 1-3 w6 runs + unit test (zero bench) [1/1]
+  - [X] A.1 w7_z.py: `--w6` takes 1-3 runs.  REGRESS = w7 FAIL where the w6 PASS fraction is >= 2/3.
+        GAIN = w7 PASS where it is <= 1/3.  The w6 mean is the sum of the per-case fractions.  With
+        3 runs the output is unchanged.  `sys.exit(0 if gate else 1)`.  Add
+        tests/test_w7_z.py with synthetic ledgers that cover PASS, REGRESS, GAIN, the 1-run w6 case and
+        the exit code.
+        DONE EAEval b8a4081de40 (cj10_67_idle; orch re-ran: unittest OK, diff reviewed).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && python3 -m unittest tests.test_w7_z 2>&1 | tail -1 | grep -qx OK && echo A1-PASS
+
+* DONE Phase B -- replay on existing ledgers + recipe (zero bench) [1/1]
+  :after: A
+  - [X] B.1 Replay these three and require the written verdicts:
+        - 141F (w7zf + w7zfflip): rc 0, `33 PASS vs w6 mean 31.3 | REGRESS 0`
+        - w7z3: rc 1, `REGRESS 4`
+        - 142Z with `--w6 r1` alone: rc 1, `47 PASS vs w6 mean 47.0 | REGRESS 2`
+        Write fix.archive/final-gate.md: the two commands, what PASS means, and the flip-rerun rule.
+        Post a finding in core to the owners of 144-152.
+        DONE cluster d9ff5341 (cj02_80_lanes; orch re-ran :test_tool: B1-PASS).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase/src/evnlocal && A=/workspace/askbench-eval && python3 w7_z.py $A/rbcb09.w7zf.onx.r1 $A/rbcb09.w7zfflip.onx.r1 | grep -q '33 PASS vs w6 mean 31.3 | REGRESS 0' && ! python3 w7_z.py $A/rbcb09.w7z3.onx.r1 | grep -q 'REGRESS 0' && ! python3 w7_z.py $A/rbcb09.w142z.onx.r1 --w6 $A/rbcb09.w6final.onx.r1 > /tmp/g153 && grep -q '47 PASS vs w6 mean 47.0 | REGRESS 2' /tmp/g153 && test -s /workspace/cluster/.github/REPL/fix.archive/final-gate.md && echo B1-PASS
+
+* DONE Phase Z -- integrate [1/1]
+  :after: B
+  - [X] Z.1 Push EAEval and cluster.  Close backlog.144 row 16 with the sha.  Fleet pull, 0 DRIFT.
+        :test_tool: cd /workspace/cluster && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && cd /workspace/datasets/EAEval_Codebase && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse @{u})" ] && timeout 150 room -c core tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS
+        DONE cluster d68a7c21 (cj02_80_lanes): row 16 CLOSED @d9ff5341; fleet pull 28 OK, c11 unreachable,
+        cj05 stash (owner WIP), cj11 local commit; tick DRIFT 0; orch re-checked sync + tick.
+
+* DONE Phase C -- fold ask calls (offline) [3/3]
+  - [X] C.1 prg-ask.sh: knob PRG_ASK_APPLY=1 (default 0).  On the plain "--apply now" NEXT branch only
+        (not preview/stage/bigtable/RAWPROJ/REPORT), and only when $SCRIPTS_DIR/ctxcore-officejs.js exists,
+        prg-ask runs `node $SCRIPTS_DIR/ctxcore-officejs.js --apply $ASK` itself, prints its one JSON
+        line on stdout + in summary.md, and NEXT becomes "applied (pass|fail): reply from these values".
+        On apply fail, NEXT falls back to today's text (the agent retries).  Add bench/assert-ask-apply.sh, a stub test
+        (fake SCRIPTS_DIR that echoes {"apply":"pass"}): knob 0 = byte-identical NEXT, knob 1 = applied.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && bash bench/assert-ask-apply.sh && echo C1-PASS
+  - [X] C.2 ask-js.js: measure first.  Count the traces where the JS twin ran on a plan-cache hit.  If any did,
+        skip the twin when the cache hit carries commits.json.  If none did, record "no-op" here and close the item.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && bash bench/assert-ask-apply.sh && echo C2-PASS
+  - [X] C.3 NEXT text with the knob ON: "--apply already wrote + verified + read back; do NOT read or verify
+        the workbook again".  Mirror one line in ssg_agent .github/skills/ctxcore/SKILL.md.  Edit only text.
+        :test_tool: grep -q 'do NOT read or verify' /workspace/cluster/.github/skills/prg/prg-ask.sh && echo C3-PASS
+        DONE cluster ccba2b49 + ssg_agent f162122 (c02_112_orchbak): C.2 measured w144c3 7/7 cache hits re-ran
+        the twin -> PRG_ASK_JS_CACHE reuses judged js.  Orch re-ran: assert-ask-apply 8/0, ask-js.test 10/0, C3-PASS.
+
+* DONE Phase Z2 -- integrate / E2E: fold ON, touched 41 x1 [1/1]
+  :after: C
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] Z2.1 Push cluster (+ ssg_agent), fleet pull, bench-ready READY on c04-c07.  Run the 41 cases from w144cf x1
+        on HEAD with W7_ENV += PRG_ASK_APPLY=1 (TAG=w153f, W=4; dry-run first).  Grade with w7_z.py.  On REGRESS,
+        flip rerun once (TAG=w153ff).  Write `153F: PASS n/41, calls, wall median vs w144cf 31/389/108.0s`
+        to w7.final.md.  Default the knob ON only if gate=PASS (HARD RULE: no accuracy for latency).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase/src/evnlocal && A=/workspace/askbench-eval && python3 w7_z.py $A/rbcb09.w153f.onx.r1 $(ls -d $A/rbcb09.w153ff.onx.r1 2>/dev/null) && grep -q '^153F: ' ../../report/w7.final.md && timeout 150 room -c core tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z2-PASS
+        DONE EAEval 550e2541458 (c07_12_056d5e; knob via lane file $CTXCORE_POINTER.apply, cluster b646b5d5):
+        w153f PASS 33/41, calls 431, wall median 102.5s vs w144cf 31/389/108.0s; REGRESS 0 GAIN 1 gate=PASS rc 0.
+        The fold fired on 6/41 cases only (traces c04: 6 applied pass, 8 applied fail = `apply:"incomplete"`
+        -> fallback NEXT; the rest took stage/bigtable or other branches).  Calls did not drop -> default stays 0.
+        Orch re-ran w7_z.py rc 0 and checked the 153F line.
+
+* Phase D -- fold coverage (R-loop from Z2: G4/G5 not met)
+  :needs: {"tier":"wsl"}
+  - [ ] D.1 Measure on all w153f traces (c04-c07): per case, which NEXT branch, whether prg-ask ran at all,
+        and the agent turns after it.  Why does `apply:"incomplete"` (verify errors 0) happen?  Zero bench.
+        Write the 41-row table + the dominant cause to fix.archive/153.fold.coverage.md.
+        :test_tool: f=/workspace/cluster/.github/REPL/fix.archive/153.fold.coverage.md && test $(grep -c '^| S5/' $f) -ge 41 && grep -qi '^dominant cause:' $f && echo D1-PASS
+  - [ ] D.2 Fix only the dominant cause from D.1 (offline test first).  Re-run just the cases it touches x1 with
+        the knob ON; w7_z.py REGRESS 0 is required; record calls vs w153f.  Default ON only if calls drop and gate=PASS.
+        TAG=w153d (flip rerun w153df), W7_ENV += PRG_ASK_APPLY=1, no launch while a w144* tag is live.  Write
+        `153D: PASS n/N, calls vs w153f, wall median` to w7.final.md.  If D.1 finds no fixable cause, write
+        `153D: ABORT <cause>` instead and skip the run (knob stays 0).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase/src/evnlocal && A=/workspace/askbench-eval && grep -qE '^153D: ' ../../report/w7.final.md && { grep -q '^153D: ABORT' ../../report/w7.final.md || python3 w7_z.py $A/rbcb09.w153d.onx.r1 $(ls -d $A/rbcb09.w153df.onx.r1 2>/dev/null); } && echo D2-PASS
+

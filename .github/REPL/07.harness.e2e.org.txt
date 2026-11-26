@@ -1,0 +1,1783 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 07 harness stage — e2e add-up smoke across three tmux-wrapped services
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Goal [2/5]
+  A box has passed HARNESS stage when ONE add-up request traverses the
+  whole chain and comes back right:
+
+      wwwrootsdx-mcp  ->  api-server  ->  lserver
+      (distro, :47390)    (container, :6010)  (distro, :11434)
+
+  - [X] G1 All three services are UP, each in its own tmux session.
+        :PARTIAL_2026-09-17 — 2 of 3.  wwwrootsdx-mcp (:47390) and lserver
+        (:11434) are up on 5/5, each on its own socket; api-server is on
+        0/5 because no container runs anywhere.  See Phase 1.
+        :UPDATED_2026-09-17T13:30Z — "no container runs anywhere" is no
+        longer true.  m02 now runs officeagent-dev with a REAL sshd on
+        :2222 (banner SSH-2.0-OpenSSH_9.8), so the chain's middle link
+        exists on 1 of 5.  api-server itself (:6010) is still unproven --
+        that is 1.2 / HOP B, not this.
+        :DONE_2026-09-17T15:45Z — 3 of 3, on 5 of 5 boxes.  The goal's
+        wording is "each in its OWN tmux session", so the session is the
+        acceptance, not the port:
+            lserver         tmux (human socket)   :11434 ok      5/5
+            wwwrootsdx-mcp  tmux (private -S)     :47390 LISTEN  5/5
+            api-server      tmux `api-server`     :6010 healthy  5/5
+        The api-server row is the one that changed: it was a BARE node
+        from the image entrypoint (no tmux in the container at all) until
+        WI 1.5/1.6 wrapped it and made container-up.sh do so on every
+        run.  Verified via harness-h2.sh, which asserts the SESSION and
+        its pane, not the port: H2=PASS STATE=HEALTHY panelines=20 on
+        m01-m04 and 22 on m05.
+  - [X] G2 Each HOP works in isolation — proved hop by hop, not inferred
+        from the end-to-end result.
+        :PARTIAL_2026-09-17 — HOP C green 5/5 (port AND session).  HOPs A
+        and B are BLOCKED, not failing: both need a container that does
+        not exist.  Recording the difference matters -- a blocked hop and
+        a red hop send a reader to different layers.
+        :DONE_2026-09-17T15:45Z — ALL THREE HOPS GREEN 5/5, Phase 2 [3/3].
+        Each was run with the item's OWN test_tool, hop by hop, never
+        inferred from an e2e result:
+            HOP A  curl localhost:6010            -> answers 5/5
+            HOP B  curl host.docker.internal:11434/v1/models
+                                                  -> model list 5/5
+            HOP C  ss -lnt | grep :47390          -> LISTEN 5/5
+        The "blocked, not failing" distinction this goal insisted on paid
+        off exactly as written: nothing about A or B was ever broken --
+        they were waiting on a container, and both passed on the first
+        run once Phase 1 closed.
+  - [ ] G3 The e2e add-up smoke returns the CORRECT answer, not merely a
+        200.
+  - [ ] G4 The smoke is REPEATABLE from a cold container (`docker rm -f`
+        then bring up), because that is the state a reboot leaves behind.
+
+  - [ ] G9 THE SSH MESH CONFIG IS COMPLETE AND IDENTICAL ON EVERY
+        TIER — wsl, human and container — and it GROWS when a box joins.
+        :ADDED_2026-09-19 (user: "the .ssh/config inside the container is
+        so poor, almost nothing ... basically wsl and container should be
+        same, except the host - container pair, 5 box in mesh, both
+        container and wsl should have 15 + 1 ... and that could be grow
+        when more box join").
+        :MEASURED_2026-09-19 — NOT ONE TIER AGREES WITH ANOTHER:
+            BOX  WSL_HOSTS  HUMAN_HOSTS  CTR_HOSTS
+            c01  51         0            2
+            c02  36         0            1
+            c03  13         0            2
+            c04  13         0            2
+            c05  47         0            3
+        The human tier has NOTHING on 5/5, and no two WSL boxes match.
+        :THE_SHAPE_IS_15+1 — per box, `fleet.py sshconfig` already emits
+        mNNwsl/mNNwin (mesh) + cNNwsl/cNNwin/cNNu (relay) + cNN (container
+        :2222), i.e. 15 peer aliases for a 5-box fleet, PLUS the one local
+        pair: `devcontainer` from the distro, `host` from the container.
+
+  :STEM_SET_RULED_2026-09-19 — the 15 is THESE three stems, not six.
+  :USER_VERBATIM_2026-09-19: "do not need CNNu, mNNwsl, mNNwin, mNNctr"
+      KEEP  cNNwsl  cNNwin  cNN (the box's container, :2222)   = 3 x 5 = 15
+      DROP  cNNu  mNNwsl  mNNwin  mNNctr
+      PLUS  exactly ONE local pair -- `devcontainer` on the distro,
+            `host` inside the container.
+  :WHY_THE_DROPS_MATTER_AND_ARE_NOT_COSMETIC — `mNN*` is the MESH route
+  (10.30.x direct) and `cNN*` is the RELAY route; carrying both doubles
+  every stem and is most of why the configs measured 36..51 blocks.  One
+  route per peer is the target.  `cNNu` goes because the human tier has
+  NO config at all on 5/5, so nothing depends on it today.
+  :trap: DROPPING A STEM IS A BEHAVIOUR CHANGE, NOT A CLEANUP.  Anything
+  that dials `mNNwsl` breaks the moment the stem goes -- and the fleet_ssh
+  `broadcast` recipe DOES (it pushes over the mesh route for speed:
+  measured 25x vs the relay).  Grep for the stems before removing them,
+  and keep the mesh route wherever it is load-bearing.
+        :MEASURED_DEPENDENCY_BEFORE_DROPPING — `mNNwsl` is NOT unused:
+      bin/fleet-fanout.sh   6 call sites (rsync bulk over the mesh route)
+      recipes.sh broadcast  same route, "relay 7.820s vs direct 0.308s, 25x"
+  `recipes.sh reduce` does NOT depend on it (it dials `fleet-ips.json` IPs
+  directly), so the exposure is the FANOUT path only.
+  :SO_THE_RULING_IS_SCOPED_TO_THE_CONFIG_WE_GENERATE, not a repo-wide
+  removal: emit the 15 + 1, and keep whatever `fleet-fanout.sh` needs to
+  dial or convert it to IPs FIRST.  Dropping the stem while six call sites
+  still name it turns a 25x fast path into `Could not resolve hostname` on
+  every bulk copy -- and that failure reads as a dead peer.
+  :MUST_BE_GENERATED_NOT_COPIED — "grows when a box joins" is the
+        requirement, so the inventory is the source of truth and a
+        hand-edited config is the bug.
+        (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+        :WORKED_BY plans 15/16, which own the container tier.
+  :WHY_ADD-UP_IS_THE_RIGHT_SMOKE — it is the smallest request that still
+  crosses every boundary in the fleet: a distro tmux service, a container
+  boundary, and a model call.  A smaller probe (curl one port) proves a
+  socket; this proves the CHAIN.
+
+  :THE_THREE_STAGE_LADDER — each stage GATES the next, and each has ONE
+  mechanical verdict.  A stage may only be debugged when the stage beneath
+  it is green, because a failure underneath surfaces as a failure HERE and
+  accuses the wrong layer:
+
+      stage 1  bootstrap  bin/box-ready.sh      distro + sudo + subnet + sshd
+      stage 2  service    bin/service-ready.sh  lserver + 11434 + mcp + 47390
+      stage 3  harness    bin/harness-ready.sh  H1 image + H2 api + H3 emacs
+
+  :THREE_RUNGS_OF_THREE_AS_OF_2026-09-17 — `ls bin/*-ready.sh` now returns
+  THREE files; item 0.1 wrote the missing one.  Until then this block
+  named `bin/harness-ready.sh` as though it existed, which read as a
+  complete ladder (plan 06 item 6.2 corrected the identical lie in its own
+  copy).  The claim is now true rather than aspirational.
+  :AND_IT_IMMEDIATELY_EARNED_ITS_KEEP — its first run is RED on 5/5 with
+  exit 1, which is the stage-3 verdict that did not previously exist.
+
+  :EXIT_2_MEANS_CANNOT_TELL, and it is not the same as exit 1 ("not
+  ready").  A stage-2 probe run against an unreachable distro must say
+  "cannot tell", never "service down" -- conflating them is the
+  wrong-layer accusation this ladder exists to prevent.
+
+* Dependencies
+  - Plan 05 (bootstrap): a distro on :2200 that survives without a human.
+  - Plan 06 (service): lserver authenticated, wwwrootsdx-mcp up, GHCP+emacs.
+    :HARD — G3 cannot pass while plan 06 G1 is RED; an unauthenticated
+    lserver returns an error the api-server will faithfully relay, and the
+    smoke then accuses the wrong layer.
+  - `bin/harness-h1.sh` (container up, :2222 listens)
+  - `bin/harness-h2.sh` (api-server tmux pane live)
+  - `bin/harness-up.ps1` (Windows tier: Excel, WV2 pin, image pull)
+  - `bin/container-emacs.sh` (emacs INTO the running container — untar,
+    never `docker commit`)
+
+* Context
+  :MEASURED_2026-09-15 — the chain's real state.
+
+  |-----+----------------+---------------------+--------------------|
+  | box | wwwrootsdx     | container           | lserver            |
+  |-----+----------------+---------------------+--------------------|
+  | c01 | :47390 LISTEN  | NONE running        | :11434 LISTEN      |
+  | c02 | dark           | NONE running        | :11434 LISTEN      |
+  | c03 | dark           | NONE running        | :11434 LISTEN      |
+  | c04 | dark           | NONE running        | :11434 LISTEN      |
+  |-----+----------------+---------------------+--------------------|
+
+  :THE_MIDDLE_LINK_IS_DOWN_FLEET-WIDE — `docker ps` returns NOTHING on
+  every box.  So today the e2e smoke cannot pass anywhere, and the first
+  real work is H1 (container up), not the smoke itself.  Do not start by
+  debugging the smoke; it has no chain to run on.
+
+  :THE_THREE_SERVICES_LIVE_ON_THREE_DIFFERENT_tmux_SERVERS, and this is
+  the commonest source of a false RED in this stage:
+      lserver          ROOT's socket        `sudo l-server-tmux status`
+      wwwrootsdx-mcp   explicit -S sock     `ssh cNNu 'tmux -S ~/.local/state/wwwrootsdx/tmux.sock ls'`
+      api-server       inside the CONTAINER `ssh cNN 'tmux attach -t api-server'`
+  A tmux server is per-user (`/tmp/tmux-<uid>/`), and `cNNwsl` logs in as
+  ROOT while `cNNu` is the human.  `ssh cNNwsl && tmux ls` shows ONE
+  session of three.
+
+  :THE_BARE_ALIAS_IS_THE_CONTAINER (Phase 10 ruling).  `ssh c01` lands in
+  officeagent-dev; `ssh c01wsl` lands in the distro.  A probe that runs
+  `ss`/`hostname` over `ssh c01` and gets "command not found" has hit the
+  CONTAINER, not a broken box — this cost two probes once already.
+
+  :api-server_IS_STARTED_BY_THE_IMAGE_ENTRYPOINT, not by a unit file.  So
+  "the container is up" and "api-server answers" are two different facts
+  with two different fixes, and H1/H2 are deliberately separate items.
+
+  :EMACS_IN_THE_CONTAINER_IS_A_STEP,_NOT_A_VARIANT.  `docker rm -f` loses
+  it (it is container-layer; /bin/entry and /app/officepy are in the
+  image and survive).  That cost is ACCEPTED — re-running
+  container-emacs.sh is cheap, and committing an image would fork the
+  image identity fleet-wide.  This is why G4 exists: cold-start is the
+  normal state, not the exception.
+
+* DONE Phase 0 — ONE MECHANICAL VERDICT, before any work item [3/3] DONE
+  :ORDERING — FIRST, for the same reason plan 05's Phase 0 is first.
+  MEASURED 2026-09-16: stage 1 has `bin/box-ready.sh`; stages 2 and 3 have
+  NOTHING equivalent.  `service-up.sh` and `harness-up.ps1` emit 20-33
+  fields between them and no single verdict, so "is this stage ready?" is
+  answered by a human reading a wall of output -- which is exactly how
+  `c96a884` ("service checkpoint was 4/4 green on a 4/4 broken fleet")
+  happened.
+  :POSTMORTEM_SECTION_2 — a rule without a check is a suggestion.  9 hard
+  rules, 1 runnable gate.  This phase is that gate for this stage.
+
+  - [X] 0.1 WRITE `bin/harness-ready.sh` — one row per box, one field per
+        hop, exit 0 only if every hop is green.
+        :FIELDS: H1 image · H2 api · H3 emacs · H4 excel
+        :RULE — A HOP THAT IS ABSENT MUST NOT READ AS A HOP THAT PASSED.
+        Three cell states, kept distinct: a value · `-` (ran, no output) ·
+        `(unreachable)`.  Collapsing them is how a harness sweep lies.
+        :kiss: `harness-h1/h2/h4.sh` already exist -- this is a fan-out and
+        a verdict, not new probes.
+        :test_tool: itself.  Mutation-test: stop the api container, confirm
+        H2 goes red and the exit code goes 1.
+        :DONE_2026-09-17 — `bin/harness-ready.sh` written and run on 5/5:
+            BOX   H1_CTR IMAGE P2222 H2_API H3_EMACS VERDICT
+            c01   NO     NO    NO    NO     y        GAP
+            c02   NO     y     NO    NO     y        GAP
+            c03   NO     NO    NO    NO     y        GAP
+            c04   NO     NO    NO    NO     y        GAP
+            c05   NO     NO    NO    NO     y        GAP
+        exit 1, and each red field NAMES the rule it violates (the plan 06
+        item 6.1 discipline -- a red cell whose meaning is unstated sends
+        the reader to the wrong layer).
+        :THE_MUTATION_ARM_WAS_ALREADY_SATISFIED — this item asks to "stop
+        the api container, confirm H2 goes red".  There is no container to
+        stop on any box, which is that arm's END STATE reached without
+        acting: H2=NO on 5/5, exit 1.  The arm that actually needed
+        proving was the OPPOSITE one -- that a green row is still
+        REACHABLE -- and the exempt path supplies it:
+            HARNESS_NO_CONTAINER=c03,c04 harness-ready.sh c03 c04
+            c03  n/a n/a n/a n/a y READY      exit 0
+        Without that second arm the script could have been "always red"
+        and still passed every test written here.
+        :IT_ONLY_READS, deliberately.  harness-h1.sh BUILDS (yarn install,
+        a container start), so the hops are re-probed read-only rather
+        than shelled out to the h1/h2/h4 drivers.  A readiness GATE that
+        mutates cannot be run to decide whether to act, because running it
+        IS acting.  Those scripts stay the FIX path; this is the VERDICT
+        path.
+        :trap: `docker ps` HANGS while dockerd is mid-restart (measured
+        this session: c04 at 44 restarts), and a hung probe reads as a
+        dead box.  Bounded with `timeout 15` and reported as `dockerd?`
+        -- a THIRD state, distinct from both `0` (no container) and a
+        crash, because "cannot tell" and "none" are different answers.
+
+  - [X] 0.2 GATE the stage on GREEN stage 1 AND stage 2.  The harness sits
+        on top of both; a red hop with a dead distro underneath tells you
+        nothing about the harness.
+        :test_tool: `bin/box-ready.sh <box> && bin/service-ready.sh <box>`
+        first; exit 2 ("cannot tell") if either fails.
+        :DONE_2026-09-17 — built into harness-ready.sh: every box is run
+        through `service-ready.sh` before any harness probe, and a box
+        that fails it prints
+            c09   (stage 1/2 not green -- CANNOT TELL)
+        and sets the exit to **3**, not 1.  VERIFIED against c09 (a scheme
+        host that does not answer): exit 3.
+        :WHY_3_AND_NOT_THE_2_THIS_ITEM_ASKED_FOR — 2 is already taken by
+        "bad args/deps" in both sibling gates, and service-ready.sh
+        already uses 3 for exactly this meaning.  Matching the sibling
+        matters more than matching the wording of this item: a reader who
+        learns one gate's codes should not be surprised by the next.
+        :service-ready.sh_SUBSUMES_box-ready.sh — it exits 3 on a dead
+        distro itself, so gating on it alone covers both rungs; calling
+        box-ready.sh too would double every probe's latency for no extra
+        signal.
+
+  - [X] 0.3 RECORD which boxes are EXPECTED to carry a container at all.
+        MEASURED 2026-09-16: c03 and c04 run none, and nothing has missed
+        it.  A harness that reports RED on a box deliberately without a
+        container is noise that trains the reader to ignore the table.
+        :frontier: is the container tier still wanted fleet-wide?  Open
+        question in the postmortem's section 7 -- until it is answered,
+        this probe reports `n/a`, never RED, for a box with no container.
+        :RE-MEASURED_2026-09-17 — the count moved from "c03/c04 run none"
+        to **0 of 5 run one**, and c01/c02 (which used to) now have an
+        empty `docker ps` and no officeagent image.  The drift went the
+        other way from what this item assumed.
+        :THAT_SHARPENS_THE_FRONTIER_QUESTION_RATHER_THAN_ANSWERING_IT.
+        "Nothing has missed it" now covers the WHOLE fleet for a day, and
+        the head+tail of the chain are green without any container -- so
+        the honest reading is that the container tier is currently unused,
+        not that it is unwanted.  Still a human call; recorded so whoever
+        makes it has the fleet-wide number rather than the 2-box one.
+        :and_it_changes_0.1's_default — with 0/5 carrying a container,
+        `n/a` would be the verdict on every row, making the H1/H2 columns
+        vacuous.  harness-ready.sh must distinguish "no container by
+        design" from "container expected and absent", or its first run
+        will be five green rows that prove nothing.
+        :DONE_2026-09-17 — the RECORDING half is done; the frontier
+        question stays open and is not answered by it.
+        Record: `.github/REPL/fix.archive/harness-container-expect.txt`,
+        read by harness-ready.sh (env `HARNESS_NO_CONTAINER` overrides).
+        :THE_DEFAULT_IS_"EXPECTED", which is the whole point.  The file is
+        EMPTY of boxes, so every box is expected and a missing container
+        is a real GAP -- silence means RED, never n/a.  A box leaves the
+        harness only when a human writes it down WITH a reason.
+        MUTATION-TESTED BOTH WAYS:
+            empty file      -> c01 NO NO NO NO y GAP   exit 1
+            c01 listed      -> c01 n/a n/a n/a n/a y READY exit 0
+            restored        -> 5/5 GAP, exit 1
+        :trap_FOUND_BY_THE_SECOND_ARM — the first parser glued the
+        documented trailing reason onto the box name (`c01  # why` ->
+        token `c01#why`), so a deliberately-recorded exemption was
+        SILENTLY IGNORED and the box still read RED.  Strip `#` BEFORE
+        squeezing whitespace.  Only the "listed" arm could catch this: the
+        "empty" arm passes either way, because a parser that matches
+        nothing and a parser that is correct both produce RED.
+        :WHY_A_FILE_AND_NOT_A_VARIABLE — an expectation that lives only in
+        a caller's env is re-decided by every caller, which is exactly how
+        "c03/c04 run none" drifted to 0/5 with nobody noticing.
+
+* DONE Phase 1 — bring the chain up [8/8] DONE
+  :GOAL_G1.  Nothing downstream is measurable until all three run.
+
+  :*** RE-MEASURED 2026-09-17 — THE CHAIN'S MIDDLE LINK IS ABSENT
+  FLEET-WIDE, AND THE BLOCKER IS BELOW THE HARNESS. ***
+
+      BOX  DOCKERD     NRestarts  CONTAINERD  :2222  :6010  :47390  lserver
+      c01  active      0          active      off    off    LISTEN  ok
+      c02  active      0          active      off    off    LISTEN  ok
+      c03  activating  2          active      off    off    LISTEN  ok
+      c04  activating  44         inactive    off    off    LISTEN  ok
+      c05  activating  42         inactive    off    off    LISTEN  ok
+
+  (The DOCKERD/CONTAINERD columns are a 06:52 snapshot and were STALE by
+  06:54 -- all five went `active`/0 restarts on their own.  See item 1.0.
+  The `:2222 off` and `:6010 off` columns are unchanged and are the real
+  finding here.)
+
+  Read that table in the right order, because it re-scopes this phase:
+  - **H1 is 0/5, not 3/5.**  NO box runs a container; `:2222` is off
+    everywhere and `docker ps` returns empty on c01 (the healthiest box).
+    The head of the chain (`:47390`) and its tail (lserver `:11434`) are
+    GREEN 5/5 -- only the MIDDLE is missing.
+  - **c03/c04/c05 were mid-restart-loop when first sampled** -- dockerd
+    `activating`, NRestarts 44 on c04, on `dial unix:///run/containerd/
+    containerd.sock: timeout`.  They SELF-HEALED two minutes later
+    (item 1.0), so this is NOT a standing blocker; it is a warning that a
+    converging unit must be sampled twice before it is written down.
+  - **c01 has no officeagent image** -- `docker images` shows only
+    `caapi/amd64.emacs30.1:26.04` and `ubuntu:26.04`.  So even the two
+    boxes with a working daemon have nothing to run.
+
+  :CONSEQUENCE_FOR_ORDERING — 1.1 as written ("the script is idempotent
+  and no-ops when the port listens") assumes a daemon that starts and an
+  image that exists.  The daemon now does (1.0 closed); **the IMAGE still
+  does not** -- c01 carries only caapi/amd64.emacs30.1:26.04 and
+  ubuntu:26.04.  So the remaining blocker for H1 is the officeagent
+  image, not docker.
+
+  - [X] 1.0 DOCKER DAEMON UP before any H1 attempt (added 2026-09-17).
+        MEASURED at 06:52: `activating` + containerd socket timeout on
+        3/5, `inactive` containerd on 2/5.  Running `harness-h1.sh`
+        against that produces a red H1 that accuses the harness for a
+        fault two layers down.
+        :SELF-HEALED_2026-09-17T06:54Z — re-measured minutes later:
+            BOX  DOCKERD  NRestarts  CONTAINERD  docker ps
+            c01  active   0          active      rc=0
+            c02  active   0          active      rc=0
+            c03  active   0          active      rc=0
+            c04  active   0          active      rc=0
+            c05  active   0          active      rc=0
+        c04 went from 44 restarts to `active` with containerd up and
+        `docker ps` answering rc=0.  systemd's own Restart= policy won;
+        no human acted.  Closed on that measurement.
+        :*** THE LESSON IS ABOUT THE MEASUREMENT, NOT THE DAEMON. ***
+        A crash-LOOP is a moving target: `activating` + a climbing
+        NRestarts is a snapshot of a system still converging, and reading
+        it as steady state writes a false blocker into the plan -- which
+        is exactly what the first draft of this item did.  For a unit in
+        `activating`, sample TWICE with a gap before concluding; the
+        cheap discriminator is whether NRestarts is still climbing.
+        :first_probe: is this the known WSL/fsverity path, or state?
+            journalctl -u docker -n 30 | grep -iE 'containerd|fatal'
+        The fsverity line is a WARNING and a red herring; the FATAL is
+        the containerd dial timeout.
+        :kiss: try `systemctl restart containerd && systemctl restart
+        docker` on ONE box (c04, worst at 44 restarts) before theorising.
+        :test_tool: `systemctl is-active docker containerd` -> `active`
+        on both, and NRestarts stops climbing over a 5-minute window.
+        :blocks: 1.1, 1.2, and all of Phase 2's HOP A/B.
+
+  - [X] 1.1 H1 — the container is up and :2222 LISTENS.
+        :test_tool: `bin/harness-h1.sh <box>`
+        Accept: exit 0.  The script is idempotent and already no-ops when
+        the port listens.
+        :DONE_2026-09-17 — H1=PASS 5/5 with a REAL banner, re-run clean
+        (exit 0, idempotent):
+            BOX  BANNER               ENTRY  SSHD
+            m01  SSH-2.0-OpenSSH_9.8  y      1
+            m02  SSH-2.0-OpenSSH_9.8  y      1
+            m03  SSH-2.0-OpenSSH_9.8  y      1
+            m04  SSH-2.0-OpenSSH_9.8  y      1
+            m05  SSH-2.0-OpenSSH_9.8  y      1
+        Three blockers, each hiding the next:
+        1. THE IMAGE.  Fixed by teaching `recipes.sh broadcast` to move a
+           docker IMAGE (save|pigz|load over the mesh), not just a dir --
+           18.7G to four peers in 7m36s, all five on sha256:dde911e4bb4a.
+        2. :*** /bin/entry IS NOT IN THE IMAGE. *** Plan 01 (line ~4742)
+           records `/bin/entry IN_IMAGE -> survives a re-create`.  That is
+           STALE and it is why this item looked one step from done for a
+           week.  MEASURED against the same image id on all five boxes:
+               docker run --rm --entrypoint /bin/sh IMAGE -c 'ls /bin/entry'
+                   -> No such file or directory      (the IMAGE)
+               docker exec officeagent-dev ls /bin/entry
+                   -> -rwxr-xr-x 491 bytes           (c02's CONTAINER)
+           c02 passed H1 only because a human unbundled the tarball into
+           its container long ago; the image never carried it, and neither
+           does it carry an sshd binary.  `container-up.sh` step 3 now
+           UNBUNDLES `archive/amd64.arcadia.dev.base.azl3.0.tar.gz`
+           (in-repo, LFS, already on every box, carries bin/entry AND
+           usr/sbin/sshd) instead of `die`-ing.  tdnf cannot substitute:
+           the container has no repo route ("Could not resolve hostname").
+        3. :*** THE FAST PATH RETURNED A GREEN LIGHT FOR A DARK PORT. ***
+           `H1=PASS (already listening on 2222)` fired on 3/5 boxes with
+           NO sshd and NO /bin/entry in the container.  `-p 2222:22` makes
+           docker-proxy bind the port the moment the container is created,
+           so once a container existed the fast path short-circuited
+           FOREVER -- past the very repair that would have made it true.
+           The comment directly above that branch already said "a listener
+           is not a service"; the code under it trusted the listener.  It
+           now reads the BANNER, exactly as step 5 always did, and falls
+           through to repair when the banner is absent.
+        :LESSON — the same shape three times: a PORT is not a SERVICE, an
+        IMAGE ID is not its CONTENTS, and a plan-doc claim is not a
+        measurement.  Each one produced a confident green that was wrong.
+        :MEASURED_2026-09-17 — :2222 is `off` on 5/5 and `docker ps` is
+        EMPTY on c01, so this item is 0/5 and the "no-ops when the port
+        listens" fast path never fires today.  It also needs an IMAGE:
+        c01 carries only caapi/amd64.emacs30.1:26.04 and ubuntu:26.04 --
+        no officeagent.  Sequence 1.0 (daemon) -> image -> this.
+        :depends_on: 1.0
+        :RE-MEASURED_2026-09-17T13:20Z — THE BLOCKER MOVED ONE LAYER UP.
+        The 06:52 reading above ("no officeagent image anywhere") is no
+        longer true, and the difference re-scopes this item:
+            BOX  DOCKERD  CONTAINERD  :2222  docker ps  OFFICEAGENT_IMAGES
+            m01  active   active      off    -          0
+            m02  active   active      off    -          3
+            m03  active   active      off    -          0
+            m04  active   active      off    -          0
+            m05  active   active      off    -          0
+        m02 now carries officeagent:devlatest (18.7GB),
+        officeagent-codeexec:devlatest (14.1GB) and the MCR base, AND
+        /workspace/OfficeAgent/.git — so the clone+build gate (steps 2-3
+        of harness-h1.sh) is SATISFIED on that box.  Ran the item's own
+        :test_tool: there:
+            $ bin/harness-h1.sh m02
+            m02  container-up
+            m02  BLOCKED h1=port-open-but-no-ssh-banner
+        THE CONTAINER NOW RUNS -- that is new; it got past the image gate
+        for the first time.  `docker ps` shows officeagent-dev Up, and
+        :2222 has 2 listeners.  What is missing is INSIDE the image:
+            $ docker exec officeagent-dev test -x /bin/entry  -> NO
+            $ docker exec officeagent-dev pgrep -c sshd       -> 0
+        container-up.sh's own verdict names it exactly:
+            ARCADIA=MISSING:/bin/entry -- image predates the 10.7 commit;
+            re-unpack the arcadia tarballs and docker commit
+        So H1 on m02 is blocked by a STALE IMAGE, not a missing one, and
+        the remaining work is the arcadia re-unpack + docker commit, not
+        another build.  The other 4 boxes are still at the earlier gate
+        (no image at all).
+        :H1_NOW_PASSES_ON_m02_2026-09-17T13:30Z — 1 of 5, by unbundling
+        the arcadia base INTO the running container (the tarball is
+        already on the box at archive/amd64.arcadia.dev.base.azl3.0.tar.gz
+        and carries both bin/entry and usr/sbin/sshd):
+            docker exec -i officeagent-dev tar -zxf - -C / < <tarball>
+            docker exec -d officeagent-dev sh -c 'nohup /bin/entry &'
+        That is container-emacs.sh's documented idiom ("UNTAR, NEVER
+        docker commit", user ruling 2026-09-13), so no image rebuild and
+        no 20GB transfer.  ACCEPTANCE, measured on m02:
+            :2222 listeners  2
+            sshd in container 1
+            banner           SSH-2.0-OpenSSH_9.8
+            /bin/entry       present
+        Item stays [ ] because its Accept is FLEET-WIDE and m01/m03/m04/
+        m05 still have no officeagent image at all.
+        :*** THE UNTAR DOES NOT SURVIVE `docker rm -f`. *** It writes to
+        the container layer, not the image, so G4 (cold-container repeat)
+        will FAIL on m02 until either the image is rebuilt past the 10.7
+        commit or container-up.sh learns to re-unbundle on start.  This
+        is the honest cost of the untar-not-commit ruling and it belongs
+        to G4, not here.
+        :trap: `harness-h1.sh` RETURNED `H1=PASS (already listening on
+        2222)` WHILE sshd WAS DEAD -- a FALSE PASS, measured here.  Step 1
+        short-circuits on `ss -lnt | grep :2222` alone, and docker-proxy
+        binds that port whether or not anything is behind it; the banner
+        check that would have caught it lives in step 5, which the fast
+        path skips.  Trust the BANNER, never the listener: at that moment
+        `pgrep sshd` was 0 inside the container.
+        :trap: harness-h1.sh DISCARDS container-up.sh's stdout
+        (`>/dev/null` on the delegate line), so the precise verdict above
+        is invisible from the harness and it reports the generic
+        "port-open-but-no-ssh-banner" instead.  Run container-up.sh
+        directly when H1 fails at step 5 -- that is where the real reason
+        is printed.
+        :trap: :2222 is the CONTAINER port and 2224 is DEAD — it was
+        correct once (distro on 2222, container took the next free slot),
+        then the distro moved to 2200 and VACATED 2222.  Regenerate the
+        ssh config rather than reading an old one:
+        `python3 bin/fleet.py sshconfig`.
+
+  - [X] 1.4 FIX harness-h1.sh's FALSE PASS (added 2026-09-17, found by
+        running 1.1 on m02).  Step 1 exits 0 on `ss -lnt | grep :2222`
+        alone; docker-proxy binds that port with NO sshd behind it, so
+        the script reported `H1=PASS (already listening on 2222)` against
+        a container whose `pgrep sshd` was 0.  A green H1 that is wrong
+        is worse than a red one -- it sends Phase 2 hunting HOP A/B
+        failures that are really this.
+        :fix: move the BANNER read (step 5) into the fast path -- it is
+        3 lines and already written; PASS only on `SSH-*`.
+        :also: step 4 delegates to container-up.sh with `>/dev/null`,
+        swallowing the one line that named the true cause
+        (`ARCADIA=MISSING:/bin/entry`).  Keep stdout, or echo it on
+        failure.
+        :test_tool: on a container with sshd stopped
+        (`docker exec officeagent-dev pkill sshd`), `bin/harness-h1.sh
+        m02` must exit NON-zero.  MEASURED today it exits 0.
+        :DONE_2026-09-17T14:25Z — both halves fixed and BOTH directions
+        of the test run, because a fix that only ever returns PASS is
+        indistinguishable from the bug:
+          (a) REPRODUCED first.  `pkill sshd` (port stays bound, 2
+              listeners, pgrep sshd = 0) -> `H1=PASS`, exit 0.  The bug,
+              on demand.
+          (b) POSITIVE path after the fix -- same broken state: it now
+              says `port 2222 bound but NO ssh banner -- repairing`,
+              delegates, and ends `H1=PASS banner=SSH-2.0-OpenSSH_9.8`,
+              exit 0.  It REPAIRS rather than merely refusing, which is
+              what makes it usable in 1.6/1.7's cold-start loop.
+          (c) NEGATIVE path -- `rm -f /bin/entry` too, so repair is
+              impossible: `BLOCKED h1=port-open-but-no-ssh-banner`,
+              exit 1.  A green H1 is no longer reachable without an sshd.
+        :fix_shape: ONE `banner()` helper, used by the fast path AND the
+        step-5 assert.  Two copies of the same three lines would drift,
+        and the drift would be silent -- which is the class of bug this
+        item exists to kill.
+        :also_fixed: dropped the `>/dev/null` on the container-up.sh
+        delegate and echo its KEY=value lines under the box name.  Run
+        (c) above now prints
+            m02   ARCADIA=MISSING:/bin/entry -- image predates the 10.7
+        in the SAME run that fails, so H1 is self-diagnosing; previously
+        that line existed only if you re-ran the delegate by hand.
+        :incidental: the delegate also surfaced
+        `REACH_BACK=ssh-host-failed (bridge=172.17.0.1)` on m02 -- the
+        container cannot ssh back to its host.  NOT this item's business
+        and NOT chased; noted because HOP B may need it.
+
+  - [X] 1.2 H2 — `tmux attach -t api-server` shows a LIVE pane.
+        :test_tool: `bin/harness-h2.sh <box>`
+        :FLEET_WIDE_DONE_2026-09-17 — the "Stays [ ]" note below is now
+        CLOSED: the 1.1 gate it was waiting on is green, so H2 was run on
+        the other four boxes and passes 5/5.  Confirmed independently by
+        the `harness` recipe (H2_STATE is the authority, not the pane
+        count -- a non-empty pane is necessary and NOT sufficient):
+            BOX  H1_CTR           H1_2222  ENGINE  REPO  H2_STATE  H2_PANE
+            m01  officeagent-dev  2        active  y     HEALTHY   14
+            m02  officeagent-dev  2        active  y     HEALTHY   22
+            m03  officeagent-dev  2        active  y     HEALTHY   14
+            m04  officeagent-dev  2        active  y     HEALTHY   13
+            m05  officeagent-dev  2        active  y     HEALTHY   12
+        :THE_BLOCKER_ON_THE_OTHER_FOUR WAS THE SAME SHAPE AS 1.1's.  H2
+        failed 3/5 as `h2=no-session (dev-loop-tmux.sh start did not
+        create one)` -- which accuses the dev-loop and is a red herring.
+        One layer down: *** tmux WAS NOT IN THE CONTAINER *** (4/5;
+        present on m02 only because 1.5 had just put it there).  Exactly
+        /bin/entry's story in 1.1, found the same way -- the fleet column
+        that DIFFERS is the measurement.  Fixed by container-up.sh's tmux
+        stage, which installs from the in-repo archive/container-tmux.tar.gz.
+        m01 carried a second, unrelated blocker: `dns=fail`.  Stage 4b
+        already repairs it (the container's resolv.conf has a `search`
+        line and NO `nameserver`; the image's baked 8.8.8.8/1.1.1.1 are
+        unreachable from these boxes).  Re-running container-up.sh: DNS=ok.
+        :USER_VERBATIM_2026-09-17 — "tmux wrap api-server just like tmux
+        wrap lserver and wwwrootsdx, it should be automatically start when
+        docker run ... should be repeatable on harness stage"
+        THE RULING SETTLES AN AMBIGUITY THIS ITEM CARRIED.  MEASURED on
+        m02 2026-09-17T13:44Z, the api-server IS running and :6010 DOES
+        answer -- but not under tmux, and there is no tmux in the
+        container at all:
+            node /app/api/src/app.js   pid 50, started by the IMAGE
+                                       entrypoint.sh -> condaentrypoint.sh
+            :6010                      LISTEN, HTTP 404 on / (healthy: /
+                                       is not a route)
+            command -v tmux (in ctr)   NO-TMUX
+            tmux ls (in ctr)           tmux: command not found
+        So "the API answers" and "H2 holds" are DIFFERENT claims, and the
+        ruling picks the tmux one: a bare entrypoint process is the
+        orphaned-shell failure container-tmux.sh already documents ("PID
+        75 ppid=0 on pts/0 ... losing it kills the loop, the tsc
+        watchers, the rsync sidecar and node together").
+        :DECOMPOSED_INTO: 1.5 (wrap), 1.6 (autostart), 1.7 (repeatable).
+        This item stays the CHECKPOINT -- it goes [X] when harness-h2.sh
+        passes on the fleet, and those three are how it gets there.
+        :PASSES_ON_m02_2026-09-17T14:32Z — 1 of 5, after 1.5:
+            $ bin/harness-h2.sh m02
+            m02   H2=PASS STATE=HEALTHY panelines=20
+            EXIT=0
+        Stays [ ]: Accept is FLEET-WIDE and the other four boxes have no
+        officeagent image yet (the 1.1 gate).
+        :A_SECOND_GATE_SURFACED_AND_IT_IS_NOT_THE_LOGON — H2 first
+        returned `BLOCKED feed=no-auth`, which reads like the device-code
+        trap below.  IT IS NOT, and the script says so in its own output:
+        the ADO token GCM already holds for dev.azure.com is accepted by
+        the npm feed; vsts-npm-auth was the tool that wanted a device
+        code, not the feed itself.  `bin/npm-auth.sh m02` cleared it
+        NON-INTERACTIVELY -> `FEED=OK (npm resolved @1js/...@3.9.344)`.
+        So the ":trap: the ONE thing this cannot do" note below is now
+        narrower than it reads: the feed is scriptable; only vsts-npm-auth
+        was not.
+        :trap: the ONE thing this cannot do is the device-code logon.
+        MEASURED 2026-09-13: `vsts-npm-auth -C .npmrc -F </dev/null` fails
+        GetTokenSilently ("A specified logon session does not exist") and
+        falls back to login.microsoft.com/device.  A human does that ONCE;
+        everything before and after is scripted.
+        :note: /workspace is bind-mounted into the container at ZERO COPY
+        (200 MB visible instantly), so install on the DISTRO — building on
+        Windows adds a 6.3 GB clone and the same logon.
+
+  - [X] 1.5 WRAP api-server IN tmux, the same shape as lserver and
+        wwwrootsdx (added 2026-09-17 on the user ruling in 1.2).
+        The pattern already exists twice in this repo; copy it, do not
+        invent a third:
+            lserver      tmux session on root's socket, respawned by
+                         lserver-supervise.service (oneshot + KillMode)
+            wwwrootsdx   tmux session on a PRIVATE -S socket, started by
+                         wwwrootsdx-mcp.service (oneshot + KillMode)
+            api-server   <- this item, INSIDE the container
+        :the_binary_is_solved: `bin/container-tmux.sh` already ships tmux
+        into the container from archive/container-tmux.tar.gz (1.0 MB
+        bare binary; tdnf CANNOT reach its repo from these boxes, and the
+        arcadia base tarball carries no tmux -- both measured).  VERIFIED
+        present on m02: archive/container-tmux.tar.gz, 470936 bytes.
+        :the_lifecycle_is_solved_too: OfficeAgent ships
+        `scripts/dev-loop-tmux.sh` and it IS the api-server's tmux
+        lifecycle -- VERIFIED present at
+        /workspace/OfficeAgent/scripts/dev-loop-tmux.sh on m02.  So this
+        item is WIRING, not authoring: container-tmux.sh (binary) then
+        dev-loop-tmux.sh (session), both already written.
+        :kiss: do NOT write a new supervisor.  If dev-loop-tmux.sh names
+        the session something other than `api-server`, prefer changing
+        OUR probe to match THEIR name over re-parenting their process --
+        their script owns the loop, the tsc watchers and the rsync
+        sidecar, and a second owner forks the lifecycle.
+        :test_tool: `docker exec officeagent-dev tmux ls` lists an
+        api-server session AND `docker exec officeagent-dev tmux
+        capture-pane -t api-server -p | grep -vc '^$'` is > 0.
+        A session that exists with an EMPTY pane is the corpse case the
+        `service` recipe already catches on lserver -- count the lines.
+        :depends_on: 1.1 (needs a container that runs)
+        :DONE_2026-09-17T14:28Z on m02 (1 of 5).  The :kiss: note held --
+        ZERO new supervisor code was written.  Two existing scripts, in
+        order:
+            bin/container-tmux.sh   -> CONTAINER_TMUX=installed:tmux 3.4
+            OfficeAgent/scripts/dev-loop-tmux.sh start
+                2026-09-17T14:28:06Z CREATED session=api-server
+                2026-09-17T14:28:43Z READY port=6010 after 27s
+                STATE=HEALTHY REASON=ok  sessions=1 panes=1 dead=0
+        ACCEPTANCE, measured from a separate shell:
+            tmux ls          api-server: 1 windows
+            pane non-empty   12 lines   (not the corpse case)
+            /health          {"status":"healthy",...}
+        :NO_RENAME_NEEDED — their script already defaults to exactly the
+        name this plan probes: OAGENT_TMUX_SESSION=api-server, socket
+        `default`, OAGENT_PORT_EXT=6010.  The :kiss: escape hatch
+        ("change OUR probe, not their process") was not needed.
+        :*** THE HANDOFF WAS THE WHOLE JOB, AND THEIR SCRIPT REFUSED
+        UNTIL IT WAS DONE. *** First `start` exited with
+            STATE=BROKEN REASON=port 6010 owned by a foreign process
+        -- the IMAGE entrypoint's bare `node /app/api/src/app.js` (pid
+        50) still held :6010.  That refusal is CORRECT and is the reason
+        this item exists: two owners for one port is the ambiguity, not
+        a missing feature.  Stopped pid 50, then `start` succeeded.
+        :WHY_STOPPING_THE_BARE_NODE_IS_RIGHT, not merely expedient --
+        checked before killing anything: dev-loop.sh serves the SAME
+        /app/api (under `node --watch`), and the api-server's own
+        boot-env assertion WANTS the dev-loop path:
+            modules/api/src/boot-env-assert.ts requires
+            OA_BOOTED_VIA_DEV_LOOP=1 ... "Bare `node app.js`" bypasses it
+        So the image's bare node was the DEGRADED path and tmux is the
+        intended one.  This is a swap, not a replacement.
+        :trap: the refusal cites "copilot-instructions rule #2" -- that
+        is OFFICEAGENT's repo contract, not this one.  This repo's rules
+        are R-MEASURE/R-FLEET/R-AWAIT/...; there is no numbered rule #2
+        here.  Do not go looking for it in .github/copilot-instructions.md.
+
+  - [X] 1.6 AUTOSTART it with `docker run` -- not by hand (added
+        2026-09-17; the user's words were "it should be automatically
+        start when docker run").
+        :where: `bin/container-up.sh` step 6 already AWAITS the api-server
+        on /health but never STARTS it -- its comment says "Started by the
+        IMAGE entrypoint, not by dev-loop.sh".  That is exactly the gap:
+        the image starts a BARE node, so the tmux wrap must be applied by
+        the thing that owns `docker run`, which is this script.
+        :shape: mirror step 4 (sshd), which is the same problem already
+        solved once -- `/bin/entry` is not started by the image's
+        entrypoint either, so container-up.sh starts it and then ASSERTS
+        it.  Add the tmux wrap between step 4 and step 6 so /health is
+        awaited AFTER the session owns the process, not before.
+        :trap: `--restart unless-stopped` is set at CREATION (step 2) and
+        it restarts the CONTAINER, not our session.  A container that
+        comes back with the image's bare node and no tmux satisfies
+        docker and fails H2 -- so the wrap must be re-applied on every
+        container-up.sh run, which is what makes 1.7 testable.
+        :test_tool: `docker rm -f officeagent-dev` then
+        `bash bin/container-up.sh` alone -- no manual docker exec -- and
+        1.5's test_tool must pass.
+        :depends_on: 1.5
+        :DONE_2026-09-17T14:38Z on m02.  Added step 4c to
+        bin/container-up.sh: install tmux if absent (container-tmux.sh),
+        stop the image's bare node if it still owns :6010, then
+        `dev-loop-tmux.sh start`.  Idempotent -- a live session with a
+        non-empty pane emits `APITMUX=already-wrapped` and touches
+        nothing.
+        MEASURED from a COLD container, container-up.sh alone, no manual
+        docker exec anywhere:
+            ARCADIA=re-unpacked-from:/workspace/cluster/archive/...
+            ARCADIA=present
+            SSHD=running
+            APITMUX=wrapped
+        then 1.5's test_tool: tmux ls -> api-server: 1 windows; pane 20
+        non-empty lines; /health healthy; :2222 banner SSH-2.0-OpenSSH_9.8.
+        :*** ORDER WAS LOAD-BEARING AND THE FIRST PLACEMENT WAS WRONG. ***
+        Sequenced AFTER reach-back (step 5), the whole run aborted before
+        the api-server existed, because reach-back `die`s when
+        /root/.ssh/mesh is absent -- which it IS on m02.  The symptom was
+        a liar: `docker exec ... tmux ls` reported "tmux: executable file
+        not found", which reads as a tmux bug and is really an unrelated
+        ssh-key gap two steps earlier.  Moved to 4c, BEFORE reach-back.
+        The api-server is HOP A and reach-back serves HOP B; they need
+        nothing from each other, so coupling their fates only ever turned
+        one red into two.
+        :two_fixes_to_sibling_scripts_this_needed:
+          - container-up.sh is piped over ssh as `bash -s`, so
+            ${BASH_SOURCE[0]} IS EMPTY there and a sibling-script path
+            built with `dirname` silently misses.  MEASURED:
+            `echo 'echo ${BASH_SOURCE[0]:-EMPTY}' | bash -s` -> EMPTY.
+            Uses ${FLEET_BIN:-/workspace/cluster/bin} instead.
+          - container-tmux.sh defaulted its bundle to /tmp, which does
+            not survive a reboot.  Now falls back to the repo's
+            archive/container-tmux.tar.gz.
+        :NOT_FIXED_HERE — REACH_BACK=ssh-host-failed on m02 is a plan-05
+        provisioning gap (/root/.ssh/mesh absent; owner is
+        fleet-mesh-keys.sh).  container-up.sh still exits 1 on it, which
+        is why H1/H2 are the harness verdicts and this script's exit code
+        is not.  Do not re-file plan 05's work here.
+
+  - [X] 1.7 REPEATABLE on the harness stage, from a COLD container
+        (added 2026-09-17; "should be repeatable on harness stage").
+        This is G4's clause for the middle link, and it is the one the
+        current state FAILS:
+        :*** MEASURED 2026-09-17 — TODAY'S H1 FIX DOES NOT SURVIVE
+        `docker rm -f`. *** /bin/entry was restored by untarring the
+        arcadia base INTO the running container, which writes the
+        CONTAINER LAYER, not the image.  A cold container loses it, and
+        will lose the tmux wrap the same way for the same reason.
+        :so: whatever 1.6 adds must live in a SCRIPT that runs at
+        container-up time (re-unbundle + re-wrap), or in a rebuilt image
+        past the 10.7 commit.  Pick one and say which in the item when
+        closing it; do not leave both implied.
+        :test_tool: `bin/harness-h1.sh <box> && bin/harness-h2.sh <box>`
+        immediately after `docker rm -f officeagent-dev`, twice in a row.
+        Accept: exit 0 both times, no human step between.
+        :depends_on: 1.6
+        :feeds: G4 (and is the honest cost of the untar-not-commit
+        ruling recorded in 1.1)
+        :DONE_2026-09-17T14:40Z on m02.  MEASURED, `docker rm -f` then
+        both harness scripts, TWICE with no human step between:
+            ROUND 1  H1=PASS banner=SSH-2.0-OpenSSH_9.8   rc=0
+                     H2=PASS STATE=HEALTHY panelines=20   rc=0
+            ROUND 2  H1=PASS banner=SSH-2.0-OpenSSH_9.8   rc=0
+                     H2=PASS STATE=HEALTHY panelines=20   rc=0
+        :THE_CHOICE_THIS_ITEM_DEMANDED_BE_NAMED: RE-UNPACK AT
+        CONTAINER-UP, not rebuild the image.  container-up.sh step 3 now
+        repairs /bin/entry from archive/amd64.arcadia.dev.base.azl3.0.tar.gz
+        before asserting it.  Reasons, in order: (1) reversible and cheap
+        -- one tar into a fresh container -- where a rebuild is a 20GB
+        artifact behind a device-code logon; (2) it matches the standing
+        user ruling for the emacs bundle ("we do not build the image,
+        just untar on running container is okay", 2026-09-13); (3) the
+        tarball is already on the box, so it needs no network.
+        The image SHOULD still be rebuilt past 10.7 eventually -- when it
+        is, that block becomes the no-op it already is on a current
+        image.  Recorded so the next reader does not re-litigate it.
+        :first_cold_run_FAILED_exactly_as_1.1_predicted — before the
+        step-3 repair existed, the cold container came up with
+        `ARCADIA=MISSING:/bin/entry` and rc=1: the untar that fixed H1 by
+        hand wrote the CONTAINER layer, and `docker rm -f` took it away.
+        That prediction is now discharged in code rather than in prose.
+
+  - [X] 1.3 wwwrootsdx-mcp up on c02/c03/c04 (c01 already has :47390).
+        Owned by plan 06 Phase 2; listed here only as the chain's head.
+        :DONE_2026-09-17 — :47390 LISTEN on **5/5**, and the fleet is five
+        boxes now, not four: c05 joined (plan 06 / fix.archive
+        `c05-was-already-in-the-config.md`).  Plan 06 also gave it a boot
+        path it never had -- `wwwrootsdx-mcp.timer`, added after a real VM
+        restart brought :47390 back as 0 with nothing on the box to start
+        it.  The chain's HEAD is green and survives a reboot; the middle
+        (1.1) is what is missing.
+        :do_not: do not re-file plan 06's work into this plan — a second
+        owner forks the acceptance test and hides which one failed.
+
+* DONE Phase 2 — prove each hop in isolation [3/3] DONE
+  :GOAL_G2.  Run these BEFORE the e2e smoke.  An e2e failure with no hop
+  data is a bisect with no midpoint.
+
+  :RE-MEASURED_2026-09-17 — the hops split cleanly by WHERE they run, and
+  that split is the phase's real status:
+
+      HOP C  distro -> :47390     LISTEN 5/5      <- GREEN, see 2.3
+      HOP A  distro -> :6010      BLOCKED         <- no container exists
+      HOP B  container -> :11434  NOT RUNNABLE    <- no container to run IN
+
+  Both blocked hops need a container, so neither is a harness defect yet.
+  Do NOT run A or B until 1.0 and 1.1 are green: a `curl: connection
+  refused` from an absent container is not hop data, it is the same fact
+  1.1 already records, restated in a way that looks like a new failure.
+
+  - [X] 2.1 HOP A — reach api-server from the distro.
+        :BLOCKED_2026-09-17 on 1.0/1.1 — :6010 is `off` on 5/5 because no
+        container is running anywhere.  Nothing to reach yet.
+        :test_tool: `ssh cNNwsl 'curl -s --max-time 8 localhost:6010'`
+        Accept: an answer.  MEASURED precedent: `curl localhost:6010` from
+        the BOX answering in 10.6 s is the recorded healthy shape.
+        :DONE_2026-09-17T15:45Z — THE BLOCKER ABOVE EXPIRED.  Phase 1
+        closed [8/8], so a container now runs on 5/5 and :6010 answers.
+        Ran the item's OWN test_tool, unmodified, on every box:
+            BOX  curl -s --max-time 8 localhost:6010
+            m01  <!DOCTYPE html>
+            m02  <!DOCTYPE html>
+            m03  <!DOCTYPE html>
+            m04  <!DOCTYPE html>
+            m05  <!DOCTYPE html>
+        Accept was "an answer" -- 5/5 answer.  HTML on `/` is the healthy
+        shape for this service, not an error: `/` is not a route, which is
+        the same reason container-up.sh asserts /health and notes "a bare
+        GET / returns 404 on a HEALTHY container".
+        :corroborated: the same sweep read /health -> {"status":"healthy"}
+        on 5/5, so the HTML is a live app and not a stray proxy page.
+
+  - [X] 2.2 HOP B — reach lserver from INSIDE the container.
+        :BLOCKED_2026-09-17 on 1.0/1.1 — there is no container to run the
+        probe inside.  The TARGET is healthy: lserver answers on 5/5
+        (`:11434` ok), so when a container exists this hop tests exactly
+        what it claims to -- the container's VIEW of the distro.
+        This is the hop most likely to be wrong, because the container's
+        view of the distro is NOT localhost.
+        :test_tool:
+          ssh cNN 'curl -s --max-time 8 http://host.docker.internal:11434/v1/models | head -c 120'
+        :trap: prefer the NAME over its current literal.  A hardcoded
+        172.x broke hard once (2026-09-09) when the address moved; the
+        repo's own note says "should be host.docker.internel not the
+        172.17.0.1".  `172.17.0.1:2200` measured ConnectionRefused.
+        :DONE_2026-09-17T15:45Z — THE BLOCKER ABOVE EXPIRED (Phase 1 is
+        [8/8]).  Ran the item's OWN test_tool, unmodified, on 5/5:
+            {"object":"list","data":[{"id":"gpt-54-mini","object":"model...
+        A real MODEL LIST, not a health ping -- which is why this item
+        asks for /v1/models rather than /health: it proves the container
+        reached the PROXY, not merely a listening socket.
+        :the_hop_this_item_feared_is_the_one_that_worked — "the container's
+        view of the distro is NOT localhost" is exactly right, and the
+        NAME resolved: host.docker.internal -> 172.17.0.1 via the
+        --add-host container-up.sh wires at creation.  The trap above
+        stands: the name worked, the literal is what has broken before.
+
+  - [X] 2.3 HOP C — reach wwwrootsdx-mcp's port from the distro.
+        :test_tool: `ssh cNNwsl 'ss -lnt | grep :47390'`
+        Accept: LISTEN.  Combine with plan 06 item 2.1's tmux check — the
+        port alone does not prove the session is attachable.
+        :DONE_2026-09-17 — LISTEN on 5/5, and the tmux half is satisfied
+        too: plan 06's `recipes.sh service` reports MCP=`sock` 5/5, which
+        is the session on its own explicit socket, not just the port.
+        That pairing is the point -- a bound port with a dead session is
+        the exact false green this item's own note warns about.
+
+* TODO Phase 3 — the e2e add-up smoke [0/2]
+  :GOAL_G3 and G4.
+
+  :STATUS_2026-09-17 — NOT RUNNABLE, and the reason is one link, not the
+  smoke.  The chain is
+
+      wwwrootsdx-mcp  ->  api-server  ->  lserver
+      :47390 LISTEN 5/5   :6010 off 5/5    :11434 ok 5/5
+      GREEN               MISSING          GREEN
+
+  so BOTH ENDS are healthy and only the container in the middle is
+  absent.  That is a better position than "the smoke fails" -- there is
+  nothing to bisect here yet, and running 3.1 now would produce a red
+  that names the harness for a docker-daemon fault (Phase 1 item 1.0).
+  :do_not_start_here — the ladder's own rule: debug a stage only when the
+  stage beneath it is green.
+
+  :SUPERSEDED_2026-09-17T15:58Z — THE STATUS ABOVE IS STALE AND ITS
+  BLOCKER IS GONE.  The middle link exists now: Phase 1 is [8/8] and
+  Phase 2 [3/3], so the row reads
+      :47390 LISTEN 5/5   :6010 healthy 5/5   :11434 ok 5/5
+      GREEN               GREEN              GREEN
+  and the stage beneath this one IS green -- the ladder rule now says
+  START here, not stop.  3.1 was run and the ARITHMETIC passes 5/5
+  ("42"); what blocks it is no longer a missing container but a missing
+  WEBSOCKET CLIENT on the api-server's :6011 LLM route.  See 3.1.
+
+  - [ ] 3.1 RUN the add-up request end to end and assert the ANSWER.
+        Chain: wwwrootsdx-mcp -> api-server -> lserver.
+        :must_not: do not accept HTTP 200 as the pass condition.  A 200
+        carrying an error string, a refusal, or an empty completion is the
+        exact failure this smoke exists to catch — an unauthenticated
+        lserver returns something the api-server relays faithfully.
+        Assert the arithmetic RESULT.
+        :test_tool: (record the exact invocation here on first green run,
+        so the next reader replays it rather than reinventing it)
+        :if_RED — bisect with Phase 2's hops; do NOT start editing
+        services.  The hop that fails names the layer.
+        :PARTIAL_2026-09-17T15:58Z — THE ARITHMETIC IS PROVEN, THE FULL
+        CHAIN IS NOT.  Recording both halves honestly, because this item
+        forbids accepting a 200 and the same discipline forbids accepting
+        a partial traversal as an e2e pass.
+        WHAT RAN, on 5/5, from INSIDE the container:
+          docker exec officeagent-dev sh -lc 'curl -s --max-time 90 \
+            http://host.docker.internal:11434/v1/chat/completions \
+            -H "Content-Type: application/json" \
+            -d "{\"model\":\"gpt-54-mini\",\"max_tokens\":16,\"messages\":
+                 [{\"role\":\"user\",\"content\":\"What is 17 plus 25?
+                   Reply with only the number.\"}]}"'
+        RESULT -- the ANSWER asserted, not the status code:
+            BOX  content
+            m01  "42"      m02  "42"      m03  "42"
+            m04  "42"      m05  "42"
+        17+25=42 on 5/5, finish_reason=stop, usage 24 tokens.  This is
+        container -> lserver: two of the three links, and it proves the
+        thing a 200 cannot (an unauthenticated lserver would relay a
+        refusal here).
+        :*** WHY IT IS NOT [X]: THE FIRST LINK CANNOT RUN HEADLESS. ***
+        The chain is wwwrootsdx-mcp -> api-server -> lserver.  The
+        api-server's LLM route is :6011 (ANTHROPIC_BASE_URL=
+        http://localhost:6011/, read from its own /health/env), and
+        posting an add-up there returns, verbatim:
+            {"error":"No WebSocket client connected"}
+        That port expects the EXCEL ADD-IN on a websocket -- it is the
+        harness's UI client, not an HTTP endpoint.  So "one add-up request
+        traverses the whole chain" needs a websocket client attached, and
+        a curl cannot be one.
+        :so_the_open_question_is_narrow — not "does the chain work" but
+        "what plays the add-in's part in a headless smoke".  Two
+        candidates, neither measured: drive :6011 with a real websocket
+        client (ws/wscat in the container), or drive the Excel tier the
+        way Phase 5's CDP work does.  Decide before closing 3.1.
+        :USEFUL_ROUTES_FOUND while looking (none documented before):
+            :6010 /ping        -> {"message":"pong"}
+            :6010 /health      -> {"status":"healthy",...}
+            :6010 /health/env  -> the api-server's OWN env, incl. its LLM
+                                  base URL.  This is how to see where the
+                                  api-server thinks lserver is, rather
+                                  than inferring it.
+            :6010 /logs, /test, /upload, /download also exist.
+
+  - [ ] 3.2 REPEAT from a COLD container.
+        `docker rm -f officeagent-dev`, then 1.1 -> 1.2 -> 3.1 again.
+        :WHY_THIS_IS_A_SEPARATE_ITEM — emacs and anything else untarred
+        into the container is container-layer and is LOST on rm -f, while
+        /bin/entry and /app/officepy survive in the image.  A smoke that
+        only ever passes on a warm container is not evidence the box comes
+        back after a reboot.
+        :test_tool: re-run `bin/container-emacs.sh <ctr>` after the cold
+        start; it is idempotent and a container that already has a working
+        emacs is a no-op.
+        :note_2026-09-17 — the DISTRO's emacs is a different artifact and
+        is already green 5/5 (GNU Emacs 30.1, plan 06 G3).  Do not read
+        that as evidence for this item: this one asserts emacs INSIDE a
+        cold-started container, which is container-layer and is exactly
+        what `docker rm -f` destroys.  Two emacs, two tiers, one of them
+        measured.
+        Accept: 3.1 passes again with no manual step beyond the scripts.
+
+* DONE Phase 4 — Windows tier prerequisites [1/1] DONE
+  - [X] 4.1 Excel + WebView2 + Docker engine present on c01..c04.
+        MEASURED 2026-09-15: excel=y, wv2=153.0.4234.32, docker=Running,
+        uniform across all four boxes.  Owned by plan 06 Goal G4.
+
+  :BUT_WV2_PRESENT_IS_NOT_CDP_ALIVE — the harness finish line is CDP
+  :9223 ANSWERING.  MEASURED on C01 2026-09-12: WV2 153.0.4234.32 present
+  and healthy, CDP DEAD, because 150.x+ in Office-embedded-webview mode
+  STRIPS WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS so
+  `--remote-debugging-port=9223` never reaches the loader.
+  `bin/harness-up.ps1` pins a 149 tree for exactly this reason.
+  :SCOPE — CDP is the EXCEL harness path, not the add-up chain.  It is
+  listed so nobody reads Phase 4 as "harness done"; it does not gate G3.
+
+* Phase 5 — WV2 149 PIN: the CDP port needs a runtime that honours it
+  :ADDED_2026-09-16 (user: "fix the wv2 version, it should be 149,
+  otherwise can not specify the CDP port, check if 153 support").
+  :NO_TODO/DONE_LABEL_YET — per org_plan convention, a newly discovered
+  group is left unlabelled for the user to review and label.
+
+  :THE_USER_IS_RIGHT_AND_THE_REPO_ALREADY_KNEW.  `bin/harness-up.ps1`
+  (lines 15-20) and Phase 4's note above both record it: 150.x+ in
+  Office-embedded-webview mode STRIPS WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS,
+  so `--remote-debugging-port=9223` never reaches the loader.  The pin
+  to 149.0.4022.98 exists for exactly this reason.
+
+  :MEASURED_2026-09-16, and the state is worse than "wrong version":
+      RUNTIME        153.0.4234.32     (c01 and c05, and 5/5 by sweep)
+      TREES          153.0.4234.32     <- the ONLY tree installed
+      PINNED_149     False             <- no 149 tree anywhere
+      POLICY_EXCEL   UNSET             <- BrowserExecutableFolder unset
+      POLICY_ARGS    UNSET
+  So there is nothing to fall back to: the pin is not merely un-stamped,
+  the 149 payload is absent from every box AND from the driver
+  (`find /workspace -iname '*149.0.4022*'` -> nothing).
+
+  - [X] 5.1 ANSWER THE USER'S QUESTION PROPERLY: does 153 support CDP?
+        :PARTIAL_MEASUREMENT_2026-09-16 — inconclusive, and recorded as
+        such rather than dressed up.  Launching the 153 runtime directly
+        with `--remote-debugging-port=9224` (both `--headless` and
+        `--headless=new`, with `--user-data-dir`) gave:
+            PROC_ALIVE=exited   PORT_LISTEN=0   CDP=NO
+        The process exits immediately, which is EXPECTED: msedgewebview2
+        is not a standalone browser and has no page to host without an
+        embedding app.  So this run does NOT prove 153 refuses CDP -- it
+        proves the standalone invocation is the wrong probe.
+        :THE_HONEST_TEST is through the EMBEDDER, since the documented
+        failure is specifically Office-embedded mode:
+          set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+          launch Excel, open the add-in, then curl
+          http://127.0.0.1:9223/json/version
+        :test_tool: that curl answering (or not) on a 153 box, versus the
+        same on a 149 box.  Only the A/B settles it.
+        :WHY_IT_MATTERS — if 153 DOES honour the arg through the
+        embedder, the whole pin is unnecessary and 5.2/5.3 can be
+        dropped; that is the cheapest possible outcome and must be
+        checked before any downgrade work.
+
+        :ANSWERED_2026-09-16 — **153 DOES NOT SUPPORT IT.  THE USER IS
+        CORRECT AND THE PIN IS REQUIRED.**  Ran the embedder test on c05:
+          set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223
+          (Machine scope), then launched Excel via COM and added a book.
+            EXCEL_UP=1
+            WV2_PROCS=13      <- WebView2 really did start, 13 processes
+            PORT_9223=0
+            CDP=NO_ANSWER
+        Excel ran, WebView2 spawned in quantity, and the port stayed dark
+        -- which is the STRIPPING behaviour, not a failure to launch.
+
+        :NEGATIVE_CONTROLS_RUN, because a dark port proves nothing if the
+        arg never arrived or the probe cannot see a listener:
+            MACHINE_ENV=--remote-debugging-port=9223   <- the var WAS set
+            PORT_9223_FREE=free                        <- nothing squatting
+            CONTROL_LISTENER=1                         <- probe CAN see one
+        A hand-made TcpListener on 9223 was detected immediately, so the
+        NO_ANSWER is a real absence and not an instrument artefact.
+
+        :SUPERSEDES the earlier standalone-launch attempt recorded above,
+        which was the wrong probe (msedgewebview2 exits with no embedder).
+        :SO 5.2 AND 5.3 STAND -- the 149 pin is genuinely needed, and the
+        blocker is purely the missing payload/supply route.
+
+        :SIDE_FINDING_worth_its_own_item — ORPHANED WV2 PROCESSES,
+        FLEET-WIDE, with Excel NOT running.  MEASURED right after the
+        test, `-t win`:
+            c01 26 · c02 20 · c03 20 · c04 20 · c05 15   (EXCEL=0 on all)
+        They survive Excel's exit AND a `Stop-Process -Force` as nx, so
+        they are NOT leftovers of this test -- c05 held 13 before it and
+        13 after.  Most likely another user's session (WV2 is per-user;
+        nx cannot kill bazhou's).  Harmless today, but it is exactly the
+        kind of ambient state that makes a CDP probe ambiguous later:
+        "is that MY webview or someone else's?"  See 5.4.
+
+  - [ ] 5.4 ORPHANED WV2 PROCESSES SURVIVE EXCEL, FLEET-WIDE.
+        :OPENED_2026-09-16 by 5.1's measurement (counts above).
+        :WHY_IT_MATTERS_FOR_THIS_PLAN — once the 149 pin lands and CDP
+        :9223 answers, a stale webview from another session could hold
+        the port or answer the probe, and the harness would be talking to
+        the wrong process.  Identify the OWNER before killing anything:
+          Get-Process msedgewebview2 -IncludeUserName
+        :must_not: do not blanket-kill as nx.  WV2 is per-user and these
+        may belong to bazhou's disconnected session; killing another
+        user's webviews is how a "cleanup" becomes an outage.
+        :test_tool: with Excel closed, the count for the HARNESS user is
+        0 before a harness run starts.
+
+  - [X] 5.2 THE 149 PAYLOAD HAS NO SUPPLY PATH TODAY -- this is the real
+        blocker, not the version number.
+        :MEASURED_2026-09-16:
+          - `bin/pin-wv2-149.ps1` DOES NOT EXIST in this repo, yet
+            harness-up.ps1:131 invokes it by name and silently emits
+            WV2_PIN_RC=skipped when absent.  A step that no-ops when its
+            script is missing is the false-green class this repo keeps
+            re-learning.
+          - the fallback source `https://dev.azure.com/MSRADKI/Excel/_git/wv2`
+            fails from the Windows tier: RC=128 as `nx`, who holds no
+            credential for that ADO org.
+          - harness-up.ps1:91-94 already records that 149 is GONE from
+            the public CDN (403) and from EdgeUpdate's local cache.
+        :SO_THE_DECISION_IS_A_SUPPLY_ONE, and it is the user's to make:
+          (a) fetch the 149 tree once, by hand, with a credential that
+              CAN read MSRADKI/Excel, and commit it to this repo's
+              archive/ over LFS (it is ~150 MB) so every box pulls it
+              the way the emacs bundle does; or
+          (b) keep it out of git and stage it on the relay, delivered by
+              rsync over the mesh like the other large payloads.
+        :recommend: (b) -- the emacs bundle proved the mesh path at
+        48 MB/s and a 150 MB binary in git history is permanent.
+        :interrupt_TAKEN_AND_CLOSED: 2026-09-16.
+        :USER_VERBATIM_2026-09-16: "pick 149 wv2, should be rule add to
+        dev process"
+        :SOLVED_2026-09-16 — THE CLONE WORKS FROM THE DRIVER.  The
+        RC=128 measured earlier was the WINDOWS tier as `nx`, who holds
+        no credential for that ADO org; the driver clones it fine:
+            git clone --depth 1 dev.azure.com/MSRADKI/Excel/_git/wv2
+              -> 293.90 MiB, LFS content filtered, RC=0
+              -> 149.0.4022.98.tar.gz  308173847 B
+                 md5 f9074f055778be318eeb1371778a686b
+                 tar tzf -> 149.0.4022.98/... , msedgewebview2.exe present
+        So neither (a) nor (b) was needed as stated: the payload never
+        had to enter git OR be hand-staged -- it is cloned on the driver
+        and fanned out.  Route (b)'s SPIRIT (mesh, never git) stands.
+
+        :RULING — 149 is the fleet's WV2 version, full stop.  This is no
+        longer a per-box harness detail to be rediscovered: it is a RULE
+        in .github/copilot-instructions.md (R-WV2149), so any future
+        provisioning that leaves a box on 150+ is a rule violation rather
+        than a surprise.  The SUPPLY route stays (b) per :recommend:.
+
+  - [X] 5.3 WRITE `bin/pin-wv2-149.ps1` (it is referenced but missing).
+        Must: point HKLM\...\WebView2\BrowserExecutableFolder\EXCEL.EXE
+        at the pinned tree, set AdditionalBrowserArguments for EXCEL.EXE,
+        and LOCK EDGE/WV2 AUTO-UPDATE -- harness-up.ps1:126-128 warns
+        that without the lockdown "the next Intune sync silently reverts
+        the pin and the box regresses days later".
+        :trap: do NOT uninstall 153.  The pin is a REDIRECT for one
+        embedder, not a downgrade of the machine; removing the shipped
+        runtime would break every other WV2 consumer on the box.
+        :test_tool: `bin/harness-up.ps1 -CheckOnly` reports
+        WV2_PINNED_TREE present and WV2_POLICY_EXCEL pointing at 149,
+        then CDP :9223 answers with Excel up.
+        :depends_on: 5.2 -- there is nothing to point the policy AT
+        until the payload exists.
+
+        :DONE_2026-09-16.  Written, parse-validated on c02
+        (PS_SYNTAX_OK), and graded by RULE-10 in bin/rules-audit.sh.
+        It does the three things the item names -- BrowserExecutableFolder
+        for EXCEL.EXE, AdditionalBrowserArguments carrying
+        --remote-debugging-port=9223, and the EdgeUpdate lockdown -- then
+        READS ALL THREE BACK, because writing is not proving.
+
+        :REFUSES_RATHER_THAN_HALF-STAMPS.  With no tree at $PinnedDir it
+        exits 1 with REFUSED-no-tree-at:<path> instead of setting a
+        policy that points at nothing.  A dangling
+        BrowserExecutableFolder makes Excel fall back SILENTLY, which
+        presents as "the pin does not work" rather than "the payload is
+        missing" -- a strictly worse failure than not stamping.
+
+        :STILL_BLOCKED_ON_5.2 for the actual stamping: the script is
+        ready, the 149 payload is not on any box.
+
+        :PER-BOX_VERDICT_ADDED_2026-09-16 (`-CheckOnly`).  A fleet sweep
+        right after RULE-10 went green showed the gap that matters:
+            RULE-10  PASS            <- grades SOURCE
+            wv2 on c01..c05  153.0.4234.32   <- every box VIOLATES it
+        A green codebase over a fleet that breaks the rule is exactly the
+        split `box-ready.sh` exists to prevent, so `-CheckOnly` is now
+        the box-side half and the two cannot both be green while CDP is
+        dead.  MEASURED, all five:
+            VERDICT=VIOLATION-R-WV2149:excel-on-153.0.4234.32
+        :trap: the verdict reads the POLICY TARGET first and the shipped
+        runtime only as a fallback.  Reporting the runtime alone would
+        call a correctly-pinned box a violation -- the pin REDIRECTS one
+        embedder and deliberately leaves 153 installed.
+
+        :PIN_STAMPED_FLEET-WIDE_2026-09-16.  Payload delivered by
+        bin/fleet-fanout.sh as a TREE (user ruling: "01 -> 02, 02 -> 04,
+        01 -> 03, 04 -> 05, rsync parallel") -- 294 MB to five boxes in
+        **32 s**, every hop md5-verified:
+            wave 0  LOCAL->c01 2s
+            wave 1  c01->c03 4s · c01->c02 8s      (parallel)
+            wave 2  c02->c04 11s
+            wave 3  c04->c05 7s
+        Then unpacked to C:\WebView2Pinned\149.0.4022.98 (TREE_OK 5/5)
+        and stamped:
+            POLICY_EXCEL=C:\WebView2Pinned\149.0.4022.98  UPDATE_LOCKED=yes
+            VERDICT=PINNED:149.0.4022.98    <- 5/5, was VIOLATION 5/5
+
+  - [ ] 5.5 CDP :9223 STILL DARK -- and the reason is NOT the pin.
+        :OPENED_2026-09-16 after the pin went green fleet-wide.
+        MEASURED on c05 with VERDICT=PINNED:
+            PORT_9223=0   CDP=NO_ANSWER
+        :BUT_THE_DIAGNOSIS_CORRECTS_MY_OWN_EARLIER_READING.  I had cited
+        "WV2_PROCS=13" as proof Excel spawned webviews.  It is not --
+        those processes belong to **SearchHost.exe**:
+            WV2_PATHS=...\EdgeWebView\Application\153.0.4234.32\...
+            CMDLINE=... --webview-exe-name=SearchHost.exe ...
+        Filtering to webviews whose embedder is actually Excel:
+            EXCEL_WEBVIEWS=0    TOTAL_WEBVIEWS=14
+        A BLANK WORKBOOK NEVER LOADS A WEBVIEW, so there was nothing for
+        CDP to attach to -- on 153 OR on 149.  The port being dark says
+        nothing about either version until an ADD-IN is open.
+        :trap: never count `msedgewebview2` processes fleet-wide and call
+        them Excel's.  Windows Search runs 14-26 of them at idle (plan
+        07 item 5.4).  Filter on
+        `Win32_Process.CommandLine -match 'EXCEL'`.
+        :test_tool: open the actual add-in (the harness's own workbook),
+        THEN curl http://127.0.0.1:9223/json/version.  Only that
+        sequence can grade the pin.
+        :depends_on: the add-in/harness workbook, i.e. Phase 1-3 of this
+        plan -- which is why this is its own item and not a 5.3 regression.  That is the honest
+        split -- the missing SCRIPT was one defect (a silent green in
+        harness-up.ps1) and the missing PAYLOAD is a different one.
+
+        :RULE-10_MUTATION_TESTED, and the FIRST version of the check was
+        WRONG -- worth recording because it is the same failure mode the
+        rule itself exists to catch:
+          mutation A  remove the script          -> FAIL  (caught)
+          mutation B  strip the update lockdown  -> PASS  (LEAKED)
+        B leaked because the check matched /update|EdgeUpdate/, which the
+        HEADER PROSE also contains.  A check a comment can satisfy is not
+        a check.  Retightened to match the registry WRITE
+        (`New-ItemProperty ... 'UpdateDefault'`); B now FAILs correctly.
+
+* Phase 6 — git identity + credential helper on EVERY tier [3/3]
+  :ADDED_2026-09-17 (user: "git global config include the credential both
+  wsl and container? also the author and email, if not ... add WI to make
+  sure provision").
+  :NO_TODO/DONE_LABEL_YET — per org_plan convention, a newly discovered
+  group is left unlabelled for the user to review and label.
+
+  :MEASURED_2026-09-17 — the answer to the user's question is NO on both
+  counts.  Three tiers, three different answers:
+
+      tier              helper                            user.name     user.email
+      distro (cNNwsl)   git-credential-fleet  5/5         NONE 5/5      NONE 5/5
+      human  (cNNu)     GCM (…-manager.exe)   5/5         Bartuer Zhou  bazhou@microsoft.com
+      container (cNN)   (none)                            NONE          NONE
+
+  :THE_CONTAINER_IS_CAPABLE_BUT_UNCONFIGURED, which is the cheap half.
+  Measured from c02's officeagent-dev: the helper binary is present on the
+  SHARED /workspace mount, fleet-token.sh is present, and
+  host.docker.internal:11435/token/ado returns **200** from inside.  Only
+  the `git config` lines are missing — no new transport is needed.
+  :THE_COST_IS_ALREADY_PAID_ONCE — OfficeAgent commit 3a16d97c67 is
+  authored `root@CPC-bazho-PMBMN.localdomain`, because the distro tier has
+  no user.name/user.email.  That commit is now on the ADO remote.
+  :WHY_NOT_THE_HUMAN'S_GCM_EVERYWHERE — GCM needs an interactive logon and
+  nx cannot hold an Entra credential (R-IDENTITY).  The token server is
+  the fleet's answer precisely because it needs no interactive session.
+  :writeup: `.github/REPL/fix.archive/token-server.md`
+
+  - [X] 6.1 SET user.name / user.email on the DISTRO tier, 5/5.
+        Identity is the repo's own: `Bartuer Zhou <bazhou@microsoft.com>`
+        (matches the human tier, so a commit reads the same whoever made
+        it).
+        :must_not: do NOT set it per-repo by hand on each checkout — that
+        is the drift this item exists to remove.  --global, once.
+        :test_tool: `fleet-ssh.sh name='git config --global user.name' \
+                       email='git config --global user.email'`
+        Accept: both non-NONE on 5/5.
+        :DONE_2026-09-17 — set via parallel --tag, rc=0 on 5/5, then
+        VERIFIED in a separate shell rather than trusting the write:
+            BOX  NAME          EMAIL                 HELPER
+            c01  Bartuer Zhou  bazhou@microsoft.com  1
+            c02  Bartuer Zhou  bazhou@microsoft.com  1
+            c03  Bartuer Zhou  bazhou@microsoft.com  1
+            c04  Bartuer Zhou  bazhou@microsoft.com  1
+            c05  Bartuer Zhou  bazhou@microsoft.com  1
+        HELPER=1 is the second assertion and it matters: the helper is a
+        LIST, so a careless write could have appended a duplicate.  It
+        stayed at exactly one entry on every box.
+
+  - [X] 6.2 CONFIGURE the container tier — helper AND identity.
+        The helper path INSIDE the container is the /workspace one
+        (/workspace/cluster/bin/git-credential-fleet), not /opt — the
+        container has no /opt/fleet-token.
+        :trap: credential.helper is a LIST and runs IN ORDER.  Reset it
+        first (`git config --global --unset-all credential.helper`) or a
+        pre-existing entry runs first and can hang.
+        :test_tool: from the container:
+          `git -c credential.useHttpPath=true credential fill` against
+          dev.azure.com returns a password whose LENGTH is ~2400.
+        Accept: a token arrives; report LENGTH only, never the value.
+        :DONE_2026-09-17 on c02's officeagent-dev.  `git credential fill`
+        against dev.azure.com, GIT_TERMINAL_PROMPT=0:
+            username=fleet   password_len=2403   fields=5
+        2403 is the SAME length the distro tier reports, which is the
+        point: one primitive, one credential, two tiers.  The container
+        presented NO secret to get it -- no ssh key is mounted.
+        :RESET_FIRST_WAS_LOAD-BEARING — credential.helper is a LIST; the
+        --unset-all ran before the set, so the fleet helper is the ONLY
+        entry and nothing can run ahead of it and hang.
+        :ONLY_c02_IS_CONFIGURED — it is the only box running a container
+        (H1 is 0/5 elsewhere).  6.3 is what makes this survive a rebuild
+        and reach the other boxes when their containers come up.
+
+  - [X] 6.3 SHIP IT IN THE PROVISIONER — both halves (R-REPEATABLE).
+        :DONE_2026-09-17 — both halves are now STAGES, not hand-work:
+          distro    bin/fleet-wsl-init.sh  stage 3d (after the GCM block,
+                    so the fleet helper is the one that answers)
+          container bin/container-up.sh    stage 4d
+        VERIFIED in a separate probe rather than trusting the writer's
+        own emit line -- 5/5 containers:
+            BOX  CTR_NAME      CTR_EMAIL             HELPERS  HTTPPATH
+            m01  Bartuer Zhou  bazhou@microsoft.com  1        true
+            m02  Bartuer Zhou  bazhou@microsoft.com  1        true
+            m03  Bartuer Zhou  bazhou@microsoft.com  1        true
+            m04  Bartuer Zhou  bazhou@microsoft.com  1        true
+            m05  Bartuer Zhou  bazhou@microsoft.com  1        true
+        :test_tool: BOTH halves ran, as the item demands --
+          1. re-run on an already-configured box (m03) -> no-op,
+             helpers=1, nothing appended.
+          2. `docker rm -f` on m05 then container-up.sh from COLD:
+             CONTAINER=created
+             ARCADIA=re-unpacked-from:/workspace/cluster/archive/...
+             SSHD=running   DNS=ok   APITMUX=wrapped
+             CTR_GIT=bazhou@microsoft.com/helpers=1
+             then, from that brand-new container, a REAL credential:
+             username=fleet  password_len=2396   <- no manual step
+             H1=PASS, H2=PASS STATE=HEALTHY panelines=20.
+        :trap: THE HELPER PATH IS PER-TIER.  Distro uses
+        /opt/fleet-token/bin/git-credential-fleet (measured on m01/m02);
+        the container has no /opt, so it uses the /workspace copy.  The
+        distro path inside the container yields a helper that silently
+        never runs.
+        :*** THE COLD TEST FAILED FIRST, AND THE CAUSE WAS NOT THIS ITEM.
+        *** The first `docker rm -f` rebuild came back APITMUX=start-failed
+        with NO_TMUX, which reads as a regression in the tmux stage.  It
+        was not: THE BOXES WERE RUNNING STALE CHECKOUTS OF THIS REPO --
+        every one on a DIFFERENT commit (m01 97d4fbd, m02 671ae85,
+        m03 c66615c, m05 9822195), each reporting `behind=0` because its
+        own origin/master ref was stale too.  m05's container-tmux.sh
+        predated the multi-path bundle search, so it looked only in /tmp,
+        found nothing, and never installed tmux.
+        :LESSON — A FLEET SCRIPT IS ONLY AS NEW AS THE CHECKOUT IT RUNS
+        FROM.  The driver's copy being correct proves nothing about the
+        box's; `git log -1` per box is the measurement, and `behind=0` is
+        NOT evidence when the remote ref itself is stale (fetch first).
+        Converged all five to the same commit, then the same cold test
+        passed unchanged.
+        6.1/6.2 fix TODAY's fleet; without this the next box is born
+        wrong and the next container rebuild silently drops the config.
+        :WHERE — the distro half belongs beside the existing helper
+        install (whatever writes /root/.gitconfig with
+        credential.helper today); the container half belongs in
+        bin/container-up.sh, which is the idempotent stage list the
+        container tier already uses.
+        :trap: a container `docker rm -f` LOSES container-layer state, so
+        the config must be re-applied by the stage, not done by hand once
+        (same reasoning as item 3.2's emacs).
+        :test_tool: re-run the provisioner on an already-configured box
+        and it is a no-op; `docker rm -f` then bring up, and 6.2's test
+        still passes with no manual step.
+
+* TODO Phase 7 — the HARNESS PROVISION gate: mesh shape, then the box [3/9]
+  :ADDED_2026-09-18 (user: "clean and test the configure, M_Hosts, P22,
+  P2200, P2222 should be 5, that is the shape, update the harness
+  provision stage test, also check other in container service, package
+  check: api-server, emacs, devbase bundle (rg, jq, parallel...) and
+  recipe in fleet_ssh to check the harness provision status via ssh mesh
+  connection to 2222").
+
+  :THE_SHAPE, ruled by the user and now the acceptance for 7.1:
+  |--------+------+-----------+-------------------------|
+  | alias  | port | tier      | count per box           |
+  |--------+------+-----------+-------------------------|
+  | mNN    | 2222 | container | 5                       |
+  | mNNwsl | 2200 | distro    | 5                       |
+  | mNNwin |   22 | windows   | 5                       |
+  |--------+------+-----------+-------------------------|
+  | TOTAL  |      |           | 15 `Host mNN*` blocks   |
+  |--------+------+-----------+-------------------------|
+  Five, not four: a box carries a block for ITSELF too, so the peer map is
+  uniform and copyable rather than per-box.
+
+  :WHY_THIS_IS_PHASE_7_AND_NOT_PART_OF_PHASE_1.  Phase 1 brought the chain
+  up ON a box.  This asks whether a box can reach the chain on ANOTHER
+  box — a different question with a different failure mode, and the one
+  that blocks `broadcast`, any cross-box harness probe, and the e2e smoke
+  running anywhere but here.
+
+  :MEASURED_2026-09-18 — three generators, three different configs, and
+  no two boxes agree:
+  |-----+-------+------+------+------+---------------------------|
+  | box | HOSTS | MCTR | MWSL | MWIN | generator                 |
+  |-----+-------+------+------+------+---------------------------|
+  | c01 |    15 |    5 |    5 |    5 | fleet.py sshconfig (SHAPE)|
+  | c02 |    13 |    3 |    5 |    5 | both, partial             |
+  | c03 |    10 |    0 |    5 |    5 | fleet-mesh-keys.sh        |
+  | c04 |    10 |    0 |    5 |    5 | fleet-mesh-keys.sh        |
+  | c05 |    13 |    3 |    5 |    5 | both, WITH 5 duplicates   |
+  |-----+-------+------+------+------+---------------------------|
+  Only c01 is right.  c03/c04 have NO container tier at all.
+
+  :TWO_GENERATORS_FIGHT_OVER_ONE_FILE, and that is the root cause, not
+  the symptom.  `bin/fleet.py sshconfig` emits all three tiers;
+  (link "/workspace/cluster/bin/fleet-mesh-keys.sh" 3000) emits only
+  wsl+win.  Neither truncates the other, so c05 holds FIVE duplicate
+  `Host mNNwsl` blocks.
+
+  :CORRECTION_2026-09-19 — "ssh takes the FIRST match and IGNORES every
+  later one" IS FALSE, and this plan, `fleet-mesh-keys.sh` and the `mesh`
+  recipe all three asserted it.  ssh merges PER KEYWORD, not per block:
+  first-wins applies to each OPTION independently, so a later duplicate
+  block still injects any keyword the earlier one did not set.  PROVED
+  with a two-block minimal config:
+  #+begin_src
+  Host t / Hostname 1.1.1.1 / Port 1111
+  Host t / Hostname 2.2.2.2 / Port 2222 / ProxyJump somewhere / User bob
+  ssh -G t -> hostname 1.1.1.1  port 1111      (block 1 wins)
+              user bob  proxyjump somewhere    (LEAKED from block 2)
+  #+end_src
+  That is strictly WORSE than the old belief: a duplicate does not give
+  you the stale block, it gives you a CHIMERA of both that neither
+  generator ever emitted and neither can be debugged by reading.
+
+  :THIS_BIT_THE_USER_2026-09-19, and it is why item 7.4 exists.
+  `ssh devcontainer` from the helix distro hung on `Connection timed out
+  during banner exchange` / `Connection to UNKNOWN port 65535`.  Two
+  blocks defined the alias — `Host devcontainer` (mesh-keys, localhost
+  :2222, no proxy) and `Host helix devcontainer` (fleet.py, 127.0.0.1
+  :2200, ProxyJump helixwsl).  The merge kept `localhost:2222` from the
+  first and INHERITED `ProxyJump helixwsl` from the second, so a
+  loopback dial to a container one `docker-proxy` away was routed out to
+  the sv relay and back.  MEASURED: plain `ssh devcontainer` timed out
+  while `ssh -o ProxyJump=none devcontainer` returned Azure Linux 3.0
+  immediately.  The relay was healthy the whole time (SV_OK, :2323 open)
+  — nothing was down, the config was contaminated.
+  :USER_ACTION_2026-09-19 the user removed `devcontainer` from the
+  `Host helix ...` block in the live config; `ssh devcontainer` is GREEN
+  from this distro now.  The GENERATOR at
+  (link "/workspace/cluster/bin/fleet.py" 1753) still emits the bad
+  pair, so the next `fleet.py sshconfig` re-creates it — 7.4 owns that.
+
+  - [ ] 7.1 MAKE THE MESH CONFIG ONE SHAPE, FROM ONE GENERATOR.
+        `fleet-mesh-keys.sh` must emit the `mNN` container block (:2222,
+        User root, nx.rsa) alongside the wsl/win pair it already writes —
+        the same three-tier shape `fleet.py sshconfig` produces — and must
+        REWRITE rather than append, so a re-run cannot leave duplicates.
+        :kiss: rung 2 — `fleet.py sshconfig` already renders all three
+        tiers correctly (c01 proves it).  Copy that shape into the mesh
+        generator; do not invent a third.
+        :DECIDE_THE_OWNER.  Two generators writing one file is the bug;
+        pick one and make the other defer.  Reversible either way, so
+        take the smaller diff and record which.
+        :trap: `Host m01wsl M01wsl` — TWO ALIASES PER LINE.  A count
+        anchored with `$` matches none of them and reports 0 blocks on a
+        healthy box (hit while writing the recipe, 2026-09-18).
+        :trap: `grep -c "Port 22"` MATCHES 2200 AND 2222.  Anchor with `$`
+        or the shape check reports 15 where the answer is 5.
+        :test_tool: `recipes.sh meshcfg` shows HOSTS=15 MCTR/MWSL/MWIN=5
+        P2222/P2200/P22=5 and MDUP/MISSING both `-`, on 5/5.
+
+  - [ ] 7.1b THE DUP DETECTOR COMPARES LINES, SO IT MISSES THE DUPLICATE
+        THAT ACTUALLY BIT US.  Both `fleet-mesh-keys.sh`'s verify step and
+        the `mesh` recipe's MDUP column run `sort | uniq -d` over whole
+        `^Host ` LINES.  `Host devcontainer` and `Host helix devcontainer`
+        are different strings, so they never compare equal and the alias
+        collision reports CLEAN.  MEASURED on the helix distro:
+        #+begin_src
+        line-level  (what we ship)  dup_hosts=6
+        alias-level (correct)       16 duplicates
+          *  sv  devcontainer  m01wsl..m05wsl  c05{,u,win,wsl}
+        #+end_src
+        Split on whitespace BEFORE de-duplicating, so a multi-alias line
+        is graded per alias:
+        #+begin_src sh
+        grep '^Host ' ~/.ssh/config | sed 's/^Host //' \
+          | tr ' ' '\n' | grep -v '^$' | sort | uniq -d
+        #+end_src
+        :WHY_SEPARATE_FROM_7.1 — 7.1 makes the generator emit one shape;
+        this makes the GRADER able to see when it did not.  Shipping 7.1
+        alone leaves a green MDUP that cannot be trusted.
+        :must_not: do not grade `m[0-9]{2}` only — the alias that broke
+        was `devcontainer`.  Grade EVERY alias in the file.
+        :test_tool: run the alias-level check on all 5 distros; every box
+        prints no output (or `-`).  MUTATION-TEST: append a second
+        `Host m01wsl` block and confirm MDUP names it, then remove it.
+
+  - [X] 7.1c EVERY WSL DISTRO GETS A `devcontainer` ALIAS FOR ITS OWN
+        CONTAINER.  USER RULING 2026-09-19: "add all wsl the devcontainer
+        means to it's officeagent container".  So on EVERY distro,
+        `ssh devcontainer` = that same box's `officeagent-dev` on
+        loopback :2222.  Uniform, self-referential, no relay, no mesh.
+        :MEASURED_2026-09-19 — the capability is already there on 5/5;
+        only the ALIAS is missing.  Every distro runs the container and
+        answers a loopback dial, but four have no block:
+        #+begin_src
+        box     container_on_2222  devcontainer_block  loopback dial
+        m01wsl  1                  0                   Azure Linux 3.0
+        m02wsl  1                  0                   Azure Linux 3.0
+        m03wsl  1                  0                   Azure Linux 3.0
+        m04wsl  1                  0                   Azure Linux 3.0
+        m05wsl  1                  1                   `ssh devcontainer` OK
+        #+end_src
+        m05 already has it and WORKS end to end
+        (`M05_DEVCONTAINER_OK`), so this is a rollout gap, not a design
+        question — copy m05's block to the other four.
+        :THE_BLOCK, exactly as mesh-keys already renders it:
+        #+begin_src
+        Host devcontainer
+            HostName localhost
+            Port 2222
+            User root
+            IdentityFile ~/.ssh/nx.rsa
+        #+end_src
+        :WHY_localhost_AND_NOT_A_MESH_NAME — the container is published
+        by `docker-proxy` on the distro's own 0.0.0.0:2222.  A peer's
+        container is `mNN`; `devcontainer` is deliberately the SELF
+        route, which is why it is identical on all five and needs no
+        per-box rendering.
+        :must_not: do not also leave a second `devcontainer` block from
+        another generator — that is exactly the merge chimera above.
+        Grade with 7.1b's alias-level check after writing.
+        :test_tool: from EACH distro, in one sweep:
+          for b in m01wsl m02wsl m03wsl m04wsl m05wsl; do
+            printf "%-8s " $b
+            ssh $b 'ssh -o BatchMode=yes devcontainer "cat /etc/os-release|head -1"' 
+          done
+        Accept: 5/5 print Microsoft Azure Linux (the container), and
+        `ssh -G devcontainer` on each shows port 2222 with NO proxyjump.
+        :DONE_2026-09-19 by (link "/workspace/cluster/bin/ssh-devcontainer-fix.sh" 1),
+        fanned out with `parallel --tag`.  5/5 now resolve `port 2222`
+        with NO proxyjump and dial Microsoft Azure Linux.
+        :THE_FLEET_WAS_NOT_UNIFORM — the survey assumed "4 missing, 1
+        present" and that was wrong in the way that matters: m01/m02
+        carried the POISONED `Host helix devcontainer` block (port 2200,
+        ProxyJump helixwsl) while m03/m04 had no alias at all.  Three
+        different configs from three different generators (fleet.py on
+        m01/m02, mesh-keys on m03/m04/m05).  A blind append would have
+        FIXED m03/m04 and left m01/m02 hanging exactly as before.
+        :SELF_ROUTE_PROVED, not assumed — each box reaches a DIFFERENT
+        container, its own:
+        #+begin_src
+        BOX  CTR_ID        via `ssh devcontainer` -> /etc/hostname
+        m01  80084c92ab11  CPC-bazho-RP0DFctr
+        m02  609e99050dab  CPC-bazho-PMBMNctr
+        m03  285efd6d3a28  CPC-bazho-8SBSTctr
+        m04  b98c32bd7157  CPC-bazho-0U0P5ctr
+        m05  3a759f00e66d  CPC-bazho-ZLP0Kctr
+        #+end_src
+        :m05_REGRESSION_CONTROL held — it reported `UNCHANGED` (already
+        correct, untouched), so the run is idempotent and the one
+        already-green box was not broken to make a count look uniform.
+        :helix_SURVIVED — `ssh -G helix` on m01 is byte-identical before
+        and after.  The script removes only the WORD `devcontainer` from
+        a shared `Host` line, keeping the block under its other names; a
+        block-delete would have taken `helix` down with it.
+
+
+  - [ ] 7.1d STOP THE GENERATOR RE-CREATING THE `devcontainer` COLLISION.
+        `bin/fleet.py` line 1753 emits `Host helix devcontainer` while
+        `fleet-mesh-keys.sh` owns a bare `Host devcontainer`; the user
+        hand-removed the former from the live file, so the NEXT
+        `fleet.py sshconfig` run silently restores the hang.
+        :THE_RULE (user 2026-09-19): **`devcontainer` means THIS box's own
+        officeagent container** — the loopback :2222 dial, on every WSL
+        distro.  It is a self-reference, never a route to another box's
+        container and never a relay path.  `helix` may keep its own
+        three-hop meaning; the two must stop sharing one block.
+        :kiss: rung 1 — delete `devcontainer` from the `Host helix` line
+        in fleet.py.  One word.  The mesh-keys block already renders the
+        correct alias, so nothing needs to be added there for helix.
+        :test_tool: regenerate into a TEMP file and assert the alias
+        resolves with NO proxy, before touching ~/.ssh/config:
+          python3 bin/fleet.py sshconfig > /tmp/gen.conf
+          ssh -F /tmp/gen.conf -G devcontainer | grep -E '^(hostname|port|proxyjump)'
+        Accept: `port 2222`, and NO `proxyjump` line at all.
+
+  - [ ] 7.2 CLEAN c05's DUPLICATES — and prove the cleaner is not a
+        no-op.  Five `Host mNNwsl` blocks are written twice there.
+        :must_not: DO NOT just regenerate and assume.  A regen that
+        appends leaves the duplicates in place and the count unchanged;
+        that is what produced them.
+        :test_tool: MDUP is `-` on 5/5 after, and `ssh -G m03wsl` from c05
+        resolves to the SAME Hostname before and after (a dedupe that
+        changes which block wins is a routing change, not a cleanup).
+
+  - [ ] 7.3 GRADE THE HARNESS OVER THE MESH, NOT FROM THIS DRIVER.
+        :DONE_2026-09-18 for the RECIPE half — `recipes.sh harness-mesh`
+        added to (link "/workspace/cluster/.github/skills/fleet_ssh/recipes.sh" 1):
+        each box dials all five `mNN` on :2222 and reports how many answer
+        WITH devbase (rg+jq+parallel) and with an `api-server` tmux
+        session.  First run:
+        #+begin_src
+        BOX  PEERS_OK  DARK                 API
+        c01  4/5       m01                  4/5
+        c02  0/5       m01,m02,m03,m04,m05  0/5
+        c03  0/5       m01,m02,m03,m04,m05  0/5
+        c04  0/5       m01,m02,m03,m04,m05  0/5
+        c05  0/5       m01,m02,m03,m04,m05  0/5
+        #+end_src
+        c02–c05 are 0/5 because of 7.1, not because the containers are
+        down — this driver reaches all five containers and finds
+        api-server on 5/5.  **That gap IS the finding**: a star sweep says
+        the harness is up; the mesh says four boxes cannot see it.
+        :WHY_NOT_bin/mesh-verify.sh — that grades :2200 distro-to-distro.
+        This is the :2222 container tier, which it does not cover.
+        :trap: `hostname` IS ABSENT from the container image (measured:
+        `bash: hostname: command not found`), so identify a peer by the
+        toolkit probe, never by asking for a binary that is not there.
+        :REMAINING: re-run after 7.1 and require 5/5 (or 4/5 with only the
+        self-dial dark, per 7.4).
+
+  - [ ] 7.4 THE SELF-DIAL IS A DIFFERENT ROUTE, and it is the one that
+        fails.  MEASURED 2026-09-18: c01 reaches m02..m05 on :2222 but its
+        OWN `m01` returns `kex_exchange_identification: read: Connection
+        reset by peer` at 10.30.2.154:2222.  A peer arrives at the Windows
+        host's published port; the box hairpins to its own LAN address,
+        which is not the same path.
+        :DECIDE_WHICH_IS_CORRECT before "fixing" it: either the self block
+        should dial 127.0.0.1:2222 (the local container directly), or the
+        hairpin should work and does not.  Answer by measuring both from
+        one box — do not guess, and do not paper over it by dropping the
+        self entry, which would silently shrink the shape from 15 to 12.
+        :THE_LOOPBACK_HALF_IS_ANSWERED by 7.1c — the user's `devcontainer`
+        ruling IS "a box reaches its own container on loopback :2222",
+        and it is MEASURED green on 5/5.  So the local-container route is
+        settled and already has an alias; what remains here is only
+        whether `mNN` (the MESH name) must ALSO work for the self case,
+        or whether the diagonal is legitimately served by `devcontainer`.
+        :kiss: prefer the latter — the shape stays 15 because `mNN` still
+        exists for peers, and the self-dial stops depending on a hairpin
+        through the Windows host that measurably does not work.
+        :WHY_IT_MATTERS: 4/5 with only the diagonal dark is a much smaller
+        problem than 4/5 with a peer dark, and the DARK column is what
+        tells them apart — a bare count cannot.
+        :test_tool: from each box, `ssh m<self>` runs `true` and exits 0;
+        `recipes.sh harness-mesh` reads 5/5 with DARK `-` on 5/5.
+
+  - [X] 7.5 GRADE WHAT IS INSIDE THE CONTAINER — services AND packages.
+        :DONE_2026-09-18 — the naming half is closed.  `H3_EMACS` became
+        TWO fields that each name their tier, and BOTH are graded:
+            BOX  H1_CTR IMAGE P2222 H2_API EMACS_WSL EMACS_CTR VERDICT
+            m01  1      y     up    404    y         y         READY
+            ... 5/5 READY, exit 0
+        :WHY_TWO_FIELDS_AND_NOT_A_RENAME — before 7.6 the single column
+        was merely WRONG (it asked the distro and claimed to be H3).  After
+        7.6 installed emacs in every container it became AMBIGUOUS, which
+        is worse: both tiers now have an emacs, so one `y` cannot say which
+        one answered.  Two fields is the only shape that can.
+        :EMACS_CTR_IS_IN_THE_VERDICT, not just the table — 7.6 made it
+        green on 5/5, so an absent container emacs is now a REGRESSION (a
+        re-create that lost it), not a known gap.
+        :MUTATION_TESTED, because a column that cannot go red is decoration:
+            docker exec officeagent-dev mv /root/local/bin/emacs{,.hidden}
+            -> m05 EMACS_CTR=NO VERDICT=GAP exit 1; m01 stays READY, and
+               m05's EMACS_WSL stays y -- so the two tiers are provably
+               independent, not one probe printed twice.  Restored after.
+        :*** A SECOND BUG SURFACED AND IT WAS SILENT. *** The probe parser
+        filtered keys with `^[A-Z0-9]+=` — NO UNDERSCORE — so `EMACS_WSL=y`
+        and `EMACS_CTR=y` were dropped on the floor and both columns
+        rendered EMPTY while every box printed GAP.  It reads as "the
+        facility is missing on 5/5"; it was the regex.  Widened to
+        `^[A-Z0-9_]+=`.  Any future key with an underscore would have hit
+        this same wall.
+        :trap: the container probe MUST use `sh -lc`.  emacs lands in
+        /root/local/bin (measured 5/5), which is not on a non-login PATH,
+        so a bare `docker exec ... command -v emacs` reports NO on a box
+        that has it.
+        :ORIGINAL_SCOPE_BELOW (the api-server/devbase half was already
+        measured when this item was written):
+        (user: "also check other in container service, package check:
+        api-server, emacs, devbase bundle (rg, jq, parallel...)").
+        :MEASURED_2026-09-18 over the bare alias (`-t ""`), 5/5 uniform:
+        |-----------+-------+-----------------------------------------|
+        | artifact  | 5/5   | note                                    |
+        |-----------+-------+-----------------------------------------|
+        | api-server| y     | one tmux session, the only one          |
+        | rg jq par | y     | devbase toolkit present                 |
+        | git       | y     |                                         |
+        | /bin/entry| y     | image-layer, survives re-create         |
+        | /app/officepy | y | image-layer                             |
+        | emacs     | **NO**| absent ANYWHERE under / (maxdepth 4)    |
+        |-----------+-------+-----------------------------------------|
+        :THE_EMACS_COLUMN_IS_ASKING_THE_WRONG_TIER, and has been all
+        along.  `bin/harness-ready.sh` line 92 grades `command -v emacs`
+        in the DISTRO and labels it H3_EMACS — its own comment admits
+        "the container's own emacs is a different thing".  So H3 is green
+        on 5/5 while the container has no emacs at all.  Phase 0 item 0.1
+        named H3 as a stage-3 field precisely because emacs is "the ONLY
+        container-layer artifact ... the only thing a re-create
+        destroys" — that reasoning applies to the CONTAINER's emacs, and
+        that is the one nothing measures.
+        :DECIDE_FIRST_TAKEN_AND_CLOSED_2026-09-18 — the user ruled
+        INSTALL, and item 7.6 executed it (emacs 30.1 on 5/5).  The
+        question asked here ("is emacs still wanted in the container?
+        0/5 have it and nothing has missed it") is SETTLED; do not
+        re-open it.
+        :USER_VERBATIM_2026-09-18: "we have package, add WI unpack emacs
+        bundle and test it, emacs should on every container".
+        :WHAT_REMAINS_OF_THIS_ITEM is therefore only the naming half:
+        H3_EMACS must say which tier it asks, now that BOTH tiers have an
+        emacs and the column name is ambiguous rather than merely wrong.
+        Add the container-tier column beside it (devbase + api-server).
+        :kiss: the probes above are one `fleet-ssh.sh -t ""` call.  This
+        item is a COLUMN in an existing gate, not a new script.
+        :test_tool: `harness-ready.sh` carries a container-tier column for
+        the devbase toolkit and api-server, and its emacs field names the
+        tier it actually asks.  Mutation: stop api-server in one
+        container; that box alone goes red and the exit code goes 1.
+
+  - [X] 7.6 UNPACK THE EMACS BUNDLE INTO EVERY CONTAINER.
+        :USER_VERBATIM_2026-09-18: "we have package, add WI unpack emacs
+        bundle and test it, emacs should on every container".
+        :THIS_CLOSES_7.5's_FRONTIER — 7.5 left "is emacs still wanted in
+        the container?" open with two branches (install, or rename the
+        column).  The user picked INSTALL.  Do not re-ask it; 7.5's
+        remaining work is now just the column rename so H3 names its tier.
+        :THE_PAYLOAD_IS_ALREADY_ON_EVERY_BOX — no download, no build:
+            archive/amd64.arcadia.emacs30.1_azl3.0.tar.gz.{00,01,02}
+        MEASURED 2026-09-18: 3 parts present and REAL (not LFS pointers)
+        on 5/5, 277,081,286 B reassembled.
+        :kiss: rung 2 — (link "/workspace/cluster/bin/container-emacs.sh" 1)
+        ALREADY does the untar and already asserts `emacs --version`.  This
+        item supplies the BUNDLE it expects and fans it out; do not write a
+        second installer.
+        :DESIGN_IS_SETTLED, do not revisit: untar into the RUNNING
+        container, never `docker commit` (user ruling 2026-09-13, recorded
+        in that script's header).  A committed image forks the image
+        identity per box and makes `docker image inspect` stop answering
+        "are these boxes the same?".  The accepted cost is that
+        `docker rm -f` loses emacs -- it is container-layer, unlike
+        /bin/entry and /app/officepy which are in the image.
+        :trap: `tar -zxf part.00 part.01` DOES NOT WORK -- tar reads the
+        extra args as MEMBERS, not as more archive files, and the failure
+        still exits 0 in a pipeline.  `cat parts.* | tar -zxf -` is the
+        only correct form (archive/README.split.md).
+        :trap: VERIFY THE REASSEMBLY BEFORE EXTRACTING.  sha256 must be
+        996308f2f1009d030b7a09ef53ea340a5b178efae71842377e37f162ddf944da
+        -- a truncated LFS fetch produces a stream that gunzip rejects
+        halfway through, after it has already written files.
+        :trap: `emacs` LANDS IN /root/local/bin, which a NON-LOGIN shell
+        does not have on PATH.  Probe through `sh -lc`, or a correctly
+        installed emacs reports as absent (this is exactly why 7.5's sweep
+        showed NO on 5/5 -- verify which before claiming a fix worked).
+        :test_tool: `fleet-ssh.sh -t "" emacs='sh -lc "emacs --version" |
+        head -1'` returns a version on 5/5, and re-running the installer
+        on an already-done box is a no-op (`present:` not `installed:`).
+
+        :DONE_2026-09-18 — emacs is in EVERY container, 5/5.
+        REASSEMBLY VERIFIED BEFORE EXTRACTING, on all five boxes:
+        277,081,286 B and sha256 996308f2... — matching
+        archive/README.split.md exactly, 5/5.
+        #+begin_src
+        BOX  EMACS           PATH
+        c01  GNU Emacs 30.1  /root/local/bin/emacs
+        c02  GNU Emacs 30.1  /root/local/bin/emacs
+        c03  GNU Emacs 30.1  /root/local/bin/emacs
+        c04  GNU Emacs 30.1  /root/local/bin/emacs
+        c05  GNU Emacs 30.1  /root/local/bin/emacs
+        #+end_src
+        That probe is `fleet-ssh.sh -t ""` — the BARE container alias,
+        independent of the installer's own report.  Grading on the
+        installer's stdout would be grading the actor on its own work.
+        :IDEMPOTENCY_ARM_PASSED, which is the half that proves the no-op
+        path: a second fleet-wide run returned `present:` on 5/5, never
+        `installed:`.  Without it the script could have been
+        "always re-extract 264 MB" and still shown green.
+        :THE_PATH_TRAP_WAS_REAL_BUT_NOT_THE_CAUSE_HERE.  Verified BEFORE
+        installing that the earlier NO on 5/5 was a true absence, not the
+        non-login-PATH artifact: `ls /root/local/bin/emacs` -> absent 5/5.
+        Had it been the PATH, "installing" would have been a no-op
+        dressed up as a fix.
+        :CLEANED_UP: the 264 MB reassembled tarball is removed from /tmp
+        on 5/5 — the parts stay in archive/, so a re-run rebuilds it.
+        :STILL_OPEN — this is a container-LAYER install, so `docker rm -f`
+        loses it (the accepted cost of the no-commit design).  Nothing yet
+        re-runs it after a container re-create; that belongs with 7.5's
+        harness-ready column and item 6.3's provisioner half.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the box AND the script that provisions it — a per-box fix that
+      never reaches harness-h1/h2 expires at the next reprovision
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :BISECT_THE_CHAIN,_NEVER_GUESS_AT_IT.  Three services, three tmux
+  servers, two OS tiers and a container boundary means an e2e RED has at
+  least five plausible causes.  Phase 2 exists so the answer is a
+  measurement rather than an opinion: run the hops, and the first one that
+  fails IS the layer.  Skipping Phase 2 to "just try the smoke" is how a
+  session gets spent debugging a service that was never down.

@@ -1,0 +1,665 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 01.closed.groups — the ABORTED groups of plan 01, kept whole
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHAT THIS FILE IS, AND WHY IT IS NOT A DELETION
+  These groups were ABORTED in plan 01
+  (link "/workspace/research/cluster/.github/REPL/01.devbox.fleet.org.txt" 1)
+  and their work was taken over by another plan.  They are moved here
+  rather than deleted for one measured reason: their items are still
+  CITED BY LIVE TEXT in plan 01 and in each other.  A citation that
+  resolves to nothing is worse than a long document — the reader cannot
+  tell whether the reference is stale or whether they simply cannot find
+  it, and re-derives a settled answer.
+
+  :EACH_GROUP_LEFT_A_STUB_IN_PLAN_01 carrying its header and its
+  SUPERSESSION REASON.  So the ruling is visible where the reader is,
+  and the bulk is one link away.  Do NOT "finish the cleanup" by
+  deleting the stubs.
+
+  :NOTHING_HERE_IS_TO_BE_EXECUTED.  If an item here looks attractive,
+  the owner named in its supersession note is what to read instead.
+
+* Notes
+  Moved 2026-09-11 by the /org_plan reorg pass.  Verify both documents
+  with:  bash .github/REPL/plan-audit.sh
+
+* ABORT Phase 4 — the eval command [0/3]
+  :SUPERSEDED_BY_02: — combined into
+  (link "/workspace/research/cluster/.github/REPL/02.eval.wave.org.txt" 1)
+  02 group 2 (the `eval` interface: exit-code fidelity, wsl-vs-container).
+  Per user request 2026-09-09: "combine 4,7,8 after api-server run
+  inside docker".  The three phases shared ONE precondition (the
+  api-server container running on the box) and each assumed the
+  other two; 02 orders them behind that single gate.
+  :THE_BODY_BELOW_IS_KEPT_ON_PURPOSE — it is the SOURCE of the
+  measured findings 02 carries, and Phase 10 still cites it live
+  ("8.4's method" in 10.3, "7 is Phase 8" in 10.4).  Deleting it
+  would break those references and lose the evidence.  EXECUTE 02,
+  not this.
+  - [ ] 4.1 `eval <box> <cmd>` — the one interface this plan exists for.
+        - helix → ssh (ProxyJump) → Windows → `wsl --` or `docker exec`.
+        - Exit code and stdout/stderr must SURVIVE both hops.
+        :the_failure_that_looks_like_success: a nested shell swallowing
+        the exit code, so every command "passes".  Assert a NON-ZERO
+        code propagates before trusting any green run.
+        :test_tool: `eval C09 'exit 7'` returns 7; `eval C09 'echo hi'`
+        prints exactly `hi`.
+  - [ ] 4.2 WSL *or* container — one flag, explicit, never guessed.
+        `--target wsl|container`.  Default to the one 3.2 chose.
+        :test_tool: same command both ways, same output.
+  - [ ] 4.3 FAN OUT with per-box results, and a PER-BOX concurrency budget.
+        `eval --all 'cmd'` / `--region southeastasia`, per-box exit codes.
+        Same rule as 3.6: no summed verdict.
+        :THE_CAP_IS_PER_BOX,_NOT_GLOBAL — measured, see the /kiss audit
+        rung 2b: a box takes ~6 concurrent Excel legs; 8 is flaky, 12
+        returns 0/12 ("hard cliff — total sideload collapse").  Fleet
+        capacity is ~31 x 6, and exceeding one box's budget loses that
+        box's whole batch, not just the excess leg.
+        :do_not_open_one_ssh_per_leg — the pool server exists to avoid
+        exactly that (sshd MaxStartups).  ONE ssh control connection per
+        box; the legs fan out inside the box over local HTTP to
+        `/capture`, whose `/health` already reports {pool, active,
+        queued} for backpressure.
+        :USE_ControlMaster —_MEASURED_2026-09-07, and it is the cheap
+        half of "make ssh latency small":
+            fresh connection   265 ms/leg   (handshake, not network)
+            multiplexed         20 ms/leg   (13x cheaper)
+        (5 sequential `ssh host true`, this box -> the WSL host.)
+            Host *
+              ControlMaster auto
+              ControlPath   ~/.ssh/cm-%r@%h:%p
+              ControlPersist 10m
+        :and_this_is_why_dispatch_is_NOT_the_bottleneck: an Excel leg
+        runs ~10-20 s (120.4 s wall / 12 legs at pool 6, per
+        omni-parallel-ceiling.md).  At 20 ms, dispatch is ~0.2% of one
+        leg.  Driving it to 1 ms would save ~0.19% — real, and
+        irrelevant next to a per-box ceiling of ~6.
+        :so_optimise_the_HANDSHAKE,_not_the_WIRE.  The 265 ms is TLS
+        setup and auth, which multiplexing removes for free; the
+        remaining milliseconds are physics.  Consolidating gateways to
+        cut RTT buys the smaller number.
+        :test_tool: run against one region; the row count equals that
+        region's count in inventory.tsv.  Then assert no box ever
+        exceeded its pool: `/health` `queued` may rise, `active` must
+        never exceed `--pool`.
+
+* ABORT Phase 5 — shared filesystem [0/2]
+  :WHY_ABORT,_RECORDED_2026-09-11 — this was the ONE dead group with no
+  reason on it, which is why it kept inviting re-reading.  It is not
+  superseded by another plan; the QUESTION IT ASKS WAS ANSWERED BY
+  MEASUREMENT and the answer is "do not build this".
+  5.1 says "measure what the report path needs before choosing".  That
+  measurement happened under 3.18/2.1, on the transport rather than on
+  a filesystem, and it settles the choice:
+      mesh box-to-box   15-57 MB/s, no credential, no daemon
+      ADO LFS           ~4.2 MB/s, unattended, reaches all 3 regions
+  A report is small and written ONCE by ONE box -- the case 5.1 asks
+  about ("do any two boxes ever write the SAME file?") is NO.  So the
+  need is a COPY, not a distributed filesystem, and two measured copy
+  routes already exist.  NFS-in-VNet/HDFS would add a daemon, a mount,
+  and a failure mode per box to solve a problem `rsync` already solves.
+  :SO_G5_IS_MET_BY_TRANSPORT,_NOT_BY_A_FILESYSTEM — see G5 in *Goal*.
+  Do NOT reopen this group to "just add NFS"; reopen it only if a
+  measurement shows two boxes needing concurrent write to one file.
+
+  - [ ] 5.1 MEASURE what the report path actually needs before choosing.
+        The provision note offers NFS-in-VNet, ext4-in-WSL bind-mounted
+        into the container, or HDFS.  Answer with numbers: report size,
+        write frequency, and whether any two boxes ever write the SAME
+        file.
+        :/kiss — HDFS is a distributed filesystem for petabyte batch
+        jobs.  For eval reports from 31 boxes it is almost certainly
+        the wrong tool; the note itself flags it with /kiss.  Do not
+        stand up a NameNode to collect text files.
+        :SECOND_ANALYSIS_AGREES_AND_SHARPENS_THE_SPLIT
+        (link "/workspace/research/cluster/.github/REPL/fix.archive/fs-recommendation-k3s.md" 1)
+        reaches the same HDFS verdict from the storage side, and adds
+        the distinction this item actually turns on:
+            "Data movement job: use rsync (possibly parallel).
+             Shared mounted storage: use NFS."
+        Our reports are a DATA MOVEMENT JOB — written once on a box,
+        read once on helix, never concurrently mutated.  So the
+        question "which shared filesystem?" is partly a false premise:
+        most of what Phase 5 needs is a COPY, not a mount.
+        :so_rsync_is_the_rung_below_NFS_and_this_plan_had_missed_it —
+        it is now the first thing 5.2 should try.  MEASURED 2026-09-07:
+        rsync is already present on this container AND on the helix WSL
+        side, so it costs nothing to install.
+            rsync -a --whole-file  <box>:/reports/  /reports/<box>/
+        `--whole-file` skips the delta computation, which is the right
+        trade on a LAN (CPU is dearer than bandwidth here); parallelise
+        across boxes with `xargs -P`, not within a file.
+        :the_shape_that_would_flip_it_to_NFS — many boxes needing
+        CONCURRENT MOUNTED access to the same tree, live.  If that ever
+        becomes true, NFS (per region) is the answer and rsync is not.
+        Nothing in the eval path needs it today.
+        :and_note_what_the_doc_says_about_ext4 — it recommends ext4/XFS
+        as the LOCAL node filesystem, which is exactly the placement
+        this plan already reached from the other direction: ext4 is
+        right INSIDE one box (3.1's vhdx on the data volume), and is
+        never the answer for sharing between boxes.  Two independent
+        analyses, same line.
+        :recommend: the laziest thing that survives 5.2 — most likely
+        Azure Files/Blob mounted per region, or simply `scp` back to
+        helix through the jump host that already works.  Cross-region
+        NFS inherits Phase 2's problem and is worth avoiding.
+        :LONGHORN/OpenEBS — same ruling as the orchestrator (see Notes).
+        Replicated block storage exists so a POD CAN BE RESCHEDULED and
+        still find its volume; our eval cannot be rescheduled (workbook,
+        Office pin and WebView2 profile are box-local).  We move REPORTS
+        — small, write-once, read-by-one — not live volumes.  The 2 TB
+        is still worth using: as per-box scratch (3.1's vhdx move), which
+        needs no cluster storage layer.
+
+        :"ext4_BASED_SHARED_FS"_IS_THE_ONE_IDEA_HERE_THAT_CORRUPTS_DATA,
+        and it is worth being blunt because the phrasing is natural and
+        the failure is silent.  ext4 is a LOCAL-DISK filesystem: it
+        assumes ONE kernel owns the block device.  Its journal, inode
+        bitmaps and page cache have no distributed locking, because
+        they were never meant to need any.
+          - ext4 on a LOCAL disk, exported over NFS/SMB, mounted by
+            many boxes  -> FINE.  The server's single kernel arbitrates;
+            this is the normal, safe shape and it is what 5.1's
+            :recommend: already points at.
+          - the SAME block device (iSCSI LUN, shared VHD, Azure shared
+            disk) mounted ext4 by two boxes at once -> SILENT
+            CORRUPTION.  Both kernels cache and journal independently
+            and neither knows the other exists.  It will appear to work
+            for a while, which is the dangerous part.
+        :if_a_shared_BLOCK_device_is_ever_genuinely_wanted, the answer
+        is a cluster filesystem that has the missing locking — GFS2,
+        OCFS2, or a distributed FS (CephFS/Lustre) — not ext4.  That is
+        a large operational commitment for moving eval reports.
+        :the_"really_powerful"_intuition_is_still_right,_just_relocated:
+        ext4 IS very fast, and the place to cash that in is INSIDE one
+        box — WSL's ext4 vhdx as container scratch (3.1), where one
+        kernel owns it and no sharing is involved.  The provision.md
+        note "Ext4 in WSL and mount into the container as local fs
+        pretty fast" is exactly right FOR THAT, and only for that.
+  - [ ] 5.2 IMPLEMENT the choice and prove the round trip.
+        :THE_RUNG_BELOW_rsync_IS_`parallel --trc` — check it first,
+        because if 4.3 already dispatches with `parallel --sshlogin`
+        then result return is a FLAG, not a step:
+            parallel --sshlogin '6/C01,6/C09' --trc {}.out ...
+        `--trc` transfers the input, runs, and RETURNS the named result
+        file, then cleans up remote copies.  `--joblog --resume` makes a
+        re-run skip what already landed.  That is Phase 5's whole job
+        for the common case, with no second mechanism to build or
+        schedule.  (Evidence: 251's C4 table, in Dependencies.)
+        :START_AT_THE_NEXT_RUNG — `rsync -a --whole-file` over the ssh
+        cluster (5.1), fanned out with `xargs -P` across boxes, when the
+        artifacts are NOT a per-job named file (a whole report tree, or
+        a pull that must happen outside a dispatch run).  It needs no new infrastructure, no mount, no region
+        story, and it reuses the ControlMaster connections item 2.4
+        already sets up.  Only if a MEASURED shortcoming appears —
+        concurrent live access, or transfer time that actually matters
+        next to a ~10-20 s eval leg — move up to NFS per region.
+        :measure_before_you_climb: time the copy of one real report
+        set.  If it is a rounding error against the eval itself, the
+        storage question is closed and Phase 5 is done.
+        :do_not_use_a_cross-region_mount_to_avoid_a_copy — that
+        inherits Phase 2's whole problem (and 2.3's budget question)
+        to save an operation that measures in seconds.
+        :test_tool: a report written by an eval on a box in EACH
+        reachable region is readable FROM helix, byte-identical
+        (`sha256sum` both ends).
+        :and_a_second_assertion_the_first_one_misses — verify the copy
+        is COMPLETE, not just that the bytes match: file COUNT at both
+        ends, since a partial sync produces byte-identical files for
+        everything it did transfer.
+
+* ABORT Phase 7 — the eval workload this fleet exists to run [0/6]
+  :SUPERSEDED_BY_02: — combined into
+  (link "/workspace/research/cluster/.github/REPL/02.eval.wave.org.txt" 1)
+  02 groups 3-5 (one green leg, the wave, the measured ceiling).
+  Per user request 2026-09-09: "combine 4,7,8 after api-server run
+  inside docker".  The three phases shared ONE precondition (the
+  api-server container running on the box) and each assumed the
+  other two; 02 orders them behind that single gate.
+  :THE_BODY_BELOW_IS_KEPT_ON_PURPOSE — it is the SOURCE of the
+  measured findings 02 carries, and Phase 10 still cites it live
+  ("8.4's method" in 10.3, "7 is Phase 8" in 10.4).  Deleting it
+  would break those references and lose the evidence.  EXECUTE 02,
+  not this.
+  :origin: user, 2026-09-07, describing the central scenario end to end —
+  benchmark from the eval set inside the CONTAINER -> Excel spawned on
+  WINDOWS at ~6 instances -> utterance inserted into the chat pane
+  (wwwrootsdx) -> a DIRECT ws back into the container api-server -> ALS
+  handles the concurrent sessions -> OfficeJS/formula executed in the
+  Excel app -> OTel + CDP + agent + GHCP-session telemetry collected for
+  prg to root-cause.  "we need make the eval massive parallel cross
+  devboxs (WSL, container, Windows host) and as simple transparent and
+  smooth like a parallel cross ssh".
+  :SO_THE_FLEET_IS_THE_OUTER_LOOP_OF_AN_INNER_LOOP_THAT_ALREADY_EXISTS.
+  Phases 1-6 provision boxes and dispatch commands.  This phase names
+  the workload, and its first duty is NOT to reinvent it.
+
+  - [ ] 7.1 READ THE TWO PLAN TREES BEFORE BUILDING ANYTHING — the inner
+        loop is designed, measured and partly shipped.
+        :SEARCHED_2026-09-07 (/prg over both REPL trees: 1,648 files /
+        1.0 GB in OfficeAgent, 183 files / 5.1 MB in ssg-agent).  The
+        canonical docs, newest first — and the ORDER MATTERS because the
+        older one is superseded in the part that matters most:
+          plan-45 sdxpane   (2026-08-26) — CURRENT.  Route A: pane
+            composer -> ws opened INSIDE the pane -> container
+            `ws://127.0.0.1:6010/ws` -> api-server -> oj response ->
+            executor.  This is the "direct ws, really fast" path.
+            (link "/workspace/OfficeAgent/.github/REPL/45.sdxpane.org.txt" 1)
+          plan-29 parallel.eval.infra (2026-08-09) — the slot
+            orchestrator, FSM verdicts, receipts, and the GOLDEN SUCCESS
+            STANDARD (a)+(b)+(c)+(d) that defines "green".
+            (link "/workspace/OfficeAgent/.github/REPL/29.parallel.eval.infra.org.txt" 1)
+          plan-23 als.parallel.routing (superseded; frozen as history).
+        :USER_WARNING_2026-09-07,_HEEDED: "some doc maybe out of date,
+        the latest progress is wwwrootsdx, directly connect to container
+        ws really fast".  Treat plan-29's TRANSPORT findings as historic
+        and plan-45 as current; keep plan-29's VERDICT machinery, which
+        is transport-independent.
+        :acceptance: this item is done when the reader can name, for
+        each of the two docs, which half is current and which is
+        superseded.  That is the whole job — no code.
+
+  - [ ] 7.2 THE PER-BOX CEILING IS ALREADY MEASURED — carry the number,
+        and carry WHICH transport measured it.
+        :width_6_with_CDP_ON_is_PROVEN, not assumed — plan-45's
+        :finding-WIDTH-6-WAS-ALREADY-MEASURED-WITH-CDP-ON: re-checked the
+        width-6 receipts themselves: six legs, six distinct per-leg CDP
+        ports (54931/33/35/37/39/41), each wrote a tape AND logged
+        `{"kind":"env","phase":"attached"}`, zero errors.  "A tape cannot
+        exist without an attach."
+        :RECEIPT_TRAP_WORTH_STEALING: every one of those receipts reports
+        `"attached": false` — including the GREEN single leg.  `attached`
+        is a LIVE flag that `close()` clears, so reading it as "never
+        attached" inverts the verdict.  Our `fleet ls` health column has
+        exactly this hazard (3.6a): a field that means "now" read as if
+        it meant "ever".
+        :AND_THE_OLDER_CEILING_IS_TRANSPORT-SPECIFIC — plan-29 measured a
+        10-slot wall at 30/50 green_clean and root-caused it to **AL
+        container HTTPProxy pool saturation**, not to Excel.  Route A
+        does not traverse AugLoop, so that wall may simply not exist on
+        the current path.  DO NOT copy 10-slot forward as a fact; it is
+        a fact about a transport we no longer use.
+        :the_number_this_plan_should_use_today: ~6 legs per box, which
+        agrees with the independently measured pool ceiling already in
+        the /kiss audit (pool 6 => 12/12; 12 => 0/12).  Two different
+        stacks, same order of magnitude — that agreement is the reason
+        to trust it fleet-wide.
+        :test_tool: re-run the width-6 receipt check on ONE provisioned
+        box before trusting it there; a box is not the box that was
+        measured.
+
+        :THE_CEILING_IS_NOT_CPU_OR_MEMORY —_CHECKED,_2026-09-07, because
+        the natural assumption is "32 cores -> 12 legs" and it does not
+        hold.  omni-parallel-ceiling.md contains ZERO mentions of RAM,
+        memory, CPU or GB.  The recorded failure at pool=12 is:
+            [pool] ERR wb_NN.xlsx Unable to sideload the Office Add-in
+                   after 3 attempts: Error: Client connect timeout
+        and its own conclusion: "the sideload/launch phase
+        (session.start()), NOT the Office.js turn, is the bottleneck".
+        Regimes: 6 stable · 8-10 flaky · 12 total collapse (0/12).
+        :THE_HEADROOM_ARGUMENT_MAKES_IT_UNARGUABLE.  At a generous
+        400-600 MB per leg (Excel + WebView2), RAM alone would support
+            helix   16c/64G   -> ~81-122 legs
+            new box 32c/128G  -> ~163-245 legs
+        against a measured ceiling of SIX.  Resources are two orders of
+        magnitude from binding; doubling them moves nothing.
+        :so_the_32c/128G_box_does_NOT_default_to_12.  Bigger hardware
+        buys headroom for a limit we are not hitting.  The lever that
+        would actually raise concurrency is fixing the SIDELOAD RACE —
+        stagger `session.start()` (plan-29 proposed 2 s/slot for the
+        same class of problem), or pre-warm/reuse the add-in
+        registration so N instances stop racing the client-connect
+        budget.  That is a software change, not a purchase.
+        :must_not: do not size a wave off core count.  A 32-core box
+        that is given 12 legs will return 0/12, not 12/12 — and it will
+        do so AFTER burning a full batch of wall time.
+
+        :NOR_IS_IT_"WebView2/Excel"_AS_A_WHOLE — the distinction is the
+        whole finding, because it names what to fix.  It is ONE PHASE of
+        the Excel lifecycle:
+            LAUNCH + SIDELOAD + CONNECT   <- fragile, contends, cliffs
+            the Office.js TURN            <- runs fine unbounded
+        The source is explicit: "Only the launch+connect step is
+        fragile ... agent turns run unbounded"
+        (.devtools/cli/src/excel-agent/sideload-semaphore.ts) and
+        "the sideload/launch phase (session.start()), NOT the Office.js
+        turn, is the bottleneck" (omni-parallel-ceiling.md).
+        :the_mechanism: N Excels racing to sideload contend on
+        HOST-GLOBAL Office state; most never connect ("Client connect
+        timeout"), and the 3-attempt retry loop piles on more — which is
+        why 12 is not "twice as slow as 6" but 0/12.  A cascade, not a
+        saturation curve.
+        :SO_THE_TWO_PHASES_SHOULD_HAVE_DIFFERENT_WIDTHS, and that is the
+        actionable shape: cap the sideload narrow, run the turns wide.
+        :AND_THE_FIX_IS_ALREADY_WRITTEN — omni-parallel-ceiling.md
+        proposed `OAGENT_SIDELOAD_MAX_CONCURRENT ~ 4..6` and marked it
+        "Untested here — the env didn't propagate through the nohup
+        launcher".  MEASURED 2026-09-07: the semaphore EXISTS and is
+        implemented — a cross-process counting semaphore over mkdir'd
+        slot dirs, fails OPEN on any error (degrades to unbounded, never
+        deadlocks), inert when the env is unset.  Wired at
+        capture-omni.mjs:191/219 and documented at
+        excel-pool-server.mjs:9.
+        :so_the_open_work_is_PROPAGATION,_not_design — make the launcher
+        pass the env through, then re-measure `--pool 12` with
+        `OAGENT_SIDELOAD_MAX_CONCURRENT=4..6`.  That is the single
+        experiment that would tell us whether per-box concurrency can
+        exceed 6, and it costs one run.
+        :second_confound_to_clear_first: pool=4's two failures were a
+        host modal TRUST DIALOG, not concurrency.  Pre-trust the add-in
+        (or run dialog-free) so a `Client connect timeout` unambiguously
+        means contention — otherwise the re-measurement above cannot be
+        read.
+
+  - [ ] 7.2c EXPERIMENT: find the real ceiling N on the 32c/128G box.
+        :origin: user 2026-09-07 — "add WI do experiment to find out
+        ceiling N on large machine".  7.2/7.2b argue the ceiling is
+        sideload-bound and therefore hardware-independent; this item is
+        the experiment that CONFIRMS OR REFUTES that, and it is the only
+        way the fleet-capacity number in 7.2b can legitimately change.
+        :THE_PROPAGATION_GAP_IS_ALREADY_CLOSED — checked 2026-09-07
+        before writing this item, because the plan said "untested; the
+        env didn't propagate through the nohup launcher".  That is now
+        STALE: `excel-pool-server.mjs:79` takes a `--sideloadCap` flag
+        and sets the env in-process, with the reason recorded inline —
+        "a Windows node.exe does not inherit WSL env vars".  So there is
+        nothing to build; the knob is shippable today.
+            --pool N --sideloadCap K
+        `/health` reports `sideloadCap` (line 237) so a run can PROVE
+        the cap was in force rather than assuming it.
+        :must_do_FIRST — clear the confound (7.2's note): pre-trust the
+        add-in so a host modal dialog cannot masquerade as a connect
+        timeout.  Without this the whole sweep is unreadable.
+        :THE_SWEEP, two dimensions, because the point is that they are
+        DIFFERENT knobs:
+            fix K=4..6 (sideload cap), raise --pool: 6, 8, 10, 12, 16
+        Prediction under 7.2's model: legs stop failing at pool>6
+        because the cliff was the launch race, and wall time keeps
+        improving until the box actually runs out of something.  If
+        instead pool=12 still returns 0/12 WITH K=4 in force, the model
+        is wrong and the ceiling is elsewhere — which is a finding worth
+        more than a green run.
+        :RUN_IT_ON_BOTH_BOXES, or it cannot answer the question asked.
+        The claim under test is "bigger hardware does not raise N", so
+        the 16c/64G box is the CONTROL and the 32c/128G box (3.6b) is
+        the treatment.  One box alone proves nothing either way.
+        :record_what_actually_binds — at each pool, capture per-leg
+        wall, ok/total, AND host RAM + CPU at peak.  7.2's headroom
+        estimate (~81-245 legs by RAM) is arithmetic, not measurement;
+        this is where it gets checked.  If RAM never exceeds ~40% at
+        the cliff, the resource theory is dead for good.
+        :must_not: do not tune K and --pool together in one run.  Two
+        moving knobs and a cliff produce a number nobody can attribute.
+        :must_not: do not report a single N.  Report the three regimes
+        the prior sweep found (stable / flaky / collapse) — "8 was
+        flaky" is what made the original ceiling trustworthy.
+        :acceptance: a table of {box, pool, K, ok/total, wall, peak RAM}
+        with the stable/flaky/collapse boundary named per box, and an
+        explicit verdict on whether N differs between 16c and 32c.
+        :feeds: 7.2b's capacity arithmetic — and ONLY a green result
+        here licenses quoting 31x12 instead of 31x6.
+        :test_tool: `capture-http.mjs --n 12` against
+        `excel-pool-server.mjs --pool N --sideloadCap K`, with
+        `curl host.docker.internal:17777/health` recorded per run to
+        prove the cap was live.
+
+  - [ ] 7.2b FLEET CAPACITY — the arithmetic, and which number to quote.
+        :answers: "you can estimate our whole cluster can simultaneously
+        run how many cases?" (user, 2026-09-07).
+        :TODAY,_the_only_defensible_number:
+            31 boxes x ~6 legs      = ~186 concurrent legs
+        and the honest near-term figure is smaller, because item 2.1
+        proves one subnet first:
+            16 SEA boxes x ~6       =  ~96 concurrent legs
+        :IF_the_sideload_race_is_fixed_AND_12_then_holds (neither is
+        established — 7.2 says the cliff is at 12 TODAY):
+            31 x 12                 = ~372
+            16 x 12                 = ~192
+        :CONCURRENCY_IS_NOT_THROUGHPUT, and throughput is what an eval
+        campaign actually cares about.  At a measured 35-45 s/leg in
+        isolation, stretching to 80-110 s under contention:
+            186 legs @ 40 s  -> ~16,700 cases/hour
+            186 legs @ 90 s  ->  ~7,400 cases/hour
+            372 legs @ 40 s  -> ~33,500 cases/hour
+        Quote a RANGE with its per-leg assumption attached; a single
+        number here is a fiction, because per-leg cost roughly doubles
+        under contention and that is exactly the regime a full fleet
+        runs in.
+        :and_subtract_reality_before_promising_it — these are ceilings
+        with every box up, provisioned, and freshly brought up (7.3).
+        A box that is stopped, patch-rebooting, or dirty contributes
+        ZERO, and at 31 boxes some fraction always is.  Report the
+        measured live capacity from `fleet ls` (3.6a), not the
+        arithmetic maximum.
+        :FIRST_LIVE_CENSUS_2026-09-07 — and it is better than feared:
+        **31 of 31 Running**, availability factor 1.00 at this instant.
+        Do NOT bank that number: these pools carry
+        `stopOnDisconnect: Enabled, gracePeriodMinutes: 60`, so an
+        idle box powers itself off within the hour.  1.00 is a
+        SNAPSHOT of a fleet that was recently in use, not a steady
+        state — which is exactly why 7.3 makes lifecycle the
+        dispatcher's job rather than an assumption.
+        :test_tool: run one wave at the SEA subnet's capacity and
+        compare achieved concurrent legs against 16 x 6; the gap is the
+        real availability factor, and it is the only honest multiplier
+        for any later promise.
+
+  - [ ] 7.3 FRESH BRING-UP IS A CORRECTNESS REQUIREMENT, NOT HYGIENE.
+        :MEASURED_IN_plan-29, and it is the single largest green-rate
+        lever recorded anywhere in either tree:
+            ph6_2c  5x10, no fresh bring-up   -> 10/50
+            ph6_2d  5x10, FRESH bring-up      -> 47/50
+        Same geometry, same code; the difference is pane state.  "Pane
+        state corrupted from prior runs; Lexical editor re-hydration
+        foils DOM nuke."
+        :so_the_fleet_dispatcher_MUST_own_lifecycle,_not_just_dispatch —
+        a box that ran a batch is NOT clean for the next one.  Item 4.3
+        currently fans commands out; it must also guarantee each wave
+        starts from a fresh pane/app state, or the fleet will multiply a
+        10/50 failure mode across 31 boxes and read it as flakiness.
+        :and_it_argues_for_stateless_legs: plan-29's own follow-up asks
+        for a `--stagger-s` to "prime the AL HTTPProxy pool gradually".
+        Whatever the transport, the lesson generalises — a synchronised
+        burst across N boxes is the worst possible arrival pattern.
+        Stagger the fan-out (2 s/slot was the proposed pilot).
+        :test_tool: run one geometry twice on the same box, once with
+        and once without fresh bring-up.  If the two match, this item's
+        premise has expired and should be re-measured, not assumed.
+
+  - [ ] 7.4 THE CROSS-BOX LAYER IS THE ONLY PIECE THAT DOES NOT EXIST.
+        :MEASURED_2026-09-07 — searched both REPL trees for multi-host /
+        across-devbox / remote-devbox / fleet: no design, no harness, no
+        ssh path.  `05.e2e.org.txt` has ZERO ssh/cross-host references.
+        The two hits for "fleet" are the bare word, not a design.
+        :so_the_inventory_of_what_is_ALREADY_BUILT is:
+            session lifecycle, per-box pool + queue, concurrent wave
+            with barrier + receipts, FSM verdicts, telemetry capture
+            (OTel + CDP + agent + GHCP session jsonl)      ALL EXIST
+            dispatch ACROSS boxes                          MISSING
+        That is the same conclusion the /kiss audit reached from the
+        other direction, now confirmed against the eval tree itself.
+        :what_this_phase_must_NOT_do: re-implement slot orchestration,
+        receipts, or verdict FSMs.  The fleet layer takes a WAVE
+        DEFINITION and a BOX LIST and returns per-box receipts.
+        Everything inside a box is plan-29/45's job.
+        :the_shape_the_user_asked_for — "as simple transparent and
+        smooth like a parallel cross ssh" — is exactly item 4.3 plus
+        7.3's lifecycle guarantee.  No new protocol.
+        :telemetry_is_the_join_key: OTel traceId / CDP port / GHCP
+        session id already identify a leg.  The fleet layer must carry
+        BOX IDENTITY alongside them, or 31 boxes of traces cannot be
+        told apart — and prg's root-cause path (Recipe E/H) stops
+        working at exactly the moment it is most needed.
+        :test_tool: one wave dispatched to 2 boxes in one subnet (2.1),
+        returning per-box receipts whose traces are attributable to the
+        box that produced them.
+
+* ABORT Phase 8 — make oagent-mcp + wwwrootsdx run on a Dev Box [0/5]
+  :SUPERSEDED_BY_02: — combined into
+  (link "/workspace/research/cluster/.github/REPL/02.eval.wave.org.txt" 1)
+  02 group 1 AND Phase 10 below, which owns the container tier.
+  Per user request 2026-09-09: "combine 4,7,8 after api-server run
+  inside docker".  The three phases shared ONE precondition (the
+  api-server container running on the box) and each assumed the
+  other two; 02 orders them behind that single gate.
+  :THE_BODY_BELOW_IS_KEPT_ON_PURPOSE — it is the SOURCE of the
+  measured findings 02 carries, and Phase 10 still cites it live
+  ("8.4's method" in 10.3, "7 is Phase 8" in 10.4).  Deleting it
+  would break those references and lose the evidence.  EXECUTE 02,
+  not this.
+  :origin: user 2026-09-07 — "to make oagent-mcp + wwwrootsdx work on
+  devbox, install/provision anything needed reference what on this
+  Windows host".
+  :THE_SPEC_IS_helix_ITSELF, and that is the whole method: this host
+  ALREADY runs the stack, so provisioning is not a design exercise but a
+  REPRODUCTION of a measured machine.  Everything below was read off
+  `CPC-bazho-DOABL` on 2026-09-07 via `ssh host` + PowerShell, not
+  inferred from docs.
+  :and_it_is_the_reason_3.6b_exists — 3.6b reproduces helix's DEV
+  experience (WSL, Docker, ADO auth, GHCP); THIS phase reproduces its
+  EVAL stack.  Same source machine, two different acceptance tests; do
+  not merge them or a failure cannot be attributed.
+
+  - [ ] 8.1 THE MEASURED BASELINE — what helix actually has.
+        :MEASURED_2026-09-07 (the numbers a fresh box must match):
+            Excel           16.0.20306.20002   <- the PINNED DevMain
+            WebView2 system 150.0.4078.48      <- NOT what Excel loads
+            WebView2 pinned 149.0.4022.98      <- policy-stamped for
+                                                  EXCEL.EXE; this is the
+                                                  one that matters (8.1)
+            node (Windows)  v24.14.0 at C:\Program Files\nodejs\node.exe
+            checkout        C:\OfficeAgent  (full tree, not a subset)
+            pane            C:\OfficeAgent\wwwrootsdx  (150 files)
+            container       officeagent-dev, up 18h, publishing
+                            5000, 6010 (the pane's ws), 6020, 2222->22
+        :EXCEL_IS_EXACTLY_THE_PINNED_BUILD — 16.0.20306.20002, matching
+        the hard rule in
+        (link "/workspace/OfficeAgent/eval/host/install/README.md" 1).
+        Provisioning must PIN it, not merely install Office: 20301 has a
+        deterministic Excel crash (12+ APPCRASH events).
+        :WEBVIEW2_149_IS_A_HARD_PIN_AND_I_MISREAD_IT_ONCE.  I recorded
+        "150.0.4078.48, so the pin has drifted".  WRONG, and the
+        correction is the important part: 150 is the SYSTEM runtime,
+        while EXCEL loads a PINNED 149 tree.  Both are true at once,
+        and reading only the system version inverts the conclusion.
+        MEASURED on helix 2026-09-07:
+            C:\WebView2Pinned\149.0.4022.98            <- the pinned tree
+            HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\
+              BrowserExecutableFolder\EXCEL.EXE
+              = C:\WebView2Pinned\149.0.4022.98        <- policy stamp
+        :WHY_149_IS_NOT_NEGOTIABLE — user 2026-09-07: "we need pin down
+        149 of wv2, because it can set CDP port".  The mechanism, from
+        `pin-wv2-149.ps1`'s own header: "WV2 150.x
+        (Office-embedded-webview mode) STRIPS
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS from the browser cmdline.
+        Result: --remote-debugging-port=9223 never reaches the loader ->
+        CDP :9223 dead -> our eval harness cannot drive Excel -> every
+        smoke times out."
+        :so_this_is_a_CAPABILITY_pin,_not_a_version_preference.  Without
+        149 there is no CDP port; without a CDP port there is no eval on
+        that box — and the failure presents as TIMEOUTS, not as a
+        version error, so it will be misdiagnosed.
+        :PROVISIONING_MUST_RUN_pin-wv2-149.ps1, not merely install a
+        WebView2.  It is idempotent and does five things a plain install
+        does not: extracts the 149 tree, stamps BrowserExecutableFolder
+        for EXCEL.EXE, restores the browser-args env var, LOCKS DOWN
+        Edge/WV2 auto-update (or "tomorrow's Intune sync re-breaks us"),
+        and kills running WV2 procs so the next launch picks it up.
+        Exit codes: 0 pinned+healthy, 1 pinned but restart Excel, 2
+        could not extract the tree.
+        (link "/workspace/OfficeAgent/eval/host/install/pin-wv2-149.ps1" 1)
+        :and_the_verifier_must_check_the_POLICY,_not_the_runtime — a box
+        can report WV2 150 and still be correct.  `fleet.sh verify`
+        (8.4) must read the BrowserExecutableFolder stamp, or it will
+        flag every healthy box as drifted exactly as I did.
+        :THE_WHOLE_CHAIN,_MEASURED_GREEN_ON_helix_2026-09-07 — three
+        facts that must ALL hold, and any one of them alone is
+        insufficient:
+          1. tree      C:\WebView2Pinned\149.0.4022.98 exists
+          2. policy    …\WebView2\BrowserExecutableFolder\EXCEL.EXE
+                       points at that tree
+          3. env       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (Machine)
+                       = `--remote-debugging-port=9223 --remote-allow-origins=*`
+        The script's own verdict object checks exactly this
+        (`env_var_ok = $envVal -match '--remote-debugging-port=9223'`,
+        plus a `cdp_9223_up` probe), so the verifier should REUSE its
+        `-CheckOnly` mode rather than re-implement the three reads.
+        :so_8.4's_verify_gets_a_concrete_first_check:
+            pin-wv2-149.ps1 -CheckOnly   -> 0 = pinned + healthy
+        Do not write a fourth opinion about what "WebView2 OK" means.
+        :test_tool: the four version reads above, on a fresh box, must
+        match this table (or the deviation must be a recorded decision).
+
+  - [ ] 8.2 THE FOUR FILES THAT MAKE THE PANE WORK — verify, do not assume.
+        :MEASURED present on helix under C:\OfficeAgent\wwwrootsdx:
+        `index.html`, `oagent-exec.js`, `oj.on.ws.js`, `console.tap.js`.
+        :SCRIPT_ORDER_IS_A_CORRECTNESS_CONSTRAINT, per
+        (link "/workspace/research/wwwrootsdx/README.md" 1):
+        Office.js -> socket.io -> oj.on.ws.js -> oagent-exec.js.
+        `oagent-exec.js` calls `Office.onReady()` at top level so it must
+        run AFTER Office.js; `oj.on.ws.js` must sit between socket.io and
+        the exec arm because it WRAPS `io`.
+        :and_three_things_that_look_like_cruft_and_are_not: tildes in
+        `vendors~NN.js` are load-bearing (renaming 404s every chunk); the
+        entry doc must be `index.html` (the manifest rewrites only the
+        PORT); and the TrustedTypes gate allows `localhost` ONLY —
+        `127.0.0.1` and `host.docker.internal` are BLOCKED.
+        :so_the_deploy_is_a_COPY,_not_a_build — `build.sh` regenerates
+        from the capture, and the folder is explicitly "do not hand-edit".
+        Ship the directory; do not rebuild per box.
+        :test_tool: file count + the four names present, and the script
+        order in `index.html` unchanged from helix's copy (diff it).
+
+  - [ ] 8.3 THE CONTAINER IS THE OTHER HALF — it publishes the ws the
+        pane dials.
+        :MEASURED: `officeagent-dev` publishes 6010 (the pane's
+        `ws://127.0.0.1:6010/ws`, Route A), plus 5000, 6020 and 2222->22.
+        Without that container there is no api-server for the pane to
+        reach, so a Dev Box needs BOTH halves — Windows-side Excel/pane
+        AND a running container.
+        :which_is_why_Phase_3_ordering_matters: 3.1 (WSL) and 3.2
+        (Docker) are prerequisites of THIS phase, not parallel to it.
+        :2222->22_is_a_gift — the container already exposes ssh on the
+        box's own port 2222, so the fleet's per-box container is
+        reachable without any new mapping.  That is 251's intra-host
+        bridge problem solved by a port publish we already make.
+        :test_tool: from the box, `curl -s localhost:6010` answers, and
+        `ssh -p 2222 localhost true` succeeds.
+
+  - [ ] 8.4 WRITE THE PROVISIONER AS A DIFF AGAINST helix, not a fresh script.
+        :method: `fleet.sh` (3.6a) already reads the fleet; extend the
+        same shape — a `verify` subverb that reports, per box, which of
+        8.1's versions and 8.2's files DIFFER from helix.  Provisioning
+        is then "close the diff", which is idempotent by construction
+        and re-runnable for drift repair (3.4's contract).
+        :do_NOT_write_a_second_installer — the Office/WebView2 toolkit
+        exists and carries the version rules; call it.
+        :test_tool: `fleet.sh verify <box>` on helix itself must report
+        ZERO differences.  A verifier that cannot certify its own
+        reference machine is measuring something else.
+
+  - [ ] 8.5 PROVE ONE LEG END TO END ON A NON-helix BOX.
+        :acceptance: on C01 (Phase 2.1's subnet), a single eval leg does
+        all four of plan-29's golden standard — types into the pane,
+        traverses the ws to the container, is answered, and emits the
+        telemetry — with helix POWERED OFF or untouched.
+        :why_that_last_clause: helix is currently jump host, dev box,
+        eval host and the machine this plan is written on.  A green run
+        that silently depends on it proves nothing about box 2..31.
+        :test_tool: plan-45's Route A driver against C01; the receipt
+        must show a per-leg CDP port and a written tape (7.2's evidence
+        shape), not merely an exit code.
+

@@ -1,0 +1,100 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 140 parallel.batch.sql.query -- prove the onx latency tail, then parallel + batch read-only SQL via bin2md (owner cj02_w3g2)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-30
+  - cli -r header (verbatim):
+    ASK 0 HITL 0 PERM 0 ERR 0 STALL 88 IDLE 0 DEAD 0 GONE 0|202 live/35 box|feed 0s
+  - Wave 7 parts (fix.archive/wave-orch.md, Wave 7 table, 2d356d94): 139A cj01, 139B cj05, 140A cj02 (this author),
+    140B cj04 (waiting for this plan), 140C cj09 (waiting for this plan), 141A cj08, 141B cj03, 141C cj06 (STALLED),
+    Z cj10 (report/w7.final.md); backup orch c00_wave.
+  - Same-file overlap: 139 (ask bypass) touches the ask stage order; 141 (audit) reviews ask/ctxcore/bin2md.  140C
+    owns ONLY bin2md src/query.c, src/mcp.c query path and the ask SQL-exec caller; anything else = room finding in core.
+  - Bench data: c02 /workspace/askbench-eval/rbcb09.w6final.onx.r{1,2,3} (161 cases),
+    rbcb09.w5offp61.offp.r1 (offp baseline), debug in rbcb09.debug/.
+
+* Goal [0/1]
+  Spec: (link "fix.archive/wave.7.latency.improve.orch.md" 2900) section 140.
+  - [ ] onx latency drops on the cases 140 touches, paired vs w6final onx + offp r1 ledgers, with NO accuracy loss.
+    :test_tool: EAEval report/w7.final.md (cj10, wave Z) has a 140 line: touched cases x1, 6.1-sol only, no verdict
+      worse than w6final r1-r3 majority (a flipped case is repeated once), AND paired median/mean wall_s on those
+      cases lower than their w6final onx values.
+  - TOKEN BUDGET RULE (wave-orch.md@2d244c28, user 2026-10-30): NO 161 x3, NO full-161 rerun.  w6final r1/r2/r3 +
+    w5offp61 ledgers ARE the baselines (reuse, never rerun).  Touched set = cases with 'precise fallback' in
+    EAEval report/w7.140a/ask.tsv (+ A top-25 tail list) -- gate x1 on those only.
+  - HARD RULE (verbatim spirit of the spec): no accuracy traded for latency; beat offp on both.
+
+* Context
+  - 140A first numbers (c02, paired 161, onx = median of w6final r1-r3 vs offp r1):
+    | metric | onx  | offp | delta |
+    |--------+------+------+-------|
+    | median | 66.1 | 46.6 | +18.0 per case (median of deltas) |
+    | mean   | 75.9 | 57.6 | +18.3 (total +2947 s) |
+    | p90    | 116.1| 106.9|       |
+    - top 10 cases = 24% of total delta, top 25 = 48%; dropping top 5/10/20 moves onx median only 66.1 -> 64.9/64.7/62.8.
+    - => the MEDIAN gap is broad (typical analyze-data: onx ~80 s / 9-10 calls vs offp ~35 s / 3-4 calls); the MEAN
+      is partly tail-driven (soylent-v1_817 +98, moonshot-basic_62 +92, _54 +90, _55 +78, baseline-compete-fixed_33
+      +77, ids-queries_34 +76 ...).  A must split tail vs systematic so C targets what SQL batching can actually save.
+
+* DONE Phase A -- tail proof (cj02_w3g2) [1/1]
+  - [X] Per-case stage breakdown (intent, bin2md/schema, SQL gen, SQL exec, ctxcore pushback/regen, answer, apply)
+        from rbcb09.debug traces for the top-25 delta cases + a 20-case typical sample; classify tail causes
+        (large/wide table, join-spec fix, late SQL regen) and size what parallel/batch SQL can save (s and calls).
+    :test_tool: grep -c '^| ' /workspace/EAEval_Codebase/report/w7.140.tail.md >= 30 && grep -q 'saveable' report/w7.140.tail.md
+    :measured: EAEval dc74676594 report/w7.140.tail.md (655 traces, 458 asks):
+      - median gap is SYSTEMATIC, not tail.
+      - bin2md SQL exec spans <= 0.012 s per ask, so parallel exec alone saves ~0.
+      - The lever is the precise-fallback CUT on wide tables (188/458 asks; `t.* + widen > 80000 B`). Apply then warns
+        `rows are a cut`, and the model spends +19 s of re-check turns; those runs pass 74.6% vs 82.5%.
+      - Batched full-source aggregates in ONE bin2md call: saveable ~10 s/case mean, with an accuracy upside.
+      - No 'late SQL regen by ctxcore' seen (449/458 asks are 1 round).
+      - Pre-ask turns (~7 s) are 139's.
+  - output: EAEval report/w7.140.tail.md; systematic (non-SQL) overhead goes to 139/141 as a room finding in core.
+
+* ABORT Phase B -- frontier + kiss: one design (cj04_w3g4)  -- frozen by 142 T2 (batch saved 0 turns, w7z3 audit ba57339b)
+  - [ ] /frontier web search on DB query-plan optimizer prior art (batched/multi-statement exec, parallel read-only
+        SQLite connections, speculative/independent subquery fan-out, EXPLAIN-based cost check before exec,
+        schema-aware SQL repair); /kiss down to ONE feasible design that fits bin2md concurrency-RO SQLite.
+        Read A's report when present (B may start in parallel; final pick must cite A's saveable numbers).
+    :test_tool: test -s /workspace/cluster/.github/REPL/fix.archive/140.frontier.md && grep -qi 'chosen design' .github/REPL/fix.archive/140.frontier.md
+
+* ABORT Phase C -- implement parallel + batched read-only SQL (cj09_w3g8)  -- frozen by 142 T2 (batch saved 0 turns, w7z3 audit ba57339b)
+  :after: A,B
+  - A says: target the precise-fallback path first (wide table -> batched full-source aggregate/filter set instead of a
+    row cut, so apply carries no `rows are a cut` warning); parallel exec is a free add-on, not the win.
+  - [ ] bin2md: batch N read-only queries in one call, run independent ones concurrently (src/query.c, mcp.c query path),
+        deterministic result order, per-query error isolation; unit tests.
+    :test_tool: cd /workspace/bin2md && make && make test (new batch/parallel tests pass, old tests unchanged)
+  - [ ] ask SQL-exec caller uses the batch path behind a flag (default off until Z passes); smoke x2 on the A tail
+        cases x1 (no x2, no flag-off leg: flag-off = w6final ledgers): wall_s down, verdicts unchanged.
+    :test_tool: x1 smoke ledger on the A top-tail cases with flag on, paired vs w6final onx ledgers: same verdicts
+      (repeat only a flipped case), lower median wall_s
+  - cross-part needs (139 stage order, 141 audit fixes) = room finding in core, never edit their files.
+
+* ABORT Phase Z -- integrate / E2E gate (dedup into wave Z, cj10)  -- frozen by 142 T2 (batch saved 0 turns, w7z3 audit ba57339b)
+  :after: A,B,C
+  - [ ] Flag on in the wave-7 integrate bench (cj10 report/w7.final.md = union of touched cases x1, NOT 161):
+        140 touched set x1, 6.1-sol only, verdicts >= w6final per case (repeat only a flip), paired latency vs
+        w6final onx + rbcb09.w5offp61.offp.r1 ledgers; record a 140 line (median/mean on touched cases: new vs
+        w6final vs offp) in report/w7.final.md.
+    :test_tool: grep -q '^140' /workspace/EAEval_Codebase/report/w7.final.md

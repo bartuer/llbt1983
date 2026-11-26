@@ -1,0 +1,230 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 108 reboot predict -- foresee the Autopatch wave, page the human early, self-heal dark WSL, and run repair as a per-island routine
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-19T07:08Z (c00, cluster 37e5d087)
+  - cli header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 56 IDLE 10 DEAD 0 GONE 0|103 live/35 box".  No live session owns 108.
+  - repair members today: c00 repair_orch (this orch, ROOT author), c02 c02_93_orchbak (backup), c13 orch_maintainer,
+    cj01 cj01_59_003b8e (busy), c03 sentinel-odsp-a, c14 sentinel-sydney-a (STALL 312h), c00 cli_fix / rescue (STALL).
+    JOIN room repair; do not create a new group.
+  - Islands (fleet-ips.json regions.*.islands): main 18 (c09-c13 cj00-cj11 helix), odsp 10 (c00-c08 c17), sydney 3 (c14-c16).
+    Hub/lead per island (room.py GATEWAYS): main=cj00 odsp=c00 sydney=c16.  Backup (island-watch.sh SENTINELS col a):
+    main=c10 odsp=c03 sydney=c14.  Sentinel b: cj07 c05 c15.
+  - Read first (do not re-derive):
+      fix.archive/wu-26h2-dark-2026-10-18/README.md  -- the 9 dark boxes (c01 c02 c05 c06 cj01 cj06 cj08 cj09 cj10): Autopatch
+                                                         26H2 forced restart -> no logon -> WSL never starts.  All 9 recovered by
+                                                         human RDP sign-in + bin/box-bootstrap.sh.
+      fix.archive/wu-reboot-dark-prevention.md        -- design L1-L5 (this plan implements it), "What NOT to do", order of work.
+  - Still pending a restart: c04, cj00 (main lead + hub), cj07 (main sentinel b): RebootRequired=True on 26200,
+    expected ~2026-10-22T23:00Z.  The gray rollout hits a few boxes per wave, so each island keeps reachable boxes;
+    the risk is the wave taking the island LEAD (cj00) and the orch living on it.
+  - Code today: svc-reconcile.py 717 lines (maint silences a box, B.2; no forecast, no human page on first dark tick);
+    wsl-wake.sh 133 lines (exit 2 NO LOGON, exit 3 WINRM REFUSED, no --dcom); box-bootstrap.sh 789 lines (run by hand);
+    orch-watchdog.sh wakes ORCH_BACKUP on a STALL orch; room tick prints DARK/STALE/backup rows; orch-duty.md has 4 rules.
+  - Constraints (do not re-litigate): R-NORELAY (no new Windows scheduled task), S4U refused for Entra, keep fleet-vm-boot,
+    local "pause updates" is overridden by MDM, after RDP repair DISCONNECT never Sign out.
+
+  - MEASURED 2026-10-19T07:25Z pending-restart probe (powershell.exe via each box's WSL, RebootRequired + USO NextRunTime):
+      28/31 rr=False on 26300.9711.  3/31 rr=True on 26200.9711:
+      | box  | host            | island | role                     | USO forced restart | idle?                                   |
+      | c04  | CPC-bazho-O35AU | odsp   | worker                   | 2026-10-22T23:30Z  | yes: 1 tmux WAIT 145h, 0 bench          |
+      | cj00 | CPC-bazho-P6KXE | main   | LEAD: hub + dispatcher   | 2026-10-22T23:00Z  | yes: 4 tmux all STALL/WAIT, 0 bench     |
+      | cj07 | CPC-bazho-WAW7X | main   | sentinel-main-b          | 2026-10-23T00:00Z  | yes: 5 tmux all STALL 82h, 0 bench      |
+      Note: plain `powershell.exe` is not on PATH over non-interactive ssh; use
+      /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe from cd /mnt/c.
+
+* TODO Goal [4/9]
+  - [X] G1 A box that goes dark (ssh:down, Windows up) pages the human on the FIRST svc-reconcile tick, once per box per boot. (Phase A)
+  - [X] G2 A box with a pending forced restart is forecast in repair with its UTC time, gets a maint window, and lands on the
+        MANUAL RDP-LOGIN LIST the human works through after the wave. (Phase B)
+  - [ ] G3 The repair routine is written once (R1-R8) and every island runs it with a named orch + backup:
+        main_repair_orch/main_repair_bak, odsp_repair_orch/odsp_repair_bak, sydney_repair_orch/sydney_repair_bak; `room tick`
+        flags an island without both. (Phase C)
+  - [ ] G4 wsl-wake.sh --dcom revives a no-logon WSL from a same-island peer (proven live on one odsp and one main box). (Phase D)
+  - [X] G5 The distro re-runs box-bootstrap.sh once per Windows boot id with no human call. (Phase E)
+  - [X] G6 Policy asks (restart window, ARSO, ring stagger) are with the human as HITL. (Phase F)
+  - [ ] G7 The next real wave (c04/cj00/cj07, ~10-22 23:00Z) is forecast, maint-silenced, paged and recovered by the routine. (Phase Z)
+  - [ ] G8 All on 31/31 boxes (R-ALLBOX). (Phase Z)
+  - [ ] G9 Managed early restart: a box with a pending update that is IDLE is restarted by the orch through the WSL->Windows
+        channel at a time WE pick (a human is awake), one box per island at a time, then an RDP sign-in brings it back.
+        The forced 01:30 surprise never happens to it. (Phase G)
+
+* The repair routine (the contract Phases A-C build; C.1 copies it into .github/skills/room/repair-routine.md)
+  | #  | routine                    | trigger                                    | who / tool                                        |
+  |----+----------------------------+--------------------------------------------+---------------------------------------------------|
+  | R1 | room clean                 | every tick: STALE rows, superseded tasks   | island orch: room clean --report, post failed     |
+  | R2 | restart failed sessions    | session ERR/EXITED/STALL orch              | orch-watchdog (auto), then orch: session-rescue   |
+  | R3 | recover dark WSL           | DARK row / svc ssh:down                    | repair task: wsl-wake.sh [--dcom] from peer, then |
+  |    |                            |                                            | box-bootstrap.sh; under maint                     |
+  | R4 | notify unavoidable login   | R3 exit 2 (NO LOGON) after --dcom fails    | issue --to human: RDP the real box, DISCONNECT    |
+  | R5 | forecast the wave (new)    | RebootRequired / USO NextRunTime           | svc-reconcile: forecast + maint + RDP-login list  |
+  | R6 | lead handover (new)        | forecast names an island lead or orch box  | orch moves to the island bak BEFORE the window    |
+  | R7 | answer HITL first (new)    | unanswered hitl row in tick                | orch acks (stale svc HITL: re-read svc grid)      |
+  | R8 | converge DRIFT (new)       | tick DRIFT row (repo on >1 sha)            | orch: fleet-ssh -b all pull, bench-ready          |
+  | R9 | managed early restart (new)| R5 lists a box AND it is idle AND a human  | orch: wu-restart.sh BOX (maint, drain, restart    |
+  |    |                            | is on duty for the RDP sign-in             | via WSL->Windows, page RDP, rebootstrap, verify)  |
+
+* DONE Phase A -- L2 detect: page the human on the first dark tick [3/3]
+  :needs: {"tier":"wsl","island":"main","repo":"cluster"}
+  - [X] A.1 bin/svc-reconcile.py: a box whose ssh cell is DOWN while :135 or ping answers, and was READY at the previous tick
+        -> post `issue --to human` in repair THIS tick: "BOX (HOST) dark: Windows up, no logon. RDP sign in from a real laptop,
+        then Disconnect (not Sign out)".  Dedupe per box per boot (key box+first-down ts kept in the state file svc-reconcile
+        already keeps).  A box inside a maint window posts nothing (B.2 unchanged).
+  - [X] A.2 offline test bin/svc-reconcile-dark.test.py: fixture grid, cj09 ssh:down first time -> exactly one issue naming
+        CPC-bazho-TH36B; second tick -> zero new; cj09 under maint -> zero.
+  - [X] A.3 test
+        :test_tool: python3 bin/svc-reconcile-dark.test.py && python3 bin/svc-reconcile.py --dry-run | tail -5
+
+* DONE Phase B -- L1 forecast + manual RDP-login list [4/4]
+  :needs: {"tier":"wsl","island":"main","repo":"cluster"}
+  :after: A
+  - [X] B.1 probe: bin/wu-forecast.sh BOX (full-path powershell.exe from the box's own WSL; the MEASURED 07:25Z probe is the
+        reference): RebootRequired
+        (WindowsUpdate\Auto Update + UpdateOrchestrator), USO "Schedule Wake To Work" NextRunTime, OS build.  One TSV row:
+        box host build reboot_required next_run_utc.  -b all mode via fleet-ssh.  Read-only.
+  - [X] B.2 svc-reconcile: once per box per pending update, post `issue --to human` "BOX will be restarted ~T UTC; after it
+        RDP sign in HOST" + `maint box=BOX until=T+2h`.  If BOX is an island lead/hub (GATEWAYS) or hosts a *_repair_orch,
+        say so and name the island bak (R6).
+  - [X] B.3 the MANUAL RDP-LOGIN LIST: `bin/wu-forecast.sh --rdp-list` prints, per island, boxes forecast or dark with no
+        logon: box host island expected_utc state(pending|dark|ok).  Posted as one `finding` in repair per wave and kept as
+        ~/.fleet/rdp-login-list.tsv on the hub.  The human works it top-down; a box flips to ok when ssh answers.
+  - [X] B.4 test: offline fixture (c04/cj00/cj07 RebootRequired=True, NextRunTime 10-23 07:00 +08) -> 3 forecasts at
+        2026-10-22T23:00Z, cj00 flagged lead with bak c10; a RebootRequired=False box -> none.  Live: lists c04 cj00 cj07.
+        :test_tool: python3 bin/wu-forecast.test.py && bin/wu-forecast.sh -b all --rdp-list
+
+* DONE Phase C -- the routine + per-island orch/backup names [4/4]
+  :needs: {"tier":"wsl","repo":"cluster"}
+  - [X] C.1 .github/skills/room/repair-routine.md: the R1-R8 table above, each with its exact command, and the island roster:
+        | island | orch (box)               | bak (box)               |
+        | main   | main_repair_orch (cj00)  | main_repair_bak (c10)   |
+        | odsp   | odsp_repair_orch (c00)   | odsp_repair_bak (c03)   |
+        | sydney | sydney_repair_orch (c16) | sydney_repair_bak (c14) |
+        Boxes default to the GATEWAYS/SENTINELS table; R6 moves the orch to its bak box when a forecast names the orch box.
+        orch-duty.md rule 1 points at it for room repair.
+  - [X] C.2 room tick (room.py tick_lines) for chan repair: NOORCH row per island lacking a live joined *_repair_orch or
+        *_repair_bak in repair; a row when orch and bak sit on the same box or on a box with a pending forecast.
+  - [X] C.3 orch-watchdog: *_repair_orch panes carry ORCH_PLAN=repair ORCH_BACKUP=<island>_repair_bak so a STALL orch wakes
+        its bak (reuses 94 F.1; no new mechanism).
+  - [X] C.4 test
+        :test_tool: python3 bin/room-tick.test.py && bash bin/orch-watchdog-stall.test.sh
+
+* TODO Phase D -- L3 self-heal: wsl-wake.sh --dcom [2/3]
+  :needs: {"tier":"wsl","island":"odsp","repo":"cluster"}
+  - [X] D.1 bin/wsl-wake.sh --dcom TARGET [--via PEER]: New-CimSession -Protocol Dcom, owner SID from Win32_UserProfile,
+        Win32_Process.Create reg load HKU\SID NTUSER.DAT, then the holder wsl.exe -d Ubuntu -u root -- sh -c "systemctl start ssh;
+        exec sleep infinity".  Grade the PORT (:2200 from the peer).  Taken automatically after exit 2/3.  --dry-run prints the
+        CIM calls with the resolved SID.
+  - [ ] D.2 live, under maint: reboot ONE idle odsp box (c04 when its forecast fires is fine), run --dcom from a same-island
+        peer -> `ssh BOXwsl true` rc=0 and no 4624 type 2/10 for bazhou after boot.  Repeat on one cj box (settles the main
+        island; cj07 at the wave).  Record both in fix.archive/wu-reboot-dark-prevention.md §L3.
+        Use the Phase G restarts as the live reboots (c04 = odsp, cj07 = main): before the human's RDP sign-in, try
+        --dcom first; then the human signs in anyway (the update needs it).
+        So D.2 runs inside G.3/G.4, not as a separate reboot.
+  - [X] D.3 test
+        :test_tool: bin/wsl-wake.sh --dcom --dry-run c04 c03
+
+* DONE Phase E -- L4 auto re-bootstrap once per Windows boot id [2/2]
+  :needs: {"tier":"wsl","repo":"cluster"}
+  - [X] E.1 in-distro systemd unit fleet-rebootstrap.service (installed by box-bootstrap.sh itself): on distro start compare
+        the Windows boot id (powershell (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) with the marker; differ ->
+        run box-bootstrap.sh, write marker + RESULT.  No Windows task (R-NORELAY).
+  - [X] E.2 test: marker equals the current boot id after a reboot (D.2 box) with no manual call; RESULT READY.
+        :test_tool: systemctl is-enabled fleet-rebootstrap && cat /var/lib/fleet/rebootstrap.marker
+        :verified: 2026-10-31T21:3xZ cj09_w3g8_orch retro (README e6ce5d41), zero bench:
+          enabled 31/31; marker == Win32 LastBootUpTime on c04 (2026-10-27T06:49:06Z READY) and cj04
+          (2026-10-30T05:11:21Z READY), no manual call.  Marker absent on 10 boxes (no reboot since install) and
+          NOT-READY on cj00, cj07, helix (bootstrap ran, a step failed) -> R.3 fleet converge.
+
+* DONE Phase F -- L5 policy asks (human/admin) [1/1]
+  - [X] F.1 post three `hitl --to human` in repair: (1) Intune restart window 09:00-10:00 CST; (2) ARSO by policy (untested
+        without BitLocker; one-box test under maint); (3) stagger each island across Autopatch rings so one wave never takes
+        both an island's orch box and bak box.  Record answers here verbatim.
+        :verified_2026-10-19T07:20Z: c07_67_idle task 373ca8 done; hitl to=human in repair (checked in room log):
+          (1) 20261019T071519Z-047848  (2) 20261019T071519Z-473705  (3) 20261019T071520Z-27c94f
+        :USER_VERBATIM: pending -- orch records each answer here when the human replies.
+
+* TODO Phase G -- managed early restart: we pick the time, not Autopatch [2/5]
+  :needs: {"tier":"wsl","island":"odsp","repo":"cluster"}
+  :after: B
+  Idea (user 2026-10-19): "first list the box need a reboot for update/upgrade, if it is idle or free from task, I can
+  trigger the update by WSL -> Windows channel, then a RDP will make it back, in a managed minimize impact way for
+  cluster".  This also verifies the warning feature (B) end to end on real boxes before the forced wave.
+  - [X] G.1 the candidate list = B.3 rdp-list rows in state pending, joined with idleness:
+        idle = no BUSY session in `cli -r` on the box, no claimed room task pinned to it, no bench process
+        (pgrep ssg bench|askbench), not a hub with an open task wave.  `bin/wu-forecast.sh --candidates` prints
+        box host island expected_utc idle(yes|no why).
+  - [X] G.2 bin/wu-restart.sh BOX [--dry-run]: the managed restart, one box, in order:
+        1. refuse unless G.1 says idle, and no other box on the same island is inside a wu-restart maint window
+           (one box per island at a time, so each island always keeps reachable boxes);
+        2. if BOX is an island LEAD/hub or hosts *_repair_orch: run R6 handover first (orch duties to the bak, ROOM_HUBS
+           fallback confirmed reachable) -- refuse if the bak is not live;
+        3. `room post maint "box=BOX until=+90m wu-restart"`; post `issue --to human` "BOX (HOST) restarting now for the
+           pending update; RDP sign in HOST in ~10 min, then Disconnect";
+        4. trigger through WSL->Windows: powershell.exe `shutdown.exe /r /t 60 /c "fleet wu-restart"` (pending update
+           installs on restart; measure G.3 whether UsoClient StartInstall is needed first for a not-yet-staged update);
+        5. wait: Windows back (:135/ping), build = new, then the human RDP sign-in (or D.1 --dcom attempt first);
+        6. `sudo bash bin/box-bootstrap.sh` (or E.1 unit) -> RESULT READY; svc grid row clean; close maint early;
+           post `done` with old->new build.
+        --dry-run prints the steps with the resolved host, island, bak and the refusal reasons.
+  - [ ] G.3 live #1, odsp worker c04 (lowest impact: worker, odsp has 9 more): run wu-restart.sh c04 while the human is
+        on duty.  Accept: build 26300.x, rr=False, ssh c04wsl true, box-bootstrap READY, dark time (shutdown -> ssh up)
+        recorded.  Measure and record whether `shutdown /r` alone installed the update.
+        :interrupt: needs the human on duty for the RDP sign-in -- post the hitl with the planned time, start on the ack.
+  - [ ] G.4 live #2, main sentinel cj07, then #3, main lead cj00 LAST (only after cj07 is back and c10 bak is live):
+        same acceptance.  cj00 HANDOVER to c10 (the existing main fallback: room.py BACKUPS main=c10, island-watch
+        SENTINELS a=c10; NOT cj01, which holds no fallback role):
+          pre : c10 sea-tunnel-b active; `ROOM_HUBS=c10wsl room -c repair tail` reads; no BUSY main session mid-task;
+                `room post maint "box=cj00 until=+90m wu-restart"`;
+          on  : ssh c10wsl systemctl start room-dispatch   (only while cj00 is DOWN -- two dispatchers double-wake);
+          post: cj00 READY -> ssh c10wsl systemctl stop room-dispatch; cj00 room-dispatch active; room tail parity
+                cj00 = c00 = c16; main sessions saw no lost message.
+        :decision_2026-10-19: user asked "move role to cj01 first, or blindly repair after cj07?" -> neither: hand over to
+        c10 (already the wired fallback), restart cj00 last after cj07.  Reversible (stop the c10 unit).  Untested part:
+        room-dispatch on c10 -- G.4 measures it.
+  - [ ] G.5 write the measured recipe (trigger command, dark minutes per box, what the human did) into
+        fix.archive/wu-reboot-dark-prevention.md §L6 "managed early restart"; add R9 to repair-routine.md.
+        :test_tool: bin/wu-restart.sh --dry-run c04 && bin/wu-forecast.sh -b all --rdp-list
+
+:verified_2026-10-19T08:10Z (orch c00, re-ran on c00 @7bf610f2): svc-reconcile-dark.test ALL PASS; wu-forecast.test ALL PASS;
+   fleet-rebootstrap.test 10/0; room-tick.test OK; orch-watchdog-stall.test PASS; wu-restart.test 0 failures;
+   wsl-wake.sh --dcom --dry-run c04 c03 rc=0 (SID resolved live); wu-restart.sh --dry-run c04 -> GO; c04 fleet-rebootstrap enabled,
+   marker READY.  Workers: A cj01 860a85ac, B cj01 23c39f5e, C c04 9ff9597c, D c04 a18131b9, E c04 db9c116b, G c07 d8d4b543.
+   Open: D.2/E.2/G.3/G.4 are the live restarts -> human hitl 20261019T075334Z-54cfe5 (proposed c04 10-20 02:00Z, cj07 03:30Z,
+   cj00 05:00Z).  G3 waits on Z.1 -- Z.1 done 10-19 (tick: 0 NOORCH).
+
+* TODO Phase Z -- integrate / E2E [1/4]
+  :after: A B C D E F G
+  - [X] Z.1 launch the roster: 6 sessions named per C.1 join repair (the current c00 repair_orch becomes odsp_repair_orch),
+        set tmux env per C.3.  `room tick` shows no NOORCH row.
+        - DONE 10-19: bin/repair-roster.sh (idempotent, enlist_one pattern; --list) launched main_repair_orch@cj00,
+          main_repair_bak@c10, odsp_repair_orch@c00, odsp_repair_bak@c03, sydney_repair_orch@c16, sydney_repair_bak@c14;
+          all 6 replied 'ready', joined repair, tmux env ORCH_PLAN/CHAN=repair (+ORCH_BACKUP on orch panes), in
+          cli-restore manifest (c10/c14 save --force: their .done predates boot).  Tick: 0 NOORCH, BACKUP row lists
+          the 3 baks.  c00_repair_orch stays as the human-facing pane; odsp_repair_orch is the island orch.
+  - [ ] Z.2 R-ALLBOX: push, fleet-ssh.sh -b all pull, svc-reconcile timer on new sha on every hub; fleet-rebootstrap enabled 31/31.
+  - [ ] Z.3 dry wave: replay the 10-18 9-box grid through svc-reconcile --dry-run -> 9 pages, 0 duplicates, RDP list of 9.
+  - [ ] Z.4 the next forced wave: every box it names was either restarted early by G (rr=False before the deadline) or
+        forecast >= 12 h before with maint + RDP list; dark boxes paged within one tick, recovered by --dcom or RDP,
+        rebootstrap READY.  Today's 3 (c04 cj00 cj07) should reach 10-22 23:00Z already on 26300 -> zero forced restarts.
+        Write the outcome in fix.archive/wu-reboot-dark-prevention.md §5.
+        :test_tool: room -c repair tick && bin/wu-forecast.sh -b all --rdp-list

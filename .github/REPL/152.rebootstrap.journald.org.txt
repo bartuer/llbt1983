@@ -1,0 +1,67 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 152 rebootstrap.journald
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:10Z (cj09_w3g8_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 4 STALL 20 IDLE 0 DEAD 0 GONE 0|188 live/34 box`.
+    No other session works on 152 (the cj09 workers name cj09_w3g8_orch).
+  - Marker (/var/lib/fleet/rebootstrap.marker), fleet-ssh -b all:
+    result=READY on 19 boxes, including cj00 and helix (they were NOT-READY at backlog time; a re-run
+    fixed them) and cj07 (self-healed 11-01T02:53Z).
+    NO marker on 12 boxes: c00 c07 c10 c11 cj01 cj03 cj06 cj08 cj09 cj10 cj11.
+    Cause, measured on cj09: the unit is enabled but the Windows boot id is 2026-10-18T17:31Z, which is older
+    than the unit, so the unit never ran.  No box-bootstrap hand run since then -> no `_mark`.
+  - journalctl --disk-usage: 172.8M (helix) .. 4G (cj00); 26/31 boxes > 500M.
+    /etc/systemd/journald.conf.d/ is empty on every box.
+  - Zero bench.  Do not touch rows 3/10/16 (150/147/153) or the DRIFT converge (c00 R3).
+
+* DONE Goal [3/3]
+  - [X] G1 31/31 boxes: marker result=READY.
+  - [X] G2 service-provision.sh step 7 writes journald.conf.d/fleet.conf SystemMaxUse=500M.
+        Applied on every systemd box; `journalctl --disk-usage` <= 500M.
+  - [X] G3 Committed, pushed, and pulled on all boxes.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) row 15.
+  - Marker: (link "/workspace/cluster/bin/fleet-rebootstrap.sh" 1) (`--mark`); box-bootstrap.sh `_mark` near the end.
+  - Insert point: (link "/workspace/cluster/bin/service-provision.sh" 45000) logrotate stanza before step 7.
+
+* DONE Phase A -- markers READY on 31/31 (zero code) [1/1]
+  - [X] A.1 On the 12 no-marker boxes, do a hand run: `bash bin/box-bootstrap.sh` (idempotent; it ends in `_mark`).
+        :test_tool: fleet-ssh -b all M='grep -o "result=[A-Z-]*" /var/lib/fleet/rebootstrap.marker' -> 31 READY
+        RESULT 03:20Z: box-bootstrap hand run on the 11 no-marker boxes, each RESULT READY; marker READY 31/31.
+
+* DONE Phase B -- journald cap in service-provision.sh [2/2]
+  - [X] B.1 Next to the logrotate stanza, add a drop-in in the same ssh-heredoc style:
+        /etc/systemd/journald.conf.d/fleet.conf `[Journal] SystemMaxUse=500M`.  Then restart
+        systemd-journald and run `journalctl --vacuum-size=500M`.  `say journald ...` plus a case assert.
+        No-systemd box (helix): SKIP.
+        :test_tool: bash -n bin/service-provision.sh
+  - [X] B.2 Apply the drop-in on all boxes with the same lines.
+        :test_tool: fleet-ssh -b all J='journalctl --disk-usage' D='cat /etc/systemd/journald.conf.d/fleet.conf' -> all <= 500M
+        RESULT 03:22Z: applied directly with the same body via fleet-ssh (the stanza sits under ONLY=6 = the tserver
+        roll, so that path was not used); journald=ok max=500M on 31/31, use 172.8M-499.7M; fleet.conf on 31/31.
+
+* DONE Phase Z -- integrate / E2E [1/1]
+  - [X] Z.1 bash bin/fleet-rebootstrap.test.sh green; push; box-pull all; Goal G1-G3 flipped.
+        RESULT: fleet-rebootstrap.test 10 pass 0 fail; bash -n OK; box-pull all after push.

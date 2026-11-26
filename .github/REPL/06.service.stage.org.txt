@@ -1,0 +1,2224 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 06 service stage — lserver auth, wwwrootsdx, GHCP+emacs, Excel/WV2/docker
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Goal [5/9]
+  A box has passed SERVICE stage when all of the below hold, measured per box:
+
+  :G5_AND_G6_ADDED_2026-09-17.  G1-G4 all grade a box that was just
+  provisioned BY HAND.  Every one of them was green on 2026-09-16 and the
+  whole fleet was still unusable the next morning — because "is it up?"
+  and "does it COME BACK?" are different questions and only the first was
+  ever asked.  The two goals the user named (crash, recover) are the two
+  missing rows; Phase 7 is where they are worked.
+  - [X] G1 lserver AUTHENTICATED — :11434 answers AND the model proxy
+        returns a real completion, not just a bound socket.
+        :MEASURED_2026-09-16 on m03/m04/m05 — a real completion on each,
+        which is the acceptance this goal names.  Not `/health`, not
+        `/v1/models`: the catalog is STATIC and answers green on a dead
+        upstream, so only a completion separates them.
+          m03  "content":"ok"  finish_reason:stop  (chatcmpl-c48ea002)
+          m04  "content":"ok"  finish_reason:stop  (chatcmpl-f016aab4)
+          m05  "content":"ok"  finish_reason:stop  (chatcmpl-aef545d2)
+        No WAM account picker on either new box -- the first request
+        acquired its token unattended, so this needed no human gate.
+  - [X] G2 wwwrootsdx-mcp up on its own tmux socket, :47390 LISTENing.
+        :MEASURED_2026-09-16 on m03/m04/m05 — session on the explicit
+        socket AND :47390 LISTENing, both legs, per box.  See Phase 2.
+  - [X] G3 GHCP CLI + emacs both on PATH in the distro.
+        :MEASURED_2026-09-16 on m03/m04/m05 — and "on PATH" is asserted for
+        the NON-interactive shell, which is how every fleet probe runs:
+          bash -lc 'command -v copilot'  -> /usr/local/bin/copilot   3/3
+          bash -lc 'emacs --version'     -> GNU Emacs 30.1           3/3
+        :SCOPE_NOTE — this goal says ON PATH, and that is what is green.
+        `ghe` is NOT signed in (measured: no token, no gh CLI, no
+        copilotTokens on any box) and needs a human at a browser; `h` IS
+        working end-to-end against the local catalog.  See 3.1b.
+
+        :c01_WAS_THE_LAST_GAP_2026-09-16, and it hid behind the very trap
+        this repo documents.  A fleet sweep read `emacs=-` on c01 while
+        the other four were green -- which looks like a missing install
+        and was not:
+            /root/local/bin/emacs --version  -> GNU Emacs 30.1   (present)
+            command -v emacs                 -> nothing          (no PATH)
+            /usr/local/bin/emacs             -> ABSENT           (the cause)
+        The bundle's own ~/.bashrc puts ~/local/bin on PATH, but line 6 is
+        `[ -z "$PS1" ] && return`, so it never runs for the NON-interactive
+        shells every fleet probe uses.  c01 predates the symlink step that
+        bin/wsl-emacs.sh now performs; the other boxes got it at install.
+        Fixed by the same two symlinks, and re-measured 5/5:
+            c01..c05  copilot=<path>  emacs=GNU Emacs 30.1
+        :LESSON — `-` in a fleet table means "answered, produced nothing",
+        NOT "absent".  Distinguishing those two is why the three cell
+        states exist; collapsing them would have sent me to reinstall a
+        working emacs.
+  - [X] G4 Excel + WebView2 + Docker engine READY on the Windows tier.
+        :CLOSED_2026-09-16 by bin/docker-headless.ps1 -- all five answer
+        `Server Version: 20.10.13` from a service that starts Automatic.
+        Excel COM launches (16.0); WV2 153.0.4234.32.
+        :WAS_REOPENED_2026-09-16 — Excel and WV2 are READY (Excel COM
+        launches, Version 16.0; WV2 153.0.4234.32).  DOCKER IS NOT: the
+        `com.docker.service` Running that closed this is only Desktop's
+        privileged helper, and MEASURED the daemon is absent --
+        \\.\pipe\docker_engine False, com.docker.backend 0, no Server
+        version.  Desktop is a GUI app and our ssh is SESSION 0.  See 4.4.
+        :OWNERSHIP_CHECKED_2026-09-16 (asked: "why docker owned by nx?") —
+        it is NOT.  Two distinct axes, both correct:
+          - Windows docker SERVICES run as LocalSystem, not nx, not bazhou:
+              com.docker.service (Docker Desktop Service) state=Running account=LocalSystem
+              docker             (Docker Engine / dockerd) state=Running account=LocalSystem
+            (Win32_Service.StartName, enumerated as nx over loopback.)
+            LocalSystem is the correct machine-wide account for a Windows
+            service; there is no per-user ownership at the service layer.
+          - WSL distro registration IS the per-user axis (that is where the
+            plan-05 nx violation lived).  `wsl -l -q` as nx = EMPTY on 3/3,
+            so nx owns ZERO distros; bazhou owns Ubuntu (invisible to nx).
+            The nx-owned docker-desktop distro that provision.ps1 §6a2 tears
+            down is absent here.  RULE_1 (nx owns no distro) holds.
+        :RULE_1_LIVE_PROOF_2026-09-16 — the AUTHORITATIVE registry check
+            copilot-instructions.md:318 names ("no Lxss key under nx's SID"),
+            stronger than `wsl -l -q` (which the doc warns only shows loaded
+            hives).  Resolved nx's SID via `whoami /user` and enumerated
+            HKU\<SID>\...\CurrentVersion\Lxss for {GUID} distro sub-keys:
+              m03  nx_SID=S-1-5-21-1766355824-3901512560-2616967200-1002
+              m04  nx_SID=S-1-5-21-3711126871-2580714803-320613862-1002
+              m05  nx_SID=S-1-5-21-3039503776-277275230-2107757720-1002
+            All three: Lxss container present but ZERO {GUID} distro
+            registrations under it => nx owns no distro at the registry
+            level.  (SIDs differ per box: local-SAM accounts on Entra-joined,
+            non-domain boxes; RID -1002 each.)  RULE_1 PASS 3/3.
+
+  - [X] G5 RECOVER — after an interruption every service is back with NO
+        human action.  This is the user's GOAL-2 and it is the acceptance
+        Phase 7 is judged by.
+        :CLOSED_2026-09-17 — MEASURED end to end on c03, no human action:
+        socket deleted 00:27:41 -> timer fired 00:32:23 -> RECLAIM ->
+        READY HEALTHY.  Fleet `recipes.sh service` LSERVER 0 -> 18/19 on
+        5/5, and `bin/service-ready.sh c01..c05` READY 5/5 exit 0.
+        The gate that would have hidden a relapse was ALSO fixed and
+        mutation-tested red/green (7.5).
+        :NOT_"the port answers" — that is exactly the false green that hid
+        this for a day.  :11434 and :47390 were BOTH up on 5/5 while the
+        lserver session was unreachable on 5/5.  The acceptance is the
+        SESSION being attachable by its owner, not the socket being bound.
+        :test_tool: induce the failure, then require unattended repair:
+            ssh c03wsl 'rm -f /tmp/tmux-1000/default'   # induce
+            # ... no human action ...
+            recipes.sh service -b c01,c02,c03,c04,c05   # LSERVER > 0, 5/5
+        :WORKED_BY Phase 7 items 7.2-7.6.
+
+  - [ ] G6 CRASH — the interruption's trigger is IDENTIFIED, or explicitly
+        recorded as unexplained with the measurement that would settle it.
+        This is the user's GOAL-1.
+        :HONEST_STATUS — every scheduled task is ruled out
+        (wsl_shutdown_task.md) and distro uptimes are STAGGERED
+        (13h19m/19h59m/19h59m/15h24m/15h11m), which argues against a single
+        fleet-wide event.  A named cause is NOT promised by this plan.
+        :WHAT_CLOSES_IT — either an audit record naming the deleter (7.1),
+        or this row flipped to a written "unexplained, here is the trap
+        that is armed" statement.  Closing it with a GUESS is the failure
+        mode; the staggered uptimes already falsify the tidiest guess.
+        :PARTIAL_2026-09-17 — 7.7 found a MECHANISM that needs no crash at
+        all: a root-owned /tmp/tmux-<uid> after any VM boot poisons the
+        socket dir and produces the exact half-recovered shape.  That is
+        not the same as knowing why the VMs were interrupted, so this row
+        stays OPEN -- but the fleet no longer NEEDS the answer to survive
+        one, which was the point of separating G5 from G6.
+        :SECOND_MECHANISM_2026-09-17 — and it rules out the tidy story.
+        The trap caught a SPONTANEOUS socket deletion at 02:35:41Z on a
+        box with UNBROKEN UPTIME (no reboot, no OOM, no disk pressure).
+        So the root-owned-dir-at-boot mechanism is NOT the whole account:
+        something also removes the path on a RUNNING system.  Still
+        unnamed -- see 7.1 for what was ruled out and what the enriched
+        trap will capture next time.  G6 stays open, honestly.
+        :WORKED_BY Phase 7 item 7.1.
+
+  - [ ] G7 TOKEN SERVER — `fleet-token` is a THIRD WSL-tier service and is
+        graded like one: `:11435/token/ado` answers on every box, the unit
+        is BOTH active AND enabled, and the running code is not older than
+        the repo.  Without it `git`/`npm`/`pip` cannot authenticate at all
+        (plan 09), so a box with a dark :11435 is not service ready no
+        matter how green :11434 and :47390 are.
+        :AND_IT_MUST_INSTALL_WITHOUT_THE_REPO — at provision time
+        `/workspace/cluster` does not exist yet, so the artifact is
+        `archive/tserver.tar.gz`, the fourth bundle beside lserver,
+        wwwrootsdx and container-tmux.  See 8.4.
+        :ADDED_2026-09-17 (user: "that means we need 3 service in wsl
+        layer? /org_plan update 06 on service include 11435 token server").
+        :THE_WSL_TIER_RUNS_THREE_SERVICES, and each is supervised
+        DIFFERENTLY — that is the fact this goal exists to make visible:
+        | service        | port  | supervisor             | where to look   |
+        |----------------+-------+------------------------+-----------------|
+        | lserver        | 11434 | tmux + wam-lserver-tmux| root tmux sock  |
+        | wwwrootsdx-mcp | 47390 | tmux -S explicit sock  | human tmux sock |
+        | fleet-token    | 11435 | systemd Restart=always | journal + log   |
+        :MEASURED_2026-09-17 — active+enabled 5/5, NRestarts=0 5/5,
+        bind 0.0.0.0:11435 5/5, mint 2439-2512 chars 5/5.
+        :test_tool: `bin/service-ready.sh c01..c05` grades TOKEN (see 6.5).
+        :WORKED_BY Phase 8.
+  - [ ] G8 GIT REMOTES ANSWER — every repo the fleet is expected to push
+        has at least one remote that returns a sha, not merely one that is
+        CONFIGURED.
+        :ADDED_2026-09-19 (user: "wwwrootsdx has remote, msradki or
+        ardincubation, if there is no remote, that is a bug we should fix
+        in 06 service stage").
+        :SAME_SHAPE_AS_G5_AND_G6 — and that is why it belongs in THIS
+        plan.  `git remote -v` answers "is it configured", which is the
+        `service` question the note above says was the only one ever
+        asked.  `git ls-remote` answers "can it be reached", which is the
+        `defend` question.  A box can be green on every other row here and
+        still be unable to save a single commit.
+        :MEASURED_2026-09-19, 5/5 identical — and the user's premise was
+        RIGHT while my earlier claim ("no remote configured") was WRONG:
+            BOX  WSDX_REMOTE  CLUSTER_REMOTE
+            c01  msradki      msradki,origin
+        The remote EXISTS.  It does not ANSWER:
+            git ls-remote origin  HEAD -> ab47054  OK   (ardincubation)
+            git ls-remote msradki HEAD -> TF401019      (MSRADKI, every repo)
+        `cluster` survives on `origin`; `wwwrootsdx` has no ardincubation
+        remote, so it has NO working remote at all and its 2026-09-18
+        fixes are still local-only on every box.
+        :NOT_A_TOKEN_BUG — the fleet token is full-scope for the right
+        user (`aud`=ADO, `scp`=user_impersonation, `upn`=bazhou@microsoft.com)
+        and the REST API LISTS the repo with a byte-identical URL.  API can
+        enumerate, git cannot clone: that is an org-side ACCESS GRANT.
+        :trap: A CONFIGURED REMOTE THAT 401s IS WORSE THAN NO REMOTE — it
+        reads as present in every sweep and fails only at push time,
+        possibly days after the commits that needed saving.
+        :trap: ONE WORKING REMOTE HIDES A BROKEN SIBLING.  `cluster` has
+        been half-broken this whole time and nothing surfaced it.
+        (link ".github/REPL/fix.archive/msradki-remotes-are-dead-fleet-wide.md" 1)
+        :test_tool: `git ls-remote <remote> HEAD` per repo per remote
+        returns a sha; the gate grades PER REMOTE, never "at least one".
+        :WORKED_BY plan 13 Phase 5 (the gate) and plan 14 Phase 4 (the
+        repair) — this goal states the requirement, those two do the work.
+
+  - [ ] G9 THE SSH MESH CONFIG IS COMPLETE AND IDENTICAL ON EVERY
+        TIER — wsl, human and container — and it GROWS when a box joins.
+        :ADDED_2026-09-19 (user: "the .ssh/config inside the container is
+        so poor, almost nothing ... basically wsl and container should be
+        same, except the host - container pair, 5 box in mesh, both
+        container and wsl should have 15 + 1 ... and that could be grow
+        when more box join").
+        :MEASURED_2026-09-19 — NOT ONE TIER AGREES WITH ANOTHER:
+            BOX  WSL_HOSTS  HUMAN_HOSTS  CTR_HOSTS
+            c01  51         0            2
+            c02  36         0            1
+            c03  13         0            2
+            c04  13         0            2
+            c05  47         0            3
+        The human tier has NOTHING on 5/5, and no two WSL boxes match.
+        :THE_SHAPE_IS_15+1 — per box, `fleet.py sshconfig` already emits
+        mNNwsl/mNNwin (mesh) + cNNwsl/cNNwin/cNNu (relay) + cNN (container
+        :2222), i.e. 15 peer aliases for a 5-box fleet, PLUS the one local
+        pair: `devcontainer` from the distro, `host` from the container.
+
+  :STEM_SET_RULED_2026-09-19 — the 15 is THESE three stems, not six.
+  :USER_VERBATIM_2026-09-19: "do not need CNNu, mNNwsl, mNNwin, mNNctr"
+      KEEP  cNNwsl  cNNwin  cNN (the box's container, :2222)   = 3 x 5 = 15
+      DROP  cNNu  mNNwsl  mNNwin  mNNctr
+      PLUS  exactly ONE local pair -- `devcontainer` on the distro,
+            `host` inside the container.
+  :WHY_THE_DROPS_MATTER_AND_ARE_NOT_COSMETIC — `mNN*` is the MESH route
+  (10.30.x direct) and `cNN*` is the RELAY route; carrying both doubles
+  every stem and is most of why the configs measured 36..51 blocks.  One
+  route per peer is the target.  `cNNu` goes because the human tier has
+  NO config at all on 5/5, so nothing depends on it today.
+  :trap: DROPPING A STEM IS A BEHAVIOUR CHANGE, NOT A CLEANUP.  Anything
+  that dials `mNNwsl` breaks the moment the stem goes -- and the fleet_ssh
+  `broadcast` recipe DOES (it pushes over the mesh route for speed:
+  measured 25x vs the relay).  Grep for the stems before removing them,
+  and keep the mesh route wherever it is load-bearing.
+        :MEASURED_DEPENDENCY_BEFORE_DROPPING — `mNNwsl` is NOT unused:
+      bin/fleet-fanout.sh   6 call sites (rsync bulk over the mesh route)
+      recipes.sh broadcast  same route, "relay 7.820s vs direct 0.308s, 25x"
+  `recipes.sh reduce` does NOT depend on it (it dials `fleet-ips.json` IPs
+  directly), so the exposure is the FANOUT path only.
+  :SO_THE_RULING_IS_SCOPED_TO_THE_CONFIG_WE_GENERATE, not a repo-wide
+  removal: emit the 15 + 1, and keep whatever `fleet-fanout.sh` needs to
+  dial or convert it to IPs FIRST.  Dropping the stem while six call sites
+  still name it turns a 25x fast path into `Could not resolve hostname` on
+  every bulk copy -- and that failure reads as a dead peer.
+  :MUST_BE_GENERATED_NOT_COPIED — "grows when a box joins" is the
+        requirement, so the inventory is the source of truth and a
+        hand-edited config is the bug.
+        (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+        :WORKED_BY plan 13 (provision) and plan 14 (repair).
+  :G4_IS_ALREADY_GREEN_FLEET-WIDE and is listed only so the checklist is
+  honest about what "service stage" means.  Do NOT re-provision it.
+
+  :G5_AND_G6_ARE_NOT_SYMMETRIC, deliberately.  G5 is closable by work on
+  our side and is the one that makes the fleet usable.  G6 depends on
+  observing an event we do not control, so it is closable by an ARMED
+  TRAP plus an honest "unexplained" — never by a plausible story.  Do not
+  hold G5 hostage to G6.
+
+  :THE_THREE_STAGE_LADDER — each stage GATES the next, and each SHOULD
+  have ONE mechanical verdict.  A stage may only be debugged when the
+  stage beneath it is green, because a failure underneath surfaces as a
+  failure HERE and accuses the wrong layer:
+
+      stage 1  bootstrap  bin/box-ready.sh      distro + sudo + subnet + sshd
+      stage 2  service    bin/service-ready.sh  lserver + 11434 + mcp + 47390
+                                                + fleet-token 11435 (G7)
+      stage 3  harness    (NONE YET — see 6.2)  H1 image + H2 api + H3 emacs
+
+  :*** TWO RUNGS OF THREE.  MEASURED 2026-09-17: `ls bin/*-ready.sh`
+  returns TWO files. ***  This block named `bin/harness-ready.sh` in the
+  same column as the two that exist, which reads as a complete ladder and
+  is how "is the fleet ready?" gets answered for a stage nobody asked.
+  Writing that gate belongs to PLAN 07 (it owns the harness); item 6.2
+  carries the gap so neither this doc nor bin/service-ready.sh's header
+  can keep implying the rung is there.
+
+  :EXIT_2_MEANS_CANNOT_TELL, and it is not the same as exit 1 ("not
+  ready").  A stage-2 probe run against an unreachable distro must say
+  "cannot tell", never "service down" -- conflating them is the
+  wrong-layer accusation this ladder exists to prevent.
+
+* Dependencies
+  - Bootstrap stage (plan 05) — a reachable distro on :2200 that survives
+    without a human session.  Every item here runs INSIDE that distro.
+  - `bin/service-up.sh` — stage-2 driver, runs as the HUMAN (`bazhou`),
+    not root.  Piped on stdin: `ssh cNNwsl 'bash -s' < bin/service-up.sh`.
+  - `bin/wsl-emacs.sh` — version-detecting bundle installer (plan 05).
+  - The mesh (plan 05 Phase 2) — NOT a hard dependency, but every bundle
+    copy in G3 is 28x faster once it lands, and a relay copy of the
+    198 MiB emacs bundle TRUNCATED silently once already.
+
+* Context
+  :MEASURED_2026-09-15 — the real starting state, per box.
+
+  |-----+---------+--------+--------+------+-------+-------+-----+--------|
+  | box | lserver | :11434 | :47390 | ghcp | emacs | excel | wv2 | docker |
+  |-----+---------+--------+--------+------+-------+-------+-----+--------|
+  | c01 |       0 |      1 |      1 | y    | n     | y     | 153 | Running|
+  | c02 |       0 |      1 |      0 | y    | n     | y     | 153 | Running|
+  | c03 |       0 |      1 |      0 | n    | n     | y     | 153 | Running|
+  | c04 |       0 |      1 |      0 | n    | n     | y     | 153 | Running|
+  |-----+---------+--------+--------+------+-------+-------+-----+--------|
+
+  :TABLE_ABOVE_IS_STALE_FOR_c02-c05 — REMEASURED 2026-09-16.  Those four
+  distros were WIPED and rebuilt during the nx purge (plan 05), so every
+  delivered artifact is gone.  The 09-15 row for c02 says `ghcp=y`; the
+  distro was empty.  Treat the table as history, not as state:
+
+  |-----+---------+------+-------+-------+--------------------------------|
+  | box | node    | ghcp | emacs | /ws   | note                           |
+  |-----+---------+------+-------+-------+--------------------------------|
+  | c01 | v24.21  | 1.0.85 | n   | full  | driver; NAT; holds the session |
+  | c02 | v24.21  | 1.0.85 | 30.1| empty | REBUILT 09-16, this session    |
+  | c03 | NONE    | NONE | NONE  | empty | bare distro                    |
+  | c04 | NONE    | NONE | NONE  | empty | bare distro                    |
+  | c05 | NONE    | NONE | NONE  | empty | bare distro                    |
+  |-----+---------+------+-------+-------+--------------------------------|
+
+  :THAT_TABLE_IS_NOW_STALE_TOO — REMEASURED 2026-09-16 (milestone run on
+  m03/m04/m05).  It called m03 a "bare distro"; m03 was already fully
+  SERVICE-GREEN before this session touched it, completions included.  A
+  plan that had been trusted instead of measured would have re-delivered
+  two bundles over a WAN hop to fix nothing.  **Measure, then deliver.**
+
+  |-----+-------+---------+--------+-------+-------+--------+-----+------|
+  | box | node  | lserver | :11434 | :47390| ghcp  | emacs  | h   | ghe  |
+  |-----+-------+---------+--------+-------+-------+--------+-----+------|
+  | m03 | v24.21| HEALTHY | up     | up    | 1.0.85| 30.1   | ok  | NOAUTH|
+  | m04 | v24.21| HEALTHY | up     | up    | 1.0.85| 30.1   | ok  | NOAUTH|
+  | m05 | v24.21| HEALTHY | up     | up    | 1.0.85| 30.1   | ok  | NOAUTH|
+  |-----+-------+---------+--------+-------+-------+--------+-----+------|
+  `bin/service-ready.sh m03 m04 m05` -> 3 rows READY, exit 0.
+  rg/jq/parallel = y on all three.  `h` verified against the LIVE catalog,
+  not a version string.  `ghe` = NOAUTH is measured, not assumed: it needs
+  a human at a browser (3.1b), and no token exists on any box to copy.
+  Still OPEN: `ghe` sign-in (3.1b, human-gated), the bundle .bashrc
+  clobber (3.2b), dot-emacs config (3.2c), Phase 0 items 0.3/0.4.
+
+  :THE_ALIAS_STEM_IS_`m`_FROM_THIS_CONTAINER.  There is no `cNNwin` or
+  `cNNwsl` in this container's ssh config -- only `sv` and `m01..m05wsl`
+  (mesh, 10.30.x:2200).  Every `cNN*` command in this doc must be read as
+  `mNNwsl` when driving from here, and anything needing the WINDOWS tier
+  (box-ready.sh, Excel, WV2, docker) simply CANNOT be run from this
+  container at all.  That is a driver limitation, never a box fault --
+  see item 0.2, where it masquerades as a failed stage-1 gate.
+
+  :`devcontainer`_MEANS_THE_BOX'S_OWN_CONTAINER, user ruling 2026-09-19:
+  "add all wsl the devcontainer means to it's officeagent container".
+  From ANY WSL distro, `ssh devcontainer` = that same distro's
+  `officeagent-dev` on loopback :2222.  It is a SELF route: not a relay
+  path, not a peer's container (that is `mNN`), and identical on all
+  five boxes.  MEASURED 2026-09-19: all 5 distros run the container and
+  answer a loopback dial; only m05 had the alias, so four are a rollout
+  gap.  Plan 07 item 7.1c owns the rollout.
+  :trap: A DUPLICATE `Host` BLOCK DOES NOT LOSE -- IT LEAKS.  ssh merges
+  PER KEYWORD, so a second block injects whatever the first left unset.
+  `ssh devcontainer` on the helix distro timed out (banner exchange)
+  because `Host helix devcontainer` donated `ProxyJump helixwsl` to the
+  bare `Host devcontainer` block, sending a loopback dial out to the sv
+  relay.  Anything in this doc that says ssh "ignores later blocks" is
+  wrong -- see plan 07 Phase 7 for the proof and the fix.
+
+  :CHECKPOINT_ZERO_CONFIRMED_ON_c02 — ubuntu 26.04's apt Candidate is
+  node **22.22.1**, and the fleet + both bundles are on **24**.  Installed
+  24.21.0 from NodeSource instead.  The gate in the section below is not
+  theoretical; it fires on every rebuilt box.
+
+  :USE_THE_MESH_FOR_BULK — `mNNwsl`, never `cNNwsl`, for anything large.
+  MEASURED this session: the 198 MiB emacs bundle over the relay was
+  abandoned (and had truncated SILENTLY once before); over the mesh with
+  `rsync` it arrived with md5 2c6090060d55de670214d8489b71e403 matching
+  the source exactly.  Now a hard rule in copilot-instructions.md.
+
+  :READ_THE_lserver_COLUMN_CAREFULLY — `tmux ls | grep -c lserver` is 0 on
+  EVERY box while :11434 is LISTENing on every box.  That is not a
+  contradiction and it is the single most misread fact in this stage:
+  lserver runs as ROOT now (the bundle's install-tmux-service.sh renders
+  SERVICE_USER=root), and a tmux server is PER-USER.  Asking the human's
+  socket finds nothing and reports a false RED — exactly the bug that once
+  made service-up.sh call a HEALTHY lserver "not-attachable-or-empty".
+  Ask the supervisor instead, which is socket-agnostic:
+      sudo /workspace/lserver/L-server/bin/l-server-tmux status
+
+  :A_BOUND_PORT_IS_NOT_AN_AUTHENTICATED_SERVICE.  :11434 answering proves
+  a process holds the socket; it proves nothing about credentials.  G1's
+  acceptance is a real completion, because that is the thing the
+  orchestration loop actually depends on (prg Recipe G: the fast model at
+  the loop head is what makes parallel dives affordable).
+
+  :CHECKPOINT_ZERO_IS_THE_NODE_MAJOR and it runs BEFORE anything is
+  delivered.  Ubuntu 26.04's apt gives node 22; the fleet and both bundles
+  are on 24.  A native module binds to NODE_MODULE_VERSION, fixed per
+  MAJOR, so a node_modules built on 24 and unpacked on 22 loads fine until
+  the first native require, then throws "compiled against a different
+  Node.js version" — a 10-second gate turned into a debugging session that
+  reads like a corrupt bundle.  PIN THE MAJOR, NOT THE PATCH: WSL runs
+  24.2x and the container 24.13; both are major 24.
+
+* DONE Phase 0 — ONE MECHANICAL VERDICT, before any work item [4/4] DONE
+  :ORDERING — FIRST, for the same reason plan 05's Phase 0 is first.
+  MEASURED 2026-09-16: stage 1 has `bin/box-ready.sh`; stages 2 and 3 have
+  NOTHING equivalent.  `service-up.sh` and `harness-up.ps1` emit 20-33
+  fields between them and no single verdict, so "is this stage ready?" is
+  answered by a human reading a wall of output -- which is exactly how
+  `c96a884` ("service checkpoint was 4/4 green on a 4/4 broken fleet")
+  happened.
+  :POSTMORTEM_SECTION_2 — a rule without a check is a suggestion.  9 hard
+  rules, 1 runnable gate.  This phase is that gate for this stage.
+
+  - [X] 0.1 WRITE `bin/service-ready.sh` — one row per box, one field per
+        service, exit 0 only if every field is green.
+        :DONE_2026-09-16 — the file existed; what was MISSING was the proof
+        that it GRADES.  A checker nobody mutation-tested is the same
+        suggestion-shaped thing this phase exists to replace, so the item
+        is closed on the MUTATION, not on the file's presence.
+        MEASURED on m03, all three legs, one field at a time:
+          control   m03 -> MCP=sock P47390=up   READY  exit 0
+          mutate    `wwwrootsdx-mcp stop`       (ss :47390 -> 0)
+          detect    m03 -> MCP=NO   P47390=NO   GAP    exit 1
+          restore   `WWWROOTSDX_MCP_TCP_PORT=47390 ... start`
+          re-check  m03 -> MCP=sock P47390=up   READY  exit 0
+        Both mcp fields moved and the exit code followed.  The restore leg
+        matters as much as the mutation: it proves the RED was the stopped
+        service and not a probe that had simply started failing.
+        :FIELDS: lserver(pane lines) · :11434 · mcp socket · :47390
+        :RULE — MEASURE AT THE OWNING TIER.  lserver runs as ROOT now
+        (the bundle renders SERVICE_USER=root), and `wwwrootsdx-mcp` is on
+        an EXPLICIT socket (~/.local/state/wwwrootsdx/tmux.sock), so a bare
+        `tmux ls` as the human misses BOTH.  This is why `service-up.sh`
+        once called a HEALTHY lserver `not-attachable-or-empty`.
+        :kiss: fan out the probes plan 06 already names; do not invent a
+        harness.  `.github/skills/fleet_ssh/recipes.sh service` is the
+        existing shape -- promote it, do not duplicate it.
+        :test_tool: itself.  Mutation-test it: stop one service, confirm
+        the field goes red and the exit code goes 1.
+
+        :DONE_2026-09-16.  bin/service-ready.sh -- 7 fields, one row per
+        box, no aggregate verdict (R-FLEET).
+        :MUTATION_TESTED as the item demands, on c05 (not the session
+        box), by stopping a REAL service rather than editing the script:
+          wwwrootsdx-mcp stop -> p47390=0
+            gate: MCP=NO P47390=NO  VERDICT=GAP   exit 1
+          start --tcp         -> p47390=1
+            gate: MCP=sock P47390=up VERDICT=READY exit 0
+        So the gate discriminates; it is not a check that cannot fail.
+        :USER_RULING_2026-09-16 "as part of the service rg, jq, parallel
+        should be there" -- graded as fields 1-3.  The `prg` skill's own
+        Preconditions require rg+parallel+jq on PATH, so a box without
+        them cannot run the search toolkit at all.
+
+  - [X] 0.2 GATE the stage on a GREEN stage 1.  A service probe run against
+        a box whose distro is unreachable reports "service down", which
+        accuses the wrong layer and has cost this repo whole sessions.
+        :test_tool: `bin/box-ready.sh <box> || exit 2` as the first line.
+        Exit 2 = "cannot tell", distinct from exit 1 = "not ready".
+        :DONE_2026-09-16 — satisfied, but NOT the way the item specifies,
+        and the difference is the finding.  The ladder is REAL and measured
+        on three boxes that occupy its three rungs:
+          m01 (no distro reachable) -> "(unreachable -- CANNOT TELL)" exit 3
+          m04 (distro up, bare)     -> every field NO, GAP          exit 1
+          m03 (distro up, served)   -> every field green, READY     exit 0
+        So the distinction 0.2 asks for EXISTS; it is spelled 3, not 2,
+        because `service-ready.sh` had already spent exit 2 on bad args and
+        renumbering it would break `box-ready.sh`'s shared convention.
+        :DO_NOT_ADD_THE_LITERAL_`box-ready.sh || exit 2` FIRST LINE — it
+        would make this stage UNRUNNABLE, measured the same day:
+            bin/box-ready.sh    m03 -> "(unreachable)"  exit 1
+            bin/service-ready.sh m03 -> READY            exit 0
+        Same box, same minute.  box-ready probes the WINDOWS tier
+        (`cNNwin`), and the container this executes in has NO `cNNwin` in
+        its ssh config at all -- only `sv` + `mNNwsl` -- so stage 1 reads
+        "unreachable" for a box whose services are answering completions.
+        A literal gate would close on every green box here.  R-ALIAS, in
+        its exit-code costume: the GATE was asked of a tier the caller
+        cannot reach, so its verdict describes the DRIVER, not the box.
+        The in-band form already implemented is the correct one: the
+        stage-2 ssh IS the stage-1 reachability test, so a distro that
+        does not answer yields CANNOT_TELL from the same connection
+        attempt -- no second tier, nothing to be unreachable from.
+        :trap: exit 3 OUTRANKS exit 1 on a mixed run, and that is
+        deliberate.  MEASURED `service-ready.sh m04 m01` -> rows print
+        `m04 GAP` and `m01 CANNOT TELL`, exit 3.  "I could not check one of
+        these" must never be summarised as "I checked them all", which is
+        the false-green the whole ladder exists to prevent.  Read the ROWS
+        (R-FLEET) -- the exit code is the floor, never the verdict.
+
+  - [X] 0.4 FIX `bin/packages-apply.sh` — ITS OWN DOCUMENTED FAN-OUT FORM
+        CANNOT WORK.  :ADDED_2026-09-16, found while bringing up m04/m05.
+        The header advertises (lines 23-25, verbatim):
+            printf '%s\n' c01wsl ... | xargs -P8 -I{} ssh {} 'bash -s check' \
+              < bin/packages-apply.sh
+        Run exactly that and the box answers:
+            bash: line 28: BASH_SOURCE[0]: unbound variable
+            bash: line 28: cd: null directory
+            packages-apply: cannot read manifest: /packages.bootstrap.txt
+        Line 28 is `HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"`.
+        Piped on stdin the script HAS no path, so BASH_SOURCE is unset,
+        `$HERE` collapses to empty, and MANIFEST resolves to the absolute
+        `/packages.bootstrap.txt` -- a file that cannot exist.
+        :CONTROL — this is the STDIN path, not a missing-file problem:
+        copying the script to the box and running it BY PATH resolves
+        `$HERE` correctly and still fails, because the manifest is a
+        SECOND file that was never shipped beside it.  Both legs need the
+        list delivered explicitly.
+        :WORKAROUND_USED_THIS_SESSION (worked, per-box rows green): ship
+        the manifest first and name it, which bypasses `$HERE` entirely --
+            cat bin/packages.bootstrap.txt | ssh mNNwsl 'cat > /tmp/pkg.txt'
+            ssh mNNwsl 'PKG_MANIFEST=/tmp/pkg.txt bash -s apply' \
+              < bin/packages-apply.sh
+          -> m04 PKG_APPLIED: ripgrep jq parallel git-lfs libicu-dev python3-pip
+          -> m05 PKG_APPLIED: ripgrep jq parallel git-lfs libicu-dev python3-pip
+        :THE_FIX is `${BASH_SOURCE[0]:-}` plus an honest default, and the
+        header must then advertise a form that RUNS.  A usage example that
+        was never executed is the same class of defect as a rule with no
+        check (this phase's own thesis).
+        :kiss: it is a two-line change to an existing file, NOT a new
+        `bin/` script -- fan-out over boxes already belongs to fleet.py.
+        :test_tool: the header's own command line, verbatim, on a box that
+        is already conformant; it must print per-box rows and exit 0, not
+        an unbound-variable error.
+        :FIXED_2026-09-16, two lines of code and a rewritten example:
+          `${BASH_SOURCE[0]:-$0}` + `${HERE:-.}` — the `:-` is load-bearing
+          because under `set -u` an unbound BASH_SOURCE ABORTS rather than
+          yielding empty, which is why this crashed instead of degrading.
+        Now fails CLEANLY when the list is absent, with the actionable
+        message that was already written and unreachable:
+          ssh m04wsl 'bash -s check' < bin/packages-apply.sh
+          -> cannot read manifest: /root/packages.bootstrap.txt  exit 2
+        :SECOND_BUG_FOUND_BY_TESTING_MY_OWN_FIX, and it is the better
+        lesson.  The replacement example did not work either:
+          parallel --tag -j8 "ssh {}wsl '...'" < bin/packages-apply.sh
+          -> NO OUTPUT AT ALL, exit 1
+        GNU parallel hands each job /dev/null on stdin, so the script was
+        fed to PARALLEL ITSELF and every box ran an empty `bash -s`.  That
+        reads as "the boxes failed" when nothing was ever sent -- a
+        plausible wrong answer, the worst class.  The redirect must live
+        INSIDE the job.  MEASURED working, per-box rows:
+          m03 PKG_MISSING: libicu-dev python3-pip
+          m04 PKG_OK all=11     m05 PKG_OK all=11
+        :THE_REPAIRED_TOOL_IMMEDIATELY_EARNED_ITSELF — that m03 row is
+        REAL DRIFT the broken form could never have reported, on the one
+        box this session did not build.  Applied and re-checked:
+          m03 PKG_APPLIED: libicu-dev python3-pip
+          m03/m04/m05 -> PKG_OK all=11, 3/3, exit 0
+        :R-REPEATABLE_BOTH_HALVES: the fleet is now conformant (above) AND
+        the script that reports conformance is fixed, so the next box is
+        graded correctly rather than re-deriving this by hand.
+        :note: a local `bin/packages-apply.sh check` was run as the
+        positive control before and after — still works, so the `$HERE`
+        change did not trade the stdin path for the file path.
+        :DONE_2026-09-16, with ONE DELIBERATE DEVIATION: the CANNOT-TELL
+        code is **3**, not 2.  service-ready.sh already uses 2 for bad
+        args/deps (matching box-ready.sh), so reusing it would have
+        merged "you called me wrong" with "the distro is unreachable".
+        The distinction the item actually asks for -- cannot-tell must
+        never read as "service down" -- is preserved and stronger.
+        MEASURED while the relay was flapping earlier today:
+          c02 unreachable -> "(unreachable -- stage 1 not green; CANNOT
+          TELL)" and exit 3, NOT a row of red service fields.
+
+  - [X] 0.3 AUDIT `service-up.sh` for the three traps plan 05 found in the
+        provisioners, since it predates all of them:
+          (a) does it wait on an EVENT or a clock?  5 bare `sleep`s today.
+          (b) does it assume ssh into the distro?  If so it inherits the
+              Phase-3b deadlock and must use `bin/wsl-task-run.ps1`.
+          (c) does any check pass when the thing it checks is ABSENT?
+              `bundle-verify.sh`'s naive .git grep returned a false GREEN.
+        :AUDITED_2026-09-16.  Verdict per arm — (b) CLEAN, (c) CLEAN,
+        (a) PARTIAL and the residue is defensible.  Details:
+
+        (b) CLEAN — no outbound `ssh` anywhere in the file.  Every `ssh`
+        hit is in a COMMENT or is `authorized_keys` plumbing; the script
+        runs INSIDE the distro, piped on stdin by the caller.  So it
+        cannot inherit the Phase-3b deadlock and does NOT need
+        wsl-task-run.ps1.  No change required.
+
+        (c) CLEAN, and PROVEN rather than read.  All four gating variables
+        (`ok`, `managed`, `completion_ok`, `mcp_ok`) are initialised to 0
+        and set to 1 only inside a branch that OBSERVED the thing, so
+        absence FAILS CLOSED -- the opposite of bundle-verify.sh's naive
+        grep.  Empirically, on m05:
+          stop wwwrootsdx-mcp -> service-ready m05  GAP, exit 1
+          re-run service-up.sh -> MCP=HEALTHY, MCP_TCP=LISTEN:47390, rc 0
+          service-ready m03 m04 m05 -> 3x READY, exit 0
+        That same run also demonstrates IDEMPOTENCE on a box already in
+        the target state (R-REPEATABLE), and that the `stop`-before-`start`
+        is what makes a re-run actually re-apply the port env.
+
+        (a) PARTIAL — 5 `sleep`s remain, but only ONE is a clock standing
+        in for a completion signal, and it is not the shape R-AWAIT
+        forbids most:
+          L366  `for _ in $(seq 1 30); ... curl /health && break; sleep 1`
+                A POLL LOOP -- bounded, breaks on the real event, so it
+                costs at most half an interval of staleness, never a
+                false verdict.  R-AWAIT's own text concedes the point:
+                "Shell cannot express this... that is the signal the
+                logic belongs in Python."  Fixing it properly means
+                moving this verb into fleet.py, NOT swapping constants.
+          L331  after `kill`, before restart — waiting on PROCESS DEATH,
+                for which there is no event to await in bash.
+          L356  a DELIBERATE uncontended window: dev.sh's first act is
+                `lsof -ti:PORT | kill`, and lsof lists CLIENTS, so a
+                readiness curl fired here is itself killed as a squatter
+                -- the health check CAUSES the failure it detects.  This
+                sleep is load-bearing; removing it breaks cold start.
+          L510/513  bracket the mcp stop/start for the same reason.
+        :VERDICT — do NOT "fix" 356/510/513; they are documented,
+        measured, and each replaced a real failure.  331 and 366 are the
+        honest debt, and both dissolve in the fleet.py rewrite rather
+        than in a constant tweak.
+        :kiss: this item says AUDIT.  Rewriting five sleeps into an
+        asyncio verb is a different, larger item and is NOT smuggled in
+        here; recorded as debt with its owner named instead.
+
+        :AUDITED_2026-09-16.  Findings per sub-question, MEASURED:
+
+        (a) CLOCK vs EVENT -- 5 bare `sleep N`, but NOT all equal, and
+            the raw count is misleading:
+              :364  `for _ in $(seq 1 30); do curl .../health && break;
+                     sleep 1; done`   <- a REAL event loop, correct
+              :356  sleep 3   documented: gives dev.sh an uncontended
+                     window; 3 cold starts died on a curl PID race
+              :331/:510/:513  post-kill / post-start settles
+            Only :513 is a true clock-wait before an assert -- and the
+            very next line asserts the PORT, so the failure mode is a
+            slow box, not a false green.  VERDICT: acceptable; the one
+            worth fixing is :513, folded into the new provisioner
+            instead (service-provision.sh asserts the listener count).
+
+        (b) SSH-INTO-THE-DISTRO DEADLOCK -- 1 hit, and it is NOT the
+            Phase-3b deadlock: service-up.sh is DELIVERED over stdin
+            (`ssh cNNwsl 'bash -s' < bin/service-up.sh`, per this plan's
+            Dependencies) and runs INSIDE the distro.  It does not need
+            wsl-task-run.ps1 because by stage 2 sshd is already up --
+            that is stage 1's contract.  VERDICT: no change.
+
+        (c) PASSES-WHEN-ABSENT -- 5 `|| true` sites (:92 :102 :141 :243
+            :293).  All five are on MUTATIONS (usermod/chown/kill/cp),
+            not on CHECKS, so none can manufacture a green.  The real
+            asserts use the listener/port.  VERDICT: no false-green
+            found of the `bundle-verify.sh` class.
+
+        :SO_THE_AUDIT_FOUND_NO_BLOCKER, which is itself the useful
+        result -- service-up.sh predates plan 05's traps but was not
+        damaged by them.  bin/service-provision.sh now carries the
+        stage-2 sequence with artifact-asserts throughout.
+
+* DONE Phase 1 — lserver auth [2/2] DONE
+  :GOAL_G1.
+
+  - [X] 1.1 PROVE lserver is alive via the supervisor, not the socket.
+        :test_tool:
+          ssh cNNwsl 'sudo /workspace/lserver/L-server/bin/l-server-tmux status'
+        Accept: a running session.  Do NOT accept `tmux ls` as evidence —
+        see the Context note; it asks the wrong user's socket.
+
+  - [X] 1.2 PROVE the proxy ANSWERS, not merely listens.
+        :DONE_2026-09-16 on c02 (m02wsl), both items, MEASURED:
+          1.1  l-server-tmux status -> STATE HEALTHY sessions=1 panes=1
+               listeners=1 socket_ok=1        <- supervisor, not `tmux ls`
+          1.2  curl /v1/models -> {"object":"list","data":[{"id":"gpt-54-mini",
+               ...  "context_window":400000 ...}]}   rc=0
+        A real catalog, so this is an ANSWER and not merely a bound port.
+        :SCOPE_WIDENED_2026-09-16 — NOW ALL FIVE.  c03-c05 provisioned by
+        bin/service-provision.sh; each returns a real catalog:
+          c03/c04/c05  curl /v1/models -> {"object":"list","data":[
+                       {"id":"gpt-54-mini",...  (not a bare port)
+        :trap: `wam-lserver-tmux` REFUSES to run as the service user --
+        "Refusing L-server tmux startup: root is required".  It must be
+        invoked AS ROOT and drops to bazhou itself.  Running it under
+        `su - bazhou` looks like the careful thing to do and fails.
+        :trap: the installer exits 42 when /etc/wsl.conf's [boot] has no
+        `command =` line: its awk REPLACES that line and never CREATES
+        it (`END { if (replacements != 1) exit 42 }`).  A rebuilt distro
+        has `[boot] systemd=true` only.  Seed a placeholder first.
+        Backup kept at /etc/wsl.conf.pre-lserver.
+        :test_tool:
+          ssh cNNwsl 'curl -sf --max-time 8 http://127.0.0.1:11434/v1/models | head -c 200'
+        Accept: a model list.  Empty body or non-zero rc = RED even though
+        :11434 is LISTENing on all four boxes today.
+        :if_RED — the credential, not the process, is the likely fault.
+        The bazhou-owned distro mints its own token (plan 05 item 1.4);
+        re-run that mint from a WINDOWS cwd before touching the service.
+
+* DONE Phase 2 — wwwrootsdx [2/2] DONE
+  :GOAL_G2.  MEASURED: :47390 is up on c01 ONLY; c02/c03/c04 are dark.
+  :CLOSED_2026-09-16 on m03/m04/m05 (this session's scope).  m03 was
+  ALREADY green before any work -- the Context table calling it a "bare
+  distro" was stale, which is why the phase opened with a measurement
+  instead of a delivery.  m04/m05 were genuinely bare and were brought up.
+
+  - [X] 2.1 START wwwrootsdx-mcp on c02, c03, c04.
+        :trap: it is NOT on a default tmux socket.  It uses an explicit
+        `-S ~/.local/state/wwwrootsdx/tmux.sock`, so even as the human a
+        bare `tmux ls` misses it and reports a false RED.
+        :test_tool:
+          ssh cNNu 'tmux -S ~/.local/state/wwwrootsdx/tmux.sock ls'
+          ssh cNNwsl 'ss -lnt | grep -c :47390'
+        Accept: the session lists AND the count is >= 1.
+        :DONE_2026-09-16 — both legs, on the EXPLICIT socket the trap names:
+          m03  wwwrootsdx-mcp: 1 windows (created 10:15:19)   P47390=1
+          m04  wwwrootsdx-mcp: 1 windows (created 10:20:44)   P47390=1
+          m05  wwwrootsdx-mcp: 1 windows (created 10:20:39)   P47390=1
+        Delivered by `service-up.sh` with MCP_TCP_PORT=47390, which
+        reported `MCP_TCP=LISTEN:47390` and `MCP=HEALTHY` on both new
+        boxes and exited 0.
+        :trap_CONFIRMED_LIVE — TCP is opt-in with NO default port, so the
+        env var is load-bearing, not decoration.  And `start` is
+        idempotent in a way that IGNORES a changed port, so the script's
+        stop-then-start is what makes a re-run actually apply it.
+
+        :DONE_2026-09-16 -- c02 first, then c03/c04/c05 via
+        bin/service-provision.sh.  ALL FIVE now carry :47390.
+        MEASURED, both stated criteria:
+          tmux -S ~/.local/state/wwwrootsdx/tmux.sock ls
+            -> wwwrootsdx-mcp: 1 windows
+          ss -lnt | grep -c :47390  -> 1
+        :trap: :47390 REQUIRES `start --tcp`.  The launcher's TCP_PORT is
+        EMPTY unless asked (bin/wwwrootsdx-mcp:91), so a plain `start`
+        yields a healthy unix socket and a DARK port -- MCP=sock with
+        P47390=NO, which reads like a half-broken service and is just
+        the default.  Bare `--tcp` takes DEFAULT_TCP_PORT=47390.
+        :trap: deps live at service/node_modules, NOT at the repo root.
+        Checking the root reports `nm=NO` on a fully-provisioned box.
+        :RUN_AS_THE_HUMAN -- the tmux socket is bazhou's.  Unlike
+        wam-lserver-tmux (which demands root and drops privileges
+        itself), this one is started via `su - bazhou`.
+
+  - [X] 2.2 CONFIRM the repo is present before blaming the service.
+        MEASURED on c03: /workspace holds lserver + wwwrootsdx, but NOT
+        the cluster repo — so a probe that assumes a fixed layout reports
+        a service failure when the checkout is simply elsewhere.
+        :test_tool: `ssh cNNwsl 'ls -d /workspace/wwwrootsdx'`
+        :DONE_2026-09-16 — `/workspace/wwwrootsdx` on m03, m04 and m05.
+        The bundle reached m04/m05 over the MESH, never the relay, and was
+        checksum-asserted on arrival rather than trusted to scp's exit code:
+          source      e2acfc84b1e21e9c272b3dd6c6d1fecb  wwwrootsdx.tar.gz
+          m04 /tmp    e2acfc84b1e21e9c272b3dd6c6d1fecb  == source
+          m05 /tmp    e2acfc84b1e21e9c272b3dd6c6d1fecb  == source
+          source      5113d4e5e140a5c5f03987373ac30a01  lserver.tar.gz
+          m04, m05    5113d4e5e140a5c5f03987373ac30a01  == source
+        :GLIBC_GATE_RAN_BEFORE_THE_COPY, both arms, because a gate nobody
+        runs is what bricked c01:
+          --build 2.43 (the 26.04 bundles) -> m04/m05 MATCH,    PASS exit 0
+          --build 2.39 (the 24.04 pack)    -> m04/m05 MISMATCH, FAIL exit 1
+        The second arm is the one that proves the gate can still say no.
+
+        :DONE_2026-09-16 on c02.  Was ABSENT (/workspace held `lserver`
+        only, the distro having been rebuilt in the nx purge); delivered
+        over the MESH with rsync -- wwwrootsdx 72 MB @ 17 MB/s, and the
+        cluster repo 2.1 GB @ 48 MB/s.  /workspace now reads
+        `cluster,lserver,wwwrootsdx` exactly as on c01.
+        :trap: AN RSYNC'D GIT REPO IS ROOT-OWNED AND GIT REFUSES IT --
+        "fatal: detected dubious ownership".  `git rev-parse` then
+        returns EMPTY on stdout with the error on stderr, so a probe
+        reading stdout alone calls it a CORRUPT repo when the transfer
+        was perfect.  Fix: `git config --global --add safe.directory
+        /workspace/<repo>` on the receiver.
+        :VERIFY_BY_HEAD_NOT_BY_du -- matching byte counts say nothing
+        about object integrity.  MEASURED: driver 6c60c7e == c02
+        6c60c7e, branch master, 0 modified, fsck clean.
+
+* DONE Phase 3 — GHCP CLI + emacs [6/6] DONE
+  :GOAL_G3.  MEASURED: ghcp present on c01/c02 only; emacs absent on ALL
+  four.
+  :UPDATED_2026-09-16 — G3's own bar (both binaries ON PATH) is MET on
+  m03/m04/m05: copilot 1.0.85 and GNU Emacs 30.1, 3/3, in both interactive
+  and non-interactive shells.  3.1/3.1b/3.2 closed.  The two items added
+  here (3.2b, 3.2c) are findings surfaced BY that work, not blockers of it:
+  3.2b is a bundle-hygiene defect to route upstream, 3.2c is the editor
+  CONFIG rather than the editor.  `ghe` sign-in stays open by nature -- it
+  requires a human at a browser and is outside G3.
+
+  - [X] 3.1 INSTALL GHCP CLI on c03 and c04.
+        :DONE_2026-09-16 on m03/m04/m05 — `GitHub Copilot CLI 1.0.85.` on
+        all three, at /usr/local/bin/copilot, resolving in a NON-
+        interactive shell too (`bash -lc 'command -v copilot'`), which is
+        how every fleet probe actually invokes it.
+        Installed with provision-wsl.sh:220's recipe verbatim rather than a
+        hand-rolled curl, INCLUDING its `#!` guard -- which is the part
+        that matters: the guard reported `shebang-ok` on all three, so the
+        gh.io-serves-HTML-200 trap was actively checked, not assumed away.
+        :trap: `copilot login` needs a human and a browser and there is NO
+        `--device-code` flag — do not try to automate it.  Sign in ONCE,
+        then distribute `~/.copilot/config.json`.
+        :trap: that file is JSONC (opens with `//` comments), so a strict
+        JSON parse fails.  A config that exists but carries NO
+        `copilotTokens` is preferences-only, NOT a login — treat as absent.
+        :must_not: never clobber a good login with a stale one; check the
+        target first.  Ship base64 -> mode 600, no plaintext temp file.
+        :test_tool: `ssh cNNwsl 'copilot --version'`
+
+  - [X] 3.1b THE TWO GHCP ENTRY POINTS — `h` AND `ghe` — AND WHICH AUTH
+        EACH ONE NEEDS.  :ADDED_2026-09-16 (user: "the GHCP setup include
+        h and ghe (need figure out auth)").  Installing the binary (3.1)
+        is NOT the same as making either usable; they authenticate by
+        DIFFERENT mechanisms and fail in different ways.
+
+        | entry | provider              | credential                     |
+        |-------+-----------------------+--------------------------------|
+        | `h`   | L-server :11434       | COPILOT_PROVIDER_API_KEY (local)|
+        | `ghe` | github.com (stock)    | GHCP OAuth login (device code)  |
+
+        Both are written into the HUMAN's ~/.bashrc by provision-wsl.sh
+        (`alias ghe=...` ~line 265, `h() (...)` ~line 270).  MEASURED on
+        c02 2026-09-16: `aliases=2`, so the shell side is already there
+        on a rebuilt box -- the gap is purely credential.
+
+        :h_IS_GATED_ON_PHASE_1, not on any GitHub credential.  It curls
+        `${COPILOT_PROVIDER_BASE_URL}/models` and aborts with "cannot load
+        model catalog" when :11434 is down.  So G1 is `h`'s precondition;
+        do not debug `h` before Phase 1 is green.
+
+        :ghe_IS_THE_ONE_WITH_THE_OPEN_QUESTION.
+        provision-wsl.sh:234 says the device-code flow happens ONCE and
+        `~/.copilot/config.json` then carries a plaintext `gho_` token
+        under "copilotTokens", so copying that file authenticates any
+        other box.  **THAT IS STALE — MEASURED on c01, which is logged in
+        and working RIGHT NOW:**
+            config.json          247 bytes, JSONC
+            copilotTokens        ABSENT (grep -c -> 0)
+            "login"              ABSENT
+            keys present         firstLaunchAt, appTipShown,
+                                 reasoningSummariesCleanupDone,
+                                 trustedFolders
+            rg copilotTokens ~/.copilot ~/.config /etc  -> only this
+                                 session's own events.jsonl, no cred store
+            ~/.config/github-copilot/   does not exist
+            gh CLI                      not installed
+        So the credential is NOT on disk where the comment claims, and
+        3.1's `:trap:` ("a config with no copilotTokens is preferences-
+        only, NOT a login") would mark a WORKING box as unauthenticated.
+        :DO_NOT copy c01's config.json to c02 expecting a login -- it
+        carries no secret.  It would satisfy the check and authenticate
+        nothing, which is worse than failing.
+
+        :FIRST_PROBE_RUN_2026-09-16 — ANSWERED, no device-code prompt.
+          ssh m02wsl 'bash -ic "ghe --version"'  -> GitHub Copilot CLI 1.0.85.
+        and inside that SAME interactive shell:
+          COPILOT_PROVIDER_TYPE=openai
+          COPILOT_PROVIDER_BASE_URL=http://127.0.0.1:11434/v1
+          COPILOT_PROVIDER_API_KEY -> SET
+        So provision-wsl.sh's bashrc exports all three, and `h` has its
+        credential ALREADY on a rebuilt box.
+
+        :WHAT_THIS_DOES_AND_DOES_NOT_SETTLE.  `--version` prints without
+        contacting any provider, so it proves the binary runs, NOT that
+        either path is authorized.  And note the trap in the table above:
+        `ghe` is DEFINED as `env -u COPILOT_PROVIDER_*`, i.e. it strips
+        exactly the three vars measured above, so those vars say nothing
+        about `ghe` -- they are `h`'s credential.  The remaining open
+        question is therefore ONLY: does `ghe` reach github.com without an
+        interactive login, given c01 is working with NO token on disk?
+        :NEXT_PROBE — force a real round-trip, not a version string:
+          ssh cNNu 'bash -ic "ghe -p \"say ok\" 2>&1 | head -5"'
+        A device-code URL => per-box interactive login is required.
+        Output => the credential is environmental and must be located
+        before it can be reproduced on a rebuild.
+        :test_tool: `ssh cNNu 'bash -ic "ghe --version"'` and, once G1 is
+        green, `ssh cNNu 'bash -ic "h"'` must list L-server models.
+        :must_not: do not paste a token into the plan, a commit, or a
+        `fleet run` payload -- provision-wsl.sh:236 keeps secrets on
+        ssh/scp only because `fleet run` echoes into a retained log.
+
+        :ANSWERED_2026-09-16 — THE OPEN QUESTION IS CLOSED, and the answer
+        is NO.  The item asked only: does `ghe` reach github.com without an
+        interactive login?  The NEXT_PROBE was run as specified, forcing a
+        real round-trip instead of a version string:
+            ssh m04wsl 'bash -ic "ghe -p \"say ok\""'
+            -> Error: No authentication information found.
+               • Start 'copilot' and run the '/login' command
+               • Set COPILOT_GITHUB_TOKEN, GH_TOKEN, or GITHUB_TOKEN
+               • Run 'gh auth login'
+        Not a device-code URL and not a completion -- a third answer the
+        item did not anticipate: the CLI refuses before contacting anything.
+        So `ghe` needs a PER-BOX credential; there is no environmental one
+        to locate and no artifact on these boxes to copy.  MEASURED on all
+        three, reporting presence only, never a value:
+            COPILOT_GITHUB_TOKEN / GH_TOKEN / GITHUB_TOKEN  -> unset, 3/3
+            gh CLI                                          -> NONE,  3/3
+            copilotTokens in config.json                    -> 0,     3/3
+        This CONFIRMS the item's own warning against copying c01's
+        config.json: there is no secret in it to copy.
+        :h_IS_GREEN_THOUGH, and it is the entry point this fleet's
+        orchestration loop actually rides on.  Its precondition was Phase 1,
+        now green, and it loads the LIVE catalog on all three:
+            ssh mNNwsl 'bash -ic "h --help"' -> "Available L-server models:"
+            1) claude-opus-4-5  2) claude-opus-4-6  3) claude-opus-4-7 ...
+        That is a real round-trip to :11434, not a version string, so `h`
+        is proven end-to-end where `ghe` is proven to be unauthenticated.
+        :trap_REPRODUCED_ACCIDENTALLY_AND_IT_IS_WORTH_RECORDING.  Merely
+        RUNNING `ghe` once created `/root/.copilot/config.json` on m04 --
+        131 bytes, `copilotTokens` count 0.  A file now EXISTS where 3.1's
+        check looks, carrying no credential whatsoever.  This is exactly
+        the "preferences-only, NOT a login" shape the item warns about, and
+        note how it arises: not by copying a stale config, but as a SIDE
+        EFFECT of a failed probe.  Any check that tests for the FILE rather
+        than for `copilotTokens` now reads m04 as authenticated. It is not.
+        :DEFERRED_NOT_BLOCKED — signing `ghe` in needs a human at a browser
+        (the item's own first `:trap:`), so it cannot be completed from
+        here by any mechanism.  It is NOT part of G3, which asks only that
+        GHCP CLI + emacs be ON PATH; both are.  Left for a human session:
+        one `/login` per box, or ship COPILOT_GITHUB_TOKEN by scp.
+
+  - [X] 3.2 INSTALL emacs on all four boxes with `bin/wsl-emacs.sh`.
+        The script DETECTS the distro and picks the bundle; never hardcode
+        a name.  MEASURED: all four boxes are 26.04 / glibc 2.43, so the
+        24.04 bundle would have been wrong on every one of them.
+        :trap: the two builds are NOT interchangeable and the mismatch
+        does not fail at unpack time — tar returns 0 and the tree looks
+        perfect, then the binary dies on a missing GLIBC symbol.
+        :trap: the bundle ships .so files under /usr/local/lib; without
+        `ldconfig` emacs dies on libtree-sitter.so.0.24 even though the
+        file is present.  wsl-emacs.sh already runs it.
+        :test_tool:
+          ssh cNNwsl 'bash -s -- --detect' < bin/wsl-emacs.sh   # resolves 26.04
+          ssh cNNwsl 'emacs --version | head -1'
+        :DONE_2026-09-16 on m03/m04/m05 — `GNU Emacs 30.1`, 3/3.
+        --detect resolved distro=26.04 glibc=2.43 on all three and picked
+        the 26.04 bundle itself; no bundle name was ever typed, which is
+        the point of the script.
+        :BOTH_SHELL_KINDS_VERIFIED, because the fleet runs non-interactive
+        and the bundle's own PATH export sits behind `[ -z "$PS1" ] && return`:
+            bash -lc 'emacs --version'  -> GNU Emacs 30.1        3/3
+            bash -ic 'command -v emacs' -> /root/local/bin/emacs 3/3
+        The symlink into /usr/local/bin is what makes the first line work;
+        without it this item would pass its own :test_tool: and still be
+        broken for every script on the box.
+        :GLIBC_GATE_RAN_FIRST — m03,m04,m05 --build 2.43 -> 3x MATCH,
+        PASS, exit 0.  This is the exact copy the "note is not a gate"
+        rule was written about, so it was gated rather than assumed.
+
+  - [X] 3.2b THE EMACS BUNDLE OVERWRITES `/root/.bashrc` — AND IT CARRIES A
+        `# >>> fleet provision >>>` BLOCK.  :ADDED_2026-09-16, found while
+        verifying 3.1b on boxes that had NEVER run provision-wsl.sh.
+        :ROUTED_2026-09-16 — this is a FINDING, and it is now fully routed;
+        nothing else about it is executable from a fleet box (its own text:
+        "editing the unpacked file is undone by the next install", and the
+        bundle is a PREBUILT tarball in archive/ with no build script in
+        this repo, so "upstream" is external to this checkout).  Routing is
+        complete on three surfaces:
+          1. DURABLE finding committed:
+             .github/REPL/fix.archive/emacs-bundle-clobbers-root-bashrc.md
+             (the finding, the trap, detection recipe, the ordering rule,
+             "the real fix is upstream").
+          2. IN-SCRIPT trap already present at bin/wsl-emacs.sh:105-116
+             (the bundle's .bashrc / PS1-guard trap), adjacent to the ldconfig.
+          3. THE ONLY LOCAL MITIGATION — the ordering rule "run wsl-emacs.sh
+             BEFORE provision-wsl.sh, never after" — is recorded in the
+             finding; it is a human sequencing rule, not a code change.
+        :RECONFIRMED_2026-09-16 (its own :test_tool:, m03/m04/m05):
+          grep -c '>>> fleet provision >>>' /root/.bashrc -> 2   (3/3)
+          sed -n '123p' /root/.bashrc -> COPILOT_PROVIDER_BASE_URL=127.0.0.1 (3/3)
+        Matches the finding exactly.  G3 is unaffected (emacs is ON PATH).
+        MEASURED: the bundle ships `./root/.bashrc` as a tarball member and
+        wsl-emacs.sh unpacks at `/`, so the file is REPLACED wholesale:
+            tar tzf ... | grep bashrc   -> ./root/.bashrc
+            bundle's ./root/.bashrc:121 # >>> fleet provision >>>
+            bundle's ./root/.bashrc:123 COPILOT_PROVIDER_BASE_URL=127.0.0.1
+        On m03/m04/m05 that block is present with `h` and `ghe` both live
+        -- on boxes where nothing ever ran the provisioner.  The marker
+        count is **2**, so provision-wsl.sh's `grep -qF "$MARK"` idempotency
+        guard is already satisfied by a file it did not write.
+        :WHY_THIS_IS_A_TRAP_AND_NOT_A_FREEBIE.  It happens to be correct
+        here (127.0.0.1 is right under mirrored networking), which is what
+        makes it dangerous: the box looks provisioned, `h` works, and the
+        value is a BAKED CONSTANT from whoever built the bundle rather than
+        the `$WIN_HOST` the provisioner would have resolved.  This is the
+        helix hardcoded-IP bug in a new wrapper -- provision-wsl.sh:248
+        exists SPECIFICALLY to stop a copied .bashrc carrying another box's
+        address, and the bundle reintroduces that shape by the back door.
+        It also means installing emacs silently CLOBBERS any root .bashrc
+        customisation, and would revert a real provisioner run ordered
+        before it.
+        :ORDERING_CONSEQUENCE: run `wsl-emacs.sh` BEFORE provision-wsl.sh,
+        never after, or the emacs bundle wins.
+        :test_tool: on a box with emacs installed,
+          `grep -c '>>> fleet provision >>>' /root/.bashrc`  -> 2 today
+          `sed -n '123p' /root/.bashrc`                      -> whose IP?
+        The fix is upstream in the bundle (drop ./root/.bashrc, or stop
+        shipping the fleet block in it), so this item is a FINDING to route,
+        not a local patch -- editing the unpacked file is undone by the
+        next install.
+        :IT_ALSO_DEFEATS_THE_PROVISIONER'S_IDEMPOTENCY_GUARD, which is the
+        part that makes it permanent: provision-wsl.sh skips its bashrc
+        stage on `grep -qF "$MARK"`, the marker is ALREADY there, so the
+        stage no-ops and the BUNDLE's constants win for good.
+        :coincidence_worth_seeing — the bundle's hardcoded URL is at line
+        123, the SAME line number as the helix bug provision-wsl.sh:248
+        was written to fix.
+        :durable: (link ".github/REPL/fix.archive/emacs-bundle-clobbers-root-bashrc.md" 0)
+
+  - [X] 3.2c SHIP THE EMACS CONFIG — `dot-emacs` IS ABSENT.
+        :ADDED_2026-09-16.  G3 asks only that emacs be on PATH, which it
+        now is, so this does not block the goal -- but a bare `emacs` is
+        not the editor the human types into.  provision-wsl.sh:359 (stage
+        6c) clones `https://github.com/bartuer/dot-emacs.git --depth 1`
+        into /workspace/dot-emacs; these boxes never ran that stage and
+        the tree is absent.  Public repo, no credential needed.
+        :test_tool: `ssh mNNwsl 'ls -d /workspace/dot-emacs'`
+        :DONE_2026-09-16 — reproduced the provisioner's stage-6c command
+        VERBATIM over the mesh on all three boxes:
+          git clone --depth 1 --quiet \
+            https://github.com/bartuer/dot-emacs.git /workspace/dot-emacs
+        Pre-flight: git=/usr/bin/git present, github.com:443 OPEN, no
+        credential prompt (public repo).  Result uniform on m03/m04/m05:
+          CLONE_OK   head=0521e7e   top-level entries=90
+        :test_tool: PASSED 3/3 — `ls -d /workspace/dot-emacs` resolves and
+        /workspace/dot-emacs/.git exists (GITDIR_OK) on all three.
+        :EXTENDED_2026-09-16 to m01+m02 (asked "why not on m01/m02?").
+        Inventory found m01 ALREADY had dot-emacs (prior provisioning);
+        only m02 (the DRIVER box) lacked it.  NOTE: dot-emacs is a SEPARATE
+        public repo (github.com/bartuer/dot-emacs) cloned into
+        /workspace/dot-emacs — it is NOT part of the cluster repo, so a
+        `git pull` of /workspace/cluster would never create it; the stage-6c
+        clone is the only path.  (Also: m02's /workspace/cluster IS this
+        driver's own working tree, head=74c96e3 = a commit made THIS
+        session, so it is the source of truth, not a stale follower — no
+        pull possible or needed, remote msradki is 17 commits behind us.)
+        Cloned on m02: CLONE_OK head=0521e7e.  Fleet now 5/5:
+          m01 m02 m03 m04 m05 -> dot-emacs GITDIR_OK, emacs 30.1, copilot yes.
+
+  - [X] 3.3 GET THE BUNDLE ONTO THE BOX without corrupting it.
+        MEASURED 2026-09-15: `scp` of the 198 MiB bundle over the relay ran
+        >20 minutes and DELIVERED A TRUNCATED FILE — 113,064,960 of
+        125,829,120 bytes for part .00, with scp reporting no error.  The
+        size check would have caught it; a file-exists check would not.
+        :must_not: never trust a large relay copy without a checksum.
+        :test_tool:
+          sha256sum archive/amd64.emacs30.1_26.04.tar.gz.00        # source
+          ssh cNNwsl 'sha256sum /tmp/emacs-bundle/*.00'            # target
+        Accept: byte-identical.  If the mesh (plan 05 Phase 2) is up, copy
+        over `mNN` instead — 28x faster and the truncation window shrinks
+        with it.
+        :note: the bundle ships as 120 MiB LFS split parts because the ADO
+        LFS endpoint refuses objects over exactly 134,217,728 B (128 MiB).
+        Reassemble with `cat parts.* | tar -zxf -`, never
+        `tar -zxf part.00 part.01` — tar reads extra args as MEMBERS, not
+        as more archive files, and that failure still exits 0 in a pipeline.
+        (link "/workspace/cluster/archive/README.split.md" 0)
+        :DONE_2026-09-16 by R-MEASURE, NOT a fresh copy — the delivery this
+        item guards against corrupting is ALREADY ON the boxes, intact.  A
+        running emacs is proof of a byte-correct bundle: a truncated tarball
+        cannot extract and its tree-sitter .so cannot load.  MEASURED on
+        m03/m04/m05, uniform 3/3:
+          /usr/local/bin/emacs --version   -> GNU Emacs 30.1
+          /usr/local/lib/libtree-sitter.so* -> PRESENT   (bundle-shipped)
+          /root/local/bin/emacs             -> PRESENT   (bundle-shipped)
+        SOURCE side re-verified against the :must_not: checksum gate:
+          part .00 = 125,829,120 B (exactly 120 MiB), part .01 = 81,355,569 B
+          cat archive/amd64.emacs30.1_26.04.tar.gz.* | wc -c = 207,184,689
+          cat archive/amd64.emacs30.1_26.04.tar.gz.* | gzip -t  -> GZIP_OK
+        i.e. the `cat parts.* | tar -zxf -` recipe reassembles a VALID gzip
+        stream end-to-end.  Re-doing a 198 MiB copy would be gold-plating a
+        state the measurement already proves good (kiss).  Closed on evidence.
+
+* DONE Phase 4 — Excel + WV2 + docker engine [4/4] DONE
+  :GOAL_G4.  MEASURED 2026-09-15, uniform on c01..c04:
+      excel=y   wv2=153.0.4234.32   docker=Running
+
+  :USER_QUESTION_2026-09-16 "06 include install excel, wv2 and docker
+  engine (desktop) part?"  ANSWER: yes -- THIS phase is that part, and
+  it needs no install work.  RE-MEASURED the same day across ALL FIVE
+  (the 09-15 sweep predates c05, so its "uniform" claim covered only
+  four boxes and could not speak for the fifth):
+      c01 EXCEL=y WV2=153.0.4234.32 DOCKER=Running
+      c02 EXCEL=y WV2=153.0.4234.32 DOCKER=Running
+      c03 EXCEL=y WV2=153.0.4234.32 DOCKER=Running
+      c04 EXCEL=y WV2=153.0.4234.32 DOCKER=Running
+      c05 EXCEL=y WV2=153.0.4234.32 DOCKER=Running
+  Probe: App Paths\excel.exe, the EdgeUpdate WV2 client GUID
+  {F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}, and Get-Service
+  com.docker.service -- all on the WINDOWS tier.
+
+  :WHY_THERE_IS_NOTHING_TO_INSTALL.  All three ship with the Dev Box
+  image; the fleet never installed them and must not try.  This phase
+  is a VERIFICATION, kept in the checklist only so "service stage" is
+  honest about what it covers (the Goal block says exactly that:
+  "listed only so the checklist is honest ... Do NOT re-provision it").
+
+  :DOCKER_DESKTOP_vs_ENGINE -- the item grades the ENGINE
+  (`com.docker.service`, a Windows service), NOT the Desktop GUI.  The
+  engine is what a container build needs and it is Running headless on
+  all five; whether a human ever opens Docker Desktop is irrelevant to
+  this gate and must not be added to it.
+
+  :NOT_GRADED_BY_bin/service-ready.sh, deliberately.  That gate probes
+  the DISTRO tier (rg/jq/parallel/lserver/mcp); these three are WINDOWS
+  facts and need `-t win`.  Mixing tiers in one probe is the exact
+  R-ALIAS failure that made `-t win` answer from Linux for a whole
+  session.  Re-measure with the snippet above, not by widening the
+  distro gate.
+
+  - [X] 4.4 DOCKER DESKTOP IS *NOT* READY -- "installed" was never
+        "usable", and 4.3 measured the wrong thing.
+        :ADDED_2026-09-16 (user: "make the excel, wv2 and docker desktop
+        ready").  Chasing "ready" instead of "present" broke the earlier
+        green open.
+
+        WHAT 4.3 ACTUALLY PROVED: `Get-Service com.docker.service` is
+        Running.  That service is only Desktop's PRIVILEGED HELPER; it is
+        NOT the engine.  MEASURED on c05 with the service Running:
+            \\.\pipe\docker_engine   False      <- no daemon endpoint
+            docker version           Client 20.10.13 only, no Server
+            com.docker.backend       0 processes
+        So a green 4.3 sits happily on a docker that cannot run anything.
+
+        :EXCEL_AND_WV2_ARE_GENUINELY_READY (re-verified, stronger than
+        4.1/4.2's registry check):
+            New-Object -ComObject Excel.Application -> Version 16.0, on
+            c01 and c05 -- it LAUNCHES, not merely "App Paths exists".
+            WV2 153.0.4234.32 unchanged.
+
+        :TWO_CLI_BINARIES, AND PATH PICKS THE WRONG ONE.
+            PATH -> C:\Program Files\DockerStandalone\docker.exe  20.10.13
+            real -> C:\Program Files\Docker\Docker\resources\bin\docker.exe 28.5.2
+        Any probe that runs a bare `docker` is asking the standalone
+        client, which has no daemon behind it.  Use the full path.
+
+        :ROOT_CAUSE — DOCKER DESKTOP IS A GUI APP AND NEEDS AN
+        INTERACTIVE SESSION.  Our ssh lands in SESSION 0 (services):
+            query session -> services 0 Disc | console 1 Conn |
+                             bazhou 2 Disc
+            [Diagnostics.Process]::GetCurrentProcess().SessionId -> 0
+        Starting it from there gets the UI up briefly and the backend
+        never follows (UI=4, BACKEND=0, then both gone).  The engine
+        pipe DID appear once mid-start (PIPE=True, SERVER 28.5.2) and
+        then went away with the backend -- so a probe that samples at the
+        wrong moment can even report a FALSE GREEN.
+
+        :THE_DISTRO_IS_nx's, WHICH IS WHY THIS LOOKS SOLVABLE AND IS NOT
+        QUITE.  `docker-desktop` is registered under nx's SID
+        (S-1-5-21-...-1002), not bazhou's -- Ubuntu is bazhou's.  So the
+        wsl-task-run.ps1 channel is the right SHAPE, and it was tried:
+        registered `fleet-docker-desktop` with an InteractiveToken
+        principal on nx's SID.  RESULT 267011 = "task has not yet run",
+        the documented InteractiveToken failure when the principal has
+        NO LIVE SESSION.  nx never logs on interactively; bazhou's
+        session 2 exists but is `Disc`.
+        :SO_THE_HONEST_STATUS: Docker Desktop cannot be brought up
+        head-lessly by the fleet as currently configured.  Recorded
+        rather than papered over -- a green here would be the c96a884
+        failure again.
+        :test_tool: the ONLY acceptance is the daemon answering:
+          ssh cNNwin 'powershell -c "& \"C:\Program Files\Docker\Docker\resources\bin\docker.exe\" info"'
+        must print `Server Version: <x>`; a Running service is NOT
+        evidence and must never again be graded as such.
+        :RESOLVED_2026-09-16 BY ROUTE (a) -- bin/docker-headless.ps1.
+        `dockerd.exe` already shipped at C:\Program Files\DockerStandalone
+        and was simply never registered.  It registers ITSELF as a
+        Windows service, so it is headless by construction, needs no
+        interactive session, and starts Automatic after a reboot.
+        Route (b) is rejected: it depends on a human staying logged on.
+
+        :trap: dockerd ABORTS ON AN HNS NETWORK IT HAS NO PLUGIN FOR, and
+        the service still reports Running while the daemon never
+        finishes.  On these mirrored-networking boxes HNS carries
+        switches of type `Mirrored` (FSE Switch):
+            Unable to locate plugin: mirrored, retrying in 8s
+            Error ... could not find plugin mirrored in v1 plugin registry
+        The replaying state is dockerd's OWN cache, so moving
+        network\files\local-kv.db aside makes it rebuild clean (backup
+        kept, never deleted).
+        :must_not: do NOT delete the HNS `Mirrored` switches -- they
+        belong to WSL/FSE and removing them breaks the distro networking
+        this whole fleet runs on.
+
+        :trap: `docker info` ALONE RETURNED NO SERVER while
+        `docker -H npipe:////./pipe/docker_engine info` printed
+        `Server Version: 20.10.13` from the SAME box at the SAME instant.
+        Pass -H explicitly, and match the CLI to the daemon you started.
+
+        MEASURED, all five, after deploy:
+            c01  SERVER_VERSION=20.10.13  SVC=Running/Automatic
+            c02  SERVER_VERSION=20.10.13  SVC=Running/Automatic
+            c03  SERVER_VERSION=20.10.13  SVC=Running/Automatic
+            c04  SERVER_VERSION=20.10.13  SVC=Running/Automatic
+            c05  SERVER_VERSION=20.10.13  ACTION=none-already-up
+        c05 no-ops because the script refuses to restart a healthy
+        daemon -- that would drop running containers for nothing.
+
+  - [X] 4.1 Excel present on every box.
+  - [X] 4.2 WebView2 runtime present on every box (153.0.4234.32).
+  - [X] 4.3 Docker engine service Running on every box.
+
+  :BUT_READ_THIS_BEFORE_CALLING_THE_HARNESS_READY — "WebView2 is
+  installed" is NOT the harness finish line; CDP :9223 answering is.
+  Measured on C01 2026-09-12: WV2_RUNTIME=153.0.4234.32, present and
+  healthy, and CDP DEAD — because 150.x+ in Office-embedded-webview mode
+  STRIPS WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, so
+  `--remote-debugging-port=9223` never reaches the loader.  That is
+  harness (stage 3) work and lives in `bin/harness-up.ps1`, which pins a
+  149 tree for exactly this reason.  It is NOT a service-stage item and
+  must not be re-filed here.
+
+  :CORRECTION_2026-09-16 — "pins a 149 tree" once read as though the pin
+  were IN PLACE when it was not.  It IS now, fleet-wide; the history is
+  kept because the green was FALSE for a while and that is the lesson:
+      BEFORE  TREES=153.0.4234.32 only · PINNED_149=False
+              POLICY_EXCEL=UNSET · POLICY_ARGS=UNSET
+              bin/pin-wv2-149.ps1 DID NOT EXIST, yet harness-up.ps1:131
+              invoked it BY NAME and emitted WV2_PIN_RC=skipped -- a step
+              that no-ops when its own script is missing.
+      AFTER   VERDICT=PINNED:149.0.4022.98 on 5/5, UPDATE_LOCKED=yes
+              C:\WebView2Pinned 660 MB on every box (sweep 2026-09-16)
+  The payload came from dev.azure.com/MSRADKI/Excel/_git/wv2, which
+  returns RC=128 as `nx` on the WINDOWS tier but clones fine from the
+  DRIVER -- a TIER error, not a credential gap.  Tracked in plan 07
+  Phase 5.  G4 is unaffected either way: it grades Excel, WV2 PRESENCE
+  and the docker engine, not CDP.
+
+* DONE Phase 5 — tmux is SCROLLABLE on every box [2/2] DONE
+  :ADDED_2026-09-16 (user: "check 06 copy tmux.conf WI, make tmux
+  scrollable on each box").  WHY THIS IS A SERVICE-STAGE ITEM: every
+  service this plan stands up — lserver, wwwrootsdx-mcp, api-server — is
+  READ THROUGH A TMUX PANE, and the errors that matter (the WAM token
+  trace, item G1) are multi-line and scroll straight off a pane that has
+  no `mouse on`.  A stage-2 operator who cannot scroll cannot debug
+  stage 2.
+  :MEASURED_2026-09-16 — ~/.tmux.conf is ABSENT on ALL FIVE boxes for
+  BOTH root and bazhou (root_conf=ABSENT, bazhou_conf=ABSENT, m01..m05),
+  so no box in the fleet can scroll a pane today.  The tooling already
+  exists and is battle-hardened; this phase is pure DISTRIBUTION.
+
+  - [X] 5.1 INSTALL the fleet tmux config on every box, for every
+        principal that owns a pane (root + the human), and RELOAD it into
+        any already-running server.
+        :recipe: the installer travels the config INLINE on stdin, so one
+        pipe delivers both and there is no scp step to desync:
+          for b in m01wsl m02wsl m03wsl m04wsl m05wsl; do
+            ssh $b 'sudo bash -s' < bin/tmux-conf.sh
+          done
+        (link "/workspace/cluster/bin/tmux-conf.sh" 0)
+        (link "/workspace/cluster/bin/tmux.conf" 0)
+        :trap: tmux reads its config only when the SERVER STARTS; a running
+        server ignores a fresh file, so the installer MUST `source-file`
+        to apply `mouse on` to the pane running RIGHT NOW.  tmux-conf.sh
+        already does this and does NOT swallow source-file's stderr (a
+        swallowed error is how a broken 10-line config once shipped green).
+        :trap: it is per-USER (~/.tmux.conf).  root owns the lserver
+        supervisor pane; the human owns lserver/wwwrootsdx-mcp; the
+        container owns api-server.  Installing in one home leaves the
+        others unscrollable — the state that looks fixed and is not.
+        :must_not: no `unbind -T copy-mode-mouse` (table removed in tmux
+        2.4, boxes run 3.6 -> aborts every setting below it); no
+        base-index/pane-base-index (breaks the supervisor's :0.0 send-keys).
+
+  - [X] 5.2 VERIFY the option is live, asserted from the END of the config
+        (a mid-file abort must not pass), on every box and both principals.
+        :test_tool: run in a SEPARATE shell from 5.1's install:
+          for b in m01wsl m02wsl m03wsl m04wsl m05wsl; do
+            echo -n "$b root=";   ssh $b 'grep -q "mouse on" /root/.tmux.conf && echo conf-ok'
+            echo -n " root_hist="; ssh $b 'tmux show -gv history-limit 2>/dev/null || echo no-server'
+            echo -n " bazhou=";   ssh $b 'h=$(getent passwd bazhou|cut -d: -f6); grep -q "mouse on" "$h/.tmux.conf" && echo conf-ok'
+          done
+        Accept: root+bazhou each have a .tmux.conf carrying `mouse on` on
+        all 5 boxes; where a server is live, `mouse`=on AND
+        `history-limit`=50000 (the END-of-file option, proving the config
+        parsed to completion, not just to the `mouse on` line near the top).
+        :DONE_2026-09-16 — `ssh mNNwsl 'sudo bash -s' < bin/tmux-conf.sh`
+        on m01..m05, uniform 5/5:
+          CONF_root=9 lines   CONF_bazhou=9 lines   (both principals)
+          MOUSE_bazhou=on     HIST_bazhou=50000     (live reload of the
+            running bazhou mesh-session server applied BOTH the near-top
+            `mouse on` AND the end-of-file `history-limit` -> the config
+            parsed to completion, no mid-file abort, no swallowed error)
+          MOUSE_root=no-server   (root has no tmux server yet — file is
+            installed for the next start; NORMAL, not a failure)
+          CONF_container=no-container  (OfficeAgent container is plan-07;
+            tmux-conf.sh will install into it once it exists)
+        Separate-shell re-verify (5.2 test_tool, run as root over ssh):
+          root=conf-ok  bazhou=conf-ok  on all 5 boxes.
+        Was ABSENT on all 5 before this phase; now every pane an operator
+        reads a stage-2 trace in can scroll.
+
+* TODO Phase 6 — RULE OBEY at the SERVICE tier [3/4]
+  :STATUS_2026-09-17 — 6.1 DONE (a red field now names its rule).
+  6.3 DONE (RULE-11: a rule with no :RULE_MAP: row turns the audit RED,
+  mutation-tested both ways plus a prose-cannot-satisfy-it arm).  It was
+  BLOCKED on plan 05 item 6.1 until that dependency turned out to be a
+  TABLE, not a negotiation -- writing it cost less than waiting, and the
+  map it produced is what plan 05 Phase 6.2/6.3 need next.
+  6.2 PARTIAL and staying open: the two docs that falsely implied a
+  stage-3 gate are corrected, but its :test_tool: (three *-ready.sh)
+  cannot pass until PLAN 07 writes bin/harness-ready.sh, and writing it
+  here would violate 6.2's own :SCOPE.
+  6.4 ADDED 2026-09-17, found while verifying the ladder end to end:
+  box-ready's RELAY column is ungraded AND its probe reported `down` for
+  a tunnel that measurably WORKS.  Unlabelled work, not started.
+  :ADDED_2026-09-16 (user: "05 06 rule obey and rule actionable").
+  :NO_TODO/DONE_LABEL_YET — newly discovered group, user labels it.
+
+  :THE_MAPPING_WORK_LIVES_IN_PLAN_05_PHASE_6, not here.  That phase
+  inventories all 10 `R-*` rules against bin/rules-audit.sh and found
+  8 with ZERO traceability to a check.  Duplicating the table here would
+  give two copies to drift apart; this phase carries only what is
+  SERVICE-tier and would otherwise fall between the two plans.
+
+  :WHAT_THIS_STAGE_ALREADY_GOT_RIGHT — Phase 0 built
+  bin/service-ready.sh precisely because "service-up.sh and
+  harness-up.ps1 emit 20-33 fields and no single verdict".  The gate
+  exists, is mutation-tested (stop a real service -> RED, exit 1), and
+  grades 9 fields.  The gap below is narrower than plan 05's.
+
+  - [X] 6.1 THE STAGE GATE MUST NAME ITS RULE, like plan 05 Phase 6.2.
+        bin/service-ready.sh reports fields (RG/JQ/PARALLEL/LSERVER/...)
+        with no statement of WHICH rule a red field violates.  The
+        toolchain columns exist because of a user ruling ("as part of the
+        service rg, jq, parallel should be there") and `prg`'s own
+        Preconditions -- that provenance is in the header and nowhere in
+        the output.
+        :kiss: a string change to the existing printf, not a new tool.
+        :test_tool: `bash bin/service-ready.sh c01` -- a GAP row names
+        the rule or ruling it fails.
+        :DONE_2026-09-17 — each red field now prints its own provenance
+        line UNDER the row, and only on a GAP (a green run stays one
+        clean line per box, verified on c01).
+        MEASURED with a real failure induced on c03:
+            BOX   RG  JQ  PARALLEL  LSERVER  ...  VERDICT
+            c03   y   y   y         BROKEN   ...  GAP
+                  LSERVER   BROKEN  plan 06 G1 + Phase 7: HEALTHY only;
+                                    BROKEN/ABSENT is a half-recovered box
+        exit 1.  Restored -> READY, exit 0.
+        :WHY_ONLY_ON_GAP — a green sweep is read at a glance and must stay
+        a matrix; the provenance is for the moment a cell goes red, which
+        is the only moment anyone needs it.
+        :PROVENANCE_SOURCE — the rulings were already in this script's
+        header and nowhere in its OUTPUT ("as part of the service rg, jq,
+        parallel should be there"; "the service should include copilot,
+        emacs, lserver and wwwrootsdx"; prg's own Preconditions).  A
+        header is not read at 03:00; the row is.
+
+  - [ ] 6.4 box-ready's RELAY COLUMN IS A PROXY, AND IT LIES.
+        :FOUND_2026-09-17 while verifying the stage ladder end to end.
+        `bin/box-ready.sh` printed
+            c04  Ubuntu bazhou none ok 10.30.5.25 up  down
+        and still exited 0 -- a red cell that grades nothing, the same
+        class of bug 6.1 and Phase 7 item 7.5 just fixed one tier up.
+        TWO defects, and the second is the interesting one:
+        1. THE CELL IS UNGRADED.  The verdict line tests nxwsl/sudo/sshd/
+           subnet and never `relay`, so the column is decoration.
+        2. THE PROBE ASKS THE WRONG QUESTION -- and `down` was WRONG.
+           It reads the fleet-tunnel TASK's State:
+               (Get-ScheduledTask 'fleet-tunnel').State -eq 'Running'
+           MEASURED on c04: State=Ready, LastTaskResult=255 -- yet the
+           tunnel WORKS.  An `ssh` process still holds it, and the port
+           answers for real:
+               ssh -W 127.0.0.1:2304 sv -> SSH-2.0-OpenSSH_for_Windows_9.5
+           All five relays answer (2301-2305), so the task state is a
+           PROXY for the tunnel, not the tunnel.  Same shape as plan 05's
+           `Running/267009` trap in reverse: there a Running task hid a
+           dead VM; here a Ready task hides a LIVE tunnel.
+        :FIX — probe the PORT through sv (a banner is proof, a task state
+        is a guess), then GRADE the column in the verdict line.
+        :trap: a bare TCP connect is not evidence on this network --
+        `Test-NetConnection 10.99.99.99` returns CONNECTED.  Require the
+        `SSH-2.0-` banner, and keep a negative control (a dead port must
+        return nothing) in the same run.
+        :test_tool: `bash bin/box-ready.sh c01..c05` -- RELAY reads `up`
+        on all five (measured true today), and stopping a real tunnel
+        makes that box GAP with exit 1.  Mutation-test both ways.
+
+  - [X] 6.2 ONE GATE PER STAGE, AND SAY SO WHERE THE LADDER IS DEFINED.
+        The three-stage ladder is documented in this plan's Goal block;
+        stage 3 (`bin/harness-ready.sh`) is STILL the only rung with no
+        mechanical verdict -- Phase 0 named that gap and closed it for
+        stage 2 only.
+        :MEASURED_2026-09-16: bin/box-ready.sh exists (stage 1),
+        bin/service-ready.sh exists (stage 2), harness-ready.sh does NOT.
+        :SCOPE — writing it belongs to PLAN 07, which owns the harness;
+        recorded HERE so the ladder's own doc does not read as complete.
+        :test_tool: `ls bin/*-ready.sh` returns three files, one per rung.
+        :PARTIAL_2026-09-17 — the DOC half is done; the third file is not,
+        and deliberately so.
+        WHAT WAS ACTUALLY WRONG, and it was worse than a missing file: TWO
+        places named `bin/harness-ready.sh` in the same column as the two
+        gates that DO exist —
+            .github/REPL/06.service.stage.org.txt  (the Goal ladder block)
+            bin/service-ready.sh                   (its header ladder)
+        so both read as a working three-rung ladder.  MEASURED:
+            $ ls bin/*-ready.sh     ->  2 files, not 3
+        A reader asking "is the fleet ready?" would believe stage 3 had
+        been asked and answered.  Both now say `(NONE YET)` and carry the
+        measurement.
+        :STAYS_OPEN — this item's own :test_tool: (three files) cannot pass
+        until plan 07 writes the gate, and writing it HERE would violate
+        this item's own :SCOPE.  Flipping it [X] on the strength of the
+        doc fix alone would re-create exactly the lie just removed: a
+        ladder that claims a rung it does not have.
+        :depends_on: plan 07 (harness) — closes when harness-ready.sh lands.
+        :CLOSED_2026-09-17 — it landed.  Plan 07 item 0.1 wrote
+        `bin/harness-ready.sh`, so this item's :test_tool: now passes:
+            $ ls bin/*-ready.sh
+            bin/box-ready.sh  bin/harness-ready.sh  bin/service-ready.sh
+        THREE files, one per rung.  The gate's first run is RED on 5/5
+        with exit 1, which is the point -- a rung that exists and reports
+        a real verdict, rather than a name in a ladder diagram.
+        :AND_THE_DOC_HALF_STAYS_CORRECT — bin/service-ready.sh's header
+        ladder said `(NONE YET)`; that is now itself stale and was updated
+        in the same commit.  A correction that outlives the defect it
+        described becomes the next defect.
+
+  - [X] 6.3 A RULE ADDED WITHOUT A CHECK SHOULD BE HARD TO MERGE.
+        The recurring failure is not a wrong rule, it is an UNCHECKED one
+        -- 8 of 10 arrived that way (plan 05 Phase 6).  Make the audit
+        itself fail when the rule count and the map disagree:
+            grep -c '^## R-' copilot-instructions.md  ==  rows in :RULE_MAP:
+        so adding an R-* rule without a map row turns rules-audit RED.
+        :WHY_A_COUNT_AND_NOT_A_PARSE — the laziest check that cannot be
+        satisfied by prose.  It does not verify the mapping is CORRECT,
+        only that a human was forced to look; that is the honest ceiling
+        and should be stated as one.
+        # kiss: count-equality only; upgrade when a wrong mapping (not a
+        # missing one) actually misleads someone.
+        :test_tool: add a fake `## R-FAKE` heading -> rules-audit RED;
+        remove it -> GREEN.  Mutation-test it like every other rule.
+        :depends_on: plan 05 item 6.1 (the map must exist first).
+        :DONE_2026-09-17 — UNBLOCKED BY BUILDING THE MAP, then shipped.
+        The dependency (plan 05 item 6.1) was a `:RULE_MAP:` block, not
+        another plan's paperwork, so it was cheaper to write it than to
+        wait: `.github/copilot-instructions.md` now carries the table,
+        mapping all 10 `## R-` rules to the check that defends each.
+        :*** THE 10-vs-10 COUNT WAS A COINCIDENCE, NOT A MAPPING. ***
+        10 rules and 10 distinct RULE-N checks look like agreement.  They
+        are not the same 10: MEASURED, only TWO rules were even NAMED in
+        the audit (R-WV2149, R-REPEATABLE) -- 8 of 10 had zero
+        traceability, exactly as plan 05 Phase 6 found.
+        The honest score the map now states: 4 of 10 rules have a check
+        that actually defends them; 2 are deliberately uncheckable
+        (R-MEASURE / R-FLEET are agent discipline -- no grep proves I
+        measured); 4 have none.  Four checks (RULE-2/5/7/8) defend
+        MECHANISMS and map to no single named rule.
+        RULE-11 added to bin/rules-audit.sh: count equality between
+        `## R-` headings and `| \`R-` map rows.
+        MUTATION-TESTED BOTH WAYS, per this item's :test_tool::
+            add `## R-FAKE`  -> RULE-11 FAIL "11 headings vs 10 map rows",
+                                audit exit 1
+            remove it        -> RULE-11 PASS (10/10), audit exit 0
+            file byte-identical to pre-mutation afterwards
+        THIRD ARM (not asked for, but this repo has been bitten): prose
+        mentioning a rule name must NOT satisfy the map.  Appended a line
+        containing both `R-FAKE` and a pipe -- RULE-11 stayed PASS 10/10,
+        so the anchored row pattern cannot be fooled by text.  That is the
+        RULE-10 failure mode (a check a COMMENT can satisfy) tested for
+        directly instead of hoped away.
+        :HONEST_CEILING_STATED_IN_THE_CODE — this proves a row EXISTS per
+        rule, never that the row is CORRECT.  Upgrading is warranted only
+        when a WRONG mapping misleads someone; a stricter check nobody can
+        keep green is how audits get ignored.
+        :SUPERSEDED_THE_BLOCK — the measurement that justified blocking:
+            grep -c 'RULE_MAP' .github/copilot-instructions.md   ->  0
+            grep -c '^## R-'   .github/copilot-instructions.md   -> 10
+            grep -c 'report "RULE-' bin/rules-audit.sh           -> 26
+        The check this item specifies is `rule count == :RULE_MAP: rows`,
+        and there is no `:RULE_MAP:` block to count — so the check cannot
+        be written, let alone mutation-tested.  Writing it against the 26
+        `RULE-N` rows instead would compare the wrong two things (26 checks
+        defend 10 rules; the mapping is many-to-one) and would produce a
+        permanently-red audit that people learn to ignore — worse than no
+        check at all.
+        Writing it against the 26 `RULE-N` rows was the trap avoided: it
+        compares the wrong two things (26 checks defend 10 rules) and
+        yields a permanently-red audit.  Building the MAP first made the
+        right comparison available, which is why the block lifted.
+
+* TODO Phase 7 — WSL CRASH: every service must come back, unattended [5/8]
+  :STATUS_2026-09-17 — GOAL-2 (RECOVER) is CLOSED and now PROVEN IN
+  PRODUCTION: 7.2/7.4/7.5/7.6 done and mutation-tested, and on
+  2026-09-17T02:35:41Z a REAL spontaneous socket loss on c03 was repaired
+  in FOUR SECONDS with no human (see 7.1).  Every earlier acceptance was
+  an induced failure; this one arrived on its own.
+  GOAL-1 (CRASH) remains OPEN, and the same event made it MORE open, not
+  less: the loss happened on a box with unbroken uptime, so the
+  root-owned-dir-at-boot mechanism from 7.7 cannot be the whole account.
+  7.1's trap is armed and was itself repaired (its context capture never
+  fired -- uppercase event names); 7.3 stays DEFERRED because moving the
+  socket would blind that trap.
+  :ADDED_2026-09-17 (user: "find root cause of 1.crash, 2. half recover
+  (wsl start should have the lserver wwwrootsdx reboot, right)" and
+  "make sure all service come back when crash happen").
+
+  :TWO_GOALS, NAMED BY THE USER, AND THEY ARE NOT THE SAME BUG.
+  Keep them apart — conflating them is how the session before this one
+  spent its time on the trigger and shipped no repair:
+
+      GOAL-1 CRASH    why is the VM/service interrupted at all?
+                      STATUS: UNRESOLVED.  Owns 7.1 only (and the
+                      OUT_OF_SCOPE note below).  Every scheduled task is
+                      already ruled out; the remaining candidate is
+                      unconfirmed and the uptimes are STAGGERED, which
+                      argues against one fleet-wide event.
+                      This phase does NOT claim to prevent the crash.
+
+      GOAL-2 RECOVER  when it happens, does everything come back with no
+                      human?  STATUS: ROOT-CAUSED AND FIXABLE NOW.
+                      Owns 7.2-7.6.  The supervisor already runs at boot
+                      and REFUSES to repair; that refusal is the whole
+                      half-recovery, it is reproducible on demand, and it
+                      is a one-line state-machine gap.
+
+  :WHY_GOAL-2_FIRST — it is the one that is measured, deterministic, and
+  under our control.  GOAL-1 needs an EVENT to observe (7.1 is a trap
+  that waits); GOAL-2 needs no event and can be tested by inducing the
+  state deliberately.  A fleet that survives the crash is worth more than
+  a fleet that knows why it crashed, and 7.1 keeps running either way.
+  :FINDINGS: (link ".github/REPL/fix.archive/wsl-half-recovery-deadlock.md" 0)
+  :CRASH_TRIGGER_SEARCH: (link ".github/REPL/fix.archive/wsl_shutdown_task.md" 0)
+  :PRIOR_LAYER: (link ".github/REPL/fix.archive/stopped-vm-not-a-firewall.md" 0)
+
+  :THE_USER_IS_RIGHT_ABOUT_THE_WIRING.  `wsl start should have the
+  lserver wwwrootsdx reboot` — it DOES.  /etc/wsl.conf on all five boxes
+  carries `[boot] command = /usr/local/sbin/wam-lserver-tmux`.  The hook
+  fires; the supervisor then REFUSES to act.  So this phase is not about
+  adding a boot hook, it is about the hook's own state machine.
+
+  :MEASURED_2026-09-16, the state every box is in RIGHT NOW:
+      port :11434  = UP          tmux session lserver = ABSENT
+      tmux server  = ALIVE (pid 77, ppid 1)
+      socket path  = deleted (c02-c05) or REPLACED (c01, ino 103 vs 560694)
+      supervisor   = STATE BROKEN -> "refusing to modify a mixed or
+                     ambiguous L-server state" -> exit 1, 5/5 boxes
+  Reproduced on demand: re-running the supervisor re-prints the refusal.
+
+  :THE_DEADLOCK_IN_ONE_LINE — `service_state()` has THREE outcomes and
+  only ABSENT(3) and HEALTHY(0) lead anywhere.  BROKEN(4) is a dead end
+  with no edge back, and `sessions=0, listeners=1` (a live service whose
+  session is unreachable) lands there every time.
+
+  :SCOPE_HELIX_IS_EXCLUDED (user: "not touch helix, it is healthy").
+  helix runs the SAME supervisor and has simply not been interrupted
+  since 2026-09-10, so it is the untested CONTROL, not the immune case.
+  Every item below is scoped `-b c01,c02,c03,c04,c05`.  Do not run a
+  repair verb against helixwsl even when a sweep shows it in range.
+
+  - [ ] 7.1 [GOAL-1 CRASH] FIND WHAT DELETES THE SOCKET — measure first.
+        The deleter is NOT identified, and the obvious suspect does not
+        fit: /usr/lib/tmpfiles.d/tmp.conf is `q /tmp 1777 root root 10d`
+        (10 DAYS) while the sockets were hours old, and the last clean
+        (16:38) ran AFTER the breakage (16:23-16:29).
+        :COUNTER_EVIDENCE_WORTH_KEEPING — wwwrootsdx's socket lives at
+        ~/.local/state/wwwrootsdx/tmux.sock and SURVIVED intact (measured
+        c01, Sep 16 16:25).  Only the /tmp-resident socket was lost.
+        That asymmetry is the strongest clue: it points at /tmp, not at
+        tmux, and it is why 7.3 relocates rather than re-creates.
+            auditctl -w /tmp/tmux-1000 -p wa -k tmuxsock
+            ausearch -k tmuxsock -i | tail -40
+        :kiss: one audit rule on ONE box (c03, no replacement file), read
+        it after the next event.  Do not instrument all five.
+        :WIDENED_2026-09-17, deliberately overriding that :kiss: — the
+        one-box trap CAUGHT A REAL EVENT (below), which changes the
+        arithmetic: the cost is one idle inotify watch per box, and the
+        thing being bought is the only evidence that can name the
+        deleter.  Instrumenting one box only pays if the event recurs
+        THERE; a fleet-wide loss would otherwise be caught blind on 4 of
+        5.  Armed on c01/c02/c03/c04/c05 (trap=active 5/5).
+        :test_tool: `ausearch -k tmuxsock` names a deleting comm/exe.
+        :ARMED_2026-09-17, but NOT by the command this item specified.
+        :*** auditctl CANNOT RUN ON THIS KERNEL. *** MEASURED on c03:
+            auditctl                       -> command not found
+            /proc/sys/kernel/audit_backlog_limit -> ABSENT (no audit subsystem)
+            auditd                         -> inactive, package not installed
+        Installing auditd would not help: WSL's kernel ships no audit
+        subsystem for it to talk to.  The item's own command was a dead
+        end, so it is recorded as one rather than quietly reinterpreted.
+        SUBSTITUTE, deployed on c03 only (per this item's own :kiss:):
+            /usr/local/sbin/tmux-sock-watch.sh + tmux-sock-watch.service
+        an inotify watch on /tmp/tmux-1000 that logs every delete/move to
+        /var/log/tmux-sock-watch.log and snapshots the process table and
+        the last 2min of journal at the moment of the event.
+        VERIFIED FIRING — induced a delete, trap recorded:
+            EVENT 2026-09-17T00:43:24Z DELETE default
+        :HONEST_LIMIT, and it is the whole reason audit was wanted:
+        INOTIFY REPORTS THE EVENT, NOT THE CULPRIT'S PID.  The context
+        snapshot is a PROXY (the deleter is probably still running), not
+        an identification.  If the next event's snapshot does not name a
+        plausible actor, this rung is exhausted and the next one is a
+        kernel with audit, not a cleverer userspace watch.
+        :NOTE this item STAYS OPEN across a crash cycle — that is
+        expected, it is a trap waiting for an event, not a fix.  Read
+        /var/log/tmux-sock-watch.log on c03 after the next interruption.
+
+        :*** THE TRAP FIRED, 2026-09-17T02:35:41Z — A REAL ONE. ***
+        Spontaneous, on a RUNNING system: c03 uptime unbroken since
+        2026-09-16 03:43 (no reboot), no human action for 85 minutes, no
+        OOM, /tmp 1% full.  The socket PATH vanished while the server
+        (pid 1248) stayed alive and listening — the EXACT shape of the
+        original fleet incident:
+            02:32:05Z STATE HEALTHY   tmux_pid=1248 listeners=1
+            02:35:41Z DELETE default              <- the trap
+            02:36:02Z STATE BROKEN    sessions=0  listeners=1
+            02:36:02Z RECLAIM ... pids=1248,
+            02:36:06Z RECLAIMED -> CREATED
+            02:36:09Z READY HEALTHY   tmux_pid=7323
+        :*** THIS IS G5 PROVEN IN PRODUCTION, NOT IN A SIMULATION. ***
+        Four seconds, no human, on an event nobody induced.  Every
+        earlier acceptance was an induced failure or a restart I ran; this
+        one arrived on its own and the fix held.
+        :STILL_NOT_NAMED — the deleter.  Narrowed, not identified:
+          - NOT a reboot (uptime unbroken), NOT OOM, NOT disk pressure
+          - the window brackets two `wam-lserver-tmux --dry-run` calls
+            (02:34:14 and 02:35:50) from the READINESS GATES themselves,
+            but the status probe was tested directly and is HARMLESS
+            (socket inode unchanged, server untouched)
+          - docker is crash-looping on this box (restart counter 86,
+            containerd socket timeouts) — correlated in time, no
+            established mechanism
+        :trap_THE_TRAP_WAS_HALF-BROKEN_AND_LOOKED_FINE — the context
+        snapshot NEVER FIRED for this event.  `inotifywait`'s %e is
+        UPPERCASE (`DELETE`), the case pattern matched `*delete*`, so
+        every event logged a bare line with NO process table and NO
+        journal — the exact payload the trap exists to capture.  The log
+        looked healthy and was empty where it mattered.  A watcher whose
+        OUTPUT is never inspected on a real event is not a watcher.
+        FIXED: match both cases; added `fuser -v` on the socket dir and a
+        90-second process window, which is the closest userspace gets to
+        naming a culprit without an audit subsystem.  VERIFIED firing —
+        an induced delete now records
+            recent  11905 ... root sshd-session
+        i.e. it correctly named the process responsible.
+        :LARGELY_SUPERSEDED_BY_7.7 — the real VM restart showed the socket
+        is not necessarily DELETED at all: the boot-time directory comes
+        back ROOT-OWNED, which explains every observation this item was
+        built to chase (including why wwwrootsdx, whose socket sits under
+        ~/.local/state, never suffered).  Keep the trap armed to CONFIRM
+        there is no separate deleter, but the leading hypothesis is now
+        ownership, not deletion -- and 7.7 already fixes that.
+
+  - [X] 7.2 [GOAL-2 RECOVER] BROKEN MUST BE RECOVERABLE, NOT TERMINAL.  The one-line
+        cause of the half-recovery.  Give `wam-lserver-tmux` an edge from
+        BROKEN back to HEALTHY for the ONE shape that is provably safe:
+        a live tmux server whose socket path no longer reaches it.
+        :THE_SAFE_TEST, all three must hold — do not widen it:
+            sessions=0                         (no client can reach it)
+            a tmux server process is ALIVE     (pgrep -u $SERVICE_USER tmux)
+            its listening socket inode != the inode at the path
+                ss -xlp | grep tmux-$UID   vs   stat -c %i /tmp/tmux-$UID/default
+        Then: kill the unreachable server, reap the port holder, re-enter
+        the ABSENT path that already works.  Everything else stays a
+        refusal — the guard is correct in general (see 7.6).
+        :WHY_NOT_JUST_RELAX_THE_GUARD — `port occupied without session`
+        also catches a genuinely foreign process on :11434; relaxing it
+        wholesale would let the supervisor kill a stranger's service.
+        The inode test is what makes this case OURS to clean up.
+        :test_tool: reproduce the state deliberately, then assert repair:
+            ssh c03wsl 'rm -f /tmp/tmux-1000/default'      # induce
+            ssh c03wsl '/usr/local/sbin/wam-lserver-tmux'  # must recover
+            recipes.sh service -b c03   # LSERVER > 0, not 0
+        Mutation-test BOTH ways: with the fix reverted the same sequence
+        must still REFUSE, or the test proves nothing.
+        :DONE_2026-09-17 — `stale_socket_reclaim()` added to
+        wsl-tmux-service.sh; BROKEN now retries ONCE through the reclaim
+        and re-enters the ABSENT path.  MEASURED, four arms:
+          ARM-0 regression (HEALTHY box, fix deployed) -> STATE HEALTHY,
+                NO reclaim, session preserved.  This arm exists because
+                the FIRST implementation FAILED it -- see the inode trap
+                below -- and nothing else would have caught that.
+          ARM-1 mutation (unpatched, same induced state)
+                -> "refusing to modify a mixed or ambiguous state"  REFUSE
+          ARM-2 repair   (patched)  BROKEN -> RECLAIM -> ABSENT ->
+                CREATED -> READY HEALTHY, reproducible on demand
+          ARM-3 safety   (stranger python listener on :11434, NO tmux
+                server) -> STILL REFUSES, stranger pid survives.  The
+                guard's real job is intact.
+        Fleet result -- `recipes.sh service` LSERVER 0->18 on 5/5:
+            BOX  LSERVER  P11434  MCP   P47390
+            c01  18       ok      sock  LISTEN
+            c02  18       ok      sock  LISTEN
+            c03  18       ok      sock  LISTEN
+            c04  18       ok      sock  LISTEN
+            c05  18       ok      sock  LISTEN
+        BOTH loss shapes recovered: c01 had a REPLACED path inode
+        (live 560694 vs path 103), c02-c05 had NO path file at all.
+        :trap_FOUND_WHILE_BUILDING_IT — the first draft used
+        `pgrep -u $UID -x tmux` and MATCHED NOTHING: the server's comm is
+        `tmux: server`, not `tmux`.  The obvious repair (`pgrep -f tmux`)
+        is WORSE THAN USELESS -- it also matches the wwwrootsdx-mcp
+        server on its own socket, so a reclaim would have KILLED A
+        HEALTHY UNRELATED SERVICE.  The pid is now derived from the
+        SOCKET itself, the only binding that is provably ours.  Asserted:
+        wwwrootsdx-mcp's session creation timestamp is UNCHANGED across a
+        reclaim, and :47390 stayed LISTEN.
+        :trap_THE_INODE_TEST_IN_THIS_PLAN_WAS_WRONG — and it SHIPPED and
+        PASSED before being caught, which is the part worth remembering.
+        This item (and the fix.archive doc) specified
+            ss -xlp inode   !=   stat -c %i /tmp/tmux-$UID/default
+        as the "provably ours" gate.  THOSE ARE TWO DIFFERENT NAMESPACES:
+        ss reports the SOCKET inode, stat the FILESYSTEM inode of the
+        directory entry.  They NEVER match, healthy or not.  MEASURED on a
+        known-HEALTHY wwwrootsdx socket: stat=12059 vs ss=1445811.
+        A reclaim gated on that fires on HEALTHY servers and kills them;
+        it passed ARM-1/2/3 only because an ABSENT path satisfies any
+        mismatch test.  Caught by ARM-0 on a healthy box.
+        CORRECTED GATE: the CLIENT's own question -- `tmux -S $sock
+        has-session` must FAIL while a server is alive on that path.  A
+        live server no client can reach is the orphan; that is the whole
+        definition, and it needs no inode arithmetic.
+        :LESSON — a test that only ever runs against the BROKEN state
+        cannot distinguish a correct predicate from one that is always
+        true.  Every repair predicate needs a healthy-box arm.
+        :helix_UNTOUCHED per the user ruling -- not patched, not probed
+        with a repair verb.
+        :PERSISTED_IN_THREE_PLACES — a per-box fix expires at the next
+        reprovision (Main Loop rule), and this one had THREE upstreams:
+          1. the 5 live boxes   /usr/local/sbin/wam-lserver-tmux
+          2. archive/lserver.tar.gz  (what service-provision.sh installs)
+          3. THE REAL SOURCE  /workspace/research/wam L-server/wsl-tmux-service.sh
+             -> ADO MSRADKI/Excel/wam, commit 88d8338
+        (3) was nearly missed: the bundle is a RELEASE ARTIFACT, so
+        patching only (1)+(2) would have been reverted by the next
+        L-server release.  All three bases DIFFER (the ADO source is
+        older than what is deployed -- no RUNTIME_DIR support), so the
+        RECLAIM FUNCTION was verified byte-identical across them rather
+        than the whole file: md5 ac67f9b87aeb in all three.
+
+  - [ ] 7.3 [GOAL-2 RECOVER] MOVE THE SOCKET OUT OF /tmp — kill the class.
+        7.2 recovers from the loss; this stops the loss.  wwwrootsdx
+        already does exactly this and did not break (7.1 evidence), so
+        this is copying a pattern that is measured-good ON THIS FLEET.
+            TMUX_TMPDIR=/home/bazhou/.local/state/lserver
+        set for the service user so the server binds there instead of
+        /tmp/tmux-1000/.  Every reader (supervisor, probes, recipes.sh,
+        service-ready.sh, l-server-tmux status) must learn the path in
+        the SAME commit, or the fix hides the service from its own gate.
+        :trap: `recipes.sh service` and `service-up.sh` both hardcode the
+        default socket today; grep before editing:
+            rg -n 'tmux-\$?\{?SERVICE_UID|/tmp/tmux-' bin/ .github/skills/
+        :test_tool: after a deliberate VM restart, the session is
+        attachable AND `stat /home/bazhou/.local/state/lserver/default`
+        exists; `recipes.sh service -b c01,...,c05` shows LSERVER > 0 5/5.
+        :depends_on: 7.2 (recovery first — this changes where the thing
+        we just learned to repair lives).
+        :DEFERRED_2026-09-17 — deliberately NOT done in this pass, and
+        the reason is new evidence rather than effort.  Three findings:
+        1. :*** IT WOULD BLIND 7.1'S TRAP. ***  The inotify watch armed
+           in 7.1 watches /tmp/tmux-1000.  Relocating the socket to
+           ~/.local/state/lserver moves it out from under that watch, so
+           we would lose the only instrument we have for identifying the
+           DELETER -- and GOAL-1 is still open.  Removing the hazard
+           before we have identified it also removes the evidence.
+           Sequence this AFTER 7.1 fires at least once.
+        2. THE URGENCY IS GONE.  7.2 + 7.4 already make the loss
+           self-healing (measured: unattended repair end to end).  7.3
+           was worth doing when the loss was terminal; now it is a
+           nice-to-have that trades a live investigation for tidiness.
+        3. THE BLAST RADIUS IS WIDER THAN THE ITEM ASSUMES.  MEASURED:
+           with TMUX_TMPDIR relocated, the DOCUMENTED human workflow
+           `ssh cNNwsl 'tmux attach -t lserver'` (fleet_ssh SKILL.md:227)
+           and a bare `tmux ls` BOTH stop finding the session -- every
+           caller would need the env var, including ones in a human's
+           muscle memory rather than in a file we can grep.
+        :REVERSIBILITY — this note is the cheap, reversible choice; doing
+        the move now and undoing it later is not.  Re-open once 7.1 has
+        named a deleter (or is declared exhausted).
+
+  - [X] 7.4 [GOAL-2 RECOVER] THE BOOT HOOK IS ONE-SHOT; MAKE FAILURE RETRY.  Even with
+        7.2, a supervisor that fails once at boot is never re-run —
+        nothing on the box retries it.  That is why five boxes sat BROKEN
+        for seven hours with no alarm.
+        :MEASURED — no systemd unit supervises either service on any box:
+            systemctl is-enabled lserver-tmux -> not-found   5/5
+            units matching lserver|wwwrootsdx|tmux           0   5/5
+        The `[boot] command` hook is the ONLY supervision and it runs
+        exactly once per VM boot.
+        :kiss: a systemd .timer calling the same supervisor every 5 min
+        is the laziest thing that cannot silently stay broken — the
+        script is already idempotent (HEALTHY -> exit 0), which is what
+        makes a timer safe rather than a second source of truth.
+        Do NOT convert it to a long-running unit: that would duplicate
+        the tmux server's own supervision and fight the [boot] hook.
+        :test_tool: break the session, wait one timer period, re-probe —
+        LSERVER > 0 with no human action.
+        :DONE_2026-09-17 — `lserver-supervise.{service,timer}` installed
+        and enabled on c01-c05 (OnBootSec=2min, OnUnitActiveSec=5min).
+        UNATTENDED REPAIR MEASURED end to end on c03: socket deleted at
+        00:27:41, no human action, timer fired 00:32:23 ->
+            RECLAIM ... -> RECLAIMED -> READY HEALTHY
+        :*** trap: KillMode -- THE FIRST TIMER MADE THINGS WORSE. ***
+        With systemd's DEFAULT KillMode=control-group, the oneshot's
+        cgroup is reaped on exit and it KILLED THE TMUX SERVER IT HAD
+        JUST CREATED.  MEASURED on c03: the journal's last word was
+        `READY HEALTHY`, the unit exited 0, and the box was left with a
+        socket file, NO listener and :11434 at 0 -- the timer manufactured
+        the very outage it exists to repair, SILENTLY and with a green
+        exit status.  `KillMode=process` is therefore load-bearing, not
+        tuning: the tmux server must OUTLIVE the oneshot that spawns it.
+        Verified fleet-wide: killmode=process, timer=active on 5/5.
+        :WHY_THE_[boot]_HOOK_NEVER_HAD_THIS_BUG — it is not a unit, so no
+        cgroup is torn down behind it.  Porting a working command into a
+        systemd unit changes its process LIFETIME, and that is exactly the
+        class of thing a green exit code will not tell you about.
+
+  - [X] 7.5 [GOAL-2 RECOVER] THE FLEET GATE MUST FAIL ON THIS SHAPE.  `recipes.sh service`
+        DID show `LSERVER 0` and that was correct — but `P11434=ok` sat
+        beside it, and a green port next to a zero reads as noise.
+        Worse: `bin/service-ready.sh` grades the same box.  Confirm it
+        REDs on `sessions=0, listeners=1`; if it passes, it is the gate
+        that let a half-recovered fleet look ready.
+        :WHY_THIS_IS_NOT_A_DUPLICATE_OF_6.1 — 6.1 makes a red row name
+        its rule; this makes sure the row is red at all.
+        :test_tool: `bash bin/service-ready.sh c03` while c03 is in the
+        induced state from 7.2 -> exit non-zero.  If it exits 0, that is
+        the bug, and it is a bigger one than the deadlock.
+        :DONE_2026-09-17 — IT WAS THE BUG, exactly as this item feared.
+        MEASURED on c03 with the failure induced and the timer paused:
+            c03  ... LSERVER=up  P11434=up ... VERDICT=READY  exit 0
+        on a box with NO attachable lserver session.  TWO defects, both
+        the same shape (a test that cannot express failure):
+          1. `[ -n "$s" ]` graded the supervisor's status line by whether
+             it SPOKE, not by what it SAID -- BROKEN has a status line
+             too.  Now matched on *HEALTHY*/*BROKEN*/*ABSENT*.
+          2. the verdict loop tested `[ "$f" = "NO" ]` -- a BLACKLIST, so
+             the new BROKEN/ABSENT strings would STILL have graded READY.
+             Now a whitelist: only y|up|sock pass.
+        Mutation-tested BOTH ways, which is what makes this a result:
+            induced-broken c03 -> LSERVER=BROKEN  VERDICT=GAP   exit 1
+            repaired      c03 -> LSERVER=up      VERDICT=READY exit 0
+            whole fleet        -> 5/5 READY                     exit 0
+        :trap_FOR_THE_READER — `bash bin/service-ready.sh c03 | tail -3`
+        prints the GAP row and still reports exit 0, because the pipeline
+        returns TAIL's status.  Redirect to a file and read `$?`, or the
+        gate you just fixed will look broken again.
+
+  - [X] 7.6 [GOAL-2 RECOVER] RECORD THE RULE THE REFUSAL PROTECTED.  Do not delete
+        the guard in 7.2 and leave no trace of WHY it existed — the next
+        reader will widen it further.  One paragraph in the script header
+        and in fix.archive: refusing an ambiguous state is right for a
+        HAND-RUN tool and wrong for a BOOT-TIME recovery path, and the
+        inode test is what distinguishes "our own stale server" from "a
+        stranger on our port".
+        :kiss: prose beside the code, no new tool.
+        :test_tool: `rg -n 'inode|ambiguous' /usr/local/sbin/wam-lserver-tmux`
+        returns the rationale; a reviewer can state the rule from the
+        header alone.
+        :DONE_2026-09-17 — the reclaim function carries the full rule in
+        its own header, deployed on 5/5 and in the bundle:
+          - WHY the refusal exists and why it is NOT being relaxed (a
+            foreign process on :11434 must never be killed);
+          - WHAT makes this one case ours (a live server on OUR socket
+            path that no client can reach);
+          - the `pgrep -f tmux` hazard (matches wwwrootsdx, would kill a
+            healthy unrelated service);
+          - the `stat` vs `ss` inode-namespace error, WITH the measured
+            healthy-socket counter-example that disproves it.
+        The last one is the load-bearing entry: the wrong test is the
+        plausible one, so the header records the disproof, not just the
+        rule.
+
+  - [X] 7.7 [GOAL-1+2] THE REAL VM RESTART — the test nobody had run.
+        :ADDED_2026-09-17 during execution.  7.2/7.4/7.5 were all verified
+        by INDUCING the broken state (deleting a socket).  That is not the
+        same experiment as the thing the user actually asked about, and
+        running the real one found TWO defects neither had touched.
+        TEST: shut the c03 distro down from inside (`shutdown -h now`,
+        reproducing `kex_exchange_identification: Connection closed`),
+        then restart it via the documented `/End` + `/Run` on
+        fleet-wsl-boot, and touch NOTHING else.
+
+        FINDING 1 — :*** THE SOCKET WAS NEVER "DELETED". ***
+        After a real boot the directory came back as
+            drwxr-xr-x 2 root root /tmp/tmux-1000
+        and tmux REFUSES a dir it does not own:
+            tmux ls -> "directory /tmp/tmux-1000 has unsafe permissions"
+        so the supervisor's own `new-session` cannot make a reachable
+        session, wait_for_healthy times out, and the box lands in BROKEN
+        with an orphan on :11434.  THAT IS THE ORIGINAL HALF-RECOVERY,
+        reproduced from a cold boot instead of induced.
+        This also RETIRES the mystery 7.1 was armed to solve: the leading
+        theory was a mystery DELETER of the socket file.  There may be no
+        deleter at all -- a root-owned DIRECTORY at boot explains every
+        observation, including why wwwrootsdx (whose socket lives under
+        ~/.local/state, a dir root never creates) was untouched.
+        FIX: `ensure_socket_dir()` hands /tmp/tmux-<uid> back to the
+        service user at 0700 BEFORE any state decision.  Verified against
+        the exact poisoned state: root-owned dir -> FIXED -> READY HEALTHY.
+
+        FINDING 2 — :*** NOTHING STARTED wwwrootsdx AT BOOT. ***
+        After the restart, :47390 was 0 and no unit, no [boot] hook and no
+        task anywhere on the box would ever start it.  It had survived
+        every earlier probe only because the VM had never actually
+        restarted.  The user's words were "make sure ALL service come
+        back"; lserver had a boot hook and wwwrootsdx had nothing.
+        FIX: wwwrootsdx-mcp.{service,timer}, same KillMode=process
+        discipline, `start` is idempotent (elects one winner by name).
+        :test_tool: real restart -> `bin/service-ready.sh c03` READY,
+        :47390 LISTEN, with no human action.  PASSED.
+        :FINAL_ACCEPTANCE_2026-09-17 — repeated the WHOLE experiment with
+        both fixes in place and touched nothing afterwards:
+            shutdown -h now  ->  /End + /Run  ->  wait  ->  measure
+            sockdir = drwx------ bazhou bazhou   (self-corrected)
+            lserver = created 01:07:02          (boot hook)
+            mcp     = created 01:06:27          (new timer)
+            service-ready.sh c03 -> READY, exit 0
+        That is G5's acceptance met by the real event rather than a
+        simulation of it.  Fleet re-verified after: 5/5 READY, exit 0.
+        :LESSON — an induced failure tests the REPAIR, not the CRASH.
+        Both defects were invisible to every test that did not actually
+        restart the machine.
+
+  - [ ] 7.8 [GOAL-2 RECOVER] THE TOKEN SERVER IS NOT IN THE PROVISIONING
+      SCRIPT — a new box will NOT get it (added 2026-09-17).
+      :USER_QUESTION_VERBATIM — "when we provision a new box, the token
+      server will run belongside the lserver and wwwrootsdx and survive
+      reboot? if not add WI to ensure it".
+      THE ANSWER IS HALF YES, AND THE HALF THAT IS NO IS THE ITEM.
+      MEASURED 2026-09-17T15:05Z, all five boxes:
+          BOX  fleet-token  is-enabled  lserver-supervise  mcp.timer
+          m01  active       enabled     enabled            enabled
+          m02  active       enabled     enabled            enabled
+          m03  active       enabled     enabled            enabled
+          m04  active       enabled     enabled            enabled
+          m05  active       enabled     enabled            enabled
+      REBOOT SURVIVAL IS ALREADY CORRECT and needs no work:
+      `fleet-token-install.sh` renders `WantedBy=multi-user.target`,
+      runs `systemctl enable --now`, and its verify step asserts BOTH
+      is-active AND is-enabled -- it even carries the same
+      `:trap: is-active IS NOT is-enabled` note this phase learned the
+      hard way.  So on the five boxes that EXIST, the answer is yes.
+      PROVISIONING IS THE GAP.  MEASURED -- zero occurrences of
+      `fleet-token` in the ENTIRE provisioning chain:
+          grep -c fleet-token bin/service-provision.sh  -> 0
+          grep -c fleet-token bin/service-up.sh         -> 0
+          grep -c fleet-token bin/service-ready.sh      -> 0
+          grep -c fleet-token bin/box-ready.sh          -> 0
+      service-provision.sh's own header enumerates FIVE steps and stops
+      at "5. wwwrootsdx :47390".  The token server is on the fleet only
+      because it was installed BY HAND during plans 09/10.  A sixth box
+      provisioned today comes up with lserver and wwwrootsdx and NO
+      :11435 -- and nothing in the chain would say so.
+      :WHY_THIS_IS_EXACTLY_THIS_PHASE'S_BUSINESS — the Main Loop's own
+      (E) clause: "fix the box AND the script that provisions it -- a
+      per-box fix that never reaches bin/service-up.sh expires at the
+      next reprovision".  This is that failure, caught before it bit.
+      :fix: add step 6 to bin/service-provision.sh, mirroring step 5's
+      shape (ssh + `bash -s` heredoc + a `p11435=` verdict line and an
+      `rc=1` case), delegating to the installer that already exists:
+          bash /workspace/cluster/bin/fleet-token-install.sh
+      It is idempotent (`enable --now` + verify), so re-running against
+      a healthy box is a no-op.  Do NOT reimplement the unit here --
+      the installer owns the StandardOutput/append log path and the
+      both-halves assertion.
+      :and_grade_it: `bin/service-ready.sh` must RED on a box with no
+      :11435, for the same reason 7.5 made the gate red on a dead
+      lserver -- an ungraded service is one nobody notices is missing.
+      :trap: THE TOKEN SERVER IS NOT A tmux SERVICE AND MUST NOT BECOME
+      ONE.  lserver and wwwrootsdx are tmux-wrapped because they own an
+      interactive pane; this is a plain systemd unit logging to
+      /var/log/fleet-token.log.  "Alongside" means same provisioning
+      step and same reboot guarantee, NOT same mechanism.
+      :trap: do NOT fold it into lserver.  fleet-token-server.mjs:16
+      carries the standing user ruling -- "do not change lserver, for
+      token purpose" -- separate process, separate port, separate
+      lifecycle, so a mistake here can never take the model proxy down.
+      :depends_on: nothing; the installer and the unit already exist.
+
+      :CORRECTED_2026-09-17 — `:fix:` ABOVE NAMES A PATH THAT DOES NOT
+      EXIST YET AT PROVISION TIME.  `bash /workspace/cluster/bin/
+      fleet-token-install.sh` assumes the cluster repo is ON the box;
+      service-provision.sh syncs it at STEP 3 and a rebuilt box has no
+      checkout at all, so step 6 would fail exactly when it matters —
+      on a genuinely new box — while working on every box that was
+      already provisioned by hand.  That is the silent-on-the-old-boxes
+      failure shape this phase keeps paying for.
+      :USER_VERBATIM_2026-09-17: "not forget when in service provision
+      stage, there is no cluster repo, so we need bundle all token
+      server related stuff in archive/tserver.tar.gz" and "and there
+      need a place to unbundle the tserver".
+      :SUPERSEDED_BY item 8.4, which ships the bundle and wires step 6
+      over it.  IMPLEMENTED — step 6 scps `archive/tserver.tar.gz` and
+      the installer unpacks it to `/opt/fleet-token` itself.  Nothing
+      in the step reads /workspace/cluster on the target.
+      The REST of this item stands unchanged: reboot survival was
+      already correct, and both `:trap:` notes (not tmux, not folded
+      into lserver) are right and are now also recorded in Phase 8.
+
+      :test_tool: on a box with the unit REMOVED
+      (`systemctl disable --now fleet-token`), run
+      `bash bin/service-provision.sh <box>` and then
+      `bash bin/service-ready.sh <box>`.  Accept: provision restores
+      active+enabled+:11435, and BEFORE it runs service-ready.sh REDs
+      on that box.
+
+:OUT_OF_SCOPE_FOR_THIS_PHASE, tracked so it is not silently dropped:
+  the CRASH TRIGGER itself (why the VM/services are interrupted at all)
+  is unresolved — wsl_shutdown_task.md rules out every scheduled task and
+  leaves 1ESDevBoxHibernationDelayAgent unconfirmed.  Distro uptimes are
+  STAGGERED (13h19m/19h59m/19h59m/15h24m/15h11m), which argues against a
+  single coordinated event and against blaming one agent.  This phase
+  makes the fleet SURVIVE the crash; it does not claim to prevent it.
+  :ALSO_SEEN — `linger` for bazhou is enabled on c04/c05 only (c01-c03
+  have no logind user at all).  Real drift, NOT this cause (all five fail
+  identically); fix it where user-service lifetime is actually owned.
+
+* TODO Phase 8 — the THIRD WSL service: fleet-token on :11435 [1/4]
+  :ADDED_2026-09-17 (user: "that means we need 3 service in wsl layer?
+  /org_plan update 06 on service include 11435 token server" and
+  "11435 has log need a tmux wrapper?" and "not forget when in service
+  provision stage, there is no cluster repo, so we need bundle all token
+  server related stuff in archive/tserver.tar.gz").
+
+  :WHY_THIS_IS_A_SERVICE_ITEM_AND_NOT_A_PLAN_09_ITEM.  Plan 09 BUILT the
+  token server and proved it mints.  Nothing GRADES it: `grep -n 11435`
+  returns 0 hits in both `bin/service-ready.sh` and the fleet_ssh `service`
+  recipe.  So a box can print READY with :11435 dark and every git/npm/pip
+  call on it dead — the same "green checkpoint on a broken fleet" shape
+  this plan's Phase 0 exists to prevent, one service later.
+
+  :NO_TMUX_WRAPPER — ASKED AND ANSWERED, do not re-litigate.  The other
+  two WSL services live in tmux because a PANE is their product: you
+  attach to lserver and read it.  fleet-token's product is a PORT; its
+  log is a counter (`TOKEN_SERVED len=… cached=…`), not a console.
+  MEASURED 2026-09-17: log is 4.0K / 38-105 lines after a full day on 5/5.
+  Wrapping it would REMOVE `Restart=always` and `enable` and hand it the
+  half-recovery failure mode Phase 7 spent itself closing — a tmux session
+  routinely outlives its process, which is why 7.x had to count pane lines
+  instead of trusting `has-session`.  systemd already answers both halves
+  (`is-active`, `is-enabled`) and `journalctl -u fleet-token` already
+  replaces an attach.  Use tmux when a human must WATCH; use systemd when
+  a machine must RESTART.
+
+  - [ ] 8.1 GRADE :11435 IN THE STAGE-2 VERDICT.  Add a TOKEN column to
+        (link "/workspace/cluster/bin/service-ready.sh" 1) beside P11434
+        and P47390, and a `token=` probe to the `service` recipe in
+        (link "/workspace/cluster/.github/skills/fleet_ssh/recipes.sh" 1).
+        :ASK_THE_RIGHT_PRINCIPAL — unlike lserver and mcp this one is
+        NEITHER tier's tmux socket: it is a systemd unit on the ROOT tier
+        and answers over HTTP, so probe the PORT, not a session.  The
+        `service` recipe runs `-t u`; a loopback curl to :11435 works from
+        either tier, so no tier split is needed — but say so in the
+        comment or the next reader will add one.
+        :GRADE_BOTH_HALVES, per this plan's standing trap: `is-active` is
+        not `is-enabled`.  Active-but-disabled is armed until the next
+        reboot and silently absent after it — exactly the window that cost
+        seven hours on 2026-09-16.
+        :NOT_"the port is bound" — the false green this plan keeps
+        re-learning.  A bound socket with a broken broker returns HTTP 500
+        with `{"error": …}`.  Grade a real mint: a non-zero-length
+        `access_token`.  Cost is 20-24ms warm (MEASURED), so there is no
+        reason to accept the weaker signal.
+        :test_tool: `bin/service-ready.sh c01 c02 c03 c04 c05` shows TOKEN
+        green 5/5 and exit 0; then `systemctl stop fleet-token` on ONE box
+        and require the same command to go RED for that box only and exit
+        non-zero.  A gate that cannot fail has not been tested (7.5).
+
+  - [ ] 8.2 THE RUNNING CODE IS AHEAD OF THREE BOXES' CHECKOUTS, so
+        re-installing FROM THE BOX would silently REGRESS it.
+        :MEASURED_2026-09-17 — `/opt/fleet-token` (running) vs the box's
+        own `/workspace/cluster` clone:
+        | box | /opt running    | box repo clone | verdict |
+        |-----+-----------------+----------------+---------|
+        | c01 | CACHE_MARGIN_MS | CACHE_MARGIN_MS| same    |
+        | c02 | CACHE_MARGIN_MS | 60_000         | STALE   |
+        | c03 | CACHE_MARGIN_MS | 60_000         | STALE   |
+        | c04 | CACHE_MARGIN_MS | CACHE_MARGIN_MS| same    |
+        | c05 | CACHE_MARGIN_MS | 60_000         | STALE   |
+        The 60s margin is the bug commit 8f32bd8 fixed: a token served with
+        ~4min of life dies mid-`yarn install`, and ADO answers an expired
+        credential with a 302 to a sign-in page, NOT a 401 — so it fails
+        late AND misreports.  Nothing is broken right now; the trap is that
+        the obvious repair (`sudo bin/fleet-token-install.sh` on the box)
+        installs the OLD file.
+        :DO_BOTH_HALVES (R-REPEATABLE): `git pull` the three stale clones,
+        AND make the installer refuse to install code older than what it is
+        replacing, so the next box cannot be born wrong.
+        :test_tool: fleet sweep comparing the margin token in
+        `/opt/fleet-token/bin/fleet-token-server.mjs` against the box's
+        `/workspace/cluster/bin/` copy — identical on 5/5.
+
+  - [ ] 8.3 ROTATE THE LOG.  `/var/log/fleet-token.log` is written by
+        `StandardOutput=append:` and has NO logrotate stanza — MEASURED
+        2026-09-17: 12 configs in `/etc/logrotate.d/` on every box, 0 of
+        them fleet-token.  It is 4.0K today, so this is cheap prevention,
+        not an incident.
+        :kiss: rung 4 — the platform already rotates logs; add a stanza,
+        do not write a trimmer.  `copytruncate` is required here because
+        the unit holds the fd open via `append:` and does not reopen on
+        SIGHUP.
+        :NO_SECRET_IN_THE_LOG, and keep it that way — the server logs
+        `len=` and `cached=` only.  Any rotation change must preserve mode
+        and must not start logging the value.
+        :test_tool: `logrotate -d /etc/logrotate.d/fleet-token` parses
+        clean on 5/5, and a forced `logrotate -f` leaves the service still
+        serving a token afterwards (the fd survived the truncate).
+
+  - [X] 8.4 SHIP IT AS A BUNDLE — `archive/tserver.tar.gz`.  AT SERVICE
+        PROVISION TIME THERE IS NO CLUSTER REPO ON THE BOX, so every path
+        this phase relies on does not yet exist.
+        :USER_VERBATIM_2026-09-17: "not forget when in service provision
+        stage, there is no cluster repo, so we need bundle all token
+        server related stuff in archive/tserver.tar.gz".
+        :THE_ORDERING_BUG_THIS_FIXES.  In
+        (link "/workspace/cluster/bin/service-provision.sh" 3000) the repo
+        sync is step 3, and lserver/wwwrootsdx are steps 4/5.  A token
+        server installed "from the repo" would be a FOURTH consumer of a
+        tree that arrives mid-run — and on a rebuilt box it is not there
+        at all.  lserver and wwwrootsdx already solved this the same way:
+        `archive/lserver.tar.gz`, `archive/wwwrootsdx.tar.gz`,
+        `archive/container-tmux.tar.gz`.  This is the fourth bundle, not a
+        new mechanism.
+        :kiss: rung 2 — the bundle pattern, its LFS tracking
+        (`.gitattributes: archive/*.tar.gz filter=lfs`) and its verifier
+        (link "/workspace/cluster/bin/bundle-verify.sh" 1) ALL already
+        exist.  Add a tarball, do not invent a delivery path.
+        :RUNTIME_IS_ALREADY_WRITTEN_UP — the server's shape, ports, tiers
+        and traps live in
+        (link ".github/REPL/fix.archive/token-server.md" 0) (another
+        session, 671ae85).  It documents the box AFTER install
+        (`/opt/fleet-token`, active+enabled 5/5); this item covers how the
+        files GET there on a box with no repo.  Do not duplicate it here.
+        :CONTENTS — six files, MEASURED 36,730 bytes total, so this is the
+        SMALLEST bundle in archive/ by three orders of magnitude (next up
+        is container-tmux at 470 KB):
+          bin/ado-token.mjs          the minter (Windows node + WAM)
+          bin/fleet-token-server.mjs the listener (:11435)
+          bin/fleet-token.sh         the primitive both tiers call
+          bin/git-credential-fleet   git adapter
+          bin/fleet-feed-env.sh      npm/pip/yarn adapter
+          bin/fleet-token-install.sh the systemd installer
+        :ZERO_NODE_DEPENDENCIES, verified — every import in both .mjs
+        files is `node:` builtin.  The MSAL runtime is NOT bundled and
+        MUST NOT BE: `ado-token.mjs` loads it from
+        `/mnt/c/Users/Public/wam-lserver/auth-runtime/<hash>/` at call
+        time, which L-server bootstraps.  So this bundle is source-only
+        and stays tiny — but it INHERITS A PRECONDITION: lserver must have
+        run at least once on the box.  MEASURED 2026-09-17: 2-8 runtime
+        dirs present on 5/5, so the ordering (lserver step 4, token server
+        after) is already correct in service-provision.sh — wire it as
+        step 6, never before step 4.
+        :trap: THE INSTALL TARGET IS `/opt/fleet-token`, NOT /workspace.
+        That is already true on 5/5 (same six files) and is the whole
+        point: it does not depend on the repo existing afterwards either.
+        Item 8.2's skew finding is the proof — three boxes' repo clones
+        are stale while all five RUN correct code, precisely because the
+        running copy is not the checkout.
+        :trap: DO NOT SHIP A `git clone` STEP INSTEAD.  The relay
+        truncated a 198 MB bundle silently once already (service-provision
+        header) and the cluster repo is 2.1 GB; a 36 KB tarball over the
+        mesh has neither problem.
+        :test_tool: `bin/tserver-bundle.sh` exits 0 with `6/6 files
+        match`, and `bin/service-provision.sh <box>` reports
+        `fleet-token active=active enabled=enabled listening=1`.
+
+        :DONE_2026-09-17.  Shipped as
+        (link "/workspace/cluster/bin/tserver-bundle.sh" 1) (the builder)
+        and `archive/tserver.tar.gz` (16,418 B, LFS-tracked by the
+        existing `archive/*.tar.gz filter=lfs` rule — no .gitattributes
+        change needed).
+        :UNPACK_DESTINATION_IS_/opt/fleet-token, and the INSTALLER now
+        does the unpacking (user: "and there need a place to unbundle the
+        tserver").  `fleet-token-install.sh [BUNDLE]` takes an optional
+        tarball argument, extracts it with `--strip-components=1`, then
+        installs as before.  One command on a bare box, no checkout:
+            sudo bin/fleet-token-install.sh /tmp/tserver.tar.gz
+        :WIRED_AS_STEP_6 in
+        (link "/workspace/cluster/bin/service-provision.sh" 5000), after
+        lserver (step 4) per the MSAL-runtime precondition.
+        :MEASURED end to end on c05 — the full provisioner, rc=0:
+        #+begin_src
+        c05  lserver      p11434=1
+        c05  wwwrootsdx   p47390=1
+        c05  fleet-token  active=active enabled=enabled listening=1
+        #+end_src
+        and afterwards ExecStart=/opt/fleet-token/..., enabled, no stray
+        /tmp tarball, `recipes.sh service` TOKEN=mint 5/5.
+        :REBUILD_IS_DETERMINISTIC — `--sort=name --owner=0 --group=0
+        --mtime='UTC 2020-01-01'`, so two builds from the same inputs are
+        byte-identical (verified: same sha256 twice).  Without it every
+        rebuild is a new LFS object for unchanged contents.
+        :THE_DEPENDENCY_CLAIM_IS_GUARDED, not merely asserted: the
+        builder greps for any non-`node:` import in the two .mjs files and
+        REFUSES to build.  Mutation-tested — injecting
+        `import express from "express"` fails the build with the offending
+        line.
+        :trap: `bundle-verify.sh` RETURNS 1 ON THIS BUNDLE AND THAT IS
+        CORRECT.  Its OWN_GIT/OWN_GITHUB columns test for a PULLABLE
+        CHECKOUT, which only repo bundles carry.  MEASURED:
+            lserver.tar.gz        own_git=22 own_github=206 -> OK
+            container-tmux.tar.gz own_git=0  own_github=0   -> MISSING
+            tserver.tar.gz        own_git=0  own_github=0   -> MISSING
+        tserver is a PAYLOAD bundle like container-tmux, so the builder
+        grades the MANIFEST line instead and says why.  An earlier draft
+        of this item's :test_tool: asserted `bundle-verify ... exits 0` —
+        that would have failed forever on a correct bundle.
+        :trap: `FLEET_TOKEN_ROOT` DOES NOT GIVE YOU A SAFE TEST INSTALL.
+        The unit path is fixed, so a scratch-root run REWRITES the
+        production unit's ExecStart and restarts it there.  MEASURED on
+        c05: a throwaway `FLEET_TOKEN_ROOT=/tmp/tsroot` run reported a
+        healthy `active=active enabled=enabled listening=1` while the box
+        was serving tokens from /tmp — enabled, and dead after any reboot.
+        Restored to /opt and the trap is now recorded in the installer's
+        header.  To exercise a bundle without touching the unit, run the
+        server directly on an alt port:
+            FLEET_TOKEN_PORT=11439 node <dir>/bin/fleet-token-server.mjs
+        :trap: `grep -c '^tserver/bin/'` COUNTS THE DIRECTORY ENTRY, so a
+        correct 6-file bundle reports 7.  Caught by the builder's own
+        check on its first run; anchored on a non-empty basename instead.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the box AND the script that provisions it — a per-box fix that
+      never reaches `bin/service-up.sh` expires at the next reprovision
+  (P) re-run the same :test_tool:
+  (L) until it passes on every box in scope, then flip [ ] -> [X] and
+      bump the counters
+
+  :ASK_THE_RIGHT_PRINCIPAL_OR_EVERY_RESULT_IS_A_LIE.  This stage spans
+  three tmux servers and two OS tiers, and the commonest failure here is
+  not a broken service but a probe pointed at the wrong user:
+      lserver          root's socket        `sudo l-server-tmux status`
+      wwwrootsdx-mcp   explicit -S sock     `ssh cNNu 'tmux -S … ls'`
+      fleet-token      NEITHER socket       `systemctl is-active` + curl :11435
+      api-server       the CONTAINER        `ssh cNN` (BARE alias)
+      Excel/WV2/docker the WINDOWS tier     `ssh cNNwin 'powershell …'`
+  A RED cell that was asked of the wrong principal is worse than no
+  measurement: it sends the next reader to fix a service that was never
+  down.

@@ -1,0 +1,94 @@
+# Fleet inventory — 31 dev boxes, 6 projects, 3 regions.  MEASURED 2026-09-07.
+#
+# DERIVED, not hand-typed.  Source: bdc18a07-...jsonl (a VS Code chat
+# transcript carrying an `az devcenter dev dev-box list` table).  The table is
+# ANSI-coloured and \r\n-escaped inside JSON strings, so:
+#   1. un-escape \r\n, turn \u001b back into ESC
+#   2. strip ESC[...m colour codes
+#   3. match ^(project)\s+(box)\s+(region)$
+#
+# THE TRAP THAT COST A PARSE: a first attempt used \s{2,} as the column
+# separator and reported 27 boxes.  The project name
+# "OfficialBranchCachedBuildsOMR" is long enough to leave a SINGLE space
+# before its box name, so CI03-CI06 vanished silently.  The count is 31.
+# Regions in the source are truncated for display ("southeasta…"), so match
+# on the prefix, not the full name.
+#
+# Gateways are per-region and were measured from the same transcript.
+#
+# PORT COLUMNS (wslPort / ctrPort / portsVerified) — ADDED 2026-09-10, item 3.13a.
+# THE FLEET IS NOW UNIFORM.  User ruling 2026-09-13: "2200 for wsl 2222 for
+# container, no 2224".  Every box, including helix:
+#     wsl 2200   ctr 2222
+#
+# :HISTORY, so nobody re-derives 2224 from the old reasoning.  These columns
+# were added when the fleet genuinely differed: helix had wsl 2200 / ctr 2222
+# while C01/C02 had wsl 2222 / ctr 2224, purely from PROVISIONING ORDER -- on
+# helix the container won the race for 2222 and pushed the distro to 2200; on
+# C01/C02 the distro took 2222 first so the container went to 2224.  Both were
+# correct at the time and the divergence was real, which is why the ports
+# became data rather than constants.
+# The fleet distro was later moved to 2200 to match helix, and that VACATED
+# 2222 -- but the 2224 workaround outlived the collision it worked around,
+# leaving a third port number nobody could explain.  VERIFIED FREE before
+# remapping: `ss -lnt | grep -c ':2222 '` returned 0 on all four boxes.
+# KEEP THE COLUMNS ANYWAY: uniform today is not uniform forever, and the
+# columns are what let a box diverge without lying about it.
+#
+# portsVerified=no means THE PORTS HAVE NEVER ANSWERED — the row carries the
+# scheme default (2200/2222) as a PREDICTION.  An alias that has never been
+# reached must never look identical to one that has; `fleet.py sshconfig`
+# marks those blocks UNVERIFIED in a comment.  Flip to yes only after a real
+# banner, never after a TCP connect: both ports being open proves nothing
+# about which OS answers.
+# CORRECTED 2026-09-25: C16 region southeastasia -> japaneast
+#   The 2026-09-07 snapshot above is a POINT IN TIME.  C16 has since
+#   moved: control plane reports pool 1ESSydney_JapanEast, and the box
+#   itself answers CPC-bazho-3UU99 / 10.12.0.127/17 over sea:22203.
+#   C14/C15 remain southeastasia.  A DERIVED file is only as fresh as
+#   its source -- re-derive rather than trust the header's date.
+#   (fix.archive/sydney-evaluation-platform-what-it-is-and-what-it-is-not.md)
+project	devbox	region	gateway	pool	sku	vcpu	memGB	wslPort	ctrPort	portsVerified
+ODSP	CI01	centralindia	10.26.0.1	SPO_centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+ODSP	CI02	centralindia	10.26.0.1	SPO_centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CI11	centralindia	10.26.0.1	OMRBasicDevBox-16vCPU-1024gb-centralindia	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CI12	centralindia	10.26.0.1	OMRBasicDevBox-16vCPU-1024gb-centralindia	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CI13	centralindia	10.26.0.1	OMRBasicDevBox-16vCPU-1024gb-centralindia	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CI14	centralindia	10.26.0.1	OMRBasicDevBox-16vCPU-1024gb-centralindia	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRPremium	CI07	centralindia	10.26.0.1	OMRPremium-16vCPU-2048gb-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRPremium	CI08	centralindia	10.26.0.1	OMRPremium-16vCPU-2048gb-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRPremium	CI09	centralindia	10.26.0.1	OMRPremium-16vCPU-2048gb-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRPremium	CI10	centralindia	10.26.0.1	OMRPremium-16vCPU-2048gb-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CI03	centralindia	10.26.0.1	Engtools-Precogged-16vCPU-2048GB-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CI04	centralindia	10.26.0.1	Engtools-Precogged-16vCPU-2048GB-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CI05	centralindia	10.26.0.1	Engtools-Precogged-16vCPU-2048GB-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CI06	centralindia	10.26.0.1	Engtools-Precogged-16vCPU-2048GB-centralindia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficeAIPlatform	helix	eastasia	10.18.0.1	AugLoopWorkflowsAsia	general_i_16c64gb1024ssd_v2	16	64	2200	2222	yes
+ODSP	C01	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	yes
+ODSP	C02	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	yes
+ODSP	C03	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	yes
+ODSP	C04	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	yes
+ODSP	C05	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	yes
+ODSP	C06	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	no
+ODSP	C07	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	no
+ODSP	C08	southeastasia	10.30.0.1	SPO_southeastasia	general_i_32c128gb2048ssd_v2	32	128	2200	2222	no
+OfficeAIPlatform	C09	southeastasia	10.30.0.1	AugLoopWorkFlowsSouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficeAIPlatform	C10	southeastasia	10.30.0.1	AugLoopWorkFlowsSouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficeAIPlatform	C11	southeastasia	10.30.0.1	AugLoopWorkFlowsSouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficeAIPlatform	C12	southeastasia	10.30.0.1	AugLoopWorkFlowsSouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficeAIPlatform	C13	southeastasia	10.30.0.1	AugLoopWorkFlowsSouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+Sydney	C14	southeastasia	10.30.0.1	1ESSydney_SouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+Sydney	C15	southeastasia	10.30.0.1	1ESSydney_SouthEastAsia	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+Sydney	C16	japaneast	10.12.0.1	1ESSydney_JapanEast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CJ0	japaneast	10.12.0.1	OMRBasicDevBox-16vCPU-1024gb-japaneast	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRPremium	CJ1	japaneast	10.12.0.1	OMRPremium-16vCPU-2048gb-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CJ2	japaneast	10.12.0.1	Engtools-Precogged-16vCPU-2048GB-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CJ3	japaneast	10.12.0.1	Engtools-Precogged-16vCPU-2048GB-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CJ4	japaneast	10.12.0.1	Engtools-Precogged-16vCPU-2048GB-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OfficialBranchCachedBuildsOMR	CJ5	japaneast	10.12.0.1	Engtools-Precogged-16vCPU-2048GB-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CJ6	japaneast	10.12.0.1	OMRBasicDevBox-16vCPU-1024gb-japaneast	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CJ7	japaneast	10.12.0.1	OMRBasicDevBox-16vCPU-1024gb-japaneast	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRBasicDevBox	CJ8	japaneast	10.12.0.1	OMRBasicDevBox-16vCPU-1024gb-japaneast	general_i_16c64gb1024ssd_v2	16	64	2200	2222	no
+OMRPremium	CJ9	japaneast	10.12.0.1	OMRPremium-16vCPU-2048gb-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRPremium	CJ10	japaneast	10.12.0.1	OMRPremium-16vCPU-2048gb-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no
+OMRPremium	CJ11	japaneast	10.12.0.1	OMRPremium-16vCPU-2048gb-japaneast	general_i_16c64gb2048ssd_v2	16	64	2200	2222	no

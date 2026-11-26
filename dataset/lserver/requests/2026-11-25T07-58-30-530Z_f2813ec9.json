@@ -1,0 +1,116 @@
+{
+  "model": "gpt-6.1-sol",
+  "input": [
+    {
+      "role": "user",
+      "content": "You pick evidence rows for ONE question from a SQLite corpus of office documents (one table per sheet / pdf table).\nQUESTION: ligang: 比如中海的就是两个项目，其中一个是华山的\nSCHEMA (each table: a comment with its source file [sheet], then CREATE TABLE):\n-- bin2md --emit-lean: column names and declared types only.\n-- Derived from insert.prg.sql beside this file, which is the\n-- BUILD SCRIPT and stays authoritative: load THAT, read THIS.\n-- Cast bodies are hidden, not removed -- a __num/__dt/__sec\n-- column still exists and is still queryable by name.\n\n-- s0__销售面积按项目统计2026-11-22.xls [销售面积按项目分页列表导出]  hdr_row=1 rows=2836\nCREATE TABLE \"s0_2026_11_22_xls\" (\n  \"c\" TEXT,\n  \"c_2\" TEXT,\n  \"c_3\" TEXT,\n  \"c_4\" TEXT,\n  \"c_5\" NUM,\n  \"c_6\" NUM,\n  \"m\" NUM,\n  \"c_7\" NUM\n);\n\nCREATE TABLE \"_names\"(name TEXT, ref TEXT, scope TEXT, file TEXT);\nThe __start / __end twins are normalized ISO period bounds (end exclusive): filter __start to select the asked month, never the mixed raw header. A scalar total/count whose WHERE already reaches a dimension by an uncorrelated IN subquery needs no on edge to that dimension: return on=[] for that relationship, not an unasked per-key GROUP BY.\nReturn the plan: tables = the tables whose rows are evidence for the question (if the question links or compares several files, one table per file it names or implies -- a missing file is worse than an extra table; near-copies such as 'Copy of', '(1)', '_v2' of one workbook: keep the one the question means, drop the rest); for each a WHERE over alias t (SQLite; when c__key exists use equality on it, with the canonical ID literal: C-0007 / c0007 -> C7; never UPPER/TRIM/LOWER/LIKE on c in that case. Use LIKE/TRIM/UPPER only for names without a twin; numbers per NUMBERS below) that keeps only the rows the answer needs (empty only when every row is needed) -- filter on the key the question identifies (ID, part, name, address, date range), not on a condition the question asks you to CHECK or compare: the rows that fail that condition are evidence too; on = the join keys when files are linked; terms = the key literals. For a filtered dimension use t.key__key IN (SELECT d.key__key FROM dimension d WHERE ...), never a correlated EXISTS/subquery on the large table. Prefer persisted indexes shown in SCHEMA. If the asked key does not exist in the data, return the rows it should line up with. Dates (99 F): a date text column has an ISO twin <col>__dt (YYYY-MM-DD, in the schema); compare dates on t.\"<col>__dt\" (e.g. t.\"coi_exp__dt\" < '2023-11-28'), never on the text column; a date bound that SELECTS the asked rows (expired before the letter date, invoices after 3/1/2024) is the WHERE -- take the date from the question or the file it names. Keep EVERY asked period/date bound, including on a joined fact table, even if the filter matches zero rows; never relax it away. For a transposed table its first column holds the original header dates/months and the customer IDs are column names: select the asked customer's column and filter the first column to the asked month.\nNUMBERS (107 B.1, sql/SKILL.md): Numbers: when the schema lists a twin <col>__num, compare and aggregate on t.\"<col>__num\" (e.g. SUM(t.\"amt__num\"), t.\"amt__num\" > 1000); a text column with no twin goes through the sql/GUIDE.md §1 recipe. Never CAST a text number (CAST('1,234' AS REAL) = 1, CAST('n/a' AS REAL) = 0) and never guard with GLOB '[0-9]*'. Keys (IDs, codes, part numbers, join columns) stay TEXT: compare them as text, never convert them. Dates compare on t.\"<col>__dt\". Shape (126 E3): group, join and rank on the key twin t.\"<col>__key\" when the schema lists it; a top/best/rank ask = GROUP BY the entity ORDER BY the measure DESC LIMIT N (default 3, never one row); a per-month/quarter/year ask or a later-period scenario = GROUP BY strftime over t.\"<col>__dt\" (one row per period, never one whole-range total); tiered/banded rates apply each rate only to the slice inside its band (SUM of MIN/MAX band slices, not the whole amount at one rate); a threshold check returns the computed value next to its threshold.\nEARLIER ON THIS FOLDER (reuse tables/twins/filters that worked; do not repeat these errors):\n- [2026-11-25T07:54:30Z sid d74ec976] Q: ligang: 同一公司名称开发的还有可能不是一个项目，还是应该参考项目名称关键词 (earlier answers: /workspace/explore/2026-11-22-xls-ab73af96/runs/20261122T133938/answer.md, /workspace/explore/2026-11-22-xls-ab73af96/runs/20261122T135218/a…\n  SQL: SELECT t.rowid AS _row, t.\"c_3\", t.\"c_4\", t.\"c\", t.\"c_2\" FROM \"s0_2026_11_22_xls\" t WHERE t.rowid IN (SELECT p.rowid FROM \"s0_2026_11_22_xls\" p WHERE TRIM(COALESCE(p.\"c_3\", '')) <> '' AND TRIM(COALESCE(p.\"c_4\", '')) <> '' AND TRIM(p.\"c_3\") NOT IN ('项目名称', '总计', '合计') AND p.\"c_4\" IN (SELECT d.\"c_4\" FROM \"s0_2026_11_22_xls\" d WHERE TRIM(COALESCE(d.\"c_3\", '')) <> '' AND TRIM(COALESCE(d.\"c_4\", '')) <>…\n  CELLS: [2,2,\"1\",\"唐冶东路以东、飞跃大道以南用地A-2地块（01#-14#、16#-20#及配套公建）\",\"住宅\",\"历城区\",\"济南葛城房地产开发有限公司\"] | [3,3,\"2\",\"唐冶东路以东、飞跃大道以南用地A-2地块（01#-14#、16#-20#及配套公建）\",\"商业用房\",\"历城区\",\"济南葛城房地产开发有限公司\"] | [4,4,\"3\",\"唐冶东路以东、飞跃大道以南用地A-2地块（01#-14#、16#-20#及配套公建）\",\"车库\",\"历城区\",\"济南葛城房地产开发有限公司\"]\n  DID: skill ctxcore > ask > apply > excel_interact_document x9\n  FAILED: excel_interact_document -> Script execution failed with error: {\"message\":\"s.getRange(...).setNumberFormat is not a function\",\"…\n  ANSWERED: 已按“项目名称关键词＋关键地块编号”重新合并，**不再以同一公司作为合并依据**；不同地块暂不自动合并。 新增关键词映射、合并全表及金额／住宅套数前20榜单，原榜单保留。覆盖全部 **2,836条明细**，合并为 **1,239组**，总金额、总套数均核对一致。 - 金额第一：盛福04地块，1,166,795,800元。 - 住宅套数第一：国悦尊府，693套。 汇总采用精确名称匹配，避免特殊字符造成漏计： ```excel =SUMPRODUCT(--('ctxcore_wo…\nSIZE MAP (table: file [sheet] rows cols ~bytes per row returned as t.*):\n-- s0_2026_11_22_xls: s0__销售面积按项目统计2026-11-22.xls [销售面积按项目分页列表导出] rows=2836 cols=8 ~bytes/row=1712\nBUDGET: 80000 bytes of answer (~373 cells) for ALL tables together.\nTASK: find  TERMS: ligang, 一个, 两个, 个是, 个项, 中一, 中海, 其中, 华山, 如中, 就是, 山的, 是两, 是华, 比如, 海的, 的就, 项目\nAnswer SIZE (81/B.2): return only what the question asks for, within BUDGET.  When it asks for N values (a count, a total, a first/last date, a max), set agg on that table = an SQLite select-list over alias t (plain aggregates; no json_* functions -- this SQLite has none) giving exactly those N values (e.g. COUNT(*) AS n, MIN(t.\"ts\") AS first_ts = 2 cells) and cols = the 1-3 columns that prove them; the matching rows are then cited, capped with truncated + rows_total.  Put EVERY condition that defines the counted/answering rows into where (never only inside a CASE in agg), so the cited rows ARE the evidence rows and MIN(rowid) is the first evidence row.  For a lookup/list set cols to the columns the answer reads (the row id is always kept).  Omit cols/agg only when every column is evidence.\nCOVER: also map coverage -- for EACH piece of information the question asks for or refers to (each value, status, date, row set, tab, memo, list, report, 'my' file, the other side of a comparison or link), the table that holds it (the question often names a column, tab or document kind rather than the file; match it on headers and sheet names).  cover = the tables of pieces that tables does NOT read (the tab the question means; the newest/authoritative copy), each with a WHERE or empty; cover=[] when tables already reads every file the question needs.  Do not add files no piece needs."
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "ask_plan",
+      "description": "Return the parsed structure for the utterance.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "terms",
+          "tables"
+        ],
+        "properties": {
+          "terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "key terms that name the evidence rows (IDs, names, codes as written in the data)"
+          },
+          "alias": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "158 B.1: other names the data may use for the terms (synonyms, full/short forms, units, other-language forms, e.g. 车位配比 -> 停车位配建比例); merged into the one term list every evidence search uses"
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "table",
+                "where"
+              ],
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "description": "sqlname from the schema, exactly"
+                },
+                "where": {
+                  "type": "string",
+                  "description": "SQLite boolean over alias t keeping only evidence rows; empty = all rows"
+                },
+                "cols": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "OPTIONAL projection: only these column sqlnames (the row id _row is always kept); omit = every column"
+                },
+                "agg": {
+                  "type": "string",
+                  "description": "OPTIONAL, aggregate questions: an SQLite select-list over alias t run on the WHERE rows, e.g. COUNT(*) AS n, MIN(t.\"ts\") AS first_ts; the rows are then cited by a capped rowid SELECT (truncated + rows_total)"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "ONLY the tables holding evidence; one per linked file; drop near-copies"
+          },
+          "cover": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "table",
+                "where"
+              ],
+              "properties": {
+                "table": {
+                  "type": "string",
+                  "description": "sqlname of a table the plan's tables lack"
+                },
+                "where": {
+                  "type": "string",
+                  "description": "SQLite boolean over alias t, or empty"
+                }
+              }
+            },
+            "description": "OPTIONAL (97 D.1): tables of files the question refers to that tables does not read; [] when tables covers every piece"
+          },
+          "on": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "string"
+                },
+                "b": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "join keys table.col = table.col when the question links files"
+          }
+        }
+      }
+    }
+  ],
+  "tool_choice": {
+    "type": "function",
+    "name": "ask_plan"
+  },
+  "max_output_tokens": 4000,
+  "stream": false
+}

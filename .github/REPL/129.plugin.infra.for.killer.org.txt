@@ -1,0 +1,199 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 129 plugin.infra.for.killer -- HOOKS ONLY: make purl -> prg ask -> ctxcore WRITE enforced code instead of prose (CLI user-scope hooks + the same rules in aserver's SDK hook path); the plugin bundle is HALTED
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-25T08:10Z (c03_wserver, cluster bca0fb46)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 102 IDLE 0 DEAD 0 GONE 0|221 live/36 box`.  0 sessions RUN; every
+    listed row is STALL, so workers are free (only the dispatcher's joined members wake).
+  - Same files / same data, live:
+    - plan 126 (c03_126_e8d86b, c04_126_*, group candidate): h105 runs + causes tables.  Phase A READS their
+      run dirs and causes.tsv only; it never writes into 126's dirs.
+    - plan 128 (c03_clean_spec): edits prg-ask.sh.  This plan does NOT edit prg-ask.sh (hooks wrap it).
+    - c01 wsl_plugin_defender (STALL 459h): a Defender plugin, unrelated.
+  - Nothing yet: no `.github/hooks/`, no `.github/plugin/`, no `askbench-eval/hook.h105/`.
+  - Group: JOIN `core` (dispatched c00wsl; c03_wserver joined 08:14Z).  Do not create a new room.
+  - Waves: phases B..E are a chain (each needs the previous artifact); only A runs beside B.  Max wave = 2.
+
+* Goal [1/1] -- CLOSED 2026-10-25: measured negative
+  - [X] G1 Hooks pay, measured: ANSWER = NO (Phase A: 0/46 h105-lineage non-PASS hook-preventable). Phase A counts the h105-lineage non-PASS cases a hook would have prevented
+        (per sub-eval hc3b/af03/h19, per class); Phase Z, hooks on vs off on the same aserver build, shows those
+        classes drop (WRITE-skipped = 0, whole-file read / hand SQL = 0) with no PASS lost beyond 126's noise
+        allowance, and wall time per case not worse than off (+10% max).
+  - :interrupt_TAKEN_AND_CLOSED: hitl core 20261025T083859Z-4a09fb -- 1 ABORT B+Z / 2 B guard-rails only / 3 Z latency only?
+    :USER_VERBATIM_2026-10-25: "1"
+    -> B, Z ABORT; C/D/E (already HALT, they depended on hooks paying) ABORT too.  Plan closed as a measured
+       negative: hooks cannot raise ask + ctxcore accuracy on h105; the failures are route/spec, JOIN/GROUP BY
+       logic, grader gold, infra (fix.archive ghcp-plugin-vs-skill-link.md sec 9).  Accuracy work goes there.
+  - G2 (one plugin unit) and G3 (aserver loads the bundle) are HALTED with Phases C/D/E -- see Kiss audit.
+
+* Dependencies
+  - Research (measured, the WHY of every phase):
+    (link "/workspace/cluster/.github/REPL/fix.archive/ghcp-plugin-vs-skill-link.md" 0)
+    sec 4 hooks for purl->ask->commit, sec 6 costs, sec 7 KISS order (hooks FIRST, plugin only if they pay),
+    sec 8 hook benefit table, sec 9 h105 method, sec 10 bundle probe (path-source = live, symlinked skill loads,
+    `${PLUGIN_ROOT}` in MCP args, one-toggle disable, shadow trap).
+  - GHCP CLI >= 1.0.103 on every tier (plugin marketplace path source, hooks).
+  - Plan 126: h105 definition and the 4 ancestors' run dirs + causes tables
+    (link "/workspace/cluster/.github/REPL/126.h3b.af03.h19.h105.org.txt" 0).
+  - Current deploy, to be replaced:
+    (link "/workspace/cluster/bin/skills-link.sh" 0) called from provision-wsl.sh :539, container-up.sh :479, box-pull.sh;
+    core-install.sh :196 links prg on its own (`SKILL_LINK=/root/.copilot/skills/prg`);
+    cserver `copilot mcp add` in (link "/workspace/cluster/bin/service-provision.sh" 76205) reg().
+  - ctxcore consumer: OA `agents/excel-agent/src/variants/layers/ctxcore.ts:30` (`CTXCORE_PRG_ASK`),
+    `excel-agent.ts:3183` (`onPreToolUse`), `native-skills.ts` (`skillDirectories`); SDK 1.0.7 `pluginDirectories`.
+
+* Context
+  - Today the ask flow ships as symlinks (prg, purl) and nothing (hooks).  cserver is fleet plumbing, not part
+    of purl -> ask -> ctxcore, and stays on `copilot mcp add` (user ruling 2026-10-25).
+  - SCOPE (user, 2026-10-25): everything here must be GLOBAL like `~/.copilot/skills`.  `.github/plugin/` is only
+    the SOURCE dir; `plugin install` from a path-source marketplace is user scope (sec 2: plugin skills load from
+    /tmp and OA cwd).  Repo `.github/hooks/` would fire only with cwd=cluster -- never in OA/askbench -- so B
+    links hooks into `~/.copilot/hooks/` (user scope) exactly like skills-link.
+  - The ask flow fails by SKIPPING or REORDERING steps the prose describes: ends on a plan with no ctxcore WRITE,
+    `cat`s a big json / hand-writes SQL instead of prg-ask.sh, MODULE_NOT_FOUND on a guessed path, missing tool
+    mid-run.  A hook runs at a fixed point every turn: allow / deny-with-reason / add context.  0 prompt tokens.
+  - CLI hooks guard interactive/`-p` CLI sessions (fleet dev, OA container CLI).  aserver is the SDK: the same
+    guard goes in TypeScript (`onPreToolUse` etc.), not in hooks.json.  Same rules, two carriers.
+  - Traps (sec 6/10): never `plugin install <path>` directly (frozen copy breaks `impl prg:<sha>`); use the
+    path-source marketplace.  A plugin skill named like a `~/.copilot/skills` link is silently shadowed:
+    remove the link in the same step, never run both.  Hooks: 30 s timeout; agentStop block needs a loop guard.
+  - Probe cost: `copilot -p --allow-all-tools`, model admin-pinned gpt-6.1-sol, ~4 credits per probe.
+    Bench (Z) goes to odsp, one shard per box (cluster.md R-BENCHPLACE).
+
+* Distribution
+  - Posted with `room -c core plan .github/REPL/129.plugin.infra.for.killer.org.txt` (orch c03_wserver).  A and B in parallel; Z after A,B.  C/D/E HALT (children closed by orch).
+
+* Kiss audit (2026-10-25, user: "the plugin bundle will not increase our accuracy ... stop at hook step")
+  - HALT C/D/E: a bundle only changes HOW files reach a session (packaging).  Sessions already get prg/purl
+    from symlinks on every tier, so the bundle moves 0 bench cases and 0 seconds; it adds marketplace state per
+    tier, shadow trap, deprecation churn.  Resume only if a measured deploy miss (link absent on a box) shows up
+    in fleet readiness.
+  - Hooks need no plugin: CLI = `~/.copilot/hooks` link (B.2), aserver = TS hook (B.4).  B.4 is the one the bench
+    sees; B.2 only guards interactive / `-p` CLI sessions.
+  - Expectation, stated so Z can falsify it: hooks raise accuracy only up to A's preventable count; they do NOT
+    cut latency by much -- a deny or a WRITE nudge ADDS a turn; the only time win is a denied whole-file read
+    (fewer tokens).  The latency budget hook already exists (95/B.1 bigtable-call-budget).
+  - (earlier audit, still valid:)
+  - Dropped: a separate "SDK phase" (folded into E; it is one OA option), agents/commands/LSP in the bundle
+    (nothing to ship yet), versioned/frozen installs (live = repo sha, as today), http hooks.
+  - Kept A although it costs time: sec 7 says hooks first, plugin only if they pay; A is the only number that
+    says whether B is worth the fleet migration (D).  A uses existing run dirs: 0 model calls.
+  - Hooks start with 3 (sessionStart prereq, preToolUse deny, agentStop guard); postToolUse telemetry and
+    postToolUseFailure hints wait for A to show they matter.
+
+* Main Loop
+  - (R) run the phase :test_tool: in its own shell; read the first red assertion.
+  - (E) change the hook / manifest / script; never edit the tested target from the test shell.
+  - (P) re-run the same :test_tool: in a SEPARATE shell.
+  - (L) until green, then flip the item, `room post progress "129 <wi> [X] ..."`.
+
+* DONE Phase A -- baseline: how many h105-lineage failures a hook would prevent (0 model calls) [2/2]
+  :needs: {"tier":"wsl","island":"odsp","box":"c03"}
+  :test_tool: test -s /workspace/askbench-eval/hook.h105/summary.tsv && awk -F'\t' 'NR>1&&$2==""{exit 1}' /workspace/askbench-eval/hook.h105/cases.tsv
+  - [X] A.1 cases.tsv: one row per non-PASS case of hc3b (latest regraded `<tag>g` run), af03 c3, h19 incl. aug-7
+        (h20a7 S5): `sub_eval case run class hook evidence`.
+        - Chain: aserver events.jsonl via `prg-leg.sh` / `jq/leg-chain.jq`.
+        - class = sec 8 hook class (write_skipped, whole_read, hand_sql, bad_path, missing_tool) or not
+          preventable (grader, join/sql logic, spec, infra) -- reuse EAEval `report/hc3b.c125b.causes.tsv`,
+          `af03.c3.causes.tsv` labels where they exist.
+        - Raw bench verdict is FAIL for all af03/hc3b; only the regraded sibling counts (126 L2).
+        - DONE 2026-10-25 askbench-eval e2cbae0d6: 46 rows (hc3b 26, af03 9, h20a7 11), 45 traces via fetch.sh.
+  - [X] A.2 summary.tsv per sub-eval x class + total preventable; copy the table into fix.archive
+        ghcp-plugin-vs-skill-link.md sec 9 and close sec 9.  If preventable < 3 cases total: post a hitl
+        (B..E still ship for G2/G3, but Z's G1 target is re-set).
+        - DONE cluster c71b3b0c sec 9: preventable = 0 / 46 (grader 7, infra 3, join/sql 14, spec 22).
+          Every trace has --apply; 0 hand SQL, 0 whole read, 9 tool errors were all Office.js script errors.
+          < 3 -> hitl posted in core: G1 re-set before B/Z.
+
+* ABORT Phase B -- ask-flow hooks: CLI user-scope + aserver SDK, no plugin [1/4]
+  :needs: {"tier":"wsl"}
+  :test_tool: bash .github/hooks/test/ask-flow.test.sh
+  :test_tool: cd /workspace/OfficeAgent && npx jest agents/excel-agent -t ask-flow
+  - [X] B.1 :interrupt_TAKEN_AND_CLOSED: rule per hook -- deny or warn?  agentStop: block the stop (max 2 re-prompts) or only warn?
+        Should the guard ever auto-run ctxcore WRITE, or only demand it?  (default proposal: preToolUse deny,
+        agentStop block x2 then allow, never auto-commit).
+        :DECIDED_2026-10-25: exec_plan rung 3+4 (plan default proposal, reversible = edit one json): user said
+        "after 129 done /exec_plan ... in room core" with no ruling, so the default stands: preToolUse DENY,
+        agentStop BLOCK max 2 then allow, NEVER auto-commit.  Revisit after A's numbers.
+  - [ ] B.2 CLI carrier: source `.github/hooks/ask-flow.json` + `ask-flow.sh` (one script, event name as $1), deployed GLOBAL by
+        `bin/skills-link.sh` linking it into `~/.copilot/hooks/` (repo-level hooks do not fire outside cluster cwd):
+        - sessionStart: check bin2md, jq, sqlite3, prg-ask.sh; add `additionalContext` "ok" or the missing tool.
+        - preToolUse(bash): deny `cat|head|less` of a corpus .json/.xlsx over N KB and hand `sqlite3 ... SELECT`
+          on a prg store; reason names `prg-ask.sh`.
+        - agentStop: if this session wrote a `commits.json` and no `ctxcore-officejs.js --answer` ran after
+          it, block with reason "run ctxcore --answer"; state in a per-session file, loop guard.
+  - [ ] B.3 test: feed recorded hook payloads (stdin JSON) for each rule, allow + deny case each; plus one
+        `copilot -p` probe from cwd=/tmp (NOT the cluster repo) proving the user-scope hook fires the deny.  Note the CLI hook payload fields here.
+  - [ ] B.4 SDK carrier (the one the bench measures -- aserver does NOT read ~/.copilot/hooks): OA
+        `agents/excel-agent/src/tools/ask-flow-hook.ts`, same shape as `prg-summary-hook.ts` /
+        `bigtable-call-budget-hook.ts`.  Deny rules on `blockingToolHooks.preToolUse` (args are resolved there,
+        unlike `orchestratorHooks.onPreToolUse` :3183); WRITE-before-stop as a postToolUse `additionalContext`
+        nudge (the SDK has no agentStop; onSessionEnd cannot re-prompt).  Behind flight
+        `ExcelAgent.AskFlowHook`, default off.  :test_tool: `cd /workspace/OfficeAgent && npx jest
+        agents/excel-agent -t ask-flow` (allow + deny per rule).
+
+* ABORT Phase C -- the bundle: path-source marketplace in the cluster checkout [0/2]
+  :needs: {"tier":"wsl"}
+  :after: B
+  :test_tool: bash .github/plugin/test/plugin.test.sh local
+  - [ ] C.1 `.github/plugin/marketplace.json` (`cluster`, source `./ask`) + `.github/plugin/ask/plugin.json`:
+        `skills/` = symlinks to `../../../skills/{prg,purl}`, `hooks` -> ../../hooks/ask-flow.json.  No mcpServers
+        (cserver out of scope).  Other general + ssg skills stay on skills-link.
+  - [ ] C.2 plugin.test.sh local: in a throwaway COPILOT_HOME, `marketplace add` + `install ask@cluster` ->
+        list --json `source:"live"`; one `copilot -p` probe FROM cwd=/tmp lists prg + purl and fires the B
+        deny; touch a SKILL.md -> next probe sees it with no update; `disable` -> all gone.
+
+* ABORT Phase D -- fleet migration: one install step replaces link + mcp add [0/3]
+  :needs: {"tier":"wsl"}
+  :after: C
+  :test_tool: bash .github/plugin/test/plugin.test.sh fleet
+  - [ ] D.1 `bin/skills-link.sh` -> install the plugin (idempotent), REMOVE the prg/purl links and the B
+        `~/.copilot/hooks` link (shadow / double-fire trap), keep every other link; emit `PLUGIN=ask@<sha> live`.
+        Same output keys, so provision-wsl / container-up / box-pull need no edit; core-install.sh :196 drops its
+        own prg link when the plugin is live.  service-provision.sh / cserver untouched.
+  - [ ] D.2 :interrupt_TAKEN_AND_CLOSED: rollout -- one canary box (c03) for a day, or all 31 + container at once?
+        :DECIDED_2026-10-25: exec_plan rung 4 (most reversible): canary c03 + its container first, run D.3 on
+        c03 only, then all 31 in the same phase once c03 is green (rollback = `plugin disable` + skills-link old path).
+  - [ ] D.3 plugin.test.sh fleet: `fleet-ssh -b all` row per box = plugin live + sha == cluster HEAD + 0
+        duplicate prg/purl/hook links; container row via `docker exec`; persists across one
+        `container-up.sh` rebuild (`/root/.officeagent/copilot` bind mount).  Add the column to fleet_ssh readiness.
+
+* ABORT Phase E -- ctxcore in aserver: same bundle via the SDK, guard in TypeScript [0/2]
+  :needs: {"tier":"wsl","svc":["wserver"]}
+  :after: C
+  :test_tool: cd /workspace/OfficeAgent && npx jest agents/excel-agent -t ctxcore
+  - [ ] E.1 OA: pass `/workspace/cluster/.github/plugin/ask` in `SessionConfig.pluginDirectories` (or
+        `skillDirectories` if the SDK does not resolve symlinked skills there); `CTXCORE_PRG_ASK` resolves from
+        it, not `$HOME/.copilot/skills`.  Unit test: path resolves inside the container; missing dir = old path.
+  - [ ] E.2 MOVED to B.4.  OA: the B rules in `onPreToolUse` (deny whole-read / hand SQL) and the turn-end guard (WRITE before
+        stop, max 2) in the existing hook path at excel-agent.ts:3183; behind a flight, default off.  Jest per rule.
+
+* ABORT Phase Z -- integrate / E2E: h105 lineage, hooks off vs on, same build [0/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A,B
+  :test_tool: python3 /workspace/askbench-eval/hook.h105/compare.py off on
+  - [ ] Z.1 Run the A-preventable cases + an equal random sample of A's PASS cases, onx, gpt-6.1-sol, one shard
+        per odsp box, 2 runs per arm (off = `ExcelAgent.AskFlowHook` off; on = on; same build).  Regrade with 126's
+        unified grader.
+  - [ ] Z.2 compare.py: per class off -> on, PASS lost list; G1 holds?  Write the result into fix.archive sec 9/10,
+        also report median wall time + tool calls per case per arm.  Flip Goal, `room post done`.

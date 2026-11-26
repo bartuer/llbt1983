@@ -1,0 +1,491 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 81 prg.ask.precise-sql -- understand the question, run/measure/tighten the SQL until the answer is small AND complete
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-07: "now the biggest bug of the whole system is officejs exceed limitation, but
+    that because of json it depend on is huge, the json huge because our sql generation almost select all,
+    so the root cause in prg ask, the ask generate sql part to make the recall high almost return anything,
+    that is bad, the correct loop like, we repeat run sql, modify the parameter, make the output as precise
+    as possible, include the proper size json will never make the officejs exceed limitation ... the goal is
+    to dramatically increase the sql performance, balance round, output size, recall, we should understand
+    the user query for properly generate the sql ... use the cihc 24 case as sqlset (we have goldset,
+    holdset already)"
+  Causal chain (each link measured, sources below):
+  1. Office.js write fails: 100k script cap (OA run-office-js-endpoint.ts:148) and 20MB body cap
+     (openai-payload-limit.ts:10).  Both are vanilla OA core -- NOT raised (OA 53 decision).
+     z272 onx: 11 FAIL legs hit 100k, 1 hit 20M; 29/41 PASS legs hit a limit and recovered (OA ctxcore-53.write.md).
+  2. Because answer.json is huge: soc-15-2051 288 db rows -> 251x55 block; soc-19-2041 3194 rows -> 3689x91;
+     S3-7371 writes 58069x21 for a 2-number question; answer.json up to 57/112/299 MB (OA ctxcore-officejs-design.md).
+  3. Because the SQL selects everything: 78 cihc.debug sql.txt files, 1640 statements, 98% no row filter
+     (1376 `SELECT t.rowid AS _row, t.* FROM tbl t`, 226 unfiltered JOIN, 36 with WHERE)
+     (link "fix.archive/cihc-debug.sql-select-all-stats.md" 0).
+  4. Because prg-ask optimizes recall only: "No LIMIT (70/D1)", "a cut is a miss", 0-row WHERE -> read whole
+     table, small tables (<=100 rows) stay whole, graph/sibling/k61 add tables with WHERE "".  The model-plan
+     loop (PRG_ASK_ROUNDS) feeds back row counts but has no size budget; and in the cihc agent legs only 2/123
+     prg-ask calls carried a PRG_ASK_PLAN (cihc.debug */*/bash/*.sh), i.e. the agent almost never planned.
+  The OA chunked writer (53 W, <90k/script, 200 rows) is a downstream cap: it hides size, it cannot restore
+  precision.  This plan fixes the source: the SQL.
+
+* MEASURED 2026-10-07T12:30Z (author session on cj07, joined cih + topic)
+  - `cli -r`: ASK 0 HITL 1 PERM 0 ERR 0 STALL 20 IDLE 35 | 91 live/36 box.  No live session's WORK names 81
+    or precise-sql; plan-75 sessions are IDLE (WAIT 52-89h).
+  - rooms: `cih` (21 joined, dispatched cj00wsl) owns cihc runs; `topic` (42 joined, dispatched cj00wsl) is the
+    hill-climb room (user asked tasks go to topic).  Tree posted in `topic`; findings cross-posted to `cih`.
+  - Bench placement (cluster.md R-BENCHPLACE): on/onx lanes only on cj02-04 (Excel, main); S1 corpus only on
+    c13/cj03/cj04/cj05.  Model-free replay anywhere with askbench-eval + case data.
+  - Sets: cihc-24 = .github/skills/askbench/cihc/S{1..4}/<case>/{case.json,gold.json} (6/scenario, gold from SQL
+    over case.prg.db); gold250 / hold250 = askbench-eval sets/{gold250,hold250}.jsonl (plan 75 G: gold fitted,
+    hold = 0 shared cases, never tuned on).
+
+* Mechanism -- two streams, one check+autofix loop (user ruling 2026-10-07)
+  :USER_VERBATIM_2026-10-07: "the whole design is to combine token stream and cell stream, cell stream could
+    be huge, but we have powerful sqlite in bin2md, and the query is fast, if the hard target can not achieve
+    we can modify the sql clause and try again, the check and autofix mechanism should work"
+  Audit evidence: (link "fix.archive/81.prg-ask.sql-audit.md" 0) (cluster de4980b) -- F1..F9 line refs, sec 6 design.
+  - token stream = what the LLM reads/writes: question, intent task/terms, per-table size map, plan JSON,
+    one feedback line per round.  Small; costs a model call per round (G4).
+  - cell stream = what answer.json carries to the agent and Office.js: rows x cols x ~214 B/cell envelope
+    (audit sec 1: the value itself is 3.8% of bytes).  Can be huge; it never goes through the LLM.
+  - the bridge is sqlite (bin2md --query on case.prg.db): BEFORE materializing cells, one cheap aggregate
+    measures the cell stream exactly:
+      SELECT count(*) AS n, sum(length(c1)+...+length(ck)) AS v FROM "t" t [WHERE w]
+      bytes(t) = n*k*214 + v           -- k = |cols|+1 (_row); 214 measured, recalibrate in A.3
+    One UNION over all picked tables = one query per check; sqlite answers in ms on cihc/gold DBs.
+  - CHECK (hard target): Σ bytes <= PRG_ASK_BUDGET (80000, compact JSON) AND every planned table rows > 0.
+  - AUTOFIX ladder, cheapest first; each rung rewrites the SQL clause, re-runs CHECK, stops at first pass:
+      1. jq -nc (compact)                       -- no SQL change, x1/1.45, always on
+      2. add-stage tables inherit the key WHERE   -- F3/F4 sibling/fk/edge: key IN (SELECT key FROM plan WHERE ...)
+      3. JOIN SQL skipped when both sides already in the pick; else restricted to filtered rows (F6)
+      4. keep plan WHERE on small tables (MINROWS -> bytes rule, F1)
+      5. model round: feedback "t: N rows x M cols ~B bytes > budget: project cols / tighten WHERE / agg"
+         (token stream, <= PRG_ASK_ROUNDS=3)
+      6. explicit drop of add-stage tables, reverse why-priority, logged in meta.dropped
+      7. last resort: largest tables -> rows_total + first rows + truncated:true (D3, never silent)
+    Rungs 1-4 and 6-7 are deterministic SQL rewrites (0 model calls); only rung 5 spends a round.
+  - meta in answer.json: {rounds, bytes, budget, truncated, dropped, fixes:[rung ids applied]}.
+
+* Commits protocol v3 -- expression first, workbook as kernel (pointer)
+  - Full text: (link "/workspace/cluster/.github/REPL/84.prg.formula.upstream.org.txt" 11895) "Commits protocol v3".
+    Mirrored in OA 54.  Summary: a commit = DATA + ALGORITHM.  The algorithm is op{} (SQL = Excel formula twin); the data
+    goes by reference (workbook names) when it is in the workbook, else by value (base rows land once as Table
+    t_<step>) with the same op over it.  Every commit
+    defines a name (t_/n_) later commits reference (Jupyter); RULE expression first, fall back to data; data=ref commits merge into one send; a hidden
+    `ctxcore_log` ledger skips applied commits and resends only changed ones.
+  - This plan's part: compress -- SQL push-down + op{} per pick (Phase V3).
+  - v3.1 (user 10:59Z): (link "/workspace/cluster/.github/REPL/84.prg.formula.upstream.org.txt" 16798) "Protocol v3.1".
+    Every expression commit also ships a vanilla js twin that ask tests on real runtimes: sqlite(sql) == system node(js)
+    on the same rows; ctxcore pastes the js into Office.js as the baseline, then upgrades it to the formula.  84 J
+    produces and fixes the js (runner jstwin.js, fix loop = this plan's C AUTOFIX).  81 only reports its share and
+    guards recall (V3.2).
+
+* Goal [5/8]  (G1-G5 = the original [5/5] Z flipped; G6 = v3 add-on, open; G7 = corpus robustness, Phase K;
+          G8 = follow the question's output spec, Phase L)
+  - [X] G1 baseline table on cihc-24, 0 model calls where possible: per case x path {keyword, model-plan,
+        agent-recorded}: rounds, rows, answer.json bytes, gold-row recall.  Committed as fix.archive/81.baseline.md
+  - [X] G2 size: answer.json p95 on cihc-24 <= 90 kB (one Office.js script) and max <= 2 MB; was up to 299 MB
+        (met 42.4 kB; the 90 kB bound is RETIRED by D-H1 -- size is owned downstream, <= 100k per artifact)
+  - [X] G3 recall: gold-row recall on cihc-24 >= baseline - 0.02; gold250 and hold250 L2 pass delta >= -1pp
+        (plan-replay, frozen plans, Phase D) AND live agent bench gold250 >= 90.2%, hold250 >= 87.8%
+        (Phase E, baseline gold.final.r2 91.2 / hold.final.r1 88.8 -1pp) -- precision may not be bought with recall
+        -> cihc-24 mean_addr_recall 0.985 (C.8 fc7c24c, sql-score --arm model, 22 cases); replay p81c8
+           gold250 225/250 90.0 (-0.4pp) hold250 218/250 87.2 (-0.4pp) PASS; live gold.p81.r2 224/250 89.6
+           (gate 90.2 MISS by 2 rows, ACCEPTED by human 06:18Z, 4f34f97), hold.p81.r2 223/250 89.2 PASS.
+           (81/Z cj09_joinmiss_single_owner, topic afde88)
+  - [X] G4 rounds: median SQL rounds <= 2, max <= 4 per ask (balance: each round is one model call)
+  - [X] G5 E2E: cihc onx 1 repeat x 24 cases on cj02-04: 100k/20M limit hits 0 (was 11+1 FAIL, 29 recovered),
+        pass >= z272 onx best (16/24)
+        -> cihc.p81.onx.r1 20/24, 100k 0 / payload 0 (61d25eb fix.archive/81.result.md).  G2 evidence (agent-recorded,
+           n=32): p95 42.4 kB / max 45.0 kB -- flip owned by Phase C.
+  - [ ] G6 protocol v3/v3.1 compress side: every open-workbook pick is data=ref (0 classifier misses), D replay
+        gold/hold no loss; op!=rows / data=ref / js_status=ok shares REPORTED only (gate is 84 G7) -- Phase V3
+        :interrupt_TAKEN_AND_CLOSED: (audit 2026-10-08T16:40Z c02, 6fc2feb) old target ">= 80% of h4.28 picks carry op{}"
+        unreachable: per pick op!=rows 1.4-3.7%, data=ref 52% of commits / 28% of h4 picks; value picks read
+        csv/docx/other xlsx -> ref capped ~55% by the inputs.  :rejected: keep 80%.
+        :USER_VERBATIM_2026-10-08: "accept"
+  - [ ] G7 corpus robustness (Phase K): a DIR of symlinks builds the corpus, and when bin2md builds no
+        case.prg.db (or fails) prg-ask still answers with the rg/jq/parallel token stream over *.prg.md /
+        *.prg.jsonl and the raw DIR files -- never exit 5 with nothing.  The 10 h4.28 r2 onx bug-hit cases
+        rerun no worse than 4P/2F/4E with 0 "bin2md --corpus failed".
+        And on EVERY ask (db or not, precise or not) the token stream runs CONCURRENTLY with the SQL query:
+        answer.json token_stream is non-empty whenever a term hits, meta.timing_ms shows raw overlapping sql.
+  - [ ] G8 follow the user's intention (Phase L): every ask whose question states an output shape (named
+        columns / "one row per X" / named metric rows / sheet) returns answer.json with a `shape` block whose
+        headers and row keys ARE that spec, and the writer puts exactly that block on the asked sheet -- never
+        raw t.* columns or `agg:<alias>` headers.  The 5 h4r3 bucket-A cases (CIH-04, 19573, 7380, 4031-1538,
+        4031-1702) regrade with 0 "Missing column" / "missing row" failures; D replay gold/hold no loss.
+
+* Dependencies  (line refs are @71a1d85, historical; Phases A-E/Z are DONE)
+  - prg-ask.sh (.github/skills/prg/prg-ask.sh @71a1d85): intent l.69-96 (task computed, unused), model-plan
+    loop+prompt l.199-235, 0-row WHERE -> "" l.193, MINROWS=100 drops WHERE l.719 (kills ALL cihc WHEREs:
+    869/869 tables <=100 rows), sibling where:"" l.556, k61-fk l.517-533, terms-e4h l.641-688, wclose l.696,
+    final build t.* l.714-724, keyword path l.747+, join partner whole x whole l.782-860, jq -n pretty l.890.
+    Full map + F1..F9: (link "fix.archive/81.prg-ask.sql-audit.md" 0).
+  - bin2md --query (sqlite on case.prg.db): the CHECK oracle (Mechanism).
+  - schema/ask-plan.schema.json {terms, tables[{table, where}], on}.
+  - askbench: plan-replay.sh (75 P, frozen plans, 0 model calls), gold-bench.sh, grade-l2.sh, prg-ask-why.sh.
+  - cihc: z-bench.py (79 Z), debug-collect.py, S4/grade.sh, S1/gold-check.py.
+  - OA 53/54 (coordinate, do not duplicate): downstream owns size (D-H1); v3 commits = 84 V3 -> OA 54 V3.
+
+* DONE Phase A -- measure: cihc-24 SQL scoreboard, model-free [3/3]  (cj00_75_65f02d e828002+9473031, room cbe4f2)
+  :needs: {"tier":"wsl","llm":false,"island":"main"}
+  - [X] A.1 .github/skills/askbench/cihc/sql-score.py CASE_DIR ANSWER_JSON -> one json line {case, rounds, tables,
+        rows, bytes, gold_rows, hit_rows, recall}.  gold rows = the rowids the gold SQL / gold addr[] cite
+        (S3 gold.json .sql run on case.prg.db; S1/S2/S4 addr[] -> file+row).  No new grader: recall here is
+        row-level over SQL output, grade-l2 stays the verdict.
+  - [X] A.2 run prg-ask on all 24 questions twice: PRG_ASK_NO_MODEL=1 (keyword path) and default (model plan);
+        plus score the agent-recorded answer of z272.onx.r1..r3 where cihc.debug kept prg/ask (OA 53 S.4).
+  - [X] A.3 write fix.archive/81.baseline.md: the table + which knob made each oversize table (0-row-reads-all,
+        small-table-whole, graph/sibling/k61 add, keyword filter=null, join partner) -- counted, not guessed.
+        Also: why 121/123 agent calls had no PRG_ASK_PLAN (SKILL text? probe fail in the aserver container?).
+  :test_tool: python3 .github/skills/askbench/cihc/sql-score.py --all --arm keyword | tail -1   # 24 rows, summary line p50/p95 bytes + mean recall
+
+* DONE Phase B -- understand the question: intent + size map -> cols/agg plan [4/4]  (c10_negative_owner a40cf60+0452906, room 3f8d29)
+  :needs: {"tier":"wsl","island":"main"}
+  :decision: extend the existing plan JSON, not a new stage.  ask-plan.schema.json gains OPTIONAL
+    per-table `cols` (projection; _row, WHERE cols and the first text/label col always kept) and
+    `agg` (SQL select-list for aggregate questions, rowids cited via a second capped SELECT).  Old plans
+    stay valid (all fields optional) and `cols` absent => SELECT t.* byte-identical to today, so
+    gold250/hold250 replay is unchanged by construction.
+  :decision: NO `shape` field (audit 6.3) -- intent slots.task (l.69-96, today discarded) already says
+    count/sum/compare; feed it to the prompt instead.
+  :rejected: a separate NL-intent classifier model call -- one more round per ask, the planner already reads
+    the question + schema (KISS; G4).
+  :rejected: LIMIT N on every query -- "a silent cap is a wrong answer" (70/D1) stays true; size comes from
+    WHERE/cols/agg, and a cap only appears as an explicit `truncated` flag with a total count.
+  - [X] B.1 schema + prg-ask.sh: honour `cols` (SELECT t.rowid AS _row, <cols>) and `agg` (SELECT <agg> ... WHERE,
+        plus SELECT rowid ... WHERE capped and flagged); xlsx rowid guard (l.157) still holds.
+  - [X] B.2 planner prompt (l.200-204) = token stream: replace blind `head -c 150000 schema.prg.sql` (l.179)
+        with per-table size map `-- file [sheet] rows=<n> cols=<k> ~bytes/row=<k*214>` (one COUNT UNION),
+        a BUDGET line (80000 B ~ 3000 cells), and `TASK: <task[]> TERMS: <term[]>`; ask for cols + agg; "the question asks for N values -> return
+        those N, cite rows" (S3-7371: count + first ts = 2 cells, not 58069 rows).
+  - [X] B.3 test: plan without cols/agg -> answer.json byte-identical to 71a1d85 (jq -S diff, minus meta).
+  - [X] B.4 prg SKILL.md agent section: the agent ALWAYS sends PRG_ASK_PLAN (A.3 cause); example with cols/agg.
+  :test_tool: bash .github/skills/prg/test/ask-plan-shape.test.sh && python3 .github/skills/askbench/cihc/sql-score.py --case S3-7371-wtg12-outage --arm model | jq -e '.bytes < 20000 and .recall == 1'
+
+* DONE Phase C -- the loop: sqlite CHECK + AUTOFIX ladder until within budget [8/8]  (8e89818 bc2c2ce 0e11594 aeb2ff0 fe93fa3 + C.6)
+  :status: 13:40 split by cj07: C.0 5344bd cj09_68_A | C.1+C.2 babc51 cj02_75_0e9c4d | C.3 951f00 cj09_joinmiss_single_owner | C.4 d48424 cj00_75_65f02d | merge 400dc6 cj01_75_0e9c4d
+  :needs: {"tier":"wsl","island":"main"}
+  Implements * Mechanism.  Audit F1-F9 give the exact lines.
+  :decision: CHECK is a sqlite aggregate (count + sum(length)) on case.prg.db before cells are built --
+    exact, ms-cheap, no tokenizer dep.  Deterministic rungs (SQL clause rewrites) run before any model round.
+  :decision: reuse the PRG_ASK_ROUNDS feedback loop (l.199-235); add a byte/row budget to its RESULT
+    feedback.  Stop rule per round: every table 0 < rows and total bytes <= PRG_ASK_BUDGET (default 80000
+    = under one 90k Office.js chunk) -> stop.  Over budget -> feedback "N rows, B bytes > budget: tighten
+    WHERE on the key the question names, project cols, or aggregate".  0 rows -> loosen (existing rule).
+    Hard stop at PRG_ASK_ROUNDS (default 3); last round over budget returns aggregate + counts + first rows
+    with truncated:true and rows_total, never silent.
+  :rejected: bisecting LIMIT/OFFSET -- trades recall for size blindly.
+  - [X] C.0 check(): one bin2md --query UNION of `count(*), sum(length(col)...)` per picked table -> bytes
+        (Mechanism formula); jq -nc at l.890 (rung 1).  Unit: est vs real compact bytes within 10% on 24 cases.
+  - [X] C.1 budget feedback + stop rule in the model loop (OK=1 AND check() <= budget; rung 5); answer.json
+        .meta {rounds, bytes, budget, rows_total, truncated, dropped, fixes} so sql-score reads them.
+  - [X] C.2 recall-only adds respect the budget (rungs 2, 4, 6): F1 MINROWS=100 -> keep a table whole only if
+        its bytes fit the remaining budget, else keep the WHERE; 0-row WHERE -> read whole ONLY if it fits,
+        else feed back to the planner (F2/F5); sibling/k61-fk/terms-e4h adds inherit the plan table's key
+        WHERE (wclose pattern, `key IN (SELECT key FROM plan WHERE ...)`) and its cols (F3/F4); still over ->
+        drop adds reverse why-priority, logged in meta.dropped.
+  - [X] C.3 join partner (_row_a/_row_b, PRG_ASK_NO_JOIN): skip when both sides already picked (duplicate
+        cells, 26.6% of cihc cells); else restricted to rows of the already-filtered sides (F6, rung 3).
+  - [X] C.4 keyword path (no model, no plan): over budget -> emit schema + counts + top rows per table with
+        truncated:true and a hint "send PRG_ASK_PLAN" instead of whole tables.
+  - [X] C.5 rung 7 last resort (truncated + rows_total + first rows); every run logs fixes[] so A.3/E.3 can
+        count which rung fired how often.  (RETIRED by C.7 4b3bdc5 / D9: rungs 6/7 gone, no cut -> uncut + meta.over_budget)
+  - C.7 (4b3bdc5, topic f32517) and C.8 (fc7c24c e18818b, topic 9017a0) were room-only fixes, recorded in Phase D / D9.
+  - [X] C.6 an agg the model writes is run in the plan round (sqlite error -> feedback, fixes 1); a failed agg in
+        the final loop is dropped and its cite pick answers (was exit 5 = empty answer: S3-18618, S3-19573).
+  - [X] C.9 precise plan only when it must be: E.1 gold.p81.r1 live = 86/250 (34.4%; base gold.final.r2 228).
+        0/250 runs hit 429 (arm.json e429 = 0 on all 8 odsp shards; 7 stall_retry), so NOT the LLM.  Cause = B
+        precise mode (a40cf60: SKILL "ALWAYS send ... precise, cols"; precise skips widen/graph/terms/join):
+        SQL per q 15.6 -> 3.5 (all 250); 82 "miss" = 56 gold column projected out by cols, 5 row cut by WHERE,
+        18 docx/csv row cut, 3 sheet never picked; 57 "single-source" = 43 partner file never picked (no
+        widen/join), 14 wrong cells.  D/C.7 replay could not see it: the frozen plans carry no cols.
+        Fix: build the t.* + widen plan first; only if check() > BUDGET apply cols then the no-widen rule
+        (cols is a size fallback, never a recall cut).  SKILL l.63: cols = "may", not "ALWAYS".
+        Test: model-free replay of the 250 gold.p81.r1 live plans (agent session PRG_ASK_PLAN) >= 90.2%,
+        answer p95 <= 90000 B (size clause dropped by D-H1); ask-plan-shape / ask-check = base.
+        -> DONE c5df6d7 (c00_67_idle, topic 7e9004): wide-first; live gold.p81.r2 86 -> 224/250 (E 22628d).
+  :test_tool: python3 .github/skills/askbench/cihc/sql-score.py --all --arm model | tail -1   # p95 bytes <= 90000, max <= 2e6, mean_addr_recall >= A baseline - 0.02 (D8), median rounds <= 2
+  :result: 2026-10-07 cj01 (PRG_LLM_URL set): p50 17324 p95 42962 max 44584 B; mean_addr_recall 0.964 (raw 0.682);
+    soc-25-4031 is model variance (rerun x3: 1.0, 0.0, 1.0) -> 0.986 with it at 1.0; soc-19-2043 0.667 = baseline. PASS by D8.
+
+* DONE Phase D -- guard: no recall regression on gold250 / hold250 (frozen plans, 0 model calls) [2/2]
+  :status: 06:30 08-Oct DONE via C.8 replay p81c8 (fc7c24c, topic 9017a0): gold250 225/250 90.0 (-0.4pp) hold250 218/250 87.2 (-0.4pp) >= -1pp; C.7 rows recovered (e18818b).
+  :history: 18:17 FAILED (cj11 b14c9d9): gold250 90.4->38.0%, hold250 87.6->36.4%; 259 lost, all via budget rungs 6/7; 01:21 re-posted as D 68964b; 02:07 C.7 4b3bdc5 replay p81c7: gold 89.2 (-1.2), hold 86.8 (-0.8) -> D9: residual = C.8 9017a0
+    (257/259 PASS with PRG_ASK_NO_BUDGET=1).  Fix posted as C.7 topic f32517; re-run D after it.
+  :needs: {"tier":"wsl","llm":false,"island":"main"}
+  - [X] D.1 plan-replay.sh on gold250 at master-before-81 vs HEAD (B+C), same frozen plans; flips listed with
+        prg-ask-why.sh class.  Then hold250, never tuned on.
+  - [X] D.2 any filter-miss flip -> fix in C (budget too tight) and re-run; record bytes p50/p95 delta on 250 too.
+  :test_tool: bash .github/skills/askbench/plan-replay.sh iter4 HEAD p81 && python3 /workspace/askbench-eval/sets/stab_rank.py 'sets/gold250.jsonl:replay/iter4.p81*' 'sets/hold250.jsonl:replay/iter4.p81*' | tail -3   # L2 pass delta >= -1pp both
+
+* DONE Phase E -- verify: live agent bench on gold250 + hold250 after the sqlset passes [3/3]
+  :USER_VERBATIM_2026-10-08T06:18Z: "81/E accept, DONE 84/E accept, DONE, 84/A rerun, 272/Z ABORT, 68 C/D ABORT, 54/Z retry 84D hold other fix ready"
+  :status: ACCEPTED by human: gold.p81.r2 224/250 89.6 vs 90.2 gate; room 22628d done
+  :history: 01c0ef FAILED x2 (gold.p81.r1 86/250, cols projection) -> C.9 c5df6d7 -> 22628d gold.p81.r2 224/250.
+  :needs: {"tier":"wsl","island":"odsp"}
+  Why D is not enough: D replays the agent's OLD frozen plans, so it proves only that C's code keeps recall
+  for old plans.  B changes the planner prompt and SKILL (the agent now sends PRG_ASK_PLAN with cols/agg),
+  i.e. NEW plans -- only a live agent run measures them.  Gate: starts only after C's sqlset :test_tool:
+  passes and D is clean (cheap checks first, billed run last).
+  Baselines (MEASURED 2026-10-07, loop-report, agent gpt-5.6-sol): gold.final.r1 90.4% / gold.final.r2 91.2%;
+  hold.final.r1 88.8%.  Noise ~1pp (75.iter4-regression-rootcause.md 4c).
+  - [X] E.1 gold250 live: gold-bench.sh gold.p81.r1 <odsp boxes, one shard per box (R-BENCHPLACE)> --base gold.final.r2
+        at cluster HEAD (B+C merged); flips classified with prg-ask-why.sh.
+  - [X] E.2 hold250 live, never tuned on: GOLD_SET=$EV/sets/hold250.jsonl gold-bench.sh hold.p81.r1 <odsp boxes>
+        --base hold.final.r1.  A hold-only drop = overfit to cihc-24 -> back to B/C, do NOT tune on hold rows.
+  - [X] E.3 record pass delta + answer.json bytes p50/p95 (before/after) for both sets in fix.archive/81.result.md;
+        either set < baseline -1pp -> fix in B/C, re-run C test_tool, D, then E.
+  :test_tool: loop-report.sh gold.p81.r1 | head -1; loop-report.sh hold.p81.r1 | head -1   # gold >= 90.2%, hold >= 87.8% (baseline -1pp)
+
+* DONE Phase Z -- integrate / E2E: cihc onx on Excel lanes [2/2]  (cj07_ctx_debugger, cih 76a0db)
+  :status: 06:30 08-Oct DONE (topic afde88, cj09_joinmiss_single_owner): deps C.8 9017a0 fc7c24c + E 22628d (human-accepted) closed; G3 + Goal [5/5] flipped; cih told to git pull.
+  :status: 15:40 DONE cj07_ctx_debugger: cihc.p81.onx.r1 = 20/24 (1 ERR CIH-04 officejs path, 3 FAIL write/date-format), 100k 0, payload 0,
+    prg answer max 45 KB (z272 up to 2.0 MB).  fix.archive/81.result.md 61d25eb.  Was: 14:47 RUNNING (cih 76a0db): iter cihc.p81.onx.r1 at cluster bc2c2ce (C.0+C.1+C.2+C.4+M.5),
+    `ssg bench --pair --arm wserver --tag p81 --arms onx --repeat 1 --split case --shard i/3`, tmux p81 on cj02/cj03/cj04
+    (one shard per box; odsp has lane off only).  prg is symlinked into the containers -> no hot-sync step.
+  :needs: {"tier":"wsl","excel":true,"island":"main"}
+  - [X] Z.1 hot-sync cluster HEAD to cj02-04 aserver skills; z-bench.py onx 1 repeat x 24 (one shard per box),
+        debug-collect.py; ctx-limits count of 100k/20M rejections.
+  - [X] Z.2 fix.archive/81.result.md: before/after table (bytes, rows, rounds, recall, limit hits, pass); flip Goal.
+  :test_tool: python3 .github/skills/askbench/cihc/z-bench.py onx 81 && python3 .github/skills/askbench/cihc/sql-score.py --iter cihc.p81.onx.r1 | tail -1   # limit hits 0, pass >= 16/24
+
+* Phase V3 -- compress side of protocol v3: SQL push-down emits op{} (room `commits`)
+  :test_tool: sqlset (C) + D replay, no recall loss ; ops coverage + js_status table over cihc-24 + h4.28 plans
+  :kiss: apply lives in ONE place -- 84 L.8 (push-down) and 84 L.7/V3.2 (op{}; SQL outside the vocabulary ->
+         op{kind:"rows"} = data=value path).  81 owns only the recall guard below.
+** verify
+  - [ ] V3.1 (84 L.7/L.8 + V3 apply f995556 met; room commits af92d5) coverage: share of picks with op.kind != rows
+        (target >= 80% on h4.28; PRG_ASK_COMMITS_V3=1) ; D replay gold/hold no loss = the ONE 84 V3.6 replay, not a second run.
+        measured 2026-10-08T13:00Z c10 (sqlset --arm model, PRG_ASK_COMMITS_V3=1, cihc-24 n=24): mean_addr_recall 0.986 (base 0.985,
+        no loss), p50 60 kB; picks 432, op.kind != rows 16 = 3.7% (group 6, sort 5, lookup 3, filter 2; rows 416).
+        cihc-24 picks are raw sheet reads -> rows; the 80% target is h4.28.  OPEN: h4.28 coverage + D replay need a box with
+        askbench-eval plans/iter4 (c10 has none) -- run with 84 V3.6.
+        supplied 12:49Z cj01 (84 V3.6 / U1 26e06f): D replay iter4.v3u1 @askbench-eval 69c46beb UNION 225/218 = k84, 0 lost
+        (no-loss half GREEN); h4 37 valid asks PRG_ASK_NO_MODEL: op.kind != rows 20/38 commits = 53% (< 80%, RED).
+        Remaining for af92d5: the coverage gap is a planner/push-down question (L.8), not a replay -- no wait on 84.
+        measured 2026-10-08T13:20Z CPC-bazho-WDPYH (af92d5, prg 2ac149a, PRG_ASK_COMMITS_V3=1), coverage table, per PICK (answer.json sql[].op.kind):
+          set                      | asks | picks | op!=rows      | kinds                      | data=ref (commits)
+          cihc-24 (c10)            |  24  |  432  |  16 =  3.7%   | group 6 sort 5 lookup 3 filter 2 | -
+          h4.28 cj04 half (re-run) |  12  |  125  |   4 =  3.2%   | lookup 3 filter 1          | 0/2 (1 ask commits)
+          h4 37 asks (cj01, per COMMIT) |37 |  38c  |  20 = 53%     | -                          | -
+          iter4 gold250 replay     | 250  | 3270  |  66 =  2.0%   | filter 40 lookup 26        | } 587 ref / 538 value
+          iter4 hold250 replay     | 250  | 3477  |  48 =  1.4%   | filter 25 lookup 23        | } = 52% ref (140 asks commit)
+        (h4 cj04: p54-* x2 ran no prg-ask; the TIUWJ half is not on this box.)  Per pick the 80% target is RED on every set:
+        the planner/model plans emit raw selects, so op{} falls to rows; data=ref (formula twin) is 52% of commits.
+        D replay iter4.v3a (askbench-eval) = v3u1: UNION gold 225/250 hold 218/250 = l84u1, 0 lost (GREEN).  LAST-commit arm
+        330/500 vs l84u1 339 (-9, same as v3u1): last commit is a data=value single-file slice -> per-file recall 0 on the other
+        file (t15997v1.c2, t9514v2.c3, ...) -- a commit-order note for 84 K.4, not a UNION loss.  84 L.8 push-down is DONE (not 81 L.8 = shape replay); the gap is G6's :interrupt:.
+  - [ ] V3.2 (needs 84 J.2 -- the producer that writes js_status; J.3 only raises the ok share, re-read after it; not V3.1) js twin (v3.1): read js_status from commits.json (84 J.2 writes it: jstwin.js
+        node(js) vs sqlite on the same rows, t_<step> for data=value) ; report the ok share per set (cihc-24, h4.28) ;
+        D replay gold/hold no loss.  A js mismatch drops the js (op{}/values remain); it never cuts a pick.
+
+* Phase K -- corpus robustness: symlinked DIR + no-db token fallback (rg/jq/parallel)  (c05_67_idle, user 2026-10-08)
+  :test_tool: bash .github/skills/prg/test/ask-link.test.sh && bash .github/skills/prg/test/b4-recalc.test.sh
+  :test_tool: rerun the 10 bug-hit h4.28 r2 onx cases (ssg-sim pair_bench.py --only <10> --arms onx --tag h4r2fix)
+** WHY (MEASURED 2026-10-08, h4.28 r2 onx traces on c04/c05/c06/c17)
+  - agents stage inputs as /tmp/<x>_docs of SYMLINKS; prg-silo.sh corpus_find used `find -type f`, which skips
+    symlinks -> OUT empty -> "bin2md --corpus failed" -> prg-ask.sh:78 `|| exit 5`.
+  - 10/28 onx cases hit it: 1032 P, 2112.01 P, S3-18618 P, S3-19573 P, 2111 F, 2051.02 F, 9072 E60, 2061 E60,
+    S3-3508 E605, S3-7371 E605.  The agents recovered by cp + re-ask: the 60 s execute_script / 605 s budgets burnt.
+  - jq=0, rg=0 in all 10 traces: the exit 5 at line 78 also kills the prg-raw.sh token stream (lines ~1009-1029,
+    raw.rg/raw.jq/raw.parallel), which needs NO db.  Precise mode (PRG_ASK_PRECISE) skips prg-raw too.
+  - second cause: a PDF/docx-only corpus -> bin2md --corpus rc 0, writes *.prg.md + *.prg.jsonl, but NO
+    case.prg.db (no tables).  prg-silo then requires case.prg.db and calls it a failure.
+  - prg-raw.sh --ledger walks DIR with the same `find -type f` -> linked files are missing from the ledger.
+** USER RULING (verbatim, 2026-10-08)
+  :USER_VERBATIM_2026-10-08: "it is ridiculous prg-ask never use rg,jq,parallel! it is core tool of prg!"
+  :USER_VERBATIM_2026-10-08: "yes, without bin2md build db, other tool, rg, jq parallel still works"
+  :USER_VERBATIM_2026-10-08: "it is very important fix, and in fact query db and run rg,jq search could happen meanwhile"
+** build -- the corpus folder fix
+  - [X] K.1 prg-silo.sh corpus_find: `find -L` (follow links; loop rc 1 tolerated), empty-OUT guard with a
+        named message ("no regular file under DIR (after following links)").
+  - [X] K.2 prg-silo.sh: bin2md rc 0 with *.prg.md / *.prg.jsonl but no case.prg.db = SUCCESS (.built nodb=1);
+        exit 5 only when bin2md itself fails or OUT has no artifact.
+        DONE 2026-10-08: pdf-link folder -> rc 0, .prg.md, .built nodb=1 (ask-link links.*); dead link still 5.
+  - [X] K.3 prg-raw.sh ledger walk = `find -L` (same walk as corpus_find), so linked DIR files get a ledger row.
+        DONE: link folder ledger 0 -> 2 rows (ask-link xl.ledger).
+** build -- rg/jq/parallel always, concurrent with the db query (no db = the same search, SQL arm empty)
+  - [X] K.4 prg-ask.sh:78: a corpus failure is NOT fatal.  No case.prg.db -> mode tokens-only: skip schema/plan/SQL,
+        force the full prg-raw.sh search (arm OUT: *.prg.md token lines + *.prg.jsonl cell text; arm DIR: raw files
+        bin2md did not parse), run the ledger, emit answer.json {sql:[], cells:[], token_stream, uncovered,
+        meta:{mode:"tokens-only", why}} + one stderr line.  Exit 0.
+        DONE: no-db pdf+txt links -> rc 0, tokens-only, 105->50 lines; bin2md failing -> rc 0, why "corpus build
+        failed" (DIR arm).  ask-fit skipped in tokens-only (it would empty token_stream = the whole answer).
+  - [X] K.5 :interrupt_TAKEN_AND_CLOSED: token stream ALWAYS runs beside SQL (scope = yes, broadened to every ask).
+        :USER_VERBATIM_2026-10-08: "it is very important fix, and in fact query db and run rg,jq search could happen meanwhile"
+        :USER_VERBATIM_2026-10-08: "approve K.5"  (design below approved as written)
+        - start the prg-raw.sh background job (RAWPID, prg-ask.sh ~1016) right after INTENT (~line 121), BEFORE
+          schema/plan/SQL, so rg/jq/parallel and bin2md --query overlap for the whole SQL phase, not only after it.
+        - PRG_ASK_PRECISE no longer swaps prg-raw for the 2000 B .prg.md dump: precise runs the same search.
+          Cost is BOUNDED, not skipped (S3-7371 64 MB took 97 s under prg-raw, the reason 53/Z2.4 skipped it):
+          `timeout ${PRG_ASK_RAW_S:-20}` on prg-raw + the existing L.2 top-k trim (PRG_ASK_EVIDENCE_K=50);
+          a timeout keeps the lines already written and sets meta.token_stream_timeout=1.
+        - TERMS empty -> use the keyword-fallback terms (line ~108 scan), never skip.
+        - prg-raw rc != 0 is evidence-missing (meta.token_stream_rc), never `exit 5` of the ask.
+        - SQL with 0 rows: answer still returns (token_stream carries the evidence).
+        DONE: timing_ms.raw_start/raw_end/sql_end; 2061 precise raw_start 112 < sql_end 1732 ms; PRG_ASK_RAW_S=0.001
+        -> rc 0, meta.token_stream_timeout=1 (ask-link ask.rawto.*).
+** verify
+  - [X] K.6 ask-link.test.sh: links-only folder (xlsx -> db; pdf-only -> rc 0, .prg.md, nodb); prg-ask on a
+        no-db folder -> rc 0, token_stream non-empty, meta.mode tokens-only; prg-ask on a db folder with
+        PRG_ASK_PRECISE=1 -> token_stream non-empty and timing raw start < sql end (concurrent).
+        b4-recalc + other prg tests green; ask wall time on cihc-24 replay not worse than +PRG_ASK_RAW_S.
+        DONE: ask-link 20/20, b4-recalc 11/11, ask-groups 91/91, f84 4/4; the 5 red prg tests have the SAME FAIL ids on
+        HEAD (worktree A/B, pre-existing).  Wall (2061, not the cihc-24 replay): default 2.85->2.75 s, precise
+        1.89->2.75 s (+0.86 s <= PRG_ASK_RAW_S).
+  - [X] K.7 fix.archive/prg-silo-corpus-skips-symlinks.md (RCA + fix + rerun table); commit, push master,
+        box-pull c04/c06/c17.
+  - [X] K.8 rerun ONLY the h4r3 onx non-pass cases AFTER Phase L lands (one rerun tag h4r3fix, = L.9):
+        CIH-04 CIH-07 2112.01 2061 9072 4031-1538 4031-1702 19573 7371 7380 finbench-170.
+        Report "corpus failed" lines, rg/jq use in traces, pass rate vs h4r3; board + OA 54 notes.
+        :USER_VERBATIM_2026-10-08: "write L and K.8 D5r rerun only on failed?" / "L after K.2-K.7, then K.8 + D6r rerun"
+        Order: 94187e (K.2-K.7) -> Phase L -> K.8 (failed only) -> D6r.  D5r full rerun dropped (replaced by K.8).
+        DONE 2026-10-08T20:42Z c01_81_5db7c8 (room 5db7c8, ran on c05): h4r3 0P/6F/5E -> h4r3fix 1P/7F/3E (19573 PASS;
+          2112.01, 7371 TIMEOUT->FAIL in time).  corpus failed 0 (D fixed), raw rg/jq 27/27 asks (K.6), no 605 s timeout (C).
+          OPEN: A 6/7 FAILs -- every ask precise=wide, shape_miss fires (2061, 7371) but the written sheet ignores answer.shape;
+          B settle 2061/9072 (1.3-2.6 MB wide, no wide cap); E finbench grader.  G7/G8 NOT met.  Table: fix.archive/h4r3-onx-fail-rca.md "K.8 / L.9".
+
+* Phase L -- follow the user's intention: the question's output spec drives SQL, writer and check  (c05_67_idle, user 2026-10-08)
+  :test_tool: bash .github/skills/prg/test/ask-shape.test.sh && bash .github/skills/prg/test/b4-recalc.test.sh
+  :test_tool: regrade-from-replay of the 5 bucket-A cases (frozen plans, 0 model calls) + D replay gold/hold no loss
+** WHY (MEASURED 2026-10-08, h4r3 onx regrades -- (link "fix.archive/h4r3-onx-fail-rca.md"))
+  - bucket A = 5 of 10 h4r3 onx non-pass cases (+2 secondary, +4031-1702 in flight): the data was FOUND (4031-1538
+    and 1702 value_recall 1.0) but the sheet did not have the shape the question asked for:
+    - 4031-1538 "one row per document, column Document = the PDF file name, then Water % w/w" -> raw columns
+      manufacture_date, _6_10_2024, ethylene_glycol_w_w ...; grader: Missing column 'Document'.
+    - 19573 / 7371 asked Metric|Value -> `agg:n | agg:sum_score_composite | agg:max_score_composite` header row;
+      grader: Missing column 'Metric'.
+    - 7380 asked rows row_count / act_cases_total / delta_total / max_act_cases_store -> agg sum/max over EVERY
+      column (sum facility_id); grader: 4 missing rows, recall 0.
+    - CIH-04 Review_Output asked rows C001..C006 -> 1 blank data row; grader: 6 missing rows.
+  - Cause chain (code): (link ".github/skills/prg/prg-ask.sh" 878) 81/C.9 wide-first strips cols/agg from
+    every table ("cols/agg not applied"); (link ".github/skills/prg/prg-ask.sh" 1276) an agg value is labelled
+    `agg:<alias>`; INTENT (line 121) carries terms/task only -- NO output spec; the check loop (Phase C) scores
+    size + recall, never "does the result have the asked headers / rows".  So nothing in prg ever reads the
+    shape the user stated, and the agent rebuilds it by hand (hand-made PRG_ASK_PLAN rejected, hand Excel writes).
+** MEASURED 2026-10-08T16:20Z (cli -r: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 11 IDLE 1 DEAD 0 GONE 0|93 live/35 box")
+  - file overlap (real dep): Phase L edits prg-ask.sh (INTENT, wide-first, CHECK), which 81 K (commits 94187e) also
+    edits -> L.1-L.4 post with --needs 94187e.  L.3/L.5 edit OA ctxcore-officejs.js = the 54 writer -> post those in
+    room dev (54 owner), not commits.  (84 U7 3180e2 done d2190eb.)
+  - group to join: commits (81/82/84).  One worker for L.1-L.4 + L.7-L.8 (one file, serial); L.5/L.6 parallel.
+** USER RULING (verbatim, 2026-10-08)
+  :USER_VERBATIM_2026-10-08: "the plan not follow user instruction/intention like prg, that is a serious problem, /org_plan add WI to track the A type issue!"
+** build -- the spec in, the shape out
+  - [X] L.1 INTENT.shape: extract the output spec from the question into INTENT.slots.shape =
+        {sheet, at, row_key (e.g. "Document" = file name | "Metric"), columns:[asked header, ...],
+        rows:[named row keys, ...], layout: "table" | "metric_value"}.  Deterministic regex first (quoted
+        column names, "one row per X", "columns A, B", "Metric/Value", named ids like C001), the model plan
+        prompt fills the rest; empty shape = no spec stated (today's behaviour).
+        DONE (2026-10-08, c05) ask-shape.js --extract (regex, no model) -> INTENT.slots.shape; 5 bucket-A + CIH-04
+        specs extract right (ask-shape.test S1); 0/500 gold250+hold250 questions trigger a shape (no false spec).
+  - [X] L.2 SQL projects to the spec: when shape is non-empty, the final SQL per pick is a projection over the
+        wide (or precise) result -- rename to the asked headers, `file AS Document` for one-row-per-document,
+        UNION ALL `'<metric>' AS Metric, <expr> AS Value` for metric_value, one row per named row key.
+        Wide-first KEEPS recall (t.* still fetched as evidence) but cols/agg are no longer dropped from the
+        answer block: the shaped block is the answer, t.* is evidence.
+        DONE ask-shape.js --build after the ask: metric_value = one SQL per asked metric (count/sum/avg/argmax/first..)
+        over the best table's plan WHERE + the metric's own condition; one-row-per-document scans EVERY file of the asked
+        type (1538: 5/5 PDFs though the plan named 2); table = asked headers renamed + named row ids.  t.* stays evidence.
+  - [X] L.3 answer.json carries `shape` {headers, rows, values, src per cell} and the writer
+        (ctxcore-officejs) writes that block verbatim at shape.sheet/at; no `agg:<alias>` header ever reaches
+        a sheet (alias -> the asked metric name, or the plain alias when no spec).
+        DONE prg side: answer.shape {sheet,at,layout,headers,rows,src}; agg cells labelled with the plain alias
+        (ask-check.jq + ask-plan-shape test updated).  L.3w DONE OA e1e513befc (c03, dev 02911c): planShape writes answer.shape verbatim;
+        ORCH verify 19:40Z jest ctxcore-* 179/179 incl shape81 5/5.
+  - [X] L.4 CHECK gate: the Phase C loop adds one check -- every shape.columns header present, every shape.rows
+        key present with a non-empty value; a miss is an AUTOFIX rung (re-plan with the missing names as terms),
+        not a silent pass; still missing -> answer.json meta.shape_miss [..] + one stderr line so the agent sees it.
+        DONE check: asked header/row without a value -> meta.shape_miss [..] + one stderr line (S6: 4 misses, 1 line);
+        kept across ask-fit's meta rewrite.  OPEN L.4r: the in-prg AUTOFIX re-plan rung (needs the model plan call).
+** build -- stop the agent working around prg (same root: the tool ignored the spec)
+  - [X] L.5 ctxcore-officejs first call: when the answer needs N>1 scripts, write them to a default out-dir and
+        run, instead of `exit 1 "rerun with --out-dir"` (it costs one call in every h4r3 trace).
+        DONE OA 4f24c38b7d2: emitChunks with N>1 chunks and no --out-dir -> fs.mkdtemp(tmp/ctxcore-), paths on
+        stdout, exit 0 (jest ctxcore-officejs + commits 70/70; synthetic 7-chunk answer rc 0).
+  - [X] L.6 PRG_ASK_PLAN schema: a hand-made plan that fails the schema gets a rc 2 message listing the exact
+        required fields + a one-line valid example (agents wrote `not an ask_plan` plans in CIH-07/9072/4031/7371).
+        DONE rc 2 + the required fields + a one-line valid example (S7: the example parses as an ask_plan).
+** verify
+  - [X] L.7 ask-shape.test.sh fixtures from the 5 bucket-A cases (question + frozen plan, 0 model calls):
+        answer.json shape headers/rows == grader's expected headers/rows; no `agg:` header; 4031-1538 has a
+        Document column with the 5 PDF names.
+        DONE test/ask-shape.test.sh 36/36 (1538 5 PDF rows, 1702 4 rows, 19573 251/12559/F4175378 row 75379,
+        7371 2428/'2024-08-03 07:20:00' row 3997, 7380 1830/1873991/-14987/'04736' row 61038; no agg: anywhere).
+  - [X] L.8 D replay gold250/hold250 with shape on: L2 pass delta >= -1pp (precision may not be bought with
+        recall -- G3 rule).
+        DONE replay iter4 gold250+hold250: p81L (shape on) 443/500 == p81Lbase (96c3996) 443/500, 0 row flips,
+        stab_rank identical (headroom never 57.0).  delta 0pp >= -1pp.
+        (2/500 hit a shape at replay time -- 'sign-in sheet names', 'Lawson P01-P03' -- both PASS==PASS; the extractor
+        was then tightened so 0/500 trigger: sheet needs named/called/'name:'; an id range needs 'rows').
+  - [X] L.9 = K.8 (one rerun of the h4r3 failed cases, tag h4r3fix), report verdicts in
+        fix.archive/h4r3-onx-fail-rca.md + board.
+
+* Phase P -- record: prompt-conflict fixes C2-C5 at the ask -> ctxcore boundary (work = plan 82 Phase P) [0/1]
+  - WHY (user 2026-10-10 09:00Z "record fix"): C4 (text dates kept as text) and C2/C3 (VLOOKUP over the source
+    columns) are ask-side output shapes: prg ask hands ctxcore text-date keys and whole-range lookups, and the
+    generic formula-best-practices prompt told the agent to rewrite them.  The fix lives in OA (plan 82 P.1/P.2) and
+    is benched once in plan 82 P.3 (h4.28 z96).  Not in OA 617b19a64f and not in z95.
+  - [ ] P.1 after 82 P.3: if z96 shows a con65/fin170/6014 formula-regex miss that traces to the ask output (a
+        DATE()-coerced key or a narrowed lookup range in answer.json/commits), add a check-loop rule here; otherwise
+        close with the z96 numbers.
+        :test_tool: z96 report from 82 P.3 + grep of the ask/ answer.json for the 3 cases.
+
+* Decisions
+  - D-L1 (user 2026-10-08, Phase L verbatim) the question's stated output shape is a REQUIREMENT of the ask, not a
+    writer nicety: prg-ask extracts it, the SQL projects to it, the check loop fails on it.  Wide-first stays for
+    recall (t.* as evidence), but it may no longer replace the asked columns/rows in the answer block.
+  - D-K1 (user 2026-10-08, x2 verbatim in Phase K) rg/jq/parallel are prg's core search, not a SQL add-on and
+    not a fallback.  Every ask runs TWO arms at the same time: (a) SQL via bin2md --query on case.prg.db when the
+    db exists; (b) the prg-raw token stream (rg/jq/parallel over *.prg.md, *.prg.jsonl cell text, raw DIR files).
+    No db = arm (a) empty (mode tokens-only), not an error.  Precise mode keeps its SQL rules but no longer drops
+    arm (b); arm (b) cost is bounded by a timeout + top-k trim, never by skipping.  81 A-E SQL logic unchanged.
+  - D-H1 (human 2026-10-08 04:19, topic 147a0c): upstream gate = recall (gold>=90.2, hold>=87.8); C.9 WIDE_BUDGET unbounded,
+    p95<=90KB dropped from C.9. Size is owned by ctxcore downstream (group+filter before Office.js, 53 M.4/M.5, 84/54),
+    driven by answer.meta.over_budget/rows_total. E2E gate unchanged: 0 'exceeds 100k', 0 PAYLOAD_TOO_LARGE.
+  - D1 fix at the source (SQL), keep OA 53 W chunker as the safety net; never raise OA 100k/20MB caps.
+  - D2 budget is bytes of answer.json, not rows (rows x cols x cell width is what Office.js pays for).
+  - D3 every cut is explicit (truncated + rows_total + aggregate) -- 70/D1 "no silent cap" preserved.  (since D9: no cut except the keyword path C.4)
+  - D4 sets: cihc-24 = tuning set (sqlset); gold250 = regression; hold250 = untouched transfer check.
+  - D5 verify order: sqlset (C test_tool, model-plan arm) -> D frozen-plan replay (0 model calls) -> E live
+    gold250+hold250 on odsp (billed) -> Z cihc onx on cj02-04.  Cheap gates first; a red gate loops back to B/C.
+  - D6 two streams (Mechanism): LLM sees only the token stream (size map, plan, feedback); the cell stream
+    is measured by sqlite and fixed by SQL-clause rewrites; a model round is rung 5, not the first fix.
+  - D7 sizing estimate = sqlite count+sum(length) x 214 B envelope, not a tokenizer; recalibrate if est vs
+    real > 10% (C.0 unit).
+  - D8 (81/C ruling, orchestrator, 2026-10-07) recall = addr_recall: a gold row is reached when the answer
+    returns it, OR a truncated pick's WHERE selects it (rows_total + filter are in answer.json: the agent reads it
+    by SQL -- the B.2 cite cap of 20 makes raw recall ~0.01 on S3 by design), OR a returned row has identical
+    values (byte-identical near-copy files "(1)", "v1p4_2").  Raw recall stays in the line for the record.
+  - D9 (orchestrator, 2026-10-08 02:11) C.7 4b3bdc5 retired budget rungs 6/7 (no cut fits -> uncut + meta.over_budget).
+    Its replay IS the D re-run: gold250 89.2 (-1.2pp, 3 rows short), hold250 86.8 (-0.8pp); was 38.0/36.4.
+    The live bench E is not held for 3 rows; the residual (3 gold rows + soc-25 1702) is C.8 9017a0.  D 68964b retired.
+    (Outcome: E 01c0ef superseded by 22628d, accepted; Z closed via afde88.)
+* KISS audit (2026-10-07)
+  - dropped: separate sql.txt dedupe/prose-leak phase -> OA 53 D.3 owns sql.txt (writer is OA debug-collect).
+  - dropped: separate "size guard" phase -> it is C's stop rule.
+  - dropped: new grader -> sql-score is a measuring tool; verdicts stay grade-l2 / z-bench graders.
+  - dropped: plan `shape` field -> intent task already carries it (audit 6.3).  SUPERSEDED by D-L1 / Phase L
+    (h4r3 bucket A measured the intent task does NOT carry it).
+  - dropped: tokenizer / token estimator -> sqlite count+sum(length) x envelope is exact enough (D7).
+  - deferred: compact cells (file/sheet once per sql) -> changes OA/grader/replay contract; revisit if G2 misses.

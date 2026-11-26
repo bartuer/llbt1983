@@ -1,0 +1,9 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "say ok"
+    }
+  ],
+  "max_completion_tokens": 16
+}

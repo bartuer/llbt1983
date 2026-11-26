@@ -1,0 +1,144 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 171 try.advanced.model.on.playbook -- does opus-5.5 / gpt-6.1-astra change the playbook result? (jev, svb, Teams)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-16T09:17Z (helix chathook)
+  - "/org_plan 171.try.advanced.model.on.playbook.org.txt
+     if we use opus-5.5 and gpt-6.1-astra the playbook running result will different? try on jev/svb in Teams, on
+     c04, c07 with turn report message"
+  :decision: the model under test is the EXCEL AGENT inside wserver lane on (officeagent-on api-server flight
+             =ExcelAgent.CopilotModel= + slot id), NOT the field Copilot CLI that drives the playbook.  The CLI only
+             types the turns; the agent model writes the workbook and the answer.  Measurable with one switch per box.
+  :decision: one box per playbook, kept fixed across arms (jev c07, svb c04 -- the boxes they ran on in 160 Z.3),
+             so a difference is the model, not the box or its corpus.  Arms run one after another on that box.
+  :rejected: running both models side by side on one box -- one lane-on container has ONE api-server model.
+
+* Goal [3/3]
+  - [X] G1 jev and svb each run from Teams under 3 agent models -- gpt-6.1-sol (baseline), claude-opus-5-5,
+    gpt-6.1-astra -- every turn posting its turn report (plan 10 shape) in 48:notes, model named in the title.
+  - [X] G2 one comparison post per playbook in 48:notes: per arm, per turn = pass/fail of the playbook checks, wall s,
+    and the main number the turn answers; the zips of all arms attached.
+  - [X] G3 the answer to the user's question, recorded in fix.archive/171.model.on.playbook.md: does the result
+    differ, where, and is it better (checks + oracles), slower, or only different wording.
+
+* Dependencies
+  - [X] D1 playbooks + oracles: =160.playbook.scout.md= (jev; scout-check), =160.playbook.svb.md= (fin-check O1-O4);
+    both 6/6 PASS on gpt-6.1-sol (160 Z.3: svb c04 1274 s, scout c07 3890 s).
+  - [X] D2 Teams path: one =[ws:backend->field@HOST ask] follow playbook: ...= line -> the container field session
+    runs =playbook_run.py --live --new-id= (160 Z.3; plan 09 links on c04/c07, 48:notes, CHAT_STRICT=1).
+  - [X] D3 per-turn report + final zip report: chathook plan 10 (workspace 16bb87b, cluster 2e7b68a5, chathook 3f84672);
+    measured c01 ce931 11-16.
+  - [X] D4 model ids on the lserver: =claude-opus-5-5= and =gpt-6-astra= are listed in =:11434/v1/models= (helix
+    11-16 09:20Z); =gpt-6.1-astra= is NOT listed.  Resolved in A.1 (probe on c04/c07; if absent, the arm is
+    =gpt-6-astra= and the post says so -- never silently substituted).
+
+* MEASURED 2026-11-16T09:22Z (helix chathook)
+  - `cli -r`: "ASK 0 HITL 2 PERM 0 ERR 0 STALL 20 IDLE 21 DEAD 0 GONE 0|164 live/33 box|feed 0s".
+  - c04: corpora fin_svb + scout_jev present; a playbook_run process is RUNNING (check before starting an arm).
+    Sessions: wserver_remove_login (install_bazhou, done), c04_main field CLI.
+  - c07: fin_svb, scout_jev present; a playbook_run process is RUNNING.  chathook_07odsp (install_bazhou orch).
+  - Join room =install_bazhou= (the plan 160/10 room); no new room.
+  - Lane model switch already exists: ssg_agent =wserver_leg.set_model(lane, model)= (95 C.1) rewrites the
+    api-server flights (=MODEL_FLIGHTS=: opus = ClaudeSlot1/claude-opus-5-5; gpt-6.1-sol = Gpt5Slot1) and VERIFIES
+    from /proc.  cluster =bin/cli-restore.py ctr_model_pin= re-pins a lane to gpt-6.1-sol every 5 min unless a bench
+    holds the lane flock (=bench_holds_lane=, 167 F) or the slot is not Gpt5Slot1 -- so an arm must hold
+    =/workspace/.ctxcore/lane.on.lock= for its whole run, or the tick flips it back mid-run.
+    (link "/workspace/ssg_agent/.github/skills/ssg-sim/wserver_leg.py" 26000)  set_model / MODEL_FLIGHTS.
+    (link "/workspace/cluster/bin/cli-restore.py" 41000)  ctr_model_pin / bench_holds_lane.
+
+* Context
+  - Arms: A0 = gpt-6.1-sol (the 160 Z.3 runs are A0 already: svb ca47f, scout cc1b5; reuse, do not rerun),
+    A1 = claude-opus-5-5, A2 = gpt-6.1-astra (or gpt-6-astra per D4).
+  - Arm switch = =set_model("on", MODEL)= on the box, under the lane flock; restore gpt-6.1-sol when the arm ends.
+  - Each arm = ONE Teams line to that box's field; the reports land in 48:notes as plan 10 posts.
+  - Compare from the run dirs (=runs/<ts>/{answer.md,sheets.json,rec.json}=) + the playbook pass lines + oracles.
+  - Cost: two playbooks x two new arms = 4 live runs (~20-65 min each, svb faster than scout).
+
+* DONE Phase A -- arm switch that sticks for a whole run [2/2]
+  - [X] A.1 probe the models on c04 + c07: =curl :11434/v1/models= lists claude-opus-5-5 and gpt-6.1-astra (else
+    gpt-6-astra); one 1-turn chat completion each returns 200.  Add =gpt61astra: ("Gpt5Slot1", "gpt-6.1-astra")= to
+    =MODEL_FLIGHTS= only if the probe says the id exists (ssg_agent).
+    :test_tool: per box, per model: HTTP 200 + a non-empty reply; record ids in MEASURED.
+    DONE 09:30Z: c04 + c07 both list gpt-6-astra, claude-opus-5, claude-opus-5-5; 1-turn completion: claude-opus-5-5
+    200 "ok" (c04 4.0 s, c07 1.4 s), gpt-6-astra 200 "ok" (1.6 / 2.1 s), gpt-6.1-astra 400 "Unknown model" on both.
+    -> A2 arm = gpt-6-astra (named so in every post).  ssg_agent 610c7cf: MODEL_FLIGHTS gpt6astra = Gpt5Slot1/gpt-6-astra.
+  - [X] A.2 =bin/lane-model.sh BOX MODEL -- CMD...= (cluster, ~20 lines): on BOX, take the lane-on flock, call
+    =wserver_leg.set_model("on", MODEL)=, run CMD, restore gpt-6.1-sol, release.  The tick skips while the flock is
+    held (167 F), so the arm keeps its model for the whole run.
+    :test_tool: =lane-model.sh c04 opus -- sleep 400= ; during the sleep the api-server environ shows
+    ClaudeSlot1/claude-opus-5-5 at t=10 s and t=390 s (past one 5-min tick); after it, gpt-6.1-sol again.
+    DONE cluster df40d0d2 + de368e65 (runs ON the box: `bin/lane-model.sh MODEL -- CMD`).  c04 09:34-09:41Z: opus live
+    at 09:34:39 and 09:39:39 (~390 s, past a pin tick), restored gpt-6.1-sol at 09:41:40.  Trap fixed: c04 lane on ran
+    OA scripts/dev-server.sh (not tmux api-server) -> aserver-dev refused :6010; the script stops that loop first.
+
+* DONE Phase B -- run the arms from Teams [2/2]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] B.1 for each box (svb on c04, jev on c07) and each new arm (opus, astra), in sequence on that box: wait
+    until no playbook_run is running there; =lane-model.sh BOX MODEL -- <post the follow playbook line and wait for
+    PLAYBOOK ... live>=; each turn report title names the
+    model (=PLAYBOOK_MODEL=MODEL= in the line; =playbook_run.py= sets =EXPLORE_PLAYBOOK="<name> [MODEL]"= when it is
+    set -- a 1-line change, no new knob in explore-case/turn-report).  c04 and c07 run in parallel (different boxes).
+    :test_tool: 48:notes since t0: per arm 6 turn reports (title ends with the model) + 1 final zip report; the run
+    log has =report T<n> rc=0 EXPLORE report sent= for T0-T5.
+    PROGRESS 09:56Z (helix orch): driver = 171.legs/arm.sh (hold lane via lane-model.sh + hold.sh, post the line) and
+    queue.sh (arms in sequence per box); tmux q171 on helix runs: c04 svb [opus] (started 09:50Z, opus verified in the
+    api-server environ) -> svb [gpt6astra]; c07 waits for the jev run c17 started 08:47Z, then scout [opus] ->
+    scout [gpt6astra].  Run logs on each field: /tmp/pb171-<pb>-<model>.log; hold logs /tmp/arm171-*.log.
+    Trap found + fixed: an inline `for i in $(seq 1 360)` passed through ssh+tmux expanded into a broken command ->
+    the hold exited at once and restored gpt-6.1-sol while the opus run started (killed, re-run).  hold.sh instead.
+    10:20-10:45Z first wave INVALID, all 4 arms re-run.  MEASURED traps, each fixed:
+    (1) svb [opus] c04 cf3d5 6/6 PASS 1034 s -- but every run rec.json says lane "off": explore-live lane_ready() saw
+        lane on's model != gpt-6.1-sol and auto fell back to lane off (= sol).  So the "opus" arm ran sol.  Fix:
+        lane-model.sh writes /run/lane-model.on = the held wire id; lane_ready() accepts it and reads any slot
+        (Claude/MAI/Gpt5) (workspace b740574, cluster 5bf7f9ef).
+    (2) scout [opus] c07: set_model refused -- tmux api-server existed (idle) while OA scripts/dev-server.sh held
+        :6010; the has-session test skipped the stop.  Fix: pgrep the dev loop (cluster 1c89df17).  Its T0 then ran on
+        lane off too (same as 1) -> document_generation_failed.
+    (3) svb [gpt6astra] c04: T0 "start_session: at capacity (6/6)" -> T1..T5 "no live session"; 6 FAIL in 88 s.
+        wserver keeps up to 6 Excel sessions; every case dir's live.json held one.  Closed 12 (c04) + 10 (c07) stale
+        case sessions via close_session; a probe start_session on c04 then succeeds.
+  - [X] B.2 grade each arm like A0: svb =bin/fin-check.sh= on the case corpus (O1-O4), scout =scout-check=; plus
+    the playbook pass lines from the run log.
+    :test_tool: a TSV =171.legs/arms.tsv= (playbook, arm, case, turn, pass, wall_s, key number) with 6 rows per arm.
+    DONE wave 2 10:27-12:15Z: svb [opus] cb6fa 6/6 1656 s, svb [gpt6astra] c252f 6/6 1615 s, scout [opus] ca2e9
+    6/6 2543 s, scout [gpt6astra] c463a 6/6 3611 s (T2 report post rc 2, turn ok).  All 24 turns rec.json lane on.
+    DONE cluster fc1fdb60: 171.legs/arms.tsv (36 rows incl. the sol baselines), keynums.py per-turn oracle hits.
+
+* DONE Phase Z -- integrate E2E: the comparison answer in Teams + fix.archive [2/2]
+  :after: A, B
+  :needs: {"tier":"wsl","box":"helix"}
+  - [X] Z.1 one comparison post per playbook in 48:notes (=send --report=, plan 10 style): title = the verdict,
+    table = turn x arm (pass, s, key number), the 3 zips attached; then =fix.archive/171.model.on.playbook.md=.
+    :test_tool: 2 comparison posts with a 3-arm table and zip cards; the fix.archive file answers G3 in its first
+    paragraph with numbers.
+  - [X] Z.2 the lanes are back on gpt-6.1-sol on c04 + c07 (=cli-restore= amodel-on ok), no lane flock left held.
+    DONE: comparison posts 48:notes msgs 1794831601273 (svb) + 1794831602395 (jev); fix.archive/171.model.on.playbook.md.
+    DONE 12:16Z: c04 + c07 api-server Gpt5Slot1ModelId:gpt-6.1-sol, /run/lane-model.on released on both.
+
+* Main Loop
+  - (R) read the arm's turn reports + run log: did each turn post, does the title name the model, did the
+    model really serve (api-server environ, L-server log model field), which checks failed?
+  - (E) fix the switch / the line / the grader; rerun only the failed arm.
+  - (P) read arms.tsv.
+  - (L) until 2 playbooks x 3 arms are graded and the comparison posts are in the chat.

@@ -1,0 +1,269 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 50 reboot.survive -- room + cli sessions survive a box/WSL reboot
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* PLACEMENT 2026-09-29T15:43Z (user ruling): c01-c04 all need a Windows reboot,
+  so the open work (E, D, integrate) is re-posted `needs.island=main`:
+  E=20260929T154340Z-50daa6 D=20260929T154341Z-8ea3a9 I=20260929T154341Z-d59138.
+  Originals 2bd653/a727df/3fce99 to be withdrawn by their author.  C.1/C.3
+  tests stay on c07 (odsp, not rebooting).  c01-c03 carry
+  bin/nx-reboot-watch.sh (on c00) -> deletes C:\Users\nx once each is back.
+
+* MEASURED 2026-09-29T15:00Z (c02_32-firewall)
+  - cli -r header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0 GONE 0|8 live/6 box`
+  - busy: c00 c01 c02 c03 c04 cj07.  free: the other 25 (c06 WSL down,
+    c09 VM off, helix excluded -> 22 usable).
+  - no live session's WORK names plan 50, fleet-vm-boot.ps1 or a restore
+    script.  Groups: run in room_implment (existing) -- do not make a new one.
+  - Waves are small (A and C in parallel, 2 boxes); size is not the limit.
+
+* Goal [4/4]
+  A Windows Update WSL poweroff (fix.archive/wsl-poweroff-mde-plugin.md) or
+  a `wsl --shutdown` costs minutes, not sessions: WSL returns, the room is
+  whole, and every tmux+copilot session is back with the SAME copilot sid.
+  - [X] G.1 WSL returns by itself within 6 min of a poweroff that logs NO
+        RestartManager 10003 (the c07 case) -- E.1 PASS
+  - [X] G.2 all 3 hubs hold the same ids per channel after a hub restart -- B.1 + E.1
+  - [X] G.3 each session live before the poweroff is back in tmux with
+        the same name, cwd and copilot sid, idle at the prompt -- E.1
+  - [X] G.4 rolled out: fleet-vm-boot audit + cli-restore enabled on every
+        reachable box (helix excluded) -- D.1
+  - MEASURED 2026-09-30T12:00Z E.1 on c07 (wsl --shutdown, no 10003):
+    `PASS 50 c07 back=206s sessions=2/2 hubs=equal cli=ok` (earlier
+    runs back=181s, 132s).  Copilot sid 90c62c1e restored.
+
+* Dependencies
+  - [X] room events persist: MEASURED above, no work needed
+    - hub dir /var/lib/agent-room is ext4 /dev/sdd (the distro vhdx) on
+      c00wsl, cj00wsl, c16wsl.  c00 (up 14:38) and cj00 (up 14:21) were
+      powered off today; fleet.jsonl still has 598 lines on all 3.
+    - room-dispatch.service: enabled + active on all 3 after the restart.
+    - client state is on $HOME (ext4) too: ~/.copilot/room-cursor/,
+      ~/.copilot/session-state/<sid>/, the cli registry ~/.copilot/sessions.
+  - [X] what IS lost: /tmp and /run are tmpfs -> the tmux server socket
+        (/tmp/tmux-<uid>/default) and every tmux/copilot process.
+        c07 after its poweroff: `tmux ls` -> no server; its 3 session-state
+        dirs remain on disk.
+  - [X] copilot can resume: `h MODEL --resume=<sid>` (plan-route.sh slot
+        restart path, (link "/workspace/cluster/bin/plan-route.sh" 11500)).
+  - helix: :SCOPE_HELIX_IS_EXCLUDED (06.service.stage.org.txt:1538), no systemd.
+
+* Context
+  - the poweroff: WU "MDE plug-in for WSL" MSI -> RestartManager stops
+    wslservice.exe.  20 boxes on 09-29; 19 back in ~30s, c07 not (no 10003
+    logged -> fleet-vm-boot never fired).  c06 likely the same, c09 host off.
+    (link "/workspace/cluster/.github/REPL/fix.archive/wsl-poweroff-mde-plugin.md" 1)
+  - fleet-vm-boot task: triggers Logon + Event(RestartManager 10003
+    wslservice.exe, 30s delay), IgnoreNew, action `wsl.exe -d Ubuntu -u root
+    ... systemctl start ssh; exec sleep infinity`.
+    (link "/workspace/cluster/bin/fleet-vm-boot.ps1" 5063)
+  - hub divergence exists already: c00wsl room_implment has 132 ids, cj00/c16
+    133 (missing 20260927T114117Z-1ede53).  `room heal` = id union; it only
+    runs on the NEXT full post after a partial one (bin/room.py heal_on_recovery).
+  - session identity: tmux name == copilot `--name` (plan-route GRAMMAR);
+    the pane's copilot holds ~/.copilot/session-state/<sid>/inuse.<pid>.lock;
+    workspace.yaml has `cwd:` and `name:`.
+
+* Main Loop
+** DONE A. WSL comes back without the 10003 event (bootstrap stage)
+   Evidence: (link "/workspace/cluster/.github/REPL/fix.archive/fleet-vm-boot-holder-dead.md" 1)
+   c06 c07 c09: holder wsl.exe exited rc=1 on 09-26 (State=Ready), AND RM
+   logged no 10003 on 09-29 -> both restart paths dead.  24 other boxes: fine.
+   Running box-bootstrap.sh by hand fixes it (step 5 -Install starts a
+   not-Running task: the empty wsl.exe window appears) -- nothing does that
+   automatically.
+   - [X] A.1 fleet-vm-boot.ps1 audit: verdict=FAIL unless State=Running.
+         Today `$ok` checks only logon+rm triggers, so Ready/rc=1 passes.
+     - the verdict line: (link "/workspace/cluster/bin/fleet-vm-boot.ps1" 6375)
+     - done_when: audit on c06 BEFORE A.4 prints `state=Ready verdict=FAIL`
+     - MEASURED 2026-09-29T15:33Z c07 (pre -Install, new ps1):
+       `logon=1 rmwsl=1 tick=0 headless=0 state=Running oplog=0 verdict=FAIL`.
+       verdict=OK now needs logon rmwsl tick AND state=Running.  The
+       state=Ready case can no longer be measured: A.5 left 0 Ready boxes.
+   - [X] A.2 add a <TimeTrigger> repeating PT5M, Duration indefinite, to the
+         task XML + Get-Audit (`tick=1`).  IgnoreNew makes it a no-op while
+         the holder runs; it re-runs a dead holder AND covers a missing 10003.
+         Converge: audit sees tick=0 -> `upgraded` (re-register is OK on a
+         not-Running task; on a Running one it resets to Ready -> the
+         -Install start-if-not-Running path already follows).
+     - trigger block: (link "/workspace/cluster/bin/fleet-vm-boot.ps1" 5063)
+     - done_when: c07 audit `logon=1 rmwsl=1 tick=1 state=Running verdict=OK`
+     - MEASURED 2026-09-29T15:33Z c07 -Install: `logon=1 rmwsl=1 tick=1
+       headless=1 state=Running oplog=1 wsltasks=0 verdict=OK action=upgraded`
+       (triggers Logon, Event, TimeTrigger PT5M dur=none).
+     - upgrade over a Running holder now Stop-ScheduledTask first, then the
+       start-if-not-Running path: c07 went from 1 svchost holder to 1 (no
+       orphan).  :trap: on a box where the holder is the ONLY wsl client the
+       stop->start gap is ~0s; untested there -- watch it in D.1.
+   - [X] A.3 hide the holder window: action `conhost.exe --headless wsl.exe ...`
+         so an empty console cannot be closed by hand (the likely rc=1 on
+         c06/c07/c09, whose RDP sessions are Active; c05/c08 are Disc).
+         MEASURE first on c07: holder alive, no window, `ssh c07 true` works.
+         If --headless is unavailable, keep the window: A.2 revives it in 5 min.
+     - MEASURED c07 (Win 10.0.26200, RDP Active): probe task conhost
+       --headless -> Running, conhost+wsl hwnd=0; control: old holder wsl.exe
+       hwnd!=0 titled C:\Windows\system32\wsl.exe.  Shipped: audit `headless=1`.
+   - [X] A.4 enable Microsoft-Windows-TaskScheduler/Operational in -Install
+         (`wevtutil sl ... /e:true`): today disabled fleet-wide, so a failure
+         leaves only LastTaskResult.
+     - MEASURED c07: oplog 0 -> 1 after -Install; the A.6 run below is read
+       from that log (ids 107/129/200).
+   - [X] A.5 fix the 3 boxes: box-bootstrap.sh on c06 c07 c09 (c09 via
+         `-o ProxyJump=cj00 -p 2200 10.30.5.155`, helix tunnel is dead).
+     - done_when: fleet audit (the t.ps1 sweep in the fix.archive note)
+       shows State=Running on every reachable box.
+     - MEASURED 2026-09-29T15:24Z: 31/31 incl. helix (holder 23:22 local)
+       Running/267009, one svchost-parented holder each; c01-c04 carry 2
+       (09-17 + 09-23) -- harmless under IgnoreNew, A.2 must not add a 3rd.
+   - [X] A.6 c07: `wsl --shutdown` from Windows, NO 10003 is logged ->
+         ssh c07 answers within 6 min (tick 5 min + boot).  = E.1 step 1-3.
+     - MEASURED 2026-09-29: `Start-Process wsl.exe --shutdown` 15:34:10Z;
+       ssh c07 at +20s rc=255 (control: really down); TaskScheduler 107
+       "due to a time trigger" 15:35:01Z; ssh c07 true at 15:35:10Z =
+       back=60s.  RM 10003 in the window: 0.  Worst case = 5 min + ~9s.
+     - side finding for C.2: after the boot /tmp/tmux-1000 was root:root
+       0755 -> `tmux ls` as bazhou "unsafe permissions" until
+       lserver-supervise.timer (15:37:17Z) recreated it bazhou 0700 and
+       lserver came back (:11434 200).  cli-restore must run AFTER that, or
+       fix the dir itself.
+
+** DONE B. hubs reconcile on boot
+   - [X] B.1 room-dispatch.service gets `ExecStartPre=-room heal` (all
+         channels; `-` so a down peer never blocks the dispatcher).
+     - done_when: after `systemctl restart room-dispatch` on c00wsl, the id
+       sets of room_implment on c00wsl/cj00wsl/c16wsl are equal
+       (today: 132/133/133).
+     - MEASURED 2026-09-29T15:31Z: a49f00e (`room heal --all`) on all 3 hubs;
+       restart on c00wsl -> ExecStartPre status=0 in 11s, every channel
+       added=0; room_implment 164/164/164, md5 of sorted ids equal.
+
+** TODO C. sessions resurrect: bin/cli-restore.py save|restore
+   Shipped as bin/cli-restore.py (bin/ rule: logic = Python), units
+   bin/cli-restore.service + cli-restore-save.{service,timer}, installed
+   by box-bootstrap.sh step 6 (`CLIRESTORE service=enabled timer=active/enabled`).
+   - [X] C.1 `save`: for each tmux session of this user, write
+         `name|cwd|sid|model|group` to ~/.copilot/tmux-manifest (atomic mv).
+         sid = the session-state dir holding the pane's copilot pid lock.
+         Rows without a copilot are kept with sid `-` (plain shell restore).
+         Runs from a 1-min systemd timer (cheap: tmux ls + a glob).
+     - row = name|cwd|sid|model|group|launcher (launcher h|ghe, from the
+       copilot's env).  `lserver`/`cli-grid` skipped (owned elsewhere).
+     - :trap: an IDLE resumed copilot holds NO inuse lock until its first
+       turn (MEASURED c07: pid 872 `--resume=<sid>`, no lock until a prompt).
+       So sid falls back to the argv `--resume`/`--session-id` value.
+     - :trap: save refuses until restore ran this boot (marker
+       /tmp/cli-restore-<uid>.done, same tmpfs as the socket) -- else the
+       2-min tick after boot overwrites the manifest with `lserver` only.
+   - [X] C.2 `restore`: for each manifest row whose tmux session is absent:
+         `tmux new-session -d -s NAME -c CWD`, then send-keys
+         `h MODEL --resume=SID` -- NO `-i` prompt, NO --autopilot: it lands
+         idle, so nothing re-runs by itself.  Room groups need nothing: the
+         session-state + room cursor survived; the dispatcher wakes joined
+         WAIT sessions as before.
+     - waits on the L-server PORT (curl /models) before `h`; converges
+       /tmp/tmux-<uid> to uid:0700 first (the A.6 side finding) --
+       MEASURED c07: root:755 -> FIXDIR -> bazhou session restored.
+     - restored sessions carry ORCH_SID (plan-route key) + CLI_RESTORE_SID.
+   - [X] C.3 `cli-restore.service` (oneshot, After=network-online, for each
+         user with a manifest: runuser -u U -- cli-restore.sh restore) +
+         `cli-restore-save.timer`.  Installed by box-bootstrap.sh.
+     - done_when: on c07, 2 test sessions (1 copilot, 1 shell) ->
+       `systemctl stop` nothing, just `wsl --shutdown` -> both back, the
+       copilot one shows the same sid in its inuse lock.
+     - MEASURED 2026-09-29 c07, 2 cycles (Windows `wsl --shutdown` +
+       Start-ScheduledTask fleet-vm-boot; timer not stopped):
+       15:38:25 down -> 15:39:04 ssh; cli-restore `restored=2 failed=0`;
+       t50-cop pane = `copilot --resume=90c62c1e-...`, idle prompt; after
+       one prompt: session-state/90c62c1e-.../inuse.872.lock.  Cycle 2
+       (idle, lockless copilot at save time) 15:41:59 -> 15:42:42,
+       restored=2, inuse.785.lock under the SAME sid.  PASS.
+   - [ ] C.5 re-join after restore: a restored session whose last room line
+         was `join` re-posts join (same chans); a manifest row NOT restored
+         posts `leave why=reboot-lost` on its behalf.  MEASURED c04 reboot
+         2026-09-29: dispatcher reopened the dead claims in <2 min (good) but
+         room_implment still lists `c04+cluster+41,...` as joined -- a ghost.
+         IMPLEMENTED by plan 51 D.3 (cli-restore.py room_post); reboot test open.
+   - [X] C.6 roll out 3cc5efb (tmux-sock-watch makes /tmp/tmux-1000 as
+         1000:700).  Before it, the root `mkdir -p` at boot left root:755 and
+         `tmux` as the human failed "unsafe permissions" -> C.2 cannot work.
+         Deployed on c04 only.
+     - MEASURED 2026-09-30 c07 after E.1: journal `FIXDIR /tmp/tmux-1000 ->
+       1000:0700`, stat bazhou 700 (D.1 bootstrap rolled it 30/30).
+   - [ ] C.4 :interrupt: auto-continue?  C.2 resumes IDLE (safe default).
+         Should a session whose last room state was a CLAIMED task get
+         `-i continue` (autopilot) instead?  It may redo a half-done
+         irreversible step.  Ask before adding; default stays idle.
+
+   - [X] C.7 `cli` registry refresh on boot: cli-restore.service ends with
+         `cli --refresh` (or cli refreshes when its registry predates boot).
+         MEASURED 2026-09-29 c00 (up 14:38): plain `cli` showed pre-reboot
+         rows and NO c00 row; `cli --refresh` -> `c00 c00_23_remove BUSY`.
+     - done_when: after E.1's wsl --shutdown, plain `cli` lists BOX's
+       restored sessions with no manual --refresh.
+     - IMPLEMENTED by plan 51 D.4: restore ends with `cli --refresh`.
+     - FIX 2026-09-30: E.1 FAILED C.7 first -- refresh ran while the resume
+       line still waited on the L-server, and the probe only sees panes whose
+       child IS copilot.  restore now waits (<=90s) for pgrep
+       `copilot.*--resume=SID` of every resumed row, then refreshes.
+       E.1 step 6 (`cli --list` has t50-cop) PASS on c07.
+   - [ ] C.8 vterm-hosted copilots are invisible to C.1 (it walks tmux).
+         Either C.1 also saves lock-holding copilots whose ancestor is emacs
+         (restored INTO tmux), or `bin/session-adopt.sh` is the documented
+         pre-step.  MEASURED 2026-09-29: 23.remove.task ran under vterm until
+         the c00 reboot and came back only by hand via `t`.
+
+** DONE D. rollout
+   - [X] D.0 c09-c13 ProxyJump helix -> cj00 (helix tunnel on sea :23023
+         accepts, sends no banner; cj00 reaches all 5 on :2200, measured).
+         generator: (link "/workspace/cluster/bin/ssh-host-alias-fix.sh" 1).
+     - done_when: `ssh c09 true` .. `ssh c13 true` all rc=0 with helix down
+     - MEASURED 2026-09-30T11:40Z c1a40075: ssh-config-islands.sh gw for
+       non-cj main boxes = cj00 (helix only for itself); --push all 30/30 ok;
+       c00->c09..c13 jump=cj00 rc=0; c14->c09,c13 rc=0; c05->c11 rc=0.
+   - [X] D.1 deploy A.1 + B.1 + C.3 fleet-wide (box-bootstrap / fleet sync),
+         then audit every reachable box: fleet-vm-boot 3 triggers,
+         cli-restore.service enabled, timer active.  helix skipped.
+     - c06 (WSL down) needs the Windows side first: note it, do not block.
+     - MEASURED 2026-09-30T11:50Z: git pull + box-bootstrap.sh on 30 boxes
+       (all but helix): FLEETVMBOOT state=Running verdict=OK 30/30
+       (22 action=upgraded, 8 already), CLIRESTORE service=enabled
+       timer=active 30/30.  c06 WSL is up now (no Windows step needed).
+
+** DONE E. test tool
+   - [X] E.1 :test_tool: .github/REPL/test/50.reboot.survive.sh BOX
+     1. record: `tmux ls`, manifest, room ids per hub for 1 channel
+     2. from the box: `powershell.exe -c "Start-Process wsl.exe --shutdown"`
+        (no RestartManager event -> only A.1 can bring it back)
+     3. poll `ssh BOX true` every 15s, FAIL after 8 min          -> G.1
+     4. compare tmux names + sid of each pane's copilot to step 1  -> G.3
+     5. id sets on the 3 hubs equal                               -> G.2
+     - PASS prints `PASS 50 BOX back=<s>s sessions=n/n hubs=equal`
+     - run it from ANOTHER box (the target dies mid-test).
+     - step 6 added: target's `cli --list` holds t50-cop -> C.7
+     - MEASURED 2026-09-30T12:00Z from c00: PASS 50 c07 back=206s
+       sessions=2/2 hubs=equal cli=ok.  Traps: powershell.exe is not on
+       PATH over ssh (full /mnt/c path); root copilot needs --model under
+       BYOK, else the pane is a shell and sid=- passes vacuously (now FAIL).
+** F. cross-ref (plan 54 D.3): a restored session in ERR is healed by 54
+   (.github/REPL/54.boot.heal.org.txt: restore clears a stale writer lock
+   first, then heals every resumed sid via session-rescue.py, else ONE issue).

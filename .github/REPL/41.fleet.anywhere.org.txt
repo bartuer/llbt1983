@@ -1,0 +1,654 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 41 fleet.anywhere — rooms, groups and plans from any folder, decoupled from the provision repo
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  :USER_VERBATIM_2026-09-27_a: "we have the cluster cli link to
+    /usr/local/bin, and we have the room skill and fleet_ssh skill link
+    to ~/.copilot, that make the 2 tool works outside of the cluster repo
+    folder, now try to answer such quesiton: how could the basic init a
+    room/group begin write distributed org plan start naturely in any
+    session work on any folder? ... the goal is to make use the 31 box
+    cluster run and manage sessions in autonomous way totally decouple
+    with the cluster provision repo (cluster already provisioned)"
+  :USER_VERBATIM_2026-09-27_f: "cj10 claim A and C, no problem, we can
+    add more box to the 41, like WI org_plan and exec_plan finetune with
+    cluster knowledge of ~/.fleet and cli -r should begin immediately"
+  :USER_VERBATIM_2026-09-27_e: "something like check the ~/.fleet and
+    run cli understand running sessions /org_plan add to the 41 update
+    org_plan and exec_plan WI"
+  :USER_VERBATIM_2026-09-27_d: "in our org_plan there are lots of how
+    to parallel, how to split prose, before the real work powerful
+    cluster of sessions setup, it leverage subagent, which limit by the
+    same box leverage spawn process which will occupy the lserver LLM
+    endpoint bandwidth, append a last WI on plan 41 /org_plan to update
+    the org_plan, but keep the room, fleet_ssh out of mention, because
+    that skill need work without such cluster facility, just like insert
+    the current folder dev process, inject the cluster information would
+    help on plan when it happen runs on cluster"
+  :USER_VERBATIM_2026-09-27_c: "let's make it clear 6 general sill
+    org_plan, exec_plan kiss frontier and prg should in ~/.copilot/skills
+    and the init room should have a recipe? /org_plan update 41 and
+    prepare distribute it on odsp island"
+  :USER_VERBATIM_2026-09-27_b: "I think the key info file like
+    fleet-ips.json fleet-network.json should like room and session in the
+    public place like ~/.copilot or ~/.fleet?"
+
+  Short answer to _a, measured below: a session in any folder can
+  already JOIN and POST.  It cannot yet AUTHOR or EXECUTE a plan there,
+  and the dispatcher cannot route one, because all three assume
+  /workspace/cluster.  Answer to _b: yes, move them to ~/.fleet/ (41-D1).
+
+* MEASURED 2026-09-27 09:30 (cj06)
+  - :41-F1: THE ROOM WORKS FROM ANY FOLDER.  From /tmp, `room -c
+    probe41.<pid> post join` then `room list` showed the channel on all 3
+    hubs, joined=[probe41].  The room data is already outside the repo:
+    /var/lib/agent-room/*.jsonl on the hubs, with cursors in
+    ~/.copilot/room-cursor/.
+  - :41-F2: THE LINKS ARE EVERYWHERE, BUT THE SKILL SET IS NOT.  Fleet
+    census of all 31 boxes: /usr/local/bin/room and cli exist on 31/31,
+    and ~/.copilot/skills has `room` on 31/31.  But `fleet_ssh` is there
+    on only 5/31, and org_plan, exec_plan, kiss and frontier are on 0/31.
+    They are project skills, loaded only when cwd is inside the cluster
+    repo.  So a session in /workspace/dot-emacs has no /org_plan and no
+    /exec_plan.
+  - :41-F3: THE KEY FILES LIVE IN THE REPO.  They are found through the
+    script's own path, never a fixed home:
+    - bin/room.py:91 `IPS = dirname(__file__)/fleet-ips.json`
+    - bin/fleet.py:1044 `IPCACHE = ROOT/bin/fleet-ips.json`
+    - bin/cli-sessions.sh:48 `IPS=${CLI_IPS:-$HERE/fleet-ips.json}`
+    31 scripts under bin/ and the skills read fleet-ips.json or
+    fleet-connection.json.  (There is no fleet-network.json.  The
+    network matrix is fleet-connection.json, 56K.)  Both files are
+    committed, so a regenerated copy dirties the checkout.  That is the
+    40-era autostash of fleet-connection.json that did not apply.
+    Runtime state is ALREADY outside the repo: the sessions registry is
+    ~/.copilot/sessions (cli REG) and the orch registry is
+    /var/lib/orch/registry.jsonl (fleet.py:3006).
+  - :41-F4: THE DISPATCHER ONLY ROUTES CLUSTER PLANS.
+    - bin/room-dispatch.py prompt(): "In /workspace/cluster run: ...".
+    - spawn(): refuses any ref not under `.github/REPL/*.org.txt`.  It
+      runs `cd /workspace/cluster && git pull`, and names the slot with
+      the fixed string "cluster".
+    - bin/fleet.py:3161 GATE_SH does `cd /workspace/cluster`.  room.py
+      gate() swaps in {ROOM_WS}/{name} only for the `next` gate.
+    - plan-route.sh: REPO=${PLAN_REPO:-/workspace/cluster}.
+    - room.py join: --repos defaults to `cluster`, whatever the cwd.
+    So a task with repo=dot-emacs@master is claimable by hand (`next`
+    gates on {WS}/dot-emacs), but it is never woken into the right
+    folder or spawned.
+  - :41-F5: ONLY `fleet` IS DISPATCHED until plan 40 A.3 deploys
+    `room-dispatch.py --all --watch`.  Today `room rooms` shows
+    room_implment with 4 joined and dispatched=[] (40-F1, still true).
+  - :41-F7: ODSP ISLAND READINESS, 09:37, fleet-ssh across the 10
+    odsp boxes c00-c08 and c17 (fleet-ips regions.*.islands):
+    | box      | cluster HEAD | dirty | skills         | lserver | tmux | room-dispatch |
+    |----------+--------------+-------+----------------+---------+------+---------------|
+    | c00      | d9732ee      | 0     | room           | 200     | 0    | active (fleet)|
+    | c01      | 1b34830      | 0     | fleet_ssh,room | 200     | 3    | inactive      |
+    | c02      | d9732ee      | 0     | fleet_ssh,room | 200     | 2    | inactive      |
+    | c03-c05  | d9732ee      | 0     | fleet_ssh,room | 200     | 0-1  | inactive      |
+    | c06-c08  | d9732ee      | 0     | room           | 200     | 0    | inactive      |
+    | c17      | d9732ee      | 0     | room           | 200     | 0    | inactive      |
+    Every box is clean, lserver answers 200 on all 10, and origin is
+    35ee974.  c00 is the odsp relay and hub: its dispatcher runs `fleet
+    --watch` only.  A task with needs.island=odsp is placed only by c00's
+    dispatcher (room.py owner_island, plan 36 C.2).
+  - :41-F8: THE 6 GENERAL SKILLS WORK FROM THE SYMLINK AS THEY ARE.
+    - org_plan links ../../REPL/03.ollama.org.txt.
+    - exec_plan links ../../prompts/master.prompt.md.
+    - prg links ../../REPL/fix.archive/*.md.
+    These resolve against the symlink TARGET
+    (/workspace/cluster/.github/skills/X), so they stay valid while the
+    checkout exists (41-D2).
+    - kiss and frontier have no repo links.
+    - room names `bin/room.sh`.  Outside the repo that must read `room`
+      (the PATH binary): D.1.
+  - :41-F9: `cli` FROM /tmp = THE LIVE SESSION MAP IN ONE CALL (09:44).
+    It prints a count header, "ASK 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0
+    GONE 0 | 6 live/5 boxes", then one row per session:
+    BOX SESSION STATE GROUP WORK LAST.  All 6 sessions were BUSY or
+    WAIT.  Their groups were room_implment x3 and session_top x2, and
+    their WORK was 38, 39 and 40 plan items.  Groups and work items are
+    already in the output.  So before planning a planner can see who
+    is busy on which plan, which groups exist, and which boxes are free
+    (31 boxes, 5 with sessions).
+  - :41-F6: `cli` from /tmp printed "line 333: ~/.copilot/sessions.top:
+    No such file or directory" once.  The file exists now, so this is a
+    first-run race.  Fixed in C.4.
+
+* Concepts
+  - FLEET HOME = ~/.fleet/ — the machine-wide, repo-free place for fleet
+    FACTS: fleet-ips.json and fleet-connection.json.  It sits alongside
+    the existing runtime STATE: rooms in /var/lib/agent-room, sessions in
+    ~/.copilot/sessions, orch in /var/lib/orch.
+  - TASK REPO = the `repo` field of a task (NAME@BRANCH), checked out at
+    $ROOM_WS/NAME (/workspace/NAME) on every box.  The worker runs there,
+    not in /workspace/cluster.
+  - PROVISION REPO = /workspace/cluster.  After this plan it is only
+    where the tools are BUILT and where ~/.fleet is regenerated.  No
+    session needs to cd into it.
+
+* Goal [5/5]
+  - [X] G1 FACTS OUT OF THE REPO — on all 31 boxes, ~/.fleet/fleet-ips.json
+        and ~/.fleet/fleet-connection.json exist.  room, cli, fleet.py
+        and fleet-ssh read them from there.  `git status` in the cluster
+        checkout stays clean after a regeneration.  Check: 41.A.
+  - [X] G2 SKILLS EVERYWHERE — the 6 general skills (41-D6: org_plan,
+        exec_plan, kiss, frontier, prg, room) plus fleet_ssh are in
+        ~/.copilot/skills on 31/31, odsp first (41-D7).  A session
+        started in /tmp lists them.  Check: 41.B + 41.O.
+  - [X] G3 ANY-REPO DISPATCH — a `to any` task with repo=dot-emacs@master
+        and ref=<plan path in dot-emacs>@sha, posted from any folder, is
+        woken or spawned in /workspace/dot-emacs, and its done
+        carries a dot-emacs sha.  (Restored: the (c) lserver switch was
+        superseded when E.1 ran in dot-emacs, see E.1 :done:.)  Check: 41.C (test) + 41.E (real).
+  - [X] G4 ONE INIT RECIPE — the room skill has an "init a room and start
+        a distributed plan from any folder" section (D.1).  One run of it in a non-cluster
+        repo gets from nothing to a claimed root task with no
+        /workspace/cluster path typed.  Check: 41.D + 41.E.
+
+  - [X] G5 NO SESSION SITS UNSEEN — a session that ended its turn and
+        joined no room shows IDLE in `cli`, and `cli --enlist` joins
+        every such session to the busiest dispatched room, so the
+        dispatcher can wake it.  Check: 41.G.
+
+* Dependencies
+  - plan 40 A.3: `room-dispatch.py --all --watch` on the 3 relays.
+    Without it only `fleet` is dispatched (41-F5), and G3/G4 work only
+    in `fleet`.  41.C can be tested with its own supervisor, as the 40
+    tests do, so A.3 blocks only 41.E.
+  - plan 40 A.4/A.5 (cross-room exclusivity), because a session joined in
+    rooms from several repos must still get one wake at a time.
+  - The cluster checkout on every box stays where the tools are linked
+    from (/usr/local/bin/room -> /workspace/cluster/bin/room.sh).  This
+    plan does not create a second distribution of the tools (41-D2).
+  - Task repos must already be cloned at /workspace/NAME on the boxes
+    that serve them.  The census shows 4 git repos per box: OfficeAgent,
+    cluster, lserver and wwwrootsdx; c05 has more.  A box without the
+    repo is refused by the gate (`repo NAME absent`); that is correct.
+
+* Design record (frontier + kiss, 2026-09-27)
+  - :41-D1: FLEET HOME = ~/.fleet/, not ~/.copilot/ and not /etc/fleet.
+    ~/.copilot belongs to the Copilot CLI (session-state, config,
+    session_clean prunes it), so fleet facts there mix owners.  All
+    sessions and the dispatcher run as root, so $HOME is enough.  The
+    human user (provision 5b) gets `ln -s /root/.fleet` only if a
+    measured reader needs it.  Readers resolve
+    `${FLEET_HOME:-$HOME/.fleet}/<file>` and fall back to the old
+    bin/<file> for one release, so boxes not yet updated keep working.
+    :recommend: taken.  This is reversible: it is one path constant per
+    reader.
+  - :41-D2: DECOUPLE THE CWD, NOT THE CODE.  The tools stay symlinks
+    into the provisioned checkout (/usr/local/bin/*,
+    ~/.copilot/skills/*).  "Decoupled" means no session and no prompt
+    names /workspace/cluster; that checkout is updated only by the
+    fleet (`git pull` in `fleet update` / the dispatcher).  A separate
+    package would be a second source of truth (kiss: rejected).
+  - :41-D3: THE PLAN LIVES IN THE TASK REPO.  ref = <path in task
+    repo>.org.txt@sha, any directory.  spawn() drops the `.github/REPL/`
+    prefix test and keeps the `.org.txt` test.  The worker's cwd is
+    $ROOM_WS/<repo name>.  The plan's header points at that repo's
+    own .github/copilot-instructions.md (org_plan already requires the
+    header).  A repo without that file still works: the header then
+    names a missing file, and exec_plan reads none.
+  - :41-D4: --repos DEFAULTS TO THE CWD's REPO.  join: `basename $(git
+    rev-parse --show-toplevel)` of the cwd, else `cluster`.  So a
+    session in /workspace/dot-emacs that joins serves dot-emacs with no
+    flag.
+  - :41-D6: THE GENERAL SKILL SET = 6: org_plan, exec_plan, kiss,
+    frontier, prg and room.  These are the skills a session in ANY repo
+    needs to plan, audit, execute and coordinate.  fleet_ssh is a 7th,
+    TOOL skill (the fan-out), linked with them because room and the recipe
+    use it.  Skills tied to the Excel repo stay project-only: read_pr,
+    read_patch, ssg-sim, wpx, sql, distill, solve, crawl_plan,
+    session_clean and session_rescue.  One list, GENERAL_SKILLS, in
+    provision-wsl.sh and container-up.sh, so the two cannot drift.
+  - :41-D7: ODSP FIRST, THEN ALL.  The odsp island (10 boxes, relay
+    c00, own hub c00wsl) is the canary for phases A, B and C.  It is
+    one owner island for dispatch (36 C.2), so a needs.island=odsp root
+    task stays on those 10 boxes and cannot disturb main/sydney
+    sessions.  Deploy to the other 21 only after odsp passes O.4.
+  - :41-D8: THE PLAN SKILLS STAY CLUSTER-BLIND; THE CLUSTER INJECTS
+    ITSELF.  Today's parallel prose is about ONE box.  exec_plan's
+    "FLEET MODE" and "Intra-doc fleet" (~230 lines,
+    (link ".github/skills/exec_plan/SKILL.md" 9000)) fan out as
+    subagents or spawned processes.  They share that box's CPU and its
+    ONE lserver endpoint, so N subagents split one box's LLM bandwidth
+    instead of adding bandwidth.
+    The fix mirrors the dev-process header.
+    - org_plan and exec_plan learn ONE generic rule: "if an
+      execution-environment file exists at
+      `${FLEET_HOME:-$HOME/.fleet}/cluster.md`, add a `* Execution
+      environment` block that points at it, as the `* Dev process setup`
+      block points at copilot-instructions.md.  Where it defines
+      parallelism, it outranks subagent fan-out."
+    - The skills never name room, fleet_ssh, hubs or boxes.  Without the
+      file (a laptop, a fresh box) they behave exactly as today.
+    - ~/.fleet/cluster.md is a FACT file, like fleet-ips.json, written
+      by the cluster repo and deployed in A.3.  It holds the
+      cluster-specific parts:
+      - the box and island count;
+      - one lserver per box, so parallel = sessions on other boxes;
+      - the D.1 init recipe;
+      - `:parallel_group:` wave = one room task per item, split per 40
+        B.3, instead of one subagent each.
+  - :41-D5: NO NEW `room init` VERB, BUT AN INIT RECIPE.  A group is created by its first
+    post (plan 36), and a root task is `post task`.  The recipe (D.1)
+    is documentation, not code.
+
+* DONE Phase A — fleet facts in ~/.fleet  (G1) [4/4]
+  - [X] A.1 one resolver per language.  Python: `fleet_home(name)` in
+        bin/room.py and bin/fleet.py (room.py already imports fleet).
+        Shell: `FH=${FLEET_HOME:-$HOME/.fleet}` in cli-sessions.sh and
+        fleet-ssh.sh.  Each tries $FH/<name> first, then bin/<name>.
+        ~15 lines.  Other readers keep bin/ until A.4.
+  - [X] A.2 writers: the generators of fleet-ips.json
+        (bin/fleet-ips-check.sh / fleet.py IPCACHE writer) and of
+        fleet-connection.json (bin/fleet-connect.py) write
+        $FH/<name>.  They still `cp` to bin/ ONLY when invoked with
+        --commit (the human refreshing the committed seed).
+        :done: 4316dd41 (A.1+A.2).  Measured 14/14 PASS on c04 with
+        FLEET_HOME=<tmpdir>: empty home falls back to bin/.  A populated home
+        wins for room.IPS, fleet.IPCACHE, cli IPS and fleet-ssh
+        FLEET_IPS_DEFAULT.  fleet-ips-check --fix and fleet-connect merge
+        write only the home, so `git diff bin/fleet-*.json` stays clean,
+        and --commit copies the result to the seed.  Also fixed: the
+        fleet.py cache writers (v_ls/v_ip) dumped the flat `boxes`
+        projection over the schema-2 file and lost `regions`.
+        _ipcache_write now merges into `boxes`.
+  - [X] A.3 deploy: fleet_ssh `mkdir -p ~/.fleet && cp
+        /workspace/cluster/bin/fleet-{ips,connection}.json ~/.fleet/`
+        on all 31, plus the same 2 lines in provision-wsl.sh.
+        :test_tool: fleet-ssh.sh one row per box: `ls ~/.fleet | wc -l`
+        = 2, and from /tmp `room -c probe41.$$ post join x` shows a
+        non-null box field, then leave + delete the scratch chan on the
+        3 hubs.
+        :done: 19582956.  provision-wsl.sh gets the mkdir+cp (plus
+        fleet-cluster.md -> ~/.fleet/cluster.md, the F.1 :OPEN:).  fleet_ssh
+        on 31: `ls ~/.fleet | wc -l` = 3 on 31/31 (the 2 json + cluster.md).
+        From /tmp `room -c probe41a post join x` on 31: 31 joins, 0 null
+        box, 31 distinct boxes.  Control on c02: FLEET_HOME=/nonexistent +
+        room.py copied outside the checkout -> box=cpc-bazho-pmbmn (the
+        hostname, not the cNN stem); ~/.fleet -> box=c02.  probe41a deleted
+        on the 3 hubs.
+  - [X] A.4 remaining readers.  List the 31 files from 41-F3 with
+        `rg -l 'fleet-(ips|connection)\.json' bin .github/skills`.  Switch
+        each one that runs on a box at runtime.  Leave the provision-time
+        and Windows-side ones (ssh-config-*, *.ps1) on bin/: they run
+        inside the checkout by design.  Record the split in this item.
+        :done: switched (runtime, on any box): room.py, fleet.py,
+        cli-sessions.sh, fleet-ssh.sh (A.1), and now recipes.sh (3 sites
+        via $FIPS), mesh-verify.sh, scan-surface-check.sh: $FH first, bin/
+        seed if unreadable.  Checked with FLEET_HOME=<tmp> -> tmp path, and
+        FLEET_HOME=/nonexistent -> bin/ path, for all 3.  Kept on bin/ (run in
+        the checkout by design): ssh-config-{render,dns-render,deploy,
+        islands}.sh, ssh-host-alias-fix.sh, wsl-activation.sh,
+        anti-hibernate.sh, whoami-from-the-wire.sh, rules-audit.sh (audits
+        the seed), _fleet_ip_lookup.py (path is an arg), ctr-ssh-mesh.sh
+        (container, FLEET_IPS override), recipes.sh:1947 ($drv/bin on a
+        remote driver), room-e2e-islands.sh (test scp's the seed).  The rest
+        of the rg hits are comments/docs.
+
+* DONE Phase B — machine-level skills  (G2) [2/2]
+  - [X] B.1 one list `GENERAL_SKILLS="org_plan exec_plan kiss frontier
+        prg room fleet_ssh"` (41-D6).
+        - container-up.sh 4c-bis (link "bin/container-up.sh" 16000)
+          already links `prg fleet_ssh room` into containers: switch it
+          to the list.
+        - Add the same `ln -sfn /workspace/cluster/.github/skills/$s
+          ~/.copilot/skills/$s` loop to provision-wsl.sh next to the
+          `cli` symlink (link "bin/provision-wsl.sh" 19000).  The WSL
+          path never had it: fleet_ssh is on 5/31.
+        - bin/skills-link.sh (~8 lines) holds the loop.  Both scripts and
+          O.2 call it.
+        :DONE: 5393f80f (cj06).  skills-link.sh prints
+        SKILLS=linked:org_plan,...,fleet_ssh rc=0 twice (idempotent) over
+        a stale real prg/ dir (no nested prg/prg); negative control
+        SKILLS_SRC=/nonexist -> link-failed rc=1.  cj06 ~/.copilot/skills
+        now has the 7.  container-up 4c-bis and provision-wsl call it.
+  - [X] B.2 deploy to the other 21 boxes after odsp passes O.4 (41-D7).
+        Run skills-link.sh via fleet_ssh.  The boxes are provisioned
+        already, so do not re-provision.
+        :test_tool: fleet-ssh.sh `ls ~/.copilot/skills | tr '\n' +` —
+        31/31 rows show the 7 names.  In one of them, run `copilot -p
+        "list your skills" --allow-all-tools` from /tmp; it names
+        org_plan and exec_plan.
+        :done: fleet_ssh on 31 (skills-link.sh after pull): 31/31 rows
+        exec_plan+fleet_ssh+frontier+kiss+org_plan+prg+room.  On c05 from
+        /tmp: "list your skills" says "no skills" in /tmp AND in the cluster
+        checkout (so that prompt does not measure it).  Instead "invoke the
+        X skill": exec_plan -> "Plan Execution Skill", org_plan -> "Plan Doc
+        Format Description"; nosuchskill41 -> "Skill not found" (neg ctl).
+        Headless needs COPILOT_PROVIDER_* and --model.
+
+* DONE Phase C — repo-agnostic dispatch  (G3) [4/4]
+  - [X] C.1 room.py join: --repos default per 41-D4.  ~4 lines.  (7efa06f0: _cwd_repo())
+  - [X] C.2 room-dispatch.py:  (7efa06f0)
+        - prompt(): "In {ROOM_WS}/{repo} run: room -c CHAN next ...".
+          Use the PATH binary `room`, not bin/room.sh, so the prompt is
+          valid in any cwd.
+        - spawn(): accept any `*.org.txt` ref (41-D3).  Run `git pull` in
+          {WS}/{repo}, name the slot with {repo}, and pass
+          PLAN_REPO={WS}/{repo} to `slot start`.
+        - GATE_SH use: pass the repo dir the way room.gate() already
+          does (sh.replace), in spawn() too.
+        ~20 lines.
+        :done: 7efa06f0.  Also needed, found in execution:
+        - plan-route `slot start` built the plan path as
+          $REPO/.github/REPL/<basename>, so x/p.org.txt could never
+          start.  It now resolves /abs, dir/rel (repo-relative) and a
+          bare name (legacy .github/REPL/).
+        - fleet._gate(box, sh=GATE_SH): spawn passes the repo-rewritten
+          GATE_SH; reclaim's resume passes PLAN_REPO from the
+          `dispatched` row's new `repo` field (default WS/cluster).
+        - :trap: the gate's dirty/ahead check reads the TASK repo on
+          the box, so an unpushed commit in cluster makes every cluster
+          `next` print none (40 test a hung that way until the push).
+  - [X] C.3 test case `c3` in .github/REPL/test/41.anywhere.test.sh
+        :test_tool: reuse 40.swarm.test.sh's fakes and supervisor.
+        Setup: a scratch repo /workspace/s41repo.$$ (git init, one commit,
+        one plan file x/p.org.txt) and one fake joined from INSIDE it
+        with no --repos flag.  Post a `to any` task with
+        repo=s41repo.$$@master and ref=x/p.org.txt@<sha>.
+        Check:
+        - the join line has repos=[s41repo.$$];
+        - the wake prompt names /workspace/s41repo.$$;
+        - the fake's `next` returns the task (the gate passes in that
+          repo);
+        - done by=fake.
+        Then a 2nd run with no joined member checks that the spawn gate
+        row names the s41repo dir, with ROOM_GATE_STUB and fl stubbed as
+        in 40 test c.
+        Cleanup: the scratch repo, chans on 3 hubs, fakes.  PASS twice.
+        :done: 7efa06f0 + 17c14300.  MEASURED c05 2026-09-27: c3 6/6
+        PASS in 15 of 15 runs.  Controls 40 c 3/3 (its fixture now carries
+        the task repo) and 40 a 5/5.  In about 6 early runs the fake's first
+        `next` printed nothing.  The task stayed open, spawn started a
+        slot, and the fake then took it on the retry.  The checks still
+        passed.  I did not find the cause: it did not recur in the 8
+        runs after the fake began logging NEXTERR.  If it recurs, the NEXTERR
+        line in fake.out gives the stderr (S41KEEP=dir keeps the logs).
+  - [X] C.4 cli-sessions.sh: create sessions.top before its first read
+        (41-F6).  1 line.
+        :done: list() touches $REG.top after the feed-age stat.  With a fresh
+        PLAN_REGISTRY: "No such file" 1 before, 0 after; 39.cli.test 83/0.
+
+* DONE Phase D — the recipe  (G4) [1/1]
+  - [X] D.1 room skill (link ".github/skills/room/SKILL.md" 1): a new
+        FIRST section, "Init a room and start a distributed plan from any
+        folder".  Switch every `bin/room.sh` in the skill to `room`, the
+        PATH binary on 31/31 (41-F8).  The init recipe:
+        #+begin_src bash
+        cd /workspace/<repo>                       # any repo cloned fleet-wide
+        /org_plan <idea>  -> <dir>/NN.slug.org.txt, commit, push
+        room -c <group> post join "<why>" --until <ROOT id, once posted>
+        room -c <group> post task "<title>" --ref <plan>@$(git rev-parse --short HEAD) \
+             --repo <repo>@<branch> --needs '{"tier":"wsl"}' --done-when "<check>"
+        room rooms | grep <group>                  # dispatched non-empty = it will move
+        #+end_src
+        Naming: group = <repo>_<topic>, lower case, [A-Za-z0-9_.-]
+        (CHAN_RE).  To keep a tree on one island, add
+        `"island":"odsp"` to --needs (41-D7).  Say that the claimant
+        may split it (40 B.3).  Say that members
+        leave when ROOT is final (40-D5).  No /workspace/cluster path
+        appears in it.
+        :DONE: 5393f80f.  New first section in room/SKILL.md;
+        `grep -c 'bin/room.sh|/workspace/cluster'` = 0.
+
+* DONE Phase O — distribute on the odsp island  (canary, 41-D7) [5/5]
+  - [X] O.1 pull: fleet_ssh -b c00,c01,c02,c03,c04,c05,c06,c07,c08,c17
+        `cd /workspace/cluster && git pull -q --ff-only && git rev-parse
+        --short HEAD`.  Check: 10/10 rows = origin HEAD (41-F7: c01 is
+        at 1b34830, the others at d9732ee).
+        :done: 10/10 at 2203742a (c00 printed "to recover." yet HEAD ok).
+  - [X] O.2 skills: run bin/skills-link.sh (B.1) on the same 10 boxes.
+        :test_tool: fleet-ssh.sh -b <odsp> SK='ls ~/.copilot/skills | tr
+        "\n" +' shows the same 7 names on 10/10 rows.
+        :done: 10/10 rows show the same 7 skills.
+  - [X] O.3 facts: `mkdir -p ~/.fleet && cp bin/fleet-{ips,connection}.json
+        ~/.fleet/` on the 10 boxes (A.3 scoped to odsp).  Check: `ls
+        ~/.fleet | wc -l` = 2 on 10/10.
+        :done: 2 on 10/10.  cluster.md (F.1 :OPEN:) not copied; A.3 does.
+  - [X] O.4 odsp smoke, from c01 in a non-cluster folder.  Use
+        /workspace/lserver: it is cloned on all 10.
+        - Follow D.1 with group `odsp_smoke41` and a one-item plan in a
+          scratch branch.  Use `--needs '{"tier":"wsl","island":"odsp"}'`.
+        - A joined odsp member (c02, or a fake) claims it: before plan 40
+          A.3 that takes a `cli` nudge, afterwards c00's `--all`
+          dispatcher does it.
+        - Record the ids of the root, its claim and its done, and every
+          step a human typed.
+        - Then post leave, and delete the scratch branch and the chan on
+          the 3 hubs.
+        :test_tool: `room -c odsp_smoke41 tasks` shows the root `done` or
+        `closed`, by= an odsp box, with ref= a sha in lserver.
+        :done: root 20260927T102240Z-d4b39f (c01, odsp41human, ref
+        41.smoke.org.txt@323e929 on scratch branch smoke41), ack
+        20260927T102248Z-d0ae78 and done 20260927T102248Z-afb781 by
+        odsp41fake@c02, ref=e8d7e30 (lserver ado/master).  c00's --all
+        dispatcher woke c02 by itself 4 s after the root; no cli nudge.
+        Human steps: join fake (c02), join + post root (c01).  Findings:
+        (1) lserver is cloned on 3/10 only (c01,c02,c05), not all 10; the
+        gate says "repo absent" elsewhere, which is correct.  (2) lserver's
+        remote is `ado`, so the fake's done ref now uses @{u} (0848598a).
+        (3) c00's room-dispatch predated C; it needed `systemctl restart
+        room-dispatch` (cj00wsl/c16wsl still need it at rollout).  Cleanup:
+        leave x2, branch smoke41 deleted local+ado, chan deleted on the 3
+        hubs (the dispatcher child stopped: "channel deleted").
+  - [X] O.5 go/no-go for the other 21: B.2 + A.3 on all.  Record the verdict here.
+        :done: GO.  Roll out B.2 + A.3 (incl. ~/.fleet/cluster.md) to all 31,
+        and restart room-dispatch on every relay hub so it runs C code.
+        Rollout done (a908dd): cj00wsl and c16wsl room-dispatch restarted
+        10:30 at 1958295 (5 channel children each, 0 err); c00wsl at 10:20.
+
+* DONE Phase E — run it for real [2/2]
+  - [X] E.1 after plan 40 A.3: in /workspace/dot-emacs (not cluster),
+        follow D.1 verbatim for one small real plan.  Record in this item
+        the ids of the root task, its claim and its done, the dot-emacs
+        sha, and every place a human still typed something.  Tick G3/G4.
+        :BLOCKED: 2026-09-27 10:34 (c05, task 2b88a2): no box can push
+        github.com/bartuer/dot-emacs.  git-credential-fleet serves ADO only;
+        `git push --dry-run` -> "could not read Username" on c01-c07 (root and
+        bazhou), and Windows cmdkey has no github entry.  Clean clones on
+        c02-c13,c17 (c01 is ahead 9).  hitl 20260927T103357Z-41acb3 asks: (a) a
+        GitHub credential on the boxes, (b) a local done sha that the human
+        pushes, (c) run E.1 in lserver (ADO) instead.
+        :DECISION: 2026-09-28 (c04, exec_plan ladder rung 4, reversible) take
+        (c): run E.1 in /workspace/lserver.  No reply to 41acb3 came.  lserver
+        (ado = MSRADKI/Excel wam) push --dry-run -> "Everything up-to-date";
+        dot-emacs -> "unable to get password".  G3 reads repo=lserver.  The
+        dot-emacs run stays open until a GitHub credential exists.
+        Fix found on the way: root git in a bazhou-owned lserver checkout
+        said "dubious ownership" on c00,c03,c06-c08,c17.  That breaks the
+        ahead/dirty spawn gate.  service-provision.sh 3b now adds lserver,
+        L-server, W-server and dot-emacs to safe.directory, and all 10 odsp
+        boxes were converged by hand.  GATE_SH with the repo dir rewritten
+        on c02 gives ahead=0 dirty=0.
+        cj06 re-probe 04:20: GCM hangs for an interactive GitHub login;
+        c01 fleet helper -> "could not read Username" -- agrees with (c).
+        :SUPERSEDED: 2026-09-28 04:15 (c05) by measurement: `ssh -T
+        git@github.com` -> "Hi bartuer" on c02-c08,c10 (c09,c11,c12 publickey
+        denied; c13,c17 unreachable).  Only the https remote lacked a
+        credential.  `git config remote.origin.pushurl
+        git@github.com:bartuer/dot-emacs.git` on those 8 -> push --dry-run
+        rc=0.  So E.1 ran in dot-emacs as written.
+        :done: D.1 verbatim, from c05 /workspace/dot-emacs:
+        - plan dot-emacs:.github/REPL/41.check-parens.org.txt @6c91a72a
+          (one item: bin/check-parens.sh + positive control).
+        - 04:17:12 join 20260928T041712Z-4e9dc1 (e1human, repos=dot-emacs
+          from the cwd default, C.1).
+        - 04:17:15 ROOT 20260928T041715Z-42dd38, --repo dot-emacs@master,
+          needs wsl+odsp.  `room rooms`: dispatched=[c00wsl,c16wsl,cj00wsl].
+        - c00 gate per repo dir: c00 reach (no clone), c01 refused
+          (ahead=1 dirty=7), c02 admit -> spawned slot
+          c02+dot-emacs+41,check-parens+<root>.
+        - 04:18:04 claim (ack) 20260928T041804Z-44db3d by that slot.
+        - 04:18:58 done 20260928T041858Z-b18e0d ref=d7ed519d, pushed to
+          github; slot released "done".  Root to done: 1m43s.
+        - Re-checked on c05 after pull: check-parens.sh rc=0 on the checkout;
+          on /tmp/b.el "BAD /tmp/b.el" rc=1.
+        - Human typed: the plan file + commit/push, join, post task, and a
+          leave after final.  No /workspace/cluster path, no cli nudge,
+          no tmux typing.
+  - [X] E.2 fix.archive/agent-room.md: a short "anywhere" section.
+        Include the ~/.fleet layout, the skills list, the recipe, and the
+        measured E.1 timeline.
+        :done: "## Anywhere (plan 41)" section (f590611c + E.1 timeline).
+
+* DONE Phase F — plan skills learn the cluster by injection  (41-D8) [1/1]
+  - [X] F.1 inject the environment, SENSE it, then plan.  STARTS NOW,
+        in parallel with A-C (USER_VERBATIM_2026-09-27_f), on an odsp box.
+        cluster.md cites the D.1 recipe by path, so it does not wait for E.
+        - Write bin/fleet-cluster.md (~30 lines).  A.2/A.3 deploy it to
+          ~/.fleet/cluster.md next to the json facts.  Content per
+          41-D8: box/island counts from fleet-ips.json, "parallelism =
+          sessions on other boxes (one lserver each), not subagents",
+          the D.1 recipe, and how a `:parallel_group:` wave maps to
+          room tasks.
+        - org_plan (link ".github/skills/org_plan/SKILL.md" 4800): under
+          "Generate Plan Doc", after the dev-process header, add an
+          optional `* Execution environment` block template.  It is
+          emitted only when that file exists.  It points at the file by
+          path and restates none of it.
+        - exec_plan (link ".github/skills/exec_plan/SKILL.md" 1200):
+          add one Pre-flight paragraph.  If the plan has that block, or
+          the file exists, read it first; where it defines parallelism,
+          use it instead of FLEET MODE / intra-doc subagents.  Keep the
+          existing subagent sections as the no-file default.  Do not
+          delete them.
+        - Both skills, one generic pre-flight step for when the
+          environment file exists.  It runs the SENSE commands that
+          cluster.md lists and reads their output before authoring (org_plan)
+          or before picking items (exec_plan).  The skills name no
+          command; cluster.md does.  cluster.md lists:
+          - `ls ~/.fleet`: the facts;
+          - `cli -r`: rescan, then live sessions, STATE/GROUP/WORK (41-F9);
+          - `room rooms`: groups, joined and dispatched.
+          The plan uses what it read:
+          - org_plan records a `MEASURED <ts>` snapshot: busy and free
+            boxes, which sessions already work on the same plan or
+            files, and existing groups to join instead of creating one.
+            It also sizes `:parallel_group:` waves to the free boxes.
+          - exec_plan skips items another live session's WORK already
+            names (the 40 collision, 40-F8) and claims before editing.
+        :test_tool: two checks.
+        - `rg -n 'room|fleet_ssh|lserver|cj00|c00wsl'
+          .github/skills/{org_plan,exec_plan}/SKILL.md` finds no match
+          added by F.1.  Diff the output against HEAD~ with `git diff`.
+        - In /tmp, run `/org_plan` for a toy plan twice:
+          - with ~/.fleet/cluster.md, the doc has `* Execution
+            environment` pointing at it;
+          - with FLEET_HOME=/nonexistent, the doc has no such block.
+          - with the file, the doc also has a `MEASURED` snapshot that
+            quotes the cli count header and names >= 1 live session's
+            GROUP/WORK.  Without the file, no cli call is made
+            (strace-free check: no `cli` in the transcript).
+        :DONE: 3497f6a0 (c03, odsp).  Check 1: `git diff -U0` added lines
+        match none of room|fleet_ssh|lserver|cj00|c00wsl (the same rg hits
+        10 in bin/fleet-cluster.md = positive control).  Check 2, `copilot
+        -p` from /tmp/f41w/{with,without}, prompt "invoke the org_plan
+        skill ... toy plan" (a bare `/org_plan` prefix in -p did NOT load
+        the skill: no skill call, no Dev process header; say "invoke the
+        org_plan skill" in headless runs).  With FLEET_HOME=<scratch with
+        cluster.md>: `* Execution environment` block + `* MEASURED` quoting
+        "ASK 0 ... | 13 live/8 boxes" and 13 BOX/SESSION/GROUP/WORK rows;
+        transcript ran `cat cluster.md`, `ls ~/.fleet; cli -r; room rooms`.
+        With FLEET_HOME=/nonexistent: no block, no cli/room call.
+        Headless copilot needs the COPILOT_PROVIDER_* env of the parent
+        session, else "No authentication information found".
+        :OPEN: A.3 must also copy bin/fleet-cluster.md ->
+        ~/.fleet/cluster.md (not yet deployed on any box).
+
+* MEASURED 2026-09-27 11:25 (c04), SENSE per cluster.md
+  - `cli -r`: "ASK 0 PERM 0 ERR 0 STALL 1 IDLE 0 DEAD 0 GONE 0 | 13 live/11
+    boxes".  No session works on cli-sessions.sh or orch-collect now: the
+    last cli commit is e94f35d3 (39 I.3, c01_39-fleet-top; that session is
+    BUSY on plan 39 tests).  Pull before editing.  Group to join:
+    room_implment (claim there, as C did).
+  - 41-F9 FOUR SESSIONS FINISHED, BELONG TO NO ROOM, AND SHOW `-`:
+    | box  | session              | STATE    | GROUP | why it sits           |
+    |------+----------------------+----------+-------+-----------------------|
+    | c00  | …+…095035Z-7bf4fa    | WAIT 59m | -     | spawned; lost the     |
+    | c09  | …+…095036Z-a908dd    | WAIT 53m | -     |  offer to c05 (42-F6) |
+    | c10  | …+…095036Z-2b88a2    | WAIT 47m | -     |  and never joined     |
+    | cj07 | 36-agent-room-u2     | WAIT 36m | -     | 40/E done, human-run  |
+    Their events.jsonl end with `session.task_complete, assistant.turn_end`.
+    Two faults hide them:
+    - `cli` marks IDLE only when the session is WAIT and owes a claimed
+      task (39-D16).  A session that owes nothing shows `-`, like a
+      healthy wait.
+    - The dispatcher wakes only JOINED sessions, and nothing joins these.
+  - 41-F10 A TRAILING `session.*` EVENT READS AS BUSY.  c04_clean_REPL
+    ended with turn_end then `session.compaction_complete`, so it showed
+    STALL for 27 min while it waited at the prompt (42-F7).  The same
+    last-event rule is in cli-sessions.sh:102 (PROBE) and
+    orch-collect.py:195/311 (fleet-top -> cli-feed).  The session.*
+    types that follow a turn_end on c04: compaction_start/_complete,
+    context_changed, permissions_changed, model_change, mode_changed,
+    info, task_complete.
+
+* DONE Phase G — see and enlist idle sessions  (G5) [5/5]
+  - [X] G.1 one rule for both classifiers: skip `session.*` events
+        except session.start, session.error and session.shutdown when
+        choosing the "last event".  Where: cli-sessions.sh PROBE (the
+        tail -n 3 -> the last non-skipped line of the tail) and
+        orch-collect.py _fold (ev["last"]).  Bump CLI_VERSION.
+  - [X] G.2 IDLE also means "free": WAIT for more than CLI_FREE_S (600 s),
+        GROUP `-` and owes nothing.  One more clause in acts().
+  - [X] G.3 `cli --enlist [CHAN] [-n]`: for every IDLE row with GROUP `-`,
+        type a join prompt into it: `room -c CHAN post join ...`, then
+        `room -c CHAN next`, run what it wins, and repeat.
+        - No CHAN given: pick among `room rooms` chans with a non-empty
+          `dispatched`.  First the one with the most open tasks, then
+          the one with the most joined, then the latest last_ts.
+        - -n prints the targets and the chan, and sends nothing.
+  - [X] G.4 :test_tool: `bash .github/REPL/test/41.g.test.sh`, offline:
+        - g1: a fake events.jsonl ending turn_end then
+          compaction_complete gives PROBE WAIT; orch-collect's _fold
+          gives last=assistant.turn_end.  A session.error last still
+          gives ERR.
+        - g2: $REG.top rows: WAIT 900 s with group `-` -> IDLE; with a
+          group -> `-`; WAIT 300 s with group `-` -> `-`.
+        - g3: with a stub ROOM_SH and stub ssh, `cli --enlist -n` names
+          the IDLE groupless rows and the chan with the most open
+          tasks.  Without -n, it sends one join prompt per row, and no
+          prompt to a joined row.
+  - [X] G.5 live: deploy on c04, then run `cli --enlist -n` and
+        `cli --enlist`.  Within about 1 min the 41-F9 sessions show a
+        GROUP, and `cli` shows IDLE 0 for them.  Record the ids here.
+        DONE 2026-09-27 5d4557a5 (41.g 17/0, 39.cli 84/0).  `cli -r`
+        went STALL 1 IDLE 0 -> STALL 0 IDLE 4: c00 7bf4fa, c09 a908dd,
+        c10 2b88a2 (WAIT 1h/1h/54m) and cj07 36-agent-room-u2 (WAIT 43m).
+        `--enlist` picked decouple41 (dispatched, 1 open task: 10778a).
+        75 s later all 4 were in decouple41 `joined`.
+
+* Main loop
+  Order: B.1 -> D.1 -> A.1 -> A.2 -> O.1 -> O.2 -> O.3 -> C.1 -> C.2
+  -> C.3 -> O.4 -> O.5 -> B.2 + A.3 + A.4 (all 31) -> C.4 -> E.
+  F.1 runs NOW, beside that chain (USER_VERBATIM_2026-09-27_f).  It
+  touches only the two plan skills and bin/fleet-cluster.md, which no
+  other item edits.  The distributed group is `decouple41`: A, B and C
+  are claimed by odsp slots (c03, c04, c05); F.1 by a fourth (c06).
+  More boxes may join; `room -c decouple41 tasks` is the ledger.
+  - O.1-O.3 need only B.1 and A.1/A.2.  O.4's claim needs C.1/C.2 (the
+    worker must run in /workspace/lserver).  Before plan 40 A.3, a
+    `cli` nudge wakes it.
+  - E needs 40 A.3.  Phases A and B are
+  independent of 40; C touches room-dispatch.py, which 40 A.3/A.4 also
+  edit.  Claim C in room_implment and `git pull --rebase` before it, per
+  the 40 collision rule.
+  (R) run the item's :test_tool: in a separate shell; (E) fix; (P) read
+  the table; (L) until every row is green, then flip [X] with the sha.

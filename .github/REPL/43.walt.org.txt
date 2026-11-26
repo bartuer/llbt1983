@@ -1,0 +1,230 @@
+; -*- mode: Org;-*-
+
+#+TITLE: walt — the workbook add-up smoke: green on ONE box, then the fleet
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :ADDED_2026-09-18 (user: "now we have api-server, lserver, tserver,
+  wserver ready, it should be ready to run workbook add up smoke on
+  single box, find out what is the add up smoke, walt.org.txt, will make
+  the smoke success on one box, then fan out on cluster").
+
+* Goal [0/4]
+  ONE add-up request crosses the WHOLE chain on ONE box and returns the
+  RIGHT ANSWER — then the same command, unchanged, does it on 5/5.
+
+      wwwrootsdx-mcp  ->  api-server  ->  lserver
+      (distro, :47390)    (container)     (distro, :11434)
+
+  :WHY_ADD-UP (inherited from plan 07, not re-decided): it is the
+  smallest request that still crosses every boundary in the fleet — a
+  distro tmux service, a container boundary, and a model call.  A smaller
+  probe (curl one port) proves a SOCKET; this proves the CHAIN.
+
+  :THIS_PLAN_IS_THE_NARROW_BLOCKER, NOT A SECOND HARNESS PLAN.  Plan 07
+  Phase 3 owns the smoke and is [0/2]; its 3.1 is blocked on ONE
+  unanswered question ("what plays the add-in's part in a headless
+  smoke").  walt answers that question and hands the result back.  Do not
+  re-litigate plan 07's goals here.
+  :PARENT: (link ".github/REPL/07.harness.e2e.org.txt" 40000) item 3.1.
+
+  - [ ] W1 A HEADLESS BRIDGE CLIENT EXISTS and satisfies the pane
+        contract — sentinel accepted, `execute` received, `execute_result`
+        returned.  Without it the chain's first link cannot run at all.
+  - [ ] W2 THE ADD-UP ANSWER IS CORRECT on ONE box, asserted as
+        ARITHMETIC, never as HTTP 200.
+  - [ ] W3 THE SMOKE IS ONE SCRIPT (R-REPEATABLE), re-runnable and
+        idempotent, so box two is a re-run and not a re-invention.
+  - [ ] W4 5/5 GREEN, per-box rows, no fleet verdict (R-FLEET).
+
+* Dependencies
+  All four services, MEASURED 2026-09-18 unless noted:
+
+  |----------+-------+----------+---------------------------------------|
+  | service  | port  | tier     | state                                 |
+  |----------+-------+----------+---------------------------------------|
+  | lserver  | 11434 | distro   | ok 5/5   (plan 06 G1)                 |
+  | wserver  | 47390 | distro   | LISTEN 5/5  (wwwrootsdx-mcp, 06 G2)   |
+  | tserver  | 11435 | distro   | mint 5/5  (plan 06 G7, systemd)       |
+  | api      |  6010 | container | healthy 5/5 (plan 07 Phase 1)        |
+  |----------+-------+----------+---------------------------------------|
+  Plus the container itself: officeagent-dev up 5/5, api-server in tmux
+  5/5, devbase (rg/jq/parallel) 5/5, emacs 30.1 5/5 (plan 07 item 7.6).
+
+  :THE_LADDER_SAYS_START_HERE.  Stage 1 and stage 2 are green, and plan
+  07 Phase 1 [8/8] / Phase 2 [3/3] closed the middle link.  The rule
+  "debug a stage only when the stage beneath it is green" now permits
+  this work rather than forbidding it.
+
+  :trap: `tserver` IS NOT IN THE CHAIN.  It mints ADO tokens for
+  git/npm/pip; the add-up path never calls it.  It is listed because the
+  user named it among "ready", and naming it here stops a later reader
+  from hunting for its hop.  A green :11435 is not evidence about this
+  smoke.
+
+* Context
+  :WHAT_THE_SMOKE_IS — answered by reading /workspace/wwwrootsdx, which
+  is where the contract lives.  The add-up is NOT an HTTP endpoint; it is
+  a SOCKET.IO BRIDGE conversation, and that is the whole reason plan 07
+  item 3.1 stalled.
+
+  :THE_PROTOCOL_IS_ALREADY_WRITTEN_DOWN — transcribe it, never invent it.
+  (link "/workspace/wwwrootsdx/service/dist/src/pane-transport.d.ts" 900)
+  states it verbatim, itself transcribed from `arms/standalone-bridge.js`:
+
+      pane   -> server  `bridge_connected` {sentinel, version, protocol,
+                                            fileName, origin, warning?}
+      server -> pane    `execute`          {requestId, script}
+      pane   -> server  `execute_result`   {requestId, ok, resultType,
+                                            stdout, error?, durationMs}
+      server -> pane    `ping_bridge`      {}     (does NOT touch Excel)
+      pane   -> server  `pong_bridge`      {...}
+
+  :THE_SENTINEL_IS_A_GATE, NOT A LOG LINE.  `BRIDGE_SENTINEL =
+  'wwwrootsdx-bridge'` (MEASURED: contracts.js:27) and `BRIDGE_PROTOCOL =
+  1`.  A connection whose sentinel does not match is REFUSED and does NOT
+  satisfy the connect wait — deliberately, so a stale cached pane cannot
+  resolve the promise and misdirect every later failure.  A smoke client
+  that omits the sentinel will look like a hang, not like a rejection.
+
+  :THE_CLIENT_LIBRARY_IS_ALREADY_VENDORED — MEASURED in
+  `/workspace/wwwrootsdx/service/node_modules`: `socket.io`,
+  `socket.io-parser`, `engine.io`, `engine.io-parser`, `ws`.  So the
+  headless client needs NO npm install and NO ADO feed token, which
+  matters because that repo's own OPERATING.md records public npm is
+  blocked inside the network (registry.npmjs.org -> TLS never completes).
+
+  :THE_ARM_CONNECTS_TO_ITS_OWN_ORIGIN — `io(window.location.origin,
+  {transports:['websocket']})`, i.e. the SAME HTTPS listener that served
+  the pane: "one listener, one namespace, one pane".  A smoke client must
+  therefore dial the SESSION's listener, not a fixed shared port.  This
+  is the fact most likely to be got wrong by analogy with :6010.
+
+  :MEASURED_2026-09-18 on c02, the ports as they actually answer:
+      :6010 /health      -> healthy, uptime 32703s, wsConnections:false
+      :6010 /health/env  -> ANTHROPIC_BASE_URL=http://localhost:6011/
+      :6010 /ws          -> 404 over plain GET  (CORRECT: ws route)
+      :6011 /            -> an HTML document
+  `wsConnections:false` is a LIVE COUNT, not an error — it is exactly the
+  state a first connection starts from, and it is the number W1 must move.
+
+  :trap: `/ws` RETURNING 404 TO curl IS NOT A BROKEN SERVER.  The
+  preflight header records the same finding and the fix: probe it as an
+  UPGRADE, where it answers `HTTP 101 Switching Protocols`.  A preflight
+  that only GETs `/ws` reports a healthy server as unreachable.
+  (link "/workspace/wwwrootsdx/service/dist/src/api-server-preflight.d.ts" 1200)
+
+  :trap: PLAN 07 ALREADY PROVED THE ARITHMETIC — do not re-run it and
+  call it this plan's pass.  MEASURED 2026-09-17 from inside the
+  container, `container -> lserver` returned "42" on 5/5 for
+  "What is 17 plus 25?".  That is TWO of the three links.  The link this
+  plan adds is the FIRST one, and reusing 07's number as walt's evidence
+  would be claiming a pass for work not done.
+
+  :WSERVER_IS_THE_OTHER_HALF_OF_THE_TRAJECTORY, and it is why the smoke
+  is worth capturing rather than just asserting.
+  (link "/workspace/wwwrootsdx/service/dist/src/w-server.d.ts" 1) —
+  L-server holds prompt-in/completion-out; W-Server holds whether the
+  pane ever RAN the script, how long Office took, and whether the answer
+  matched the workbook.  "Half a trajectory looks complete and is not."
+
+  :trap: W-SERVER REDACTS BY DEFAULT and that is load-bearing.
+  `script`, `result`, `stdout`, `code`, `source`, `values`, `text` are
+  hashed in the default tier; an unparseable frame is hashed WHOLE
+  (fail-closed).  So a smoke that expects to read its own answer back out
+  of W-Server will find a sha256.  Assert the answer where it is in the
+  clear (the client's own `execute_result`), and use W-Server for
+  "the same script produced a different answer", which is what it is for.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the SMOKE SCRIPT and the box — a per-box fix that never reaches
+      the script expires the moment box two runs (R-REPEATABLE)
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :ONE_BOX_FIRST, DELIBERATELY.  W1-W3 are scoped to a SINGLE box
+  (`-b c02`, the pilot with the longest-running container).  Fanning a
+  smoke that has never passed once turns one bug into five identical red
+  rows and teaches nothing.  W4 is the fan-out, and it is a re-run.
+
+* TODO Phase 1 — make it pass on ONE box [0/3]
+
+  - [ ] W1.1 WRITE THE HEADLESS BRIDGE CLIENT.
+        A node script that speaks the five events in Context, using the
+        ALREADY-VENDORED socket.io client, and exits non-zero unless the
+        pane contract is satisfied.
+        :kiss: rung 5 — the dependency is installed, the protocol is
+        transcribed in a `.d.ts`, and the sentinel is a named constant.
+        Do NOT write a protocol; read `pane-transport.d.ts` and obey it.
+        :must_not: DO NOT INVENT EVENT NAMES OR PAYLOAD SHAPES.  That
+        file says the contract "is the ARM's, not ours -- read it from
+        the arm, never invent it".  A near-miss name fails as a connect
+        timeout, which reads as a dead server.
+        :must_not: DO NOT OMIT THE SENTINEL to "simplify" the handshake.
+        It is a GATE: a wrong/absent sentinel is refused and does not
+        satisfy the connect wait.
+        :DECIDE_BY_MEASURING which listener to dial.  The arm uses its
+        own origin, so find the session listener rather than assuming
+        :6010 or :6011 — `/health` publishes `externalPort`/`internalPort`
+        and is the authority (the preflight header's own discipline:
+        "reads it rather than hardcoding assumptions").
+        :test_tool: with the client attached, `curl -s :6010/health |
+        jq .wsConnections` flips `false` -> true (or the count rises),
+        and the client logs a `bridge_connected` that was ACCEPTED.
+        The flip is the proof the sentinel passed; a client that connects
+        TCP but is refused leaves the count at false.
+
+  - [ ] W1.2 RUN THE ADD-UP AND ASSERT THE ARITHMETIC.
+        Send the add-up through the bridge and assert the RESULT.
+        :must_not: DO NOT ACCEPT HTTP 200, an empty completion, or a
+        refusal.  Plan 07 3.1's rule applies verbatim: an unauthenticated
+        lserver returns something the api-server relays faithfully.  The
+        pass condition is the NUMBER.
+        :RECORD_THE_EXACT_INVOCATION HERE on the first green run — plan
+        07 3.1 asks for exactly this and it is still blank, which is why
+        nobody can replay it.
+        :if_RED — bisect with plan 07 Phase 2's hops (A: distro ->
+        api-server; B: container -> lserver; C: :47390).  The hop that
+        fails NAMES the layer; do not start editing services.
+        :test_tool: the smoke prints the answer and exits 0 only when it
+        is arithmetically right; a wrong or absent number exits non-zero.
+
+  - [ ] W1.3 MAKE IT ONE SCRIPT (R-REPEATABLE).
+        Fold W1.1+W1.2 into `bin/walt-smoke.sh <box>`: preflight the four
+        services, attach the bridge, run the add-up, assert, tear down.
+        :WHY_A_SCRIPT_AND_NOT_A_PASTED_PIPELINE — this repo's standing
+        rule (R-REPEATABLE) and its standing injury: a sequence that
+        worked once and lives only in a transcript is re-derived wrong by
+        the next reader.  W4 is a fan-out of THIS file.
+        :must_not: leave state behind.  The bridge client must disconnect
+        and the smoke must be safe to run twice in a row — the second run
+        is how W4 works at all.
+        :test_tool: run it twice on the pilot box; both exit 0, and
+        `wsConnections` returns to its prior value after each.
+
+* TODO Phase 2 — fan out [0/1]
+
+  - [ ] W2.1 RUN THE SAME SCRIPT ON 5/5.
+        :do_not_start_until Phase 1 is [3/3].  A smoke that has never
+        passed once produces five identical reds that name nothing.
+        :R-FLEET: per-box rows, no summary verdict.  Five boxes is
+        already the size where a rolled-up "PASS" hides the broken one.
+        :EXPECT_DRIFT_AND_REPORT_IT_AS_ROWS.  The containers are NOT
+        identical: uptimes differ, and `harness-mesh` (plan 07 item 7.3)
+        shows peer reachability differs sharply by box.  A red row here
+        is a finding, not a retry prompt.
+        :test_tool: `bin/walt-smoke.sh` per box via `parallel --tag`, one
+        row each, and a `recipes.sh`-shaped table.  Add a `walt` recipe
+        to fleet_ssh only if the sweep is run a SECOND time — that is the
+        documented bar for a recipe, not the first run.

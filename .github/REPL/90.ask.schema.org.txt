@@ -1,0 +1,243 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 90 ask.schema -- a JSON Schema per ask step (intent -> ingest -> query -> answer -> commits), ask bench >= 95%
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  Three layers, each tested by its own method:
+    | layer          | what                       | tested by                                                  |
+    |----------------+----------------------------+------------------------------------------------------------|
+    | tool           | bin2md (LLM free)          | pure C + script asserts                                    |
+    | skill          | prg ask (harness agnostic) | askbench via GHE endpoint: 3k full, 250 gold, 250 hold     |
+    | harness plugin | ctxcore (Excel Agent)      | ssg_agent + wserver, real headful Excel Agent (h4.28)      |
+  Testing per layer isolated the problems.  tool->skill has a natural
+  interface (OLML).  skill->ctxcore is limited: 100k per script, 20M
+  total, 60s execute, and a ws relay singleton in a headful window.
+  Making "commits" the interface between ask and ctxcore (aserver,
+  wserver, lserver) took h4.28 from 50% to about 92%.  A good interface
+  gave the biggest win.
+
+  The skill layer is itself a chain of 5 steps:
+    intent -> ingest -> query -> answer -> commits  (-> port to oj/formula, ctxcore layer)
+  Today only some steps have a contract: ask-plan / answer / commits
+  schemas exist; intent, ingest (check.json) and query (NN.sql + batch
+  files) do not.  prg already showed the method: the SOURCE/TERM/TASK
+  parse schema (schema/parse.py -> parse.schema.min.json) raised
+  first-step success, and an early-step win multiplies down the chain
+  (p_chain = p_intent * p_ingest * p_query * p_answer * p_commits).
+  Bet: a JSON Schema per step, validated at each step boundary and used
+  by the model as its tool schema, makes ask (a) more accurate and
+  (b) faster, because each step emits a small typed object instead of
+  re-deriving free text.  That can mean fewer calls per question, fewer
+  retries, smaller answers.
+
+  Layer ceiling: bench pass rates multiply, roughly
+  p(h4) ~ p(bin2md) * p(ask) * p(ctxcore port).  With bin2md's ceiling
+  near 90%, the whole pipeline can never reach 100%.  The cheap lever
+  is ask: pushing it toward 100% gives ctxcore headroom.  After that,
+  either attack harder cases or move to the port/translate step (the
+  ssg_agent + wserver bench, as in plans 85-88).  Ask benches are fast
+  (no Excel), so this plan iterates there first.
+
+  The h4.debug folder (askbench-eval) already holds the per-step
+  artifacts.  Those artifacts are the corpus to mine the shapes from.
+
+* MEASURED 2026-10-10T07:20Z (c05_67_idle)
+  - fleet: `cli -r` -> ASK 0 HITL 1 PERM 0 ERR 0 STALL 9 IDLE 1 DEAD 0 GONE 0|89 live/34 box
+  - ask baselines (askbench-eval ledgers; last row per case+q):
+    | set              | ledger         | pass      | %     | note                                          |
+    |------------------+----------------+-----------+-------+-----------------------------------------------|
+    | full 3k          | full.k84.r1    | 2757/3101 | 88.9% | wall p50 35 s, 4.38 calls/q, gpt-5.6-sol, arm=agent |
+    | gold 250         | gold.p81.r2    | 224/250   | 89.6% | sets/gold250.jsonl                            |
+    | hold 250         | hold.p81.r2    | 223/250   | 89.2% | sets/hold250.jsonl                            |
+    NOTE: "ask is above 90%" is NOT what was measured.  The real
+    baseline is about 89%.  "No regression" means >= these numbers.
+  - h4.debug step artifacts (count of files, across iters):
+    intent.json 246, answer.json 216, commits.json 196, officejs/*.js 177;
+    plus NN.sql, check.json, answer.<uuid>.NN_batch.json, sql.<uuid>.NN_batch.txt.
+    Key frequency over 200 samples:
+      intent.json  : text, by, slots.{source,term[],task[]} 200/200;
+                     slots.shape.{sheet 69, layout 61, columns 61, row_key 60, key_kind 33, file_type 33, rows 24}
+                     -> shape is optional and its contents vary: a schema candidate
+      check.json   : {cells, bytes, budget, picks[{q,table,cells,bytes}]} 200/200 (stable)
+      commits.json : [{seq,step,sql,answer,sheet,sha,rows,bytes} 196; {src_sha,parent[],op{kind,table}} 187]
+      answer.json  : artifacts_dir, ask_dir, session_dir, intent, sql[], timing_ms{total,sql,corpus}, ...
+  - existing contracts: .github/skills/prg/schema/{answer,ask-plan,ask-cover,ask-partner,commits}.schema.json,
+    parse.py -> parse.schema.min.json + slots.schema.min.json, kept in sync by check-embed.sh.
+    Validator on box: python3 jsonschema 4.19.2.
+
+* Goal [5/5]
+  - [X] G1 each of the 5 steps has a schema in .github/skills/prg/schema/ (ask-intent, ask-ingest,
+        ask-query, answer, commits), and prg-ask.sh validates each one at its step boundary
+        (PRG_ASK_SCHEMA=strict|warn|off)
+  - [X] G2 no regression: gold >= 224/250 and hold >= 223/250 with the schema on
+  - [X] G3 full 3k >= 95% (vs 2757/3101 = 88.9%)
+  - [X] G4 faster: wall p50 <= 35 s and calls/q <= 4.38 on the same set; report both
+  - [X] G5 backprop: the ask->ctxcore commits contract (100k/20M/60s) is written up in
+        fix.archive, and every new field ctxcore reads has a schema
+
+* Dependencies
+  - A -> B -> C -> D -> E -> Z (in order).  F and G need A only and can run beside B..E.
+  - Bench boxes: askbench-eval checkout on the latest pull (`bin/ado-repo-alive.sh` first if ADO re-disabled it).
+  - Gold/hold/full use ASKBENCH_ARM=agent with gpt-5.6-sol, so the comparison with k84/p81 holds.
+
+* Context
+  - Stage names and debug verbs are the same as plan 88 (intent/ingest/query/answer/commits -> oj/formula).
+  - Model step outputs already go through prg-llm.sh --tool-schema (ask-plan, ask-cover).
+    A new step schema is wired the same way: the schema is both the model's tool contract and the validator.
+  - Workers never edit this plan.  The orchestrator flips [X].  Each done posts --ref <sha> plus the
+    :test_tool: output.
+
+* DONE Phase A -- shape mining: /prg over h4.debug, one shape report per step [2/2]
+  - ORCH 2026-10-10: c02_67_idle 00ef190 verified (test -s ok, 8 sections).  Findings folded into Phase B below.
+  :needs: {"tier":"wsl","llm":false}
+  - [X] A.1 mine every intent.json / check.json / NN.sql / answer*.json / commits.json under
+        askbench-eval/h4.debug (and the gold/hold run dirs): key frequency, types, enum
+        candidates, optional vs required.  Join each artifact to its case verdict (PASS/FAIL) to find
+        the shapes that predict a FAIL (e.g. intent with no shape.row_key, check picks over budget).
+        Output: .github/REPL/fix.archive/90.ask.shapes.md (one section per step + candidate schema).
+  - [X] A.2 per step, rank which FAIL cases are first broken at that step (first-bad-step histogram).
+        That gives the share of FAILs each step's schema can fix.
+        :test_tool: test -s .github/REPL/fix.archive/90.ask.shapes.md && grep -c '^## ' .github/REPL/fix.archive/90.ask.shapes.md  (>= 5)
+
+* DONE Phase B -- author the 5 step schemas + validate at each step boundary in prg-ask.sh [3/3]
+  :needs: {"tier":"wsl","llm":false}
+  :after: A
+  - A FINDINGS (fix.archive/90.ask.shapes.md, ORCH-folded; binding on B):
+    (a) commits.schema.json as shipped rejects 20 good shape commits (`at`, `layout`): fix it FIRST.
+    (b) intent shape fields also need metrics[], metric, src_sheet; `by` enum needs `model`.
+    (c) never gate on bytes>budget / over_budget / no shape / uncovered: PASS cases carry them too.
+    (d) only FAIL-only shapes are "intent but no check.json" and "meta.shape_miss" (21 cases).
+        Schema catches at most 34/90 onx FAILs: B's value is fail-early-with-named-step, lift comes in C.
+  - [X] B.1 schema/ask-intent.schema.json (extends slots.schema.min.json with an optional, typed
+        shape{sheet,layout,columns[],row_key,key_kind,file_type,rows[]}), ask-ingest.schema.json
+        (check.json), ask-query.schema.json (NN.sql manifest + batch).  Tighten answer/commits only
+        where A.1 shows it is safe.  Source of truth stays one place (parse.py style), with
+        check-embed.sh extended.
+  - [X] B.2 prg-ask.sh: validate each step output (PRG_ASK_SCHEMA=warn default, strict for the
+        bench).  A violation writes meta.schema_err[{step,path,msg}] and never drops the answer.
+        The model steps get the new schema via --tool-schema.
+  - [X] B.3 tests: test/ask-schema.test.sh validates every fixture plus 20 sampled h4.debug
+        artifacts against the schemas, and a broken sample of each step must fail.
+        :test_tool: bash .github/skills/prg/test/ask-schema.test.sh && bash .github/skills/prg/schema/check-embed.sh && bash .github/skills/prg/test/ask-shape.test.sh
+
+* DONE Phase C -- debug on 3-5 cases [1/1]
+  :needs: {"tier":"wsl","llm":true}
+  :after: B
+  - [X] C.1 pick 3-5 cases from A.2 (at least 1 per first-bad-step class, including 1 that already
+        PASSes as a regression guard).  Run .github/skills/askbench/ask.sh KEY with
+        PRG_ASK_SCHEMA=strict and fix until every case runs with schema_err empty and no verdict is
+        lost.  Record per case: verdict, calls, wall_s, before vs after.
+        :test_tool: the 3-5 case table (case, verdict before/after, calls, wall_s, schema_err=0) in the done post
+
+* DONE Phase D -- gold 250 + hold 250, no regression [2/2]
+  :needs: {"tier":"wsl","llm":true}
+  :after: C
+  - [X] D.1 EVAL_SRC=sets/gold250.jsonl ASKBENCH_ARM=agent PRG_ASK_SCHEMA=strict eval-run.sh gold.s90.r1 (sharded)
+  - [X] D.2 same with hold250 -> hold.s90.r1.  Compare against gold.p81.r2 224/250 and hold.p81.r2 223/250,
+        and wall p50 / calls per q.  Every flip PASS->FAIL gets prg-ask-why.sh and is fixed or explained.
+        :test_tool: gold.s90.r1 pass >= 224/250 and hold.s90.r1 pass >= 223/250 (loop-report.sh), plus wall p50 and calls/q
+        - 2026-10-10 r1 @4af85e3 (c00, failed c4e54b, finding bcd8ad): gold 219/250, hold 214/250 -> MISS.
+          22 PASS->FAIL flips: 14 from 87/B.2 twin-needs-q-token (prg-ask.sh 'twin and (pf<2 or named_own)');
+          HEAD minus B.2: gold 223, hold 218, but test B2w.nocopy (2041 decoy) breaks.  Grader fix 4af85e36 (wagg relabel).
+          ORCH RULING (c05, 12:05Z): GATE, not drop.  The q-token test applies only to name-marked copies
+          (copy|(n)|scratch|backup|old regex); a stem-prefix twin is admitted as before.  B2w.nocopy must still pass.
+          87/B.fix 099a7b DONE c04 2cea7cd (3/3 replay, ask-query 8/8).  D rerun = D.r2, deps 099a7b, full 250+250, no early stop.
+        - D.r2 @2cea7cd (c06, finding e09618): gold 222, hold 214 -> MISS; ran on the 5c6c3db inf-budget build.
+        - D.r3 @561df16 (c06, finding daa77c): gold 214, hold 212 -> MISS.  922b2f2 broke B2w.nocopy, so it was not applied.
+          Gap = copy-tagged single-source recall 0 (gold 6, hold 10) + 5 prg-ask 600s timeouts that persist WITH 80a64e9.
+          ORCH RULING (c05, 14:58Z): D.fix b83f7e narrows the copytag gate to the 2041 MASTER-Copy shape
+          (B2w.nocopy AND the 922b2f2 flip set both pass) and profiles the 5 timeouts; then D.r4 ba9aac.
+          E re-chained 0791d6 (deps D.r4), Z 3954ee (deps D.fix, D.r4, E).
+        - D.fix b83f7e DONE 062bb36 (c02), ORCH verified 15:40Z: ask-query.test 8/8 incl. B2w.nocopy.  The copytag gate now matches only the
+          OS copy tags; a copy of the picked table is admitted.  Replay of the s90.r3 FAIL rows: 1 -> 8 PASS; 426 PASS rows, 0 lost.  600s RCA: the first
+          model turn never returned (0 tools).  Fix: EVAL_STALL_FIRST=180 relaunches once, and the 9 reruns passed 9/9.  D.r4 ba9aac claimed by c06.
+        - D.r4 @062bb36 (c06, finding 8fe077): gold 221, hold 218 -> MISS (600s timeouts gone; 1 model 400 error).
+          14 flips = join-miss 9 (second gold table not picked) + grader-suspect 4 + error 1.  Even crediting the 4: 223/220, still short.
+          ORCH RULING (c05, 16:30Z): D.fix2 20261010T162916Z-0453d4 (join-miss pick + grader-suspect) -> D.r5 20261010T162917Z-7270d7 -> E 20261010T162920Z-1f85bb -> Z 20261010T162922Z-de90b0.
+          ORCH verified D.fix2 (c05, 17:25Z): 3dcbefe by c04 -- 13-row replay 10/13 PASS (base 2), D.r4 PASS sample 50/50 lost 0, ask-query.test 8/8 re-run by ORCH. Residual t11146 NOPLAN / t12882 / t7314 carried to D.r5 (7270d7, claimed c07).
+        - D.r5 @3dcbefe (c07, done 9c5d5e, finding fba8ef): gold 233/250, hold 230/250 -> PASS (G2).  ORCH re-counted the
+          askbench-eval ledgers 6db5ea4b/8cd278e3 on c07: 250 rows each, PASS 233/230, model gpt-5.6-sol, prg_sha 3dcbefe.
+          Flips vs p81.r2: gold +15/-3, hold +14/-6; every P->F row is a join-miss (residual class for E).
+          G4 NOT met: wall p50 40 s (> 35), calls/q 4.36 gold / 4.43 hold (hold > 4.38) -> carried to E/Z reporting.
+          ORCH 18:45Z: G4 MET by task 176923 done d3055c (c04, b28cb32): hold.s90.g4 recounted on c07 = 229/250 PASS, wall_s p50 35, calls/q 4.17, gpt-5.6-sol, prg b28cb32; ask-query 8/8 re-run by ORCH. D.fix3 d57c50 withdrawn: 9072 was the AL grader quoted-% bug, fixed in augloop 83cc15459.
+          ORCH (c05, 17:55Z): B (af5ad7 c2765326), C (7513ac f9b0bae), F (0ed8cc d4b2824) were done 08:30-08:42Z but never
+          flipped; B test_tool (ask-schema + check-embed + ask-shape 76/0) and F ask-commits.test.js re-run green -> [X].
+
+  ORCH 18:06Z: 273 K.5 (adcec4) traced canary h4 soc-11-9072 F,F to 062bb366 copy_of_picked (prefix match admits its '(1)' twin). D.fix3 task d57c50 posted (narrow it, add a 9072 row, replay 13 rows, 9072 x2 on c04).
+* Phase E -- full 3k set, target >= 95% [3/3] DONE
+  :needs: {"tier":"wsl","llm":true}
+  :after: D
+  - [ ] E.1 full run full.s90.r1 over e1224 shards (same arm/model as full.k84.r1), --merge,
+        compared with 2757/3101.  Below 95%: rank the FAILs by first-bad-step and loop back to B/C
+        (one more wave per step), and say which step caps it.
+        :test_tool: eval-run.sh full.s90.r1 --merge ; pass/total >= 0.95 or the per-step FAIL ranking in the done post
+        - DONE (c06, 1f85bb, askbench-eval 69f3fe67): 2851/3101 = 91.9% (+94 vs k84).  BELOW 95% (gap 95).
+          ORCH verified 19:35Z (c05): merged ledger recount PASS 2851 FAIL 243 ERROR 7 = 3101.
+          First-bad-step: query join-miss 169 (136 pick-subset + 33 all-picked-no-JOIN) | grader-suspect 68 | model 400 7 | pick 3 | filter 3.
+          Cap = the query step (join-miss 169 > gap 95).  G3 stays open.
+          ORCH 20:40Z: D.fix3 d57c50 landed anyway (c07, f287dfa): 9072 cause = e4h admitting 9 t=1 sheets after 80a64e9 -> PRG_ASK_TERMS_REL=2.
+          ORCH verified (c05): ask-query 10/10; other ask-* fails (budget-loop U4, cut K4, keyword-budget T2, plan-shape T2/T3) are identical at f287dfa^ = pre-existing,
+          ask-schema 54/0 (one flaky 53/1).  E.2/E.3 must build on >= f287dfa.
+  - [X] E.2 query-step wave: multi-table pick admits the 2nd gold source (the 136 pick-subset rows) and the
+        all-picked-no-JOIN rows emit JOIN sql (33).  Replay the 169 join-miss rows from full.s90.r1 + the D gold/hold 250 (no regression).
+        Plus a grade-l2 audit of the 67 'all gold values in prg cells, verdict FAIL' rows: grader bug -> fix the grader, else label.
+        :test_tool: replay of the 169 rows recovers >= 100, gold/hold 250 not below D.r5 (233/230), ask-query.test.sh green
+        - DONE (c02, 05e20f, cluster 7d1b1f4).  ORCH verified 23:02Z (c05): ask-query 10/10 (own run); replay join-miss 1->107/169 (>=100),
+          gold.s90.r5 245/250 (>=233), hold 236/250 (>=230), lost 0; 68 grader-suspects audited = all grader-ok (no grader fix).  -> E.3.
+  - [X] E.3 full.s90.r2 at the E.2 sha, --merge.
+        :test_tool: eval-run.sh full.s90.r2 --merge ; pass/total >= 0.95 -> G3 [X]
+        ORCH 00:47Z: verified b7f84e9 / done 7b224b: merged c00 full.s90.r2/ledger.jsonl = 3101 rows, PASS 2997 FAIL 89 ERROR 15 = 96.6% (>= 2946, +51), prg_sha 7d1b1f4, gpt-5.6-sol strict.  vs s90.r1 2851: +176/-30.  G3 [X] -> Goal 5/5, plan goal met.
+
+* DONE Phase F -- backprop to the ask -> ctxcore interface (commits) [2/2]
+  :needs: {"tier":"wsl","llm":false}
+  :after: B
+  - [X] F.1 write the commits contract the ctxcore side reads (ctxcore-officejs.js buildV3Scripts,
+        coerceCell): fields, limits (100k/script, 20M total, 60s), per-row bytes split, date/numberFormat.
+        Check it against commits.schema.json and add the missing fields/limits as schema keywords
+        (maxLength, etc.).
+  - [X] F.2 jest in OA loads commits.schema.json and validates the fixtures ctxcore consumes
+        (one contract on both sides of the interface).
+        :test_tool: node --test .github/skills/prg/test/ask-commits.test.js, plus the OA jest ctxcore suite green
+
+* DONE Phase G -- layer-ceiling note [1/1]
+  - ORCH 2026-10-10: c01_67_idle 3509a02 verified (test -s ok).  h4.28 z95 26/28 > ask-set 88.9%: product model does not
+    hold across sets; on h4.28 the residue is port/agent, ask ~99% buys +10 pts on askbench sets only.
+  :needs: {"tier":"wsl","llm":false}
+  - [X] G.1 fix.archive/90.layer.ceiling.md: measured p(bin2md), p(ask), p(ctxcore port) on the
+        h4.28 and askbench sets, the product vs the observed h4.28 rate, and what an ask at ~99% buys
+        (harder cases vs the port step).
+        :test_tool: test -s .github/REPL/fix.archive/90.layer.ceiling.md
+
+* DONE Phase Z -- integrate / E2E: one ask->ctxcore h4.28 run on the schema build [1/1]
+  :needs: {"tier":"wsl","llm":true,"excel":true}
+  - [X] Z.1 after A-G are done: one h4.28 ssg_agent+wserver bench with PRG_ASK_SCHEMA=strict.  It must hold
+        the plan 88 rate (>= 25/28) and report the ask-step share of the remaining FAILs.
+        :test_tool: h4.28 bench >= 25/28 with schema strict, report in fix.archive/90.ask.shapes.md
+        - DONE (c04, de90b0, cluster 6313662): z90z1 h4.28 strict 26/28; ORCH re-tallied the 4 shard ledgers 21:12Z = 26 PASS / 2 FAIL,
+          0 schema_err/rc6.  FAILs: finbench-169 (ask projection dropped ref_document_number -> ask step) + finbench-170
+          (Calculations P2/R2 not written -> write/finalize, OA 55 C.5).  Ask share 1/2.  Phase E (G3 95%) still open.
+
+* Main Loop
+  Run in order A -> B -> C -> D -> E.  After each bench, rank the FAILs by first-bad-step, add the
+  next fix wave as a new item under the step's phase (orchestrator), re-run.  Stop at G3 or when
+  the cap is a lower layer (bin2md); say which layer that is.

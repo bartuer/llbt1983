@@ -1,0 +1,116 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 142 trigger.targets.w7z3 -- T1 widen 139 bypass, T2 freeze 140 batch, T3 c00 NOCORPUS -> 0 (author c00_wave)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM
+  :USER_VERBATIM_2026-10-30: "continue dig deep into the w7z3 log, each several case trigger bypass, parallel and
+    batch we can calculate the gain and set target to raise the ratio of such optmize"
+  :USER_VERBATIM_2026-10-30b: "have /org_plan record the new task T1, T3, where is T2?"
+  :HARD_RULE: (141 header) never trade accuracy for latency; goal = beat offp on rbcb on accuracy AND latency.
+  :TOKEN_BUDGET: no 161x3; touched cases x1 first, gain required, then ONE full 161 x1.
+
+* MEASURED 2026-10-30T15:45Z (c00_wave)
+  - cli -r header (verbatim): ASK 0 HITL 0 PERM 0 ERR 0 STALL 91 IDLE 0 DEAD 0 GONE 0|206 live/38 box|feed 0s
+  - No wave session is BUSY on latency: core has 0 open tasks, wave has 0 tasks.  141 Z3 closed gate=FAIL at
+    14:52Z (8604a605).  Wave orchs are WAIT: cj01 cj03 cj05 cj08 cj09 cj10; cj02/cj04 BUSY on other work.
+  - Same plan/files: 139 B.1 bypass gate in prg-ask.sh is cj05's (139 Phase B, B.3 still open) -> T1 = 139 B.4,
+    claimed by cj05 or another free wave orch.  No live session touches c00 officeagent-on.
+  - Join group `wave` (exists); do not create a new one.  Cluster repo converged at 8604a605 on all 31 boxes.
+
+* Goal [2/3]
+  - [ ] G1 (T1) bypass fires on >= 40 of the 113 w7z3 cases, with PASS on the touched set >= w6final and wall lower.
+    - NOT MET (w142z 10-31, EAEval a0ecdf43539): bypass 28 (<40), REGRESS 2, wall +6.7%. WIDE stays OFF.
+  - [X] G2 (T2) 140 batch is frozen: no more dev/bench on it, flag state recorded, 140 plan closed as ABORT/DONE.
+  - [X] G3 (T3) c00 onx asks resolve the corpus: NOCORPUS 0/11 on the c00 rerun x1.
+  Then (not in this plan) ONE full 161 x1 is run by the wave Z owner only if G1 shows a gain.
+
+* Context
+  - Audit: (link "/workspace/cluster/.github/REPL/fix.archive/w7z3-trigger-audit.md") @ba57339b.
+    Per class on 113 cases: BYPASS 13 (-14 s/case, PASS 10/10), FULL+BATCH 39 (calls 388 vs 387: batch saved 0
+    turns), NOCORPUS 11 (all c00).  Today onx = 1.45x offp on mean (77.8 vs 53.8 s), was 1.51x at w6final.
+  - Classifier: (link "/workspace/cluster/.github/skills/askbench/ask-trigger.sh").
+  - T1 case list (bucket TAB case): (link "/workspace/cluster/.github/REPL/fix.archive/w7z3-t1-cases.tsv").
+    a.tables (tables>1) 33, b.cells<=500 9, c.sheets2 5 -> 47 unique cases; x.out (cells=13280) 2 stay out.
+    (The audit's "35" counted tables 2..29 + 55 only; tables=83 is in the list too -- B.4 decides if 83 is in scope.)
+  - Bypass gate: (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 21000) lines ~426-479;
+    caps PRG_ASK_BYPASS_TABLES/_COLS/_CELLS/_BYTES; batch flag PRG_ASK_SQL_BATCH (line ~436).
+  - T2 owner plan: (link "/workspace/cluster/.github/REPL/140.parallel.batch.sql.query.org.txt").
+  - T3: c00 `officeagent-on` image merge-e1946d1, started 2026-10-16; aserver prompt said "No files are attached
+    yet".  Pointer written per case by ssg_agent wserver_leg.py set_ctxcore_pointer (~622, call ~1324).
+  - T4 (after-apply turns) is NOT here: 141 E tried it, Z3 gate=FAIL; next lead = function-index.md grep turns
+    (25/169) for the prg-ask owner cj02 -- tracked in 141, not this plan.
+
+* DONE Phase T2 -- freeze 140 batch (c00_wave, no code)
+  - [X] Decision from measurement, no bench: 140 batch saved 0 turns on 41 asks (audit section 2).  Keep
+        PRG_ASK_SQL_BATCH as it is (harmless, byte-identical answers); no further dev or bench on 140 C/Z.
+  - [X] Post the freeze in wave and mark 140 Phase B/C/Z ABORT with a pointer to this plan (author cj02 or c00_wave).
+    :test_tool: grep -nE '^\* ABORT Phase (B|C|Z)' /workspace/cluster/.github/REPL/140.parallel.batch.sql.query.org.txt
+
+* DONE Phase T1 -- widen the 139 bypass (139 B.4, owner cj05_w3g5 or a free wave orch)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] T1.1 In the prg-ask B.1 gate, behind a new flag PRG_ASK_BYPASS_WIDE (default 0):
+        (a) tables>1: scope the bypass to the selection/named table when the ask names one table (else stay FULL);
+        (b) PRG_ASK_BYPASS_CELLS 60 -> 500 under the flag; (c) allow sheets=2 when only one sheet holds the table.
+        Do not touch the 140 batch path or the 141 E code.
+  - [X] T1.2 Extend ask-139-bypass.test.sh: each bucket of w7z3-t1-cases.tsv routes to bypass with WIDE=1 and
+        to FULL with WIDE=0; x.out rows stay FULL.
+    :test_tool: bash /workspace/cluster/.github/skills/prg/test/ask-139-bypass.test.sh   (0 fail)
+  - [X] T1.3 Re-pin + converge (R-ALLBOX): bin/bench-manifest.sh, push, fleet box-pull, bin/bench-ready.sh -b all.
+    - DONE cj05_w3g5 0fda4ba7 (cedf83c1 b163829e): WIDE=1 hits 26/47 real c00 cases, 0 safety fail;
+      author re-ran :test_tool: 2026-10-31 on cf6255cc: 31 pass 0 fail.
+      Misses: cells>500 x12, files=0 x3, tables w/o selection x3, cols x2, officejs x1.
+      Z risk: multi-sheet questions answered from the sel sheet only -> watch REGRESS.
+
+* DONE Phase T3 -- c00 NOCORPUS -> 0 (c00_wave)
+  :needs: {"tier":"wsl","box":"c00"}
+  - [X] T3.1 :interrupt_TAKEN_AND_CLOSED: recreating c00 officeagent-on is disruptive (stops c00 onx lane) -- user OK first.
+        :USER_VERBATIM_2026-10-30c: "go"
+        DONE 16:54Z: maint 20261030T164948Z-2aeab7; stale lane.on.lock (pid 785934 dead) removed; docker rm -f +
+        container-up.sh --lane on -> healthy.  Same image merge-e1946d1 (c00 has no devlatest); the 10-16 container
+        state, not the image, was the NOCORPUS cause.
+        Then: room maint c00 30 min; recreate officeagent-on from the fleet image the 10-29 boxes run
+        (same as c01/c04: devlatest) per bench-deploy.sh; clear stale lane.on.lock (pid 2923900) if dead.
+  - [X] T3.2 Prove one c00 ask lists `Attached files: .../rbcb09/files/<case>/files` (1 case smoke).
+    :test_tool: bash /workspace/cluster/.github/skills/askbench/ask-trigger.sh <new c00 trace dir> | grep -c NOCORPUS  (= 0)
+        DONE 17:06Z rbcb09.w142t3 (h4-wide, c00, analyze-data_107 x1, BENCH_GATE_FORCE infra smoke): NOCORPUS 0
+        (was the 11 c00 cases); prompt "Attached files (1):" (was "No files are attached yet"); ask = FULL:tables+BATCH+PC.
+        ACCURACY NOTE: verdict FAIL 78 s (w7z3 PASS 68.5 s, w6final PASS 86.7 s) -- n=1, re-judged in Z with all 11.
+        Readback: "apply incomplete: no_visible (only ctxcore_work written); final_miss sheet missing: Analysis" -- the
+        answer claims a sheet it never wrote.  Case is already flaky (w6final r1/r2/r3 = P/F/P on c01); Z.2 watches
+        the 11 c00 cases for this final_miss mode (HARD RULE: a corpus-on regression blocks T3's gain).
+
+* DONE Phase Z -- integrate / E2E: touched cases x1 (dedup into wave Z, cj10_w3g9)
+  :after: T1,T3
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [X] Z.1 Post the case list in wave first: the 47 T1 cases + the 11 c00 NOCORPUS cases (dedup), x1, flags
+        PRG_ASK_BYPASS=1 PRG_ASK_BYPASS_WIDE=1, paired vs w6final r1 and w5offp61 (6.1-sol recipe, same as 141 Z3).
+        Rerun only a flipped case once.
+  - [X] Z.2 Pass = 0 REGRESS vs w6final (HARD RULE), bypass hits >= 40 of 113 by ask-trigger.sh, wall sum lower
+        than w6final on the touched set, NOCORPUS 0.  Record a `142Z:` line in EAEval report/w7.final.md.
+        If PASS -> flip PRG_ASK_BYPASS_WIDE default on and hand the ONE full 161 x1 to cj10; if FAIL -> stays off.
+    :test_tool: grep -E '^142Z: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+    - MEASURED gate=FAIL (cj10 w142z, 58 x1, cases fix.archive/w142z-cases.txt@33c98c47, EAEval a0ecdf43539):
+      acc 47 = w6final r1 47 (offp 46); REGRESS moonshot-basic_150, _67; GAIN moonshot-basic_124, holdout-fundamentals_7.
+      bypass 28 (<40); NOCORPUS 0 (G3 confirmed); wall sum 6009 vs 5633 s (+6.7%), median gap vs offp +40.5 vs +37.6 s.
+      Bypass saves ~9 s/case where it fires; the FULL path (cells>500) is slower.
+      -> PRG_ASK_BYPASS_WIDE stays default OFF; no 161 run.  Best wave-7 code stays w7z3/w7z3e.

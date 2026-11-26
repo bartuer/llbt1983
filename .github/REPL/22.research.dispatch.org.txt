@@ -1,0 +1,255 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 22 research.dispatch — fix the Windows->WSL hop, then dispatch N legs to N boxes
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE, by name only: R-MEASURE (a number you did
+  not run is not a number), R-FLEET (a per-box row, never a fleet
+  verdict), R-REPEATABLE (a fix that lands in one of two bootstraps is
+  half a fix), R-IDENTITY (`nx` holds no Entra identity).
+
+* WHY THIS PLAN EXISTS
+  :DISCOVERED_2026-09-21 while preparing to dispatch five research legs
+  for OfficeAgent plan 48
+  (link "/workspace/OfficeAgent/.github/REPL/48.cowork.eval.pipeline.org.txt" 1).
+
+  The dispatcher reaches ONE of five boxes.  None of the other four is
+  down.  That combination — a healthy fleet that the control plane
+  cannot see — is the highest-severity class this repo tracks, because
+  every sweep run in this state reports a fleet-wide truth from a
+  one-box sample.
+
+      fleet-ssh.sh host='hostname'
+      c01  CPC-bazho-RP0DF
+      c02  (unreachable)
+      c03  (unreachable)
+      c04  (unreachable)
+      c05  (unreachable)
+
+  :AND_THE_BOXES_ARE_FINE.  Same four boxes, dialled DIRECTLY at their
+  WSL IP, MEASURED in the same minute:
+
+      c02 10.30.2.95   wsl:2200 -> CPC-bazho-PMBMN   ctr:2222 -> ok
+      c03 10.30.5.71   wsl:2200 -> CPC-bazho-8SBST   ctr:2222 -> ok
+      c04 10.30.5.25   wsl:2200 -> CPC-bazho-0U0P5   ctr:2222 -> ok
+      c05 10.30.5.74   wsl:2200 -> CPC-bazho-ZLP0K   ctr:2222 -> ok
+
+  Four distinct hostnames, both tiers, zero failures.  `fleet.py live`
+  independently reports all of c01..c16 Running.
+
+* Goal [0/4]
+  - [ ] G1 THE HOP IS FIXED — `.github/skills/fleet_ssh/fleet-ssh.sh
+        host='hostname'` returns five DISTINCT hostnames with zero
+        `(unreachable)`.  (Shortened to `fleet-ssh.sh` below; it is a
+        SKILL path, never `bin/`.)
+  - [ ] G2 THE FIX IS IN A SCRIPT, NOT A SESSION — whatever repairs the
+        Windows->WSL hop lives in `bin/`, is idempotent, and is
+        reachable for c06..c08 without a hand (R-REPEATABLE).
+  - [ ] G3 DISPATCH EXISTS — one command sends leg <n> to box <n>,
+        starts them CONCURRENTLY, and returns immediately.
+  - [ ] G4 RECEIPTS COME HOME — one command collects every leg's receipt
+        into one directory on this host, and one table shows each leg's
+        state without attaching to anything.
+
+* Dependencies
+  MEASURED 2026-09-21 from this container.  The diagnosis chain, each
+  step with its positive control in the SAME command:
+
+    1. TCP is fine.  `nc -z` to every box, both ports:
+         c02..c05  2200=OPEN  2222=OPEN   (8/8)
+    2. Direct ssh is fine.  `ssh -i ~/.ssh/nx.rsa -p 2200 root@<ip>`
+       returns the right distinct hostname on all four.
+    3. The Windows jump host is fine.  `ssh C0Nwin 'hostname'` answers
+       on all five — C01win..C05win, five distinct names.
+    4. :THE_BREAK_IS_THE_HOP_FROM_THE_WINDOWS_HOST_TO_ITS_OWN_WSL.
+       The alias is `ProxyCommand ssh -q -W <wsl-ip>:2200 C0Nwin`, and
+       `-W` asks the WINDOWS host to open the forward.  Asked directly
+       on the box, with c01 as the control:
+
+         C02win: Test-NetConnection 10.30.2.95   -Port 2200 -> False
+         C01win: Test-NetConnection 10.30.2.154  -Port 2200 -> True
+
+       So c02's Windows side cannot reach c02's own WSL on 2200, while
+       c01's can.  Same command, two boxes, opposite answers.
+    5. It is NOT the ControlPath defect.  Re-run with
+       `-o ControlPath=none -o ControlMaster=no` and the `-W` still
+       returns nothing on c02.  Ruled OUT, not assumed out:
+       (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+
+  :THE_LIKELY_CAUSE, to be confirmed by item 1.1 and not before: WSL's
+  IP is assigned per boot, and the box-side listener/portproxy that
+  makes 2200 reachable FROM the Windows side is per-boot state.  The
+  fleet "has long run for about 3 days" (plan 21's opening), and a
+  reboot that brings WSL back without its forwarding would produce
+  exactly this: the distro up and directly dialable, the Windows->WSL
+  hop dark, and no error anywhere.
+  :RELATED_AND_ALREADY_RECORDED: "THE WSL VM DOES NOT COME BACK
+  UNATTENDED after a reboot" (plan 21 Context) — boot task is
+  `LogonType=Interactive` and ssh lands as `nx`, which cannot see the
+  human's HKCU WSL registration.  If that is the same root, then G2's
+  script can only go so far and the rest is R-IDENTITY.
+
+  THE CONSUMER — five legs, five boxes, authored and waiting:
+      L1 -> c01   L2 -> c02   L3 -> c03   L4 -> c04   L5 -> c05
+  (link "/workspace/OfficeAgent/.github/REPL/48.legs/48.L1.cowork.cli.org.txt" 1)
+  :c04_MUST_RUN_ALONE — L4 measures a concurrency ceiling and its
+  measurement IS load.  This is a DISPATCHER constraint; L4 cannot
+  enforce it from inside the box.
+
+  THE IDIOMS, already measured, not to be re-derived:
+    (link ".github/REPL/fix.archive/fleet-fanout-cheatsheet.md" 1)
+    - `parallel --tag` buffers each job WHOLE, so interleaving cannot
+      shred attribution; `xargs -P` does shred it (12-job stress test).
+    - `-o BatchMode=yes` is load-bearing: a box that would prompt hangs
+      the whole fan-out.
+    - a non-trivial probe goes in a FILE and is fed on stdin; quoting
+      dies through `sh -c` -> `ssh "..."` -> remote shell.
+
+* Context
+  :TWO_JOBS,_AND_THE_SECOND_DOES_NOT_WAIT_FOR_THE_FIRST.  Group 1 fixes
+  the hop.  Group 2 builds dispatch on the DIRECT dial, which works
+  TODAY on all five boxes.  Written the other way round, a day spent on
+  a Windows networking bug would block five legs that could already be
+  running.
+  :SO_THE_DIRECT_DIAL_IS_NOT_A_HACK_TO_BE_APOLOGISED_FOR — it is the
+  shorter path (one hop instead of two) and the one with fewer failure
+  modes.  The `-W`-via-Windows route exists for boxes whose WSL IP is
+  not routable from here; MEASURED, ours are.
+
+  :WHAT_"unreachable"_COST_US_AND_WHY_G1_STILL_MATTERS.  A sweep in
+  this state does not error — it prints a table where four rows say
+  `(unreachable)` and one says something true.  Any question answered
+  from that table ("is the fix on the boxes?", "does every box have
+  the container?") is answered from a SINGLE box while looking like a
+  fleet answer.  Plan 21 already hit the softer version of this: a
+  4/5 skill-link sweep was the PROBE failing, not the box.
+
+  :THE_RECEIPT_DIRECTION_IS_PULL,_NOT_PUSH.  Legs do not push to git
+  from a box.  Four of the five boxes carry dirty files that are NOT
+  ours (c01/c02/c04 = 4, c05 = 6, c03 clean), so a broad `git add` on a
+  box would sweep another session's work into our commit — which has
+  already happened once in this estate.  The dispatcher pulls receipt
+  FILES home.
+
+* TODO Group 1 — fix the hop [0/3]
+  - [ ] 1.1 CONFIRM THE CAUSE BEFORE FIXING IT, on c02, with c01 as the
+        control for every question:
+          - does the Windows side see a WSL adapter / route to 10.30.2.95?
+          - is there a portproxy or listener on the Windows side that
+            c01 has and c02 lacks?  (`netsh interface portproxy show all`)
+          - is WSL's current IP the one the alias hard-codes?
+        :test_tool: a c01-vs-c02 table, one row per question, with the
+        command.  The differing row IS the cause.
+        :DO_NOT_SKIP_THE_CONTROL.  "c02 has no portproxy" means nothing
+        until you know c01 does.
+
+  - [ ] 1.2 FIX ONE BOX BY HAND, and only then generalise.  Smallest
+        action that makes `Test-NetConnection 10.30.2.95 -Port 2200`
+        return True from C02win.
+        :test_tool: that command returns True, THEN
+        `ssh -q -W 10.30.2.95:2200 C02win` emits an SSH banner (c01
+        already does — that is the known-good shape).
+        :NOTE_WHETHER_IT_NEEDED_A_HUMAN.  If the fix requires an
+        interactive logon or an elevated Windows action that `nx`
+        cannot perform, that is R-IDENTITY and it caps what 1.3 can
+        deliver.  Say so rather than writing a script that silently
+        no-ops.
+
+  - [ ] 1.3 PUT IT IN A SCRIPT — `bin/wsl-hop-fix.sh` (or extend an
+        existing fixer; check `bin/ssh-host-alias-fix.sh` and
+        `bin/ctr-selfdial-fix.sh` first — this repo has a recorded
+        failure of "the alias fixers existed and NOTHING RAN THEM").
+        Idempotent, safe to re-run, and it must REPORT which boxes it
+        changed.
+        :test_tool: run it on c03/c04/c05, then `fleet-ssh.sh
+        host='hostname'` returns five DISTINCT hostnames.
+        :FIVE_DISTINCT,_NOT_FIVE_SUCCESSES — see the ControlPath
+        precedent, where every box answered rc=0 with c01's identity.
+
+* TODO Group 2 — dispatch, on the direct dial [0/3]
+  - [ ] 2.1 ADD A DIRECT-DIAL TIER to the existing fan-out rather than
+        writing a new tool.  The dispatcher is
+        (link ".github/skills/fleet_ssh/fleet-ssh.sh" 1) — a SKILL, not a
+        `bin/` script — and its tiers are `wsl` (default) `| u | win | e
+        | eu`.  :THERE_IS_NO_`ctr`_TIER; the container is the BARE box
+        name, and the script's own header says so.  Add a tier that
+        bypasses the Windows ProxyCommand and dials `root@<ip>:2200`
+        with the key, using `bin/fleet-ips.json`.
+        :test_tool: `fleet-ssh.sh -t direct host='hostname'` -> five
+        distinct names, working TODAY, before Group 1 lands.
+        :THIS_IS_THE_ITEM_THAT_UNBLOCKS_PLAN_48.  Everything else here
+        is quality of life.
+        :trap: `fleet-ips.json` holds FIVE entries (c01..c05).  c06+ are
+        UNKNOWN and must be learned, not guessed (plan 21 item 1.1).
+
+  - [ ] 2.2 `legs dispatch <plan-dir>` — send leg n to box n and RETURN.
+        Each leg starts a long-running agent session on its box; the
+        dispatcher must not block on any of them.
+        :test_tool: the command returns in <30 s with five leg ids, and
+        five sessions are alive.
+        :NO_SLEEP,_NO_POLL_LOOP (R-AWAIT) — start them, record the
+        handles, return.
+        :ENFORCE_THE_c04_EXCLUSION here, in the dispatcher, where it can
+        actually be enforced: refuse to co-schedule anything onto a box
+        already running a leg marked exclusive.
+
+  - [ ] 2.3 `legs status` — one table, one row per leg: box, leg, state,
+        receipt present?, wall-clock.
+        :test_tool: the table renders while legs are running, WITHOUT
+        attaching to any session.
+        :READ_STATE_FROM_A_FILE,_NEVER_FROM_A_tmux_PANE.  A pane
+        truncates and loses exactly the line that names a failure; this
+        is recorded in the OfficeAgent instructions as a standing rule
+        and has cost this project real time.
+
+* TODO Group 3 — receipts home [0/2]
+  - [ ] 3.1 `legs collect` — pull each box's
+        `.github/REPL/48.legs/receipt.L<n>.md` into one local directory,
+        named per box so two legs can never overwrite each other.
+        :test_tool: five files locally, each naming a DIFFERENT hostname
+        in its title line.
+        :THE_DIFFERENT-HOSTNAME_CHECK_IS_THE_ANTI-ControlPath_ASSERTION,
+        applied to the payload rather than the transport.  Five files
+        that are all c01's is the exact failure this repo has already
+        shipped once.
+  - [ ] 3.2 A MISSING RECEIPT IS A ROW, NOT A GAP.  A leg that walled
+        early or died must appear in the table with its state, not be
+        silently absent.
+        :test_tool: delete one receipt, re-run collect, and confirm the
+        table shows four present + one MISSING rather than four rows.
+
+* Open questions :interrupt:
+  - [ ] 22-I1 IF THE HOP FIX NEEDS AN INTERACTIVE WINDOWS LOGON, it is
+        R-IDENTITY and the human owns it.  Plan 21 already records that
+        the WSL boot task is `LogonType=Interactive` and that ssh lands
+        as `nx`, which cannot see the human's HKCU registration.  Is a
+        per-box human logon acceptable, or should the boot task be
+        re-homed to a service identity?
+  - [ ] 22-I2 SHOULD THE FLEET ALIASES PREFER THE DIRECT DIAL
+        PERMANENTLY?  MEASURED, it is one hop instead of two and it is
+        the arm that survived this outage.  The `-W`-via-Windows route
+        buys us a case (WSL IP not routable from here) that our own
+        measurements say we do not have.
+
+* References
+  - The consumer, plan 48:
+    (link "/workspace/OfficeAgent/.github/REPL/48.cowork.eval.pipeline.org.txt" 1)
+  - Fan-out idioms, measured:
+    (link ".github/REPL/fix.archive/fleet-fanout-cheatsheet.md" 1)
+  - The rc=0 wrong-box precedent:
+    (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+  - The provisioning ladder and the WSL-after-reboot limit:
+    (link ".github/REPL/21.provision.new.box.org.txt" 1)
+  - The eval-wave plan this dispatch ultimately serves:
+    (link ".github/REPL/02.eval.wave.org.txt" 1)

@@ -1,0 +1,142 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 175 turn.report.render.fix -- turn reports (render + xlsx + pane.html) in ANY Teams chat, not only 48:notes
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-18T10:17Z..10:2xZ (c04_67_idle)
+  - "in the demo we just run in bazhou,wanan chat, all turn report, the excel and pane.html are lost, all message
+     are plain text! compare with the bazhou Teams channel, what happen? find the root cause of the demo failure and
+     have a detailed write up, today's change regression? try on bazhou Teams first, after make sure all render turn
+     report fix, rerun the playbook one by one on bazhou,wanan channel"
+  - "the root cause is regression or relay or multiple chat vs self chat, /org_plan 175.turn.report.render.fix.org.txt
+     I have run with proper render result on fieshu and wechat"
+  :decision: ROOT CAUSE = the relay, not a regression (MEASURED below).  The fields can only post to their unit's
+             CHAT_ID (48:notes); the bazhou,wanan chat got only what a hand-written relay (c04_67_idle, helix tmux
+             relay-wanan, 08:48Z) copied: the TEXT of each 48:notes message, with the HTML stripped and no file cards.
+             Feishu / WeChat render properly because THEIR relay (chathook bin/wechat-turn-relay.sh) pulls the turn's
+             answer.md + xlsx + pane.html from the box and sends them as files -- the Teams relay did not.
+  :decision: fix at the source, not with a smarter relay: a playbook run takes a target chat, and every send of the
+             run (case opened, T<n> report + 2 cards, final zip, case closed) goes there.  48:notes stays the default.
+             Reversible: one env var, default unchanged.
+  :rejected: a Teams relay that copies 48:notes messages -- Graph does not let us re-post another message's
+             reference attachments as-is, it doubles the Graph calls (429, fix.archive/graph-429-shared-token.issue.md),
+             and the self chat still has the noise.
+  :rejected: routing by adding the group chat to the field units' CHAT_ID -- one unit = one chat; the pool router
+             (route()) and the busy map would then split across two chats.
+
+* Goal [3/3]
+  - [X] G1 a playbook run started for a named Teams chat posts EVERY turn report there with its render (title,
+        Progress, Answer) and both file cards (<case>-tN.xlsx, <case>-tN.pane.html), plus the final zip card --
+        the same shape 48:notes got in the 08:49Z demo (16/16 turn reports with 2 cards).
+        :done: 17/17 turn reports in the bazhou,wanan chat with 2 cards (playbook-verify.sh)
+  - [X] G2 the root cause write-up: fix.archive/175.turn.report.render.md (what Wan-an saw vs 48:notes, per message,
+        why, what was NOT the cause).
+        :done: fix.archive/175.turn.report.render.md
+  - [X] G3 the 3 playbooks rerun ONE BY ONE into the bazhou,wanan chat, each turn report rendered with 2 cards;
+        verified by a Graph read of that chat (attachments per message), not by eye.
+        :done: ce442/ca447/c91e5 PASS by Graph read
+
+* Dependencies
+  - [X] D1 report path: cluster bin/playbook_run.py (chat_line, per-turn `explore-case.sh reply RUN --progress`,
+        final `chat-link.py send --report --file zip`) -> workspace bin/explore-case.sh turn_report (render +
+        `--file xlsx,pane`) -> workspace bin/chat-link.py -> lib/chathook.mjs `link send` (chat = --chat |
+        $CHAT_ID | 48:notes, chathook src/cli.ts l.72).
+        (link "/workspace/cluster/bin/playbook_run.py" 6800)  (link "/workspace/workspace/bin/explore-case.sh" 17000)
+  - [X] D2 the working cross-platform relay: chathook bin/wechat-turn-relay.sh (files from the box, one send with
+        --file xlsx,pane; Feishu via RELAY_PROVIDER=feishu RELAY_CHAT=oc_..).
+  - [X] D3 the demo command: cluster bin/playbook-demo.sh (gate, brief, one follow line per playbook field).
+  - [X] D4 bazhou,wanan chat id = 19:19b476d3-756d-4fb1-9284-b73654252ea5_3cd85841-c097-4c61-96e4-4f8732e9d9cf@unq.gbl.spaces
+        (Wan-an Zheng, wazheng; found via /me/chats 08:29Z).
+
+* MEASURED 2026-11-18T10:2xZ (c04_67_idle)
+  - =cli -r=: "ASK 0 HITL 2 PERM 0 ERR 0 STALL 27 IDLE 20 DEAD 0 GONE 0|171 live/34 box|feed 0s".  No live
+    session names plan 175.  Room: install_bazhou (plan 174's room).
+  - 48:notes 08:48-09:25Z (Graph read, 51 messages): 16 turn reports, EVERY one with 2 cards (xlsx + pane.html):
+    garage T0-T4, scout T0-T5, svb T0 T1 T2 T3 T5; 3 zip cards + 3 final.xlsx cards.  Rendering in 48:notes = OK.
+  - Runner logs (officeagent-on /tmp/pb*.log): every `report T<n> rc=0 EXPLORE report sent ... files=<xlsx>,<pane>`
+    except c04 svb T4: `rc=1 ERR CHAT_ERROR Graph curl failed rc=28` (a 60 s Graph timeout under throttling) ->
+    svb T4 report LOST everywhere (the run itself PASS).  No retry of a failed report post.
+  - bazhou,wanan chat 08:48-09:25Z: 25 messages, 0 attachments, all `[c04 svb] ...` text lines = the relay-wanan
+    copies (jq gsub strips HTML; `link send "<text>"` with no --report, no --file).  Two relayed lines are raw
+    envelope junk (`user ans #...]">cpc-bazho-...`) = the strip ate the <sub title="..."> tag halfway.
+  - Today's commits on the report path: workspace 38796b1 (06:18Z, chathook 06ef3bd "Teams file card link fix") and
+    174 B/C changes (route/labels/install).  The 08:49Z demo's 48:notes cards prove the card path WORKS after them:
+    NOT a regression.
+  - Self chat vs group chat: chathook `link send --chat <group> --file F` works (the 08:40Z brief to the same chat
+    arrived as a file card; Graph read: 1 attachment).  So a group chat CAN carry cards; nothing sent them there.
+
+* Context
+  - One run = one target chat.  Env name: =PLAYBOOK_CHAT= (playbook_run.py) -> passed as =CHAT_ID= to every
+    explore-case / chat-link child it spawns (explore-case and chat-link already honour CHAT_ID via chathook).
+  - The re-exec path (playbook_run.py -> ssh host lane-model.sh -> docker exec officeagent-on) must carry it:
+    today it passes only PLAYBOOK_MODEL (l.128) -> add `-e PLAYBOOK_CHAT`.
+  - playbook-demo.sh: `--chat ID` -> the brief and the follow lines say which chat; the field CLI exports
+    PLAYBOOK_CHAT for the run.  The follow line itself still goes to 48:notes (the fields listen there).
+  - Order: Teams first on bazhou self chat (48:notes = no regression), then the group chat with ONE playbook, then
+    one by one (user: "rerun the playbook one by one on bazhou,wanan channel").
+
+* DONE Phase A -- write-up: the demo's lost renders, measured [1/1]
+  - [X] A.1 =fix.archive/175.turn.report.render.md=: timeline 08:43-09:25Z, per-turn table (48:notes msg id + cards
+        vs bazhou,wanan text copy), the relay code that stripped it, svb T4 Graph timeout, why Feishu/WeChat rendered
+        (wechat-turn-relay sends files), what was NOT the cause (06ef3bd, 174 B/C, group vs self chat).
+        :test_tool: the file's first paragraph names the cause + the numbers (16/16 cards in 48:notes, 0/25 in the
+        group chat, 1 lost report); every claim cites a Graph read or a log line.
+        :done: fix.archive/175.turn.report.render.md (cluster) -- relay text copier 16/16 vs 0/25 + svb T4 timeout; plus the 11-19 second cause (Excel SDX modal dialog)
+
+* DONE Phase B -- a playbook run posts to a named chat [2/2]
+  - [X] B.1 cluster bin/playbook_run.py: =PLAYBOOK_CHAT= (default unset = today) -> every child send gets
+        `CHAT_ID=$PLAYBOOK_CHAT` (chat_line, explore-case reply, final report); the model re-exec adds
+        `-e PLAYBOOK_CHAT`; --dry-run prints `chat=<id>`.  A failed report post retries twice (30 s apart) before it
+        is logged lost (svb T4).
+        :test_tool: =bin/playbook-run.test.sh= green + new cases: PLAYBOOK_CHAT=X -> every send in the dry-run names
+        X; unset -> 48:notes as today; fake chat-link failing once -> report sent on retry.
+        :done: cluster 743ab660: PLAYBOOK_CHAT -> CHAT_ID for every child send, re-exec carries -e PLAYBOOK_CHAT, hold lines to run chat + pool chat, report/zip posts retry 3x30s; playbook-run.test 3 new cases ok (3 old fails pre-exist at HEAD)
+  - [X] B.2 cluster bin/playbook-demo.sh `--chat ID` (default the pool file's chat): the brief goes to ID; each follow
+        line carries `PLAYBOOK_CHAT=ID` in the command it asks the field to run.  `--only <playbook>` runs one.
+        :test_tool: =bin/playbook-demo.test.sh= green + new case: `--chat X --only svb --dry-run` -> 1 brief to X,
+        1 follow line containing PLAYBOOK_CHAT=X, HOLD c04 svb only.
+        :done: cluster 743ab660: playbook-demo --chat ID --only a,b (user order) --no-brief --brief-only; test 13/13
+
+* DONE Phase C -- Teams self chat first: no regression [1/1]
+  :after: B
+  - [X] C.1 one live playbook (svb, c04, the shortest) with NO --chat -> 48:notes as in the 08:49Z demo.
+        :test_tool: Graph read of 48:notes since t0: 6 turn reports (T0-T5), each with 2 attachments named
+        <case>-tN.xlsx / <case>-tN.pane.html, + 1 zip card; runner log `report T<n> rc=0` x6.
+        :done: 11-19 13:27Z rehearsal, all 3 in 48:notes, no --chat: bin/playbook-verify.sh -> ce955 garage 5/5, cd07f svb 6/6, c7d81 scout 6/6 turn reports with 2 cards each + zip + closed.  First attempt (12:14Z) found Excel's modal 'SDX feature values not supported (fa000000124)' dialog blocking Office.js -> bin/excel-dialog-guard (31/31 boxes, cluster 67deedec) + gate check
+
+* DONE Phase Z -- integrate E2E: the 3 playbooks one by one in the bazhou,wanan chat [2/2]
+  :after: A,B,C
+  - [X] Z.1 `playbook-demo.sh --lang zh_CN --chat <bazhou,wanan> --only svb`, wait for the zip, then `--only scout`,
+        then `--only garage` (one by one, user 10:17Z).  No relay running (kill helix tmux relay-wanan first).
+        :test_tool: Graph read of the bazhou,wanan chat since t0: 6 + 6 + 5 turn reports, each with 2 cards, 3 zip
+        cards, 3 `case #cN closed`; 0 plain-text copies; 48:notes gets only the follow lines.
+        :done: 11-19 bazhou,wanan chat, one by one (user order garage -> svb -> jev): ce442 5/5, ca447 6/6, c91e5 6/6 turn reports with 2 cards + zip + closed (bin/playbook-verify.sh); 0 plain copies.  Fixed on the way: Excel SDX modal dialog (excel-dialog-guard), Graph 429 on GET /me (cached), invite-only-when-needed, Retry-After backoff
+  - [X] Z.2 one short line to Wan-an in that chat when all 3 are done (what reran and why), and the write-up updated
+        with the rerun's numbers.
+        :test_tool: the fix.archive file has a "Rerun" section with the 3 case ids + per-turn card counts.
+        :done: 16:12Z one line to Wan-an in the chat (msg 1795104744193); email with apology + 176 architecture PDFs sent 16:11Z (Sent Items verified); write-up has the Rerun section
+
+* Main Loop
+  - (R) Graph read of the target chat: per message, attachments count + names; runner log `report T<n> rc=`.
+  - (E) fix in cluster (playbook_run.py / playbook-demo.sh) or workspace (explore-case.sh), one commit per finding.
+  - (P) playbook-run.test.sh + playbook-demo.test.sh; re-run the test_tool in a separate shell.
+  - (L) until G1-G3.

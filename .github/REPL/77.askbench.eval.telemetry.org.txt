@@ -1,0 +1,301 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 77 askbench eval telemetry -- model provenance, live progress, and history curves
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-04T04:59Z (helix, author helix_copilotdata)
+  :USER_VERBATIM_2026-10-04:
+    "notice add the model meta to iter information, and currently eval-progress.sh not reflect the
+     real time experiment and improve (no history curve like cli llm) that should track by a
+     seperate plan ? because current 75 exec not reach the masssive trigger eval run, create a new
+     script improve plan 77"
+  :USER_VERBATIM_2026-10-04_capacity:
+    "because research , debug, fix is on bunche of cases (maybe 10, maybe 100 and more) so lserver
+     41/min should be enough, but ghe bandwidth seems bigger than lserver, let's bench it's 429
+     ceiling and like in room 429 control, also have bandwidth and throttle management for ghe/eval
+     traffic, I believe it is main traffice, but we have not try MAI (mai is on ghe and lserver both)
+     and maybe 41 limitation is for opus-5.5, not for mai?"
+  :USER_VERBATIM_2026-10-04_price_weight:
+    "design an expriement to bench the cheap model lserver has, for each model detect it's 429
+     ceiling, I guess the 429 throttle not trigger by token, but also by token price, so maybe mai
+     model will make bench LLM request far more than 41"
+    "and do not do the experiment on current ghcp (ghe use gpt-5.6 sol), ssh send to neighbour to
+     complete in parallel but not disturb the on going debug/fix work, current cli llm is about
+     7/41"
+  - `cli -r` header: `ASK 0 HITL 2 PERM 0 ERR 0 STALL 1 IDLE 26 DEAD 0 GONE 0|79 live/35 box|feed 0s`.
+    Occupied exceptions are two HITL sessions and one stalled c16 session; 26 idle sessions are
+    available.  Related work: cj05 is executing plan 75/C, cj09 finished 75/B, c12 and cj10
+    reported 75/D failures, and helix is blocked at 76/B.
+  - room `core` exists, is dispatched on cj00wsl, and is the group to join.  cj01_67_idle is the
+    plan-75 author/orchestrator contact.  No plan-77 worker exists.
+  - `.github/skills/askbench/eval-progress.sh` is a point-in-time SSH sweep over a hardcoded box
+    list.  Completed shard ledgers provide PASS/FAIL totals, but an in-flight shard exposes only
+    a count of `grade.l2.json`; there is no model/provider field and no durable history.
+  - `eval-run.sh` already has the only runner, per-question run dirs, per-shard ledgers, prg/grade
+    shas, and one final room finding.  Plan 77 adds events and provenance to it; it does not fork
+    the runner or grader.
+  - `cli llm` prior art keeps 60 one-minute buckets and renders a compact curve from a persisted
+    feed.  Eval telemetry reuses that output shape, not its L-server collector.
+  - model IDs are deliberately different across providers:
+      GHE: `gpt-5.6-luna`, `mai-code-1.1-flash`;
+      L-server: `claude-opus-5-5`, `mai-code-1-flash`.
+    Prefix/fuzzy matching is forbidden: one character changes provider, quota and behavior.
+  - static catalog measured on idle neighbor c04wsl: 13 L-server IDs --
+    `claude-opus-4-5/4-6/4-7/4-8/5/5-5`, `claude-sonnet-4-5/4-6/5`,
+    `dev-gpt56-sol`, `gpt-54-mini`, `gpt-6-astra`, and `mai-code-1-flash`.
+    This supersedes the stale `mai-code-1-flash=ban` row in `ssg-sim/models.md`, but `/v1/models`
+    is static and does not prove a completion.  Each exact ID still needs one real eligibility
+    call with reroute detection before its ramp.
+  - at authoring time `cli -r` showed c10, cj05 and cj10 BUSY on plan-75 research/fix work, and the
+    user measured `cli llm` at about 7/41.  Therefore no ceiling ramp starts now.  The experiment
+    uses only idle neighboring WSL boxes and refuses admission while any non-experiment L-server
+    traffic exists.
+
+* TODO Goal [3/6]
+  - [X] G1 every iteration has one immutable `meta.json` naming arm, provider, model, prg sha,
+        grade sha, source set, and start UTC; merge refuses mixed shard metadata.
+  - [ ] G2 an in-flight distributed eval emits append-only per-question events and a watcher shows
+        per-shard and total graded/PASS/FAIL/ERROR immediately on each event, without a sleep loop.
+  - [X] G3 the watcher persists `<iter>/history.jsonl`; replay renders a 60-minute graded/minute
+        curve and PASS-rate trajectory after all runner processes have exited.
+  - [X] G4 `eval-progress.sh` remains the completed-ledger/taxonomy report and gains an explicit
+        pointer to the live/history command; neither tool guesses missing data as zero.
+  - [ ] G5 a five-question GHE Luna run proves metadata, live events, history replay and final
+        ledger counts agree; the committed implementation is pulled to all 31 WSL boxes.
+  - [ ] G6 every exact model in a live neighbor's L-server catalog has an eligibility result and,
+        when admitted, a short- and long-payload first-429 ceiling or honest no-429 lower bound.
+        The report compares request/minute, actual token/minute and inferred relative price weight,
+        validates the best explanation with a mixed-model wave, and produces one shared per-model
+        fleet budget.  The experiment sends zero requests through GHE/GHCP.
+
+* Dependencies
+  - plan 75 C1/C2: a fixed guard set exists; plan 75 owns hill-climb behavior and scoring.
+  - plan 76 B: `ASKBENCH_ARM=agent` invokes `gpt-5.6-luna` through
+    `copilot -p "/prg ask ..."`; plan 77 observes that arm and must not implement a second one.
+  - `.github/skills/askbench/eval-run.sh`, `eval-progress.sh`, `ledger.sh`, `loop-report.sh`.
+  - `bin/cli-sessions.sh` and `bin/cli-feed.py`: `cli llm` curve/output prior art only.
+  - `bin/l429-fit.py`, `bin/rpm-alloc.py`, and plan 66: prior art for measuring a shared 429
+    ceiling and allocating one fleet budget.  Reuse their concepts, but this experiment sends only
+    direct L-server calls and does not touch GHE.
+  - room `core`: runner start/done findings and the current plan-75 orchestrator.
+
+* Context
+  - purpose boundary: this is the implementation plan for improving `cli eval`.  Bare
+    `cli eval [ROOM]` remains the completed-ledger snapshot; `cli eval --iter ...` adds live
+    event fan-in and replayable history.  The runner and grader remain the existing scripts.
+  - provider lanes fixed by plan 75 D8:
+      research/debug/fix = per-box L-server;
+      scored topic/guard/full bench = GitHub Copilot `gpt-5.6-luna`;
+      grader = model-free.
+    The interactive `ghe` alias defaults to `gpt-5.6-sol` per the user's latest ruling; eval
+    commands always pass their exact measured model explicitly and never infer it from the alias.
+  - iteration metadata schema v1:
+      `{schema,iter,arm,provider,model,prg_sha,grade_sha,source,started_utc}`.
+    The canonical file is `<iter>/meta.json`; every `<iter>/shard.N/meta.json` must match its
+    identity fields.  Empty/unset model is a value (`"none"`), never silently omitted.
+  - progress event schema v1:
+      `{schema,ts,iter,shard,box,seq,event,case,qid,verdict,wall_ms,calls}`.
+    `event` is `start|question|done`; question events carry one verdict.  The watcher derives
+    cumulative counts rather than trusting counters written concurrently by workers.
+  - files:
+      `<iter>/shard.N/progress.jsonl` append-only on the runner box;
+      `<iter>/history.jsonl` append-only on the watcher/orchestrator box.
+    History identity is `(box,shard,seq)` so reconnect/replay is idempotent.
+  - capacity artifacts:
+      `<eval>/capacity/custom.<model>.<load>.<utc>.jsonl` one row per call;
+      `<eval>/eval-budget.json` one entry per exact `custom:model`, with availability,
+      short/long first-429 RPM or lower bound, actual token rates, queue knee, safe total in-flight
+      cap, inferred relative weight, and measurement UTC;
+      `<iter>/budget.json` the immutable allocation used by that iteration.
+  - event transport: one persistent `ssh BOX tail -n +1 -F progress.jsonl` per active runner,
+    awaited concurrently by stdlib `asyncio`.  No polling, timeout, SDK, or per-question ssh.
+
+* Decisions
+  - D1 add two stdlib verbs to existing `bin/fleet.py`: `eval-watch` owns event fan-in/history and
+    `eval-capacity` owns provider/model probes plus static fleet allocation.  They talk to boxes,
+    so repository policy forbids separate fleet scripts.  Keep `eval-progress.sh` a thin
+    compatibility wrapper; do not turn it into a daemon or mix probes into the watcher.
+  - D2 instrument the existing `eval-run.sh`; no second runner, ledger, grader, or event service.
+  - D3 metadata is one file per iter plus one copy per shard, not repeated on every ledger row.
+    `loop-report.sh` prints it beside the existing prg/grade provenance.
+  - D4 append-only JSONL is the interface.  A watcher may disconnect and replay from byte zero;
+    deduplication makes that correct and keeps recovery simpler than offsets/checkpoints.
+  - D5 `cli eval --iter ITER --source BOX:PATH...` selects the new watcher.  Existing bare
+    `cli eval [ROOM]` keeps its room-probe behavior, so plan 77 is backward compatible.
+  - D6 no web UI, database, broker, or generic telemetry framework.  Add complexity only if the
+    event log or 31 persistent ssh streams fail the E2E check.
+  - D7 this is an L-server-only experiment; send no request through GHE/GHCP.  Discover exact IDs
+    from one idle neighbor, then make one exact-model eligibility call and refuse fallback/reroute.
+    Admitted models run serially; each completed wave fans calls over idle neighboring WSL boxes
+    by ssh.  Wave sizes double 8 -> 16 -> 32 -> 64 -> 128 -> 256, but local allocation never
+    exceeds the model's measured-safe jobs/box.  Stop that model/load at first 429; if the local
+    jobs/box ceiling is reached first, record a lower bound rather than claiming a ceiling.
+  - D7a isolate three hypotheses with actual response usage, not model names:
+      request-count: first-429 accepted requests/min is stable across models and loads;
+      token-volume: first-429 input+output tokens/min is stable;
+      price-weighted: neither is stable, but model-relative weights inferred from single-model
+        breakpoints predict a mixed-model validation wave.
+    Each model gets a short-input/short-output load and a fixed long-input/bounded-output load.
+    Record actual prompt/completion tokens, not requested maxima.  Fit all three explanations and
+    label inconclusive when no first-429 boundary exists.
+  - D7b zero-interference admission: `fleet.py eval-capacity probe` reads the existing `cli llm`
+    feed and the live session map, excludes BUSY/HITL/STALL boxes and boxes carrying open
+    research/debug/fix work, and refuses with `BUSY existing_rpm=<n>` unless non-experiment RPM is
+    zero.  It never waits or polls; room dependencies/eventual re-invocation supply the next
+    opportunity.  The author's measured 7/41 must therefore refuse.
+  - D8 throttle by one fleet allocation, not one allowance per box.  `fleet.py eval-capacity allocate`
+    divides the selected model's safe total in-flight cap over active shards; the per-box `-P`
+    values must sum to no more than that cap.  A 429 event stops the next wave and reduces the
+    saved cap; there is no blind retry or sleep loop.
+  - D9 KISS audit: reuse the runner, grader, JSONL, `cli llm` feed and `fleet.py`; add no service,
+    database or fleet script.  Short/long single-model waves are the minimum that separates
+    request from token pressure; one mixed-model validation is the minimum extra evidence needed
+    before calling the residual model-price-weighted.
+
+* DONE Phase A -- pin iteration model/provider provenance [4/4]
+  :needs: {"tier":"wsl","llm":false}
+  - [X] A1 add a fixture-driven metadata writer/checker inside `eval-run.sh`: first shard creates
+        `<iter>/meta.json`; later shards compare all identity fields and fail before a model call
+        on mismatch.
+  - [X] A2 write `<iter>/shard.N/meta.json` before the shard starts.  Arm values are `keyword`,
+        `lserver`, or `agent`; provider values are `none`, `custom`, or `github`.
+  - [X] A3 `--merge` verifies every shard metadata file matches the iteration metadata before
+        concatenating ledgers.
+  - [X] A4 `loop-report.sh` prints one `arm/provider/model/source` line; old iterations with no
+        metadata print `meta=absent`, not invented defaults.
+  :test_tool: bash .github/skills/askbench/bench/eval-telemetry-test.sh metadata
+
+* DONE Phase B -- emit concurrency-safe per-question progress events [4/4]
+  :needs: {"tier":"wsl","llm":false}
+  - deps: A
+  - [X] B1 write `start` before xargs launches and `done` after the final ledger row count check.
+  - [X] B2 after each question's ledger row is durable, append one `question` event under `flock`;
+        sequence numbers are allocated under the same lock.
+  - [X] B3 include model-call count from the selected arm (`agent>=1`, keyword=0) and measured
+        per-question wall milliseconds; never include prompts, answer text, or credentials.
+  - [X] B4 interruption fixture: kill a fake shard after N events; the log remains valid JSONL,
+        has no `done`, and reports N—not zero and not the planned total.
+  :test_tool: bash .github/skills/askbench/bench/eval-telemetry-test.sh events
+
+* DONE Phase C -- event-driven fleet watcher and durable history [7/7]
+  :needs: {"tier":"wsl","llm":false}
+  - deps: A B
+  - [X] C1 add `fleet.py eval-watch ITER --source BOX:PROGRESS...`; one asyncio subprocess ssh per
+        source tails the append-only file and streams events until that shard's `done`.
+  - [X] C2 reduce events by `(box,shard,seq)` into per-shard and total rows:
+        state, graded/total, PASS/FAIL/ERROR, q/min, model calls, last-event UTC.
+  - [X] C3 append each first-seen event to `<iter>/history.jsonl`; reconnect/replay produces no
+        duplicate history rows or counters.
+  - [X] C4 render only when an event arrives.  EOF before `done` is `DISCONNECTED`, distinct from
+        DONE and from a source that has emitted nothing.
+  - [X] C5 `--once HISTORY.jsonl` replays without ssh and prints the same final counters.
+  :test_tool: python3 .github/skills/askbench/bench/eval-watch-test.py
+  - [X] C6 idle-safety (long iter2 / small iter): no watcher timeout -- an idle live runner keeps the
+        watch open; `start` carries `pid`, `tail --pid` + a writer-exited sentinel ends a runner that
+        died without `done` as ABORTED (distinct from DISCONNECTED); ssh ServerAlive 30s x4 ends a
+        silently dropped link; the tail runs in its own process group and is killed with ssh.
+        :test_tool: python3 .github/skills/askbench/bench/eval-watch-test.py --curve   # 30/30
+  - [X] C7 realtime fleet discovery: `cli eval --live` (= eval-watch live) / `cli eval --iter ITER`
+        with no --source ssh-scans every fleet-ips.json box (EVAL_WATCH_BOXES overrides) for
+        $ASKBENCH_EVAL/*/shard.*/progress.jsonl; live = last line not done AND mtime <30 min; one
+        table row per box/iter/shard, history per iter. 2026-10-04 06:29Z: 18 live shards found
+        (cj01 hc.agent.1 285/300, ghe64 luna+mai x8 boxes, cj10 guardflips.r3c).
+        2026-10-04 (ab8af70): bare `cli eval` IS the live watch, standing: re-scans the fleet
+        every EVAL_WATCH_RESCAN s (60) so a run started later joins without restart; Ctrl-C kills
+        the remote tails; old loop-monitor probe view = `cli eval --probe [ROOM]` / `cli eval ROOM`.
+        :test_tool: timeout 40 bash bin/cli-sessions.sh eval   # lists running shards, renders
+
+* DONE Phase D -- history curves and CLI entry point [4/4]
+  :needs: {"tier":"wsl","llm":false}
+  - deps: C
+  - [X] D1 render the latest 60 UTC minute buckets as graded/minute and model-calls/minute
+        sparklines, plus cumulative PASS-rate points; width remains <=100 columns.
+  - [X] D2 add `eval-progress.sh --history ITER` as a thin exec of
+        `python3 bin/fleet.py eval-watch ITER --once`; default behavior remains the existing
+        completed-ledger/taxonomy snapshot.
+  - [X] D3 add `cli eval --iter ITER --source ...`; bare `cli eval [ROOM]` stays unchanged.
+  - [X] D4 update command help and fixture tests for no history, partial history, midnight wrap,
+        two shards on one box, reconnect duplicate, and one disconnected source.
+  :test_tool: python3 .github/skills/askbench/bench/eval-watch-test.py --curve &&
+      bash bin/39.cli.test.sh
+
+* TODO Phase E -- L-server model ceilings, price-weight hypothesis, and shared throttle [0/5]
+  :needs: {"tier":"wsl","llm":true}
+  - deps: A B C (events provide the independent request timeline)
+  - [ ] E1 add `fleet.py eval-capacity probe`: discover `/v1/models` on an idle neighbor, enforce
+        D7b, and run exact-model calls over eligible neighbors with one ssh control connection per
+        box.  Write one JSONL row per call with model/load/wave, start/end, box, returned model, rc,
+        OK/429/other, latency and actual prompt/completion tokens; never write prompt text or
+        credentials.  A fixture proves measured `existing_rpm=7` refuses before ssh or a model call.
+  - [ ] E2 for every discovered ID, run one real eligibility call, then admitted models one at a
+        time through completed D7 short-load waves and long-load waves.  Reject any fallback/model
+        mismatch.  Record first 429, accepted calls in every rolling minute, p50/p95 latency and
+        queue knee.  A denied model gets `available=false` plus its provider error; a no-429 model
+        gets only the measured lower bound.
+  - [ ] E3 `fleet.py eval-capacity fit` compares request/minute and token/minute stability, infers
+        relative model weights from the single-model boundaries, then runs one mixed-model wave
+        predicted just below and one just above that weighted boundary.  Write the winning
+        explanation and residuals, or `inconclusive`; never label price-weighted from one model.
+  - [ ] E4 `fleet.py eval-capacity budget` writes `eval-budget.json`; safe caps sit below first 429
+        or queue knee and name exact `custom:model`.  A no-429 model gets a finite cap no higher
+        than its measured lower-bound wave; a denied model gets no allocation.
+  - [ ] E5 `fleet.py eval-capacity allocate PROVIDER MODEL BOX...` writes `<iter>/budget.json` with
+        per-box `-P`; assert sum(per-box) <= safe total cap.  `eval-run.sh` records that allocation
+        in meta and refuses a local `-P` above its share.  Watcher curves show 429/min and
+        accepted/min by exact model; any 429 marks the iteration THROTTLED and blocks its next room
+        wave until a new allocation lands.
+  :test_tool: python3 .github/skills/askbench/bench/eval-capacity-test.py
+        --admission-existing-rpm 7 --expect-busy --assert-no-ssh --assert-no-github &&
+      jq -e '. as $x | ([.allocations[].jobs] | add) <= $x.safe_total_inflight'
+        /workspace/askbench-eval/hc.telemetry.smoke/budget.json
+
+* TODO Phase F -- integrate / E2E: five Luna questions, then fleet pull [0/6]
+  :needs: {"tier":"wsl","llm":true}
+  - deps: plan 75 C1/C2, plan 76 B, A B C D E
+  - [ ] F1 run five guard questions with `ASKBENCH_ARM=agent`,
+        `ASKBENCH_AGENT_MODEL=gpt-5.6-luna`, and the watcher attached before runner start.
+  - [ ] F2 assert meta says `agent/github/gpt-5.6-luna`; question events = ledger rows = 5;
+        live final counters equal history replay and `eval-progress.sh` final totals.
+  - [ ] F3 stop one fixture source before `done` and prove the E2E table says DISCONNECTED while
+        preserving its emitted counts.
+  - [ ] F4 run one allocation fixture with two boxes and prove their combined `-P` is the selected
+        exact model's safe fleet cap, not twice the cap.
+  - [ ] F5 commit and push the implementation, then pull `/workspace/cluster` on all 31 WSL boxes
+        with `bin/box-pull.sh`; do not pull the shared checkout again from container tiers.
+  - [ ] F6 post the pushed sha and F2/F4 results to room `core`; notify the plan-75 orchestrator that
+        massive Luna runs now have live/history telemetry.
+  :test_tool: test "$(jq -r '.arm,.provider,.model' /workspace/askbench-eval/hc.telemetry.smoke/meta.json |
+        paste -sd/ -)" = agent/github/gpt-5.6-luna &&
+      test "$(wc -l < /workspace/askbench-eval/hc.telemetry.smoke/history.jsonl)" -ge 7 &&
+      .github/skills/fleet_ssh/fleet-ssh.sh -b all
+        sha='git -C /workspace/cluster rev-parse --short HEAD'
+
+* References
+  - (link ".github/REPL/75.prg.ask.hillclimb.org.txt" 1)
+  - (link ".github/REPL/76.prg.ask.copilot-p.arm.org.txt" 1)
+  - (link ".github/skills/askbench/eval-run.sh" 1)
+  - (link ".github/skills/askbench/eval-progress.sh" 1)
+  - (link "bin/fleet.py" 1)
+  - (link "bin/cli-sessions.sh" 1)
+  - (link "bin/cli-feed.py" 1)
+  - (link "bin/l429-fit.py" 1)
+  - (link "bin/rpm-alloc.py" 1)

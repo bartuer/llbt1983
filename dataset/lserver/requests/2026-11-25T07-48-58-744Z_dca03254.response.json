@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "dca03254",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-48-58-744Z_dca03254.json",
+  "ts": "2026-11-25T07:49:01.313Z",
+  "durationMs": 2569,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "",
+    "toolInvocations": [
+      {
+        "id": "toolu_0112V1guq5hpWoh3Y1MNsC6o",
+        "type": "function",
+        "function": {
+          "name": "read_bash",
+          "arguments": {
+            "shellId": "ec10",
+            "delay": 150
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 156221,
+      "outputToken": 74
+    }
+  }
+}

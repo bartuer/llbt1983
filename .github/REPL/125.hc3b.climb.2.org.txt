@@ -1,0 +1,190 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 125 hc3b.climb.2 -- next hc3b onx hill climb (123 Z levers) + the raw-ledger "all FAIL" infra fix
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-24T15:4xZ (orch cj01_w3g1_orch, 122 W.1 group 1)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 91 IDLE 2 DEAD 0 GONE 0|212 live/35 box".  No live session names
+    hc3b, 125 or the judge.  Plans 123 and 124 exist, so this plan is 125.  Plan 124 (af03 grader) is not G1's:
+    this plan does not edit af03_grade.py or rule03.
+  - Parent 123 is final at Goal [2/4] (cluster a573832d; fix.archive/123.hc3b.followup.md @213163eb).
+    c123 graded (askbench-eval hc3b.c123g.onx.r1): onx 17/44 (r0 12, c118 14), gate 3/8, controls PASS,
+    r0 PASS lost: f125 (.905 -> .153), cc62 (judge 0).
+  - 123 Z levers (measured):
+    - f125: the apply-pass gate takes a raw-row projection write as the finished answer (apply=pass ->
+      next="reply now from values" -> the agent makes 0 excel calls).  r0: apply=incomplete -> the agent built it -> PASS.
+    - cc62: the judge `_cf` reads fill fgColor.rgb; openpyxl gives a non-str there for these fills.  Re-judged with
+      the bgColor.rgb fallback, cc62 goes 0 -> 1.0.
+    - Remaining gate FAILs: f77 .13, f56 .13, f61 .21, cc50 .00 (c118 P, c123 F: variance), f216 .65 (join, 116).
+  - Infra ("lots of all-FAIL benches" in hc3b and af03, user 2026-10-24):
+    - `cli eval --ls 'hc3b*'` shows every raw iter as 0/44: hc3b.r0.onx/offp, c118, c123 (and af03.r0, c1 0/42).
+      Their ledger rows are `verdict: FAIL` with no `why`.  The bench's in-run grade (ssg_agent ssg-sim
+      pair_bench.py grade(): the AL `--grade` call) does not grade hc3b/af03; the real score is the regraded
+      sibling (`<tag>g`, meta.regraded_from.iter = the raw iter): hc3b.c123g 17/44, af03.c1g 24/42.
+    - So the 0/N is a display/ledger artifact, not a model failure.  Real infra: 1 RETRY + 1 ERROR
+      infra.pane_connect per hc3b run (cc55 every run: "start_session: session ... failed to s..."), and
+      af03.c2 (abrt, 35 rows) / af03.c2r2 (5 rows) have no graded sibling.
+
+* Goal [3/5] DONE (wave 3 closed 2026-10-25) -- G1 MISS c125b 18/44 < 19 (offp r0g 14), G5 MISS cc11;
+  carried to 126 (h105 unify + climb; hc3b is 44 of h105).
+  - [ ] G1 full hc3b onx (tag c125, graded hc3b_judge) >= 19/44 (c123 17) and none of the c123 PASS lost.
+        Gate 8 (EAEval report/hc3b.handoff.md Z2) >= 4/8.
+  - [X] G2 controls formula-sof_3 and collection-coverage_19 stay PASS; f125 and cc62 are PASS again.
+  - [X] G3 each case credited to a 125 delta has its `prg-ask 125 <wi>` line (or, for the judge, the re-judge
+        row) in its live c125 trace or grade row.
+  - [X] G4 infra: `cli eval --ls 'hc3b*'` and `'af03*'` no longer show a raw ungraded iter as a 0/N score
+        (shows the graded sibling's score, or "raw"/"-"); cc55 pane_connect has a measured cause or fix.
+  - [ ] G5 (user 2026-10-24 "push hard to onx > offp") full hc3b onx c125 > offp r0g (14/44) AND onx wins both
+        offp-only PASS cases collection-coverage_11 (DIRECT control) and collection-coverage_50 (pivot).
+        Measured gap (orch): both already route officejs (118 B.2: "make ... 5 tables", "create ... pivot"), then
+        ctxcore --apply writes the ask text to A1 (rows 1), apply=pass, next="reply now from values" -> the agent
+        stops with nothing built (cc11 c123 judge: "Sheet1 only contains the original request text in A1").
+
+* Dependencies
+  - Parent 123 (final), fix.archive/123.hc3b.followup.md.
+  - EAEval_Codebase src/hc3b_judge.py (+ the `_cf` fill read), src/hc3b_table.py.
+  - prg-ask.sh apply/next path (cluster .github/skills/prg/), OA ctxcore --apply only if the gate lives there
+    (then OA mirror per bench-manifest pin rules).
+  - Plan 124 (af03 grader, other group) and 116 (join, f216): measure only, no edits.
+
+* Distribution (room candidate, 122 W.1 group 1; orch cj01_w3g1_orch, backup c00_wave)
+  - A, B, I on wsl boxes (0 model calls); C on odsp boxes (hc3b onx shards, R-BENCHPLACE).
+  - A, B, I are independent (run in parallel); C waits on A and B.
+  - Workers never edit this plan; they post `done --ref <sha>` with the :test_tool: output.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool: + ask-hc3b-123.test.sh + ask-plan-shape.test.sh (17/0) + 116 assert-no-fanout.sh
+  - (L) until green; orch flips, commits, `room -c candidate post progress "125 <wi> [X] ..."`
+
+* DONE Phase A -- apply-pass gate: a raw-row projection is not a finished answer (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 When the ask asks for a built artifact (compare/chart/table/summary/calc verb, not "show/list the rows")
+        and the write is a raw projection of the source rows (no formula/agg, row count ~ the source pick),
+        do not report apply=pass / next="reply now from values"; report apply=incomplete with a next that says
+        to build the asked artifact.  Log `prg-ask 125 A.1 ...` on stderr.  Find the gate first (prg-ask.sh
+        apply/next; OA ctxcore --apply only if it lives there).
+  - [X] A.2 Test: PRG_ASK_PLAN fixture (by=model-plan) replay of finbench_125 and finbench_174 -> apply != pass and
+        the A.1 line present; the 12 r0 onx PASS fixtures that end apply=pass today keep apply=pass.
+  - :test_tool: bash .github/skills/prg/test/ask-hc3b-125.test.sh (new) + ask-hc3b-123.test.sh 63/0 +
+                ask-plan-shape.test.sh 17/0 + 116 assert-no-fanout.sh, all green.
+  - :verified: orch cj01 2026-10-24 (worker cj11, done 48ebac): cluster 625cd062 (prg-ask meta.raw_projection +
+               'prg-ask 125 A.1'), OA fa39f0f62ec (ctxcore mainApply -> apply incomplete, build NEXT; 124 A
+               stage_only NEXT first).  Orch re-run: ask-hc3b-125 78/0 (apply.f125/f174 incomplete rp), ask-hc3b-123
+               63/0, ask-plan-shape 17/0; worker: no-fanout replayed=5 PASS.  PIN_OA not bumped -> C must re-pin.
+
+* DONE Phase B -- judge fill read (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] B.1 EAEval hc3b judge `_cf`: when fgColor.rgb is not a str, use bgColor.rgb (then theme/indexed -> "-");
+        a render error "Values must be of type" fails loudly (grade row why), not a silent 0.
+  - [X] B.2 Re-judge c123 with the fix: cc62 0 -> PASS; every other c123 verdict unchanged (diff of
+        subset/hc3b.c123.grade.jsonl old vs new = cc62 only).
+  - :test_tool: the old/new verdict diff (case, old, new) pasted in the done post; EAEval commit sha.
+  - :verified: orch cj01 2026-10-24 (worker cj11, done 02acde): cluster 758f79f7 (agentic-judge.py _cf fg->bg->'-'),
+               EAEval f58cc7df14 subset/hc3b.c123.grade.jsonl: 5 rejudge rows (render changed); verdict diff =
+               collection-coverage_62 FAIL 0.0 -> PASS 1.0 only (cc2/f205 PASS stay, f77/mb34 FAIL stay). c123 17 -> 18/44.
+
+* DONE Phase I -- infra: raw ungraded ledgers read as all-FAIL (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] I.1 cluster bin/eval-ls.py: a raw iter that has a graded sibling (some iter's meta.regraded_from.iter ==
+        it) shows "raw->" + the sibling name instead of a 0/N PASS score (or is hidden unless --raw).
+        A raw iter with no graded sibling and 0 rows carrying a grader `why` shows "ungraded", not 0/N.
+  - [X] I.2 af03.c2 / af03.c2r2: grade them with the existing af03 grader (read only; no 124 edits) into
+        af03.c2g / c2r2g, or set meta.status=abrt with the why.  Record which.
+  - [X] I.3 cc55 infra.pane_connect (RETRY + ERROR in r0, c118, c123): read the start_session failure in the c123
+        run dir on the box that ran cc55; name the cause (case-specific workbook open vs box) and fix it or
+        record it in fix.archive/125.hc3b.climb2.md.
+  - :test_tool: `cli eval --ls 'hc3b*'` and `cli eval --ls 'af03*'` pasted: no 0/N line for an iter whose
+                graded sibling exists; eval-ls existing tests (if any) green.
+  - :verified: orch cj01 2026-10-24 ef3498b5 (worker cj02, done ccf519): cli eval --ls hc3b*/af03* -> every raw iter
+               shows raw-><tag>g (c123/c118/r0, af03 r0/c1/c2), smokes + af03.c2r2 'ungraded' (c2r2 abrt); 0 lines 0/N.
+               I.2 c2/c2r2 meta status=aborted (askbench-eval ca6920297); c2 later graded by 124 G.3 -> c2g 22/35.
+               I.3 cc55 = CASE not box: query_55.xlsx externalLinks (C:\ + UNC) + 568 #REF names -> blocking
+               update-links prompt at open (calls=0, start_failed on 4 boxes); fix options in archive, not applied.
+
+* DONE Phase D -- officejs route is not "reply now" (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] D.1 ctxcore-officejs.js --apply (OA, then the bench-manifest mirror): when answer.json meta.route ==
+        "officejs" (118 B.2 / 123 A.3), never write the ask text to the sheet and never return apply=pass /
+        "reply now"; return apply=incomplete, officejs=true, next = "not a data ask: build the asked artifact
+        with Office.js on the source sheet (each asked table / pivot / chart / format), self-check each is
+        visible, then reply".  Pivot object (RCMD o=pivot): next also says "a real PivotTable
+        (worksheet.pivotTables.add) on a new sheet if the target is not empty (#SPILL); never substitute
+        SUMIFS" (cc50 c123 fell back to SUMIFS).  Log `prg-ask 125 D.1 ...` (stderr / apply line).
+  - [X] D.2 Test (in ask-hc3b-125.test.sh): replay cc11 + cc50 + cc62 officejs fixtures -> apply != pass,
+        next has the build line (pivot line for cc50 only), no A1 ask-text write; formula-sof_3 + cc19 (data
+        asks) unchanged.
+  - :test_tool: ask-hc3b-125.test.sh + ask-hc3b-123.test.sh 63/0 + ask-plan-shape.test.sh 17/0 +
+                116 assert-no-fanout.sh, all green.
+  - :verified: orch cj01 16:5x -- room cf8091 done 6785a2 (c12), cluster f7d273c7 + OA 8e4e0086e7a pulled; re-ran
+                ask-hc3b-125 128/0, ask-hc3b-123 63/0, ask-plan-shape 17/0 (worker: no-fanout replayed=5 PASS).
+                OA pin NOT bumped -> C must re-pin (bench-manifest) + converge all boxes before c125.
+
+* DONE Phase C -- measure on hc3b [1/1]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A,B,D
+  - [X] C.1 full hc3b onx run tag c125 (same server.py bench recipe as c123, same model gpt-6.1-sol), graded with
+        the B-fixed hc3b_judge -> askbench-eval hc3b.c125g.onx.r1 + EAEval report/hc3b.c125.md (gate table with
+        r0, c123, c125, `prg-ask 125` line).  -> G1, G2, G3.
+  - :test_tool: graded count, gate table, controls, f125/cc62 rows, lost-vs-c123 list, onx c125 vs
+                offp r0g (14) with cc11/cc50 rows pasted in the done post.
+    :verified: orch 2026-10-24T18:0xZ on c04: EAEval ec92c549 report/hc3b.c125.md + subset/hc3b.c125.grade.jsonl;
+               onx c125 20/44 (c123 17) vs offp r0g 14/44; gate8 4/8; fsof3/cc19 PASS, f125 PASS .95, cc62 PASS;
+               gained cc50, cc71, f125; LOST fb205 (.90 -> .32 layout/print); cc11 FAIL. G2, G3 MET; G1 MISS
+               (fb205 lost), G5 MISS (cc11) -> Phase E.
+
+* DONE Phase E -- onx < offp blockers from the orch audit (0 model calls; run only if C misses G1/G5) [3/3]
+  :after: C
+  source: fix.archive/125.hc3b.climb2.md "Orch audit" (509b8377); room finding 149f22.
+  - [X] E.1 cc11 hedge: onx fills the 5 tables but labels them "illustrative examples", so the grader rejects them
+        while offp passes. Change the ask/ctxcore answer rule so it never disclaims generated content as illustrative
+        when the user asked for the list; the holiday fills must be visible.
+  - [X] E.2 fb57 and fb205 invisible report: commentary or summary lives in chat or a 500-row raw sheet, with no
+        visible report sheet. The build-the-artifact next (D) must name a visible summary/commentary sheet (all
+        margins, $ and %, one-page print area), not raw projections.
+  - [X] E.3 bench start burst: pane_connect RETRY on c08/c04 at shard start (r0, c118, c125); stagger shard start by
+        30 s per box in the bench launcher. cc55 stays infra-excluded (I.3).
+  - :test_tool: ask-hc3b-125 test plus new rows for cc11 (no "illustrative"), fb57/fb205 (summary sheet named in
+                next); bench launcher dry-run shows staggered starts; then re-measure as c125b.
+    :verified: orch: E-code 75c798 ref 87c42810 (OA 8b6eb62; ask-hc3b-125 169/0, ask-hc3b-123 63/0, ask-plan-shape
+               17/0 re-run by orch); PIN_OA re-pinned cd41dd1d.  E-measure eff21d ref EAEval 82ae86c81f
+               (report/hc3b.c125b.md, ledger askbench-eval hc3b.c125bg.onx.r1 @0f90403a9, OA 8b6eb62 on c04):
+               onx c125b 18/44 (c125 20) vs offp r0g 14; gate8 4/8; controls fsof3/cc19 PASS.
+               cc11 FAIL 0.00 (now: no holiday multicolor fmt), cc50 PASS, fb205 FAIL .67 (c125 .32), fb57 FAIL 0.00.
+               Lost vs c125: cc71 (no SalesDataRange name), f125 .95->.75, mb103 1.00->.50; gained mb34.
+               E.3: c08 pane_connect persists with 30 s stagger (cases re-ran on other boxes); cc55 still infra.
+               -> G1 MISS (18<19), G5 MISS (cc11).  Code items are done; the climb result is not.
+
+* DONE Phase Z -- archive [1/1]
+  :after: C,I
+  - [X] Z.1 fix.archive/125.hc3b.climb2.md: delta -> case table (live line cited), infra findings (I), Goal line.
+  - :test_tool: the archive exists, and the Goal line here matches it.
+    :verified: orch: fd4fa7fe archive L25 'Goal [3/5]: G2,G3,G4 met; G1 MISS (f205), G5 MISS (cc11)' == plan Goal [3/5].
+               E (task 1645df) re-measures c125b; Z re-appends its delta when E lands.
+
+* Kiss review (2026-10-24, pre-execution)
+  - Two code deltas, each from a measured 123 Z cause (f125 gate, cc62 judge).  No new classes.
+  - The infra fix is a display/ledger fix (eval-ls), not a bench rewrite: the real grade already exists in `g` iters.
+  - Same recipe, model and grader as c123, so c123 -> c125 is a one-delta-per-cause comparison.
+  - Not in scope: f216 (116), af03 grading rules (124), G-04/G-06 (113/115, tracked in 123).

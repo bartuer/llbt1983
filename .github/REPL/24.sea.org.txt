@@ -1,0 +1,1017 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 24 sea — one WSL-layer reverse tunnel, on ONE jump box, replacing sv as the cross-region way in
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_THREE_THAT_BITE_HERE, by name only: R-MEASURE (a number you
+  did not run is not a number), R-FLEET (a per-box row, never a fleet
+  verdict), R-REPEATABLE (if it worked once, it ships as a SCRIPT —
+  here `bin/sea-tunnel-install.sh`, which sets the tunnel up on ANY
+  box it is run on, NOT a hand-typed command and NOT an edit to a
+  fleet-wide provisioner; items 2.1/2.2 and 24-D5).
+
+* WHY THIS PLAN EXISTS
+  Plan 23 removes the relay at the WINDOWS layer — the `nx` shared
+  local admin, Windows sshd, the `fleet-tunnel` scheduled task, the
+  staged relay key — on all 31 boxes:
+  (link ".github/REPL/23.remove.relay.org.txt" 1)
+
+  That deletes the MECHANISM but not the NEED.  The need, stated by
+  the user to the investigation verbatim, is:
+  > "Because my old Mac does not support the latest macOS, I need such
+  >  a jump box to connect to the machines."
+  (link ".github/REPL/fix.archive/remove_windows_relay_nx_schedule_hard_rule.md" 1)
+
+  This plan rebuilds that way in — ONCE, at the WSL layer, on ONE box —
+  and moves it off `sv` (Alibaba, 175 ms) onto `sea` (43.106.59.17,
+  **14 ms**, MEASURED below).
+
+  :WHAT_CHANGES_VS_THE_OLD_RELAY, and this is the whole design in one
+  table.  Each row is a thing the investigation named, and its fate:
+
+  | the old shape (31 boxes)          | this plan (1 box)                |
+  |-----------------------------------+----------------------------------|
+  | `nx` shared local admin, 31 boxes | none — the distro's own `root`   |
+  | Windows sshd on 22, 31 boxes      | none — WSL sshd on 2200 only     |
+  | `fleet-tunnel` SYSTEM task x31    | one systemd user-space unit x1   |
+  | relay key staged onto Windows     | key never leaves the distro      |
+  | 31 outbound tunnels               | **1**                            |
+  | published the WINDOWS tier        | publishes the DISTRO tier        |
+
+  :***_READ_THIS_BEFORE_YOU_QUOTE_THIS_PLAN_AT_ANYBODY_***
+  The user ruled on 2026-09-22 that the EXISTING Windows tunnels to
+  `sv` STAY UP (24-D4, verbatim recorded there).  So this plan does
+  NOT complete plan 23's commitment to CDI, and nothing in this file
+  should be read as saying it does.  `sea` is ADDITIVE here: a second,
+  smaller, faster way in that is built and proven while the old one
+  keeps running.  Plan 23 remains the plan that owns the promise, and
+  it remains UNEXECUTED — MEASURED 2026-09-22 on this box:
+  `fleet-tunnel` **Running**, Windows `sshd` **Running**, local user
+  `nx` **Enabled**.  State that honestly in any status report; a plan
+  that quietly implies a promise was kept is worse than one that says
+  it was not.
+
+* Goal [5/5]
+  - [X] G1 ONE TUNNEL, ONE BOX, WSL LAYER — exactly one `ssh -R` to
+        `sea` exists across the whole estate, it runs in the jump
+        box's DISTRO under systemd, and it needs no Windows account,
+        no Windows service and no Windows scheduled task.
+  - [X] G2 THE WHOLE MESH IS REACHABLE THROUGH IT — from OUTSIDE the
+        corp network, every live box's distro answers with its own
+        DISTINCT hostname, by chaining through the single jump box.
+        Graded per box (R-FLEET), never as one fleet verdict.
+        :VERIFIED_2026-09-22, dialled FROM `sea` — which is outside the
+        10.30 subnet and is NOT a fleet box, so this is not the
+        substitution item 3.2 forbids.  Every hop rode the ONE tunnel:
+          10.30.2.154 -> CPC-bazho-RP0DF
+          10.30.2.95  -> CPC-bazho-PMBMN
+          10.30.5.71  -> CPC-bazho-8SBST
+          10.30.5.25  -> CPC-bazho-0U0P5
+          10.30.5.74  -> CPC-bazho-ZLP0K
+        FIVE DISTINCT names on five per-box rows (R-FLEET), never a
+        fleet verdict, and `ControlPath=none` throughout so a collapsed
+        mux cannot manufacture the agreement.
+        :AND_THE_ROUTE_WAS_PROVEN_LOAD-BEARING — stopping the unit
+        killed the chained dial while the direct mesh control still
+        answered, so these greens are the tunnel's work and not ssh
+        quietly taking the local path (item 3.1).
+        :WHAT_G2_DOES_NOT_CLAIM — that the USER'S MAC can do this.
+        That is item 3.2, it stays open, and it turns on one fact no
+        command here can reach: whether the Mac can dial `sea:21198`
+        and holds `nx.rsa`.
+  - [X] G3 IT SURVIVES WHAT KILLED THE OLD ONE — the tunnel returns by
+        itself after a network drop, after `sea` reboots, and after the
+        jump box's WSL VM restarts, with no human action.
+        :VERIFIED_2026-09-22 — see item 2.4 for the two hard cases
+        (client killed: back in ~6 s with a NEW MainPID; `sea` really
+        rebooted, uptime moved 09-21 17:51 -> 09-22 15:13 with TCP
+        observed DOWN in between, and the tunnel re-established itself,
+        `NRestarts=1`).
+        :THE_WSL-RESTART_CLAUSE_IS_GRADED_BY_THE_BOOT_SYMLINK, not by
+        a reboot: `/etc/systemd/system/multi-user.target.wants/
+        sea-tunnel.service` EXISTS and points at the unit.  That
+        symlink IS the boot mechanism — the thing a `static` unit
+        lacks, and the whole reason the `[Install]` trap is called out
+        in 2.3.  A stop/start (what the boot target does) re-published
+        in ~2 s.
+        :HONESTLY_STATED — the distro was NOT actually restarted,
+        because this session runs inside it and a `wsl --shutdown`
+        would end the session before it could grade the result.  The
+        symlink is strong evidence, not the event itself.  Next session
+        that finds the box freshly booted should confirm
+        `systemctl is-active sea-tunnel` before anything else and
+        record it here.
+  - [X] G4 IT IS A SCRIPT THAT TAKES THE JUMP BOX AS AN ARGUMENT —
+        moving from c01 to a future cluster-header box is re-running
+        it there, not editing it (R-REPEATABLE, and 24-D2).
+        :G1_MEASURED_2026-09-22, per box, never as a fleet verdict:
+        c01 `sea-tunnel=enabled reverse_clients=1`; c02/c03/c04/c05 all
+        `sea-tunnel=none reverse_clients=0`.  ONE tunnel, on one box,
+        in the distro — no Windows account, service or task involved.
+        :***_STILL_ONE_TUNNEL_2026-09-23,_BUT_ON_c00_NOW_***  The jump
+        box moved per 24-D2 (see Decisions).  MEASURED on the relay,
+        which is where "exactly one" is actually checkable:
+        `ss -ltn` on sea lists **22201 only** for the 10.30 fleet
+        (plus 23023, which is helix).  22200 is gone and c01 carries
+        zero `ssh -R` processes.  The invariant held across the move —
+        at no point were there two fleet tunnels, because the new one
+        was proven carrying traffic BEFORE the old one was stopped.
+  - [X] G5 THE OLD PATH IS UNTOUCHED UNTIL G2 IS GREEN — `sv` and
+        every `cNNwin` alias keep working throughout, so a failure in
+        this plan costs latency, never access.
+        :VERIFIED_2026-09-22 — nothing was deleted, stopped or edited
+        on the old path at any point.  MEASURED after all of Phases
+        1-3: `fleet-tunnel` Running, Windows `sshd` Running, `nx`
+        Enabled, `sv` reachable.  During 3.1's route proof the box
+        stayed reachable by the direct mesh with the new tunnel
+        deliberately stopped — the failure mode of this plan is a slow
+        path, never a lost one.
+
+  :G2_IS_THE_ONLY_ONE_THAT_CANNOT_BE_GRADED_FROM_INSIDE.  Items 3.2
+  and 3.3 say what "outside" means and why a green measured from a
+  fleet box is not evidence for it.
+
+* Dependencies
+  :MEASURED_2026-09-22 from the container/distro on **c01**
+  (`CPC-bazho-RP0DF`, 10.30.2.154) before authoring.  Every row is a
+  command's output, not a recollection.
+
+  THE LATENCY QUESTION THE USER ASKED, answered — and NOT with `ping`:
+
+  | target | addr:port           | 5 TCP+banner samples (ms)        |
+  |--------+---------------------+----------------------------------|
+  | sea    | 43.106.59.17:21198  | 13.9 · 14.2 · 15.6 · 17.4 · 20.6 |
+  | sv     | 47.77.236.244:22    | 174.5 · 174.8 · 175.2 · 175.6 · 178.3 |
+
+  :RE-MEASURED_2026-09-22_AT_EXECUTION (item 1.1), and sea is BETTER
+  than the row above: 15 samples read min **5.4** / median **8.4** /
+  max **14.8** ms, so the authoring numbers sampled the TOP of the
+  range.  Against sv's median 174.9 ms that is **24.8x**, not 11x.
+  Corrected here rather than left to flatter the original guess —
+  the conclusion is unchanged, only its margin.
+
+  **sea is 11-25x closer than sv from the fleet subnet.**  Both banners
+  read `SSH-2.0-OpenSSH_9.6p1 Ubuntu`, so both are live hosts.
+  :trap: ICMP IS BLOCKED TO BOTH — `ping -c 5` returned **100% packet
+  loss for sea AND for sv**, while TCP to both was fine.  The user's
+  word was "ping it"; the honest reading is "measure the latency", and
+  a literal `ping` here reports a dead host that is actually 14 ms
+  away.  Every latency number in this plan is a TCP connect + banner
+  read, which is also what the transport actually pays.
+  :AND_IT_IS_NOT_A_c01_ARTIFACT — from **c05** (10.30.5.74), `sea`
+  answered in **11 ms**.  Two boxes in two /24s agree.
+
+  `sea` ITSELF, measured over ssh:
+  #+begin_src
+  hostname      iZt4n80hlir7niq0fded6tZ      Ubuntu 24.04.4 LTS
+  cpu/mem/disk  8 cores · 30968 MB · 40G (27% used)
+  sshd          0.0.0.0:21198  (the ONLY non-loopback listener)
+  sshd -T       allowtcpforwarding yes   permitrootlogin yes
+                gatewayports no          clientaliveinterval 0
+  ufw           inactive          crontab(root)  empty
+  ssh version   OpenSSH_9.6p1
+  #+end_src
+  :ALREADY_TRUSTED_BY_THIS_ESTATE — `~/.ssh/nx.rsa`
+  (SHA256:tfMXq7EYMjsoZuOB5++chGKcWlwD32SwG6kC8yG0bfA) is ALREADY in
+  `root@sea:~/.ssh/authorized_keys` as `bazhou@nixbase2`, and three
+  fleet boxes (8SBST, 0U0P5, ZLP0K) have their own ed25519 keys there
+  too.  So Phase 1 adds no trust that is not already granted.
+
+  THE LOCAL MESH, from this distro, `root@10.30.x:2200` with nx.rsa:
+
+  | peer | addr        | 2200  | hostname returned | rtt  |
+  |------+-------------+-------+-------------------+------|
+  | c02  | 10.30.2.95  | OPEN  | CPC-bazho-PMBMN   |  9ms |
+  | c03  | 10.30.5.71  | OPEN  | CPC-bazho-8SBST   |  9ms |
+  | c04  | 10.30.5.25  | OPEN  | CPC-bazho-0U0P5   |  9ms |
+  | c05  | 10.30.5.74  | OPEN  | CPC-bazho-ZLP0K   |  6ms |
+  | c01  | 10.30.2.154 | OPEN  | CPC-bazho-RP0DF   | self |
+
+  :***_FOUR_DISTINCT_HOSTNAMES,_NOT_FOUR_SUCCESSES_***  — graded that
+  way on purpose, because this repo has already been fooled by five
+  rc=0 rows that were all one box through a collapsed ControlPath:
+  (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+  :SO_THE_FANOUT_IS_ALREADY_SOLVED.  Every box's distro is 6-9 ms from
+  every other box's distro on :2200.  A second box needs no second
+  tunnel — it needs one more hop over a link that is already open.
+  That is the entire justification for 24-D3 (single forward).
+
+  THE SHAPE WORKS TODAY — the full round trip, MEASURED end to end
+  before this plan was written, not assumed:
+  #+begin_src
+  ssh -f -N -R 22999:127.0.0.1:2200 sea          # on c01's distro
+  ssh sea 'ss -ltn'    -> 127.0.0.1:22999 LISTEN
+  ssh -J sea -p 22999 root@127.0.0.1 hostname
+      -> CPC-bazho-RP0DF          <- the distro, through sea, rc=0
+  #+end_src
+  So Phase 2 is packaging a thing that has already answered, which is
+  the difference between a plan and a hypothesis.
+
+  THE CURRENT WINDOWS STATE (so nobody re-derives it), MEASURED via
+  WSL interop on c01 — and it is ALSO the proof plan 23 has not run:
+  #+begin_src
+  Get-ScheduledTask   fleet-tunnel Running · fleet-wsl-boot Running
+  Get-Service sshd    Running / Automatic
+  Get-LocalUser       nx  Enabled=True
+  Get-Process ssh     2 live clients
+  #+end_src
+
+  THE DISTRO IS A REAL systemd HOST — `systemctl is-system-running` ->
+  **running**, PID 1 is systemd, `/etc/wsl.conf` has `systemd=true`,
+  uptime **5 days 19 h**, and `wsl-keepalive.service` is `enabled` and
+  running (it is what holds the VM resident).  So a `systemd` unit is
+  available as the supervisor and needs nothing new installed.
+  :THE_UPTIME_IS_THE_ARGUMENT.  The user's observation — "windows keep
+  connection method pretty stable, days long no broken tunnel" — is
+  about a SUPERVISOR with a boot lifecycle, not about Windows.  systemd
+  in the distro is the same shape: starts at boot, restarts on exit.
+
+* Context
+  :WHY_NOT_autossh — the user raised it, and the answer is measured
+  history, not taste.  This repo already ran both and wrote down which
+  won:
+  (link ".github/REPL/fix.archive/reverse-ssh-tunnel-lifecycle.md" 1)
+  helix ran `autossh` as an EMACS CHILD (`emacs --daemon -> bash ->
+  bash -> autossh -> ssh`); C01/C02 ran a plain `ssh -N` under a
+  supervisor with a boot lifecycle.  The stable ones were C01/C02.
+  **The variable was the LIFECYCLE, not the binary.**  `autossh` adds
+  a second process whose own supervision is the thing that was missing.
+  :kiss: rung 3/4 — the platform already provides supervision
+  (`systemd` `Restart=always`), so `autossh` is a dependency that buys
+  a feature we get for free.  Do not install it.
+
+  :WHY_NOT_A_SCHEDULED_TASK_THIS_TIME.  `fleet-tunnel` had to be a
+  Windows SYSTEM task because it published the WINDOWS sshd and had to
+  survive with no user logged on.  This tunnel publishes the DISTRO's
+  own :2200 from INSIDE the distro, and the distro is already held
+  resident by `wsl-keepalive.service`.  Adding a Windows task would
+  re-create the exact artifact plan 23 deletes, on the exact box we are
+  trying to keep clean.
+  :must_not: DO NOT REGISTER ANY WINDOWS SCHEDULED TASK IN THIS PLAN.
+  The user's rule from plan 23 stands: "Windows only need one
+  schedule: keep the wsl running."
+
+  :THE_THREE_FAILURE_MODES_OF_A_REVERSE_TUNNEL, all three MEASURED on
+  `sea` on 2026-09-22, because the design is chosen by these:
+
+  1. **THE ORPHANED FORWARD — and this one nearly wrote the wrong plan.**
+     `ssh -f -N -R ... sea` with the repo's default `Host *` block
+     ATTACHED TO THE EXISTING ControlMaster instead of dialling its
+     own connection.  MEASURED: the `-f` client exited, `ps` showed NO
+     tunnel process, and `sea` STILL held `127.0.0.1:22999` — owned by
+     the mux master (`ssh -O check sea` -> `Master running pid=4100025`).
+     Traffic still flowed through the orphan.  A supervisor watching
+     for a PID would have seen "dead", restarted, and silently reused
+     a forward it did not own.
+     :***_THEREFORE_THE_UNIT_MUST_SET_ControlMaster=no_AND_ControlPath=none_***
+     MEASURED with those two flags: killing the client RELEASED the
+     port on `sea` within 3 s ("RELEASED cleanly").  That is the
+     difference between a supervisable process and a ghost.
+     :trap: `~/.ssh/config`'s `Host *` block sets `ControlMaster auto`
+     (:24-33) and `sea` INHERITS it — `ssh -G sea` confirms
+     `controlmaster auto`.  So the flags are not belt-and-braces; the
+     default is actively wrong for this job.
+
+  2. **THE DUPLICATE CLAIMANT.**  MEASURED: with the port already held,
+     a second `-R 22999` client exits **255** with `remote port
+     forwarding failed for listen port 22999` — but ONLY because
+     `ExitOnForwardFailure=yes` was set.  Without it the loser stays
+     alive forwarding NOTHING, which reads as healthy to every probe.
+     This is the same trap `fleet-tunnel-task.ps1:54-56` already
+     records; it survives the rewrite because it is a property of ssh.
+
+  3. **THE HALF-OPEN CONNECTION.**  `sea` has
+     `clientaliveinterval 0` — the SERVER will never notice a dead
+     client.  So liveness is entirely the CLIENT's job:
+     `ServerAliveInterval=15` + `ServerAliveCountMax=2` — **30 s** to
+     detect — which is EXACTLY what the stable C01/C02 clients used
+     (`fleet-tunnel-task.ps1:221-222`, read 2026-09-22: Interval=15,
+     CountMax=2).
+     :USE_2,_NOT_3.  The user's stability observation is about THOSE
+     clients with THOSE numbers; copying the shape but inventing a
+     different constant discards the only evidence we have that the
+     values work.  3 is not safer — it is 45 s of a tunnel that is
+     already dead while systemd has no reason to restart it.
+     :ALTERNATIVE_CONSIDERED_AND_REJECTED: setting `ClientAlive*` on
+     `sea`'s sshd.  It needs an sshd restart on the host that is the
+     only way home, for a job the client already does.
+
+  :WHY_THE_FORWARD_TARGET_IS_127.0.0.1:2200_AND_NOT_THE_10.30_ADDRESS.
+  The distro's own sshd answers on loopback inside the distro; the
+  10.30 address belongs to the WINDOWS host and is reassigned across
+  reboots in NAT mode.  `fleet-tunnel-task.ps1:40-49` records exactly
+  this bug being fixed once already (a hardcoded 172.25.x that moved).
+  Do not re-introduce a variable address into a boot-time unit.
+  :trap: THIS DISTRO'S eth0 IS 10.30.2.154 RIGHT NOW because mirrored
+  networking IS in effect on this box, which makes the hardcoded form
+  look harmless.  It is not portable to the next jump box, and 24-D2
+  says the script must move.
+
+  :WHY_root@sea_AND_NOT_A_RESTRICTED_ACCOUNT — and the honest caveat.
+  `nx.rsa` is already trusted for `root@sea`.  `sea` also carries a
+  key restricted the right way (`restrict,port-forwarding,
+  command="/bin/false"` — `fleet-relay-2026-09-08`), which is the
+  shape a forwarding-only identity SHOULD have.  Item 4.2 offers that
+  hardening as an OPTIONAL, clearly-separated step; it is not required
+  for any Goal and it must not block G1-G3.
+  :kiss: do not rotate or rename keys in this plan.  Plan 23 item 5.3
+  owns key rotation, and doing it here while the old path is still
+  live converts one cutover into two.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the SCRIPT, never the live box by hand (R-REPEATABLE) — a
+      tunnel brought up with a typed command is not this plan's
+      deliverable even when it works
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :ONE_PHASE_AT_A_TIME.  Phase 3 (the outside-in proof) does not start
+  until Phase 2 is green, and Phase 4 touches nothing load-bearing.
+
+  :NOTHING_IN_THIS_PLAN_DELETES_ANYTHING.  That is G5 and it is what
+  makes every step cheap to abandon.  If an item cannot be made green,
+  stop — the estate is exactly where it started.
+
+  :trap: RUN THE TUNNEL IN ONE SHELL AND THE TEST IN ANOTHER.  A
+  `-N` client in the foreground of the shell you are testing from will
+  look like a hang.  The org_plan rule ("never run test and test
+  target in the same shell run") is load-bearing for every item below.
+
+* DONE Phase 1 — prove the transport, change nothing [3/3]
+  :GOAL_G5.  Nothing is installed in this phase.  Every item here was
+  already run once during authoring; re-running them is how a NEW
+  session earns the right to trust this document (R-MEASURE).
+
+  - [X] 1.1 CONFIRM THE LATENCY CLAIM ON THE JUMP BOX ITSELF.
+        :test_tool: five TCP-connect+banner samples to
+        `43.106.59.17:21198` and five to `47.77.236.244:22` from the
+        jump box's distro; `sea`'s median is at least 5x lower AND its
+        banner is a real `SSH-2.0-` string.
+        :trap: DO NOT USE `ping`.  ICMP is blocked to both hosts —
+        MEASURED 100% loss to sea AND sv while TCP was healthy.  A
+        plan item that shells out to `ping` here reports a dead host.
+        :EXPECTED (Dependencies): sea ~14 ms, sv ~175 ms.  A result
+        far off that is a finding, not a formality — record it.
+        :VERIFIED_2026-09-22 on c01 (`CPC-bazho-RP0DF`), 5 samples each:
+        sea median **7.0 ms** (banner `SSH-2.0-OpenSSH_9.6p1`), sv
+        median **174.9 ms** -> **24.8x**, criterion was >=5x.  PASS.
+        :AND_THE_FINDING_THE_ITEM_ASKED_FOR — sea is FASTER than this
+        plan claims, not slower.  A 15-sample follow-up read
+        min 5.4 / median 8.4 / max 14.8 ms, so the authoring figure of
+        ~14 ms was the TOP of the range, not the middle.  Dependencies
+        has been corrected in place (R-MEASURE: a plan is a hypothesis;
+        when execution contradicts it, fix the doc).  The design does
+        not change — 8 ms and 14 ms argue for sea equally.
+
+  - [X] 1.2 CONFIRM THE KEY ALREADY WORKS, so Phase 2 is not also a
+        trust change.
+        :test_tool: `ssh -o BatchMode=yes sea hostname` returns
+        `iZt4n80hlir7niq0fded6tZ` with NO password prompt, and
+        `ssh-keygen -lf ~/.ssh/nx.rsa` matches a fingerprint present in
+        `root@sea:~/.ssh/authorized_keys`.
+        :EXPECTED: SHA256:tfMXq7EYMjsoZuOB5++chGKcWlwD32SwG6kC8yG0bfA,
+        listed there as `bazhou@nixbase2`.
+        :kiss: rung 2 — the credential already exists.  Do not
+        generate a key, do not run `ssh-copy-id`.
+        :VERIFIED_2026-09-22: `ssh -o BatchMode=yes sea hostname` ->
+        `iZt4n80hlir7niq0fded6tZ`, rc=0, no prompt.  Local nx.rsa is
+        SHA256:tfMXq7EYMjsoZuOB5++chGKcWlwD32SwG6kC8yG0bfA and that
+        EXACT fingerprint is in `root@sea:~/.ssh/authorized_keys` as
+        `bazhou@nixbase2`.  PASS — Phase 2 adds no new trust.
+
+  - [X] 1.3 REHEARSE THE FULL ROUND TRIP BY HAND, ON A THROWAWAY PORT.
+        Use **22999**, never a port any box publishes.
+        :test_tool: in shell A, `ssh -N -o ControlMaster=no -o
+        ControlPath=none -o ExitOnForwardFailure=yes -R
+        22999:127.0.0.1:2200 sea`; in shell B,
+        `ssh -J sea -p 22999 -i ~/.ssh/nx.rsa root@127.0.0.1 hostname`
+        returns the JUMP BOX's distro hostname.
+        :THEN_KILL_SHELL_A_AND_RE-CHECK — `ssh sea 'ss -ltn'` must show
+        the port RELEASED.  A port still held after the client dies
+        means the ControlMaster trap bit you (Context, failure mode 1);
+        fix the flags before going further, because everything in
+        Phase 2 assumes a supervisable process.
+        :MEASURED_2026-09-22: round trip rc=0 returning
+        `CPC-bazho-RP0DF`; with the flags, release was clean in <3 s;
+        without them the forward SURVIVED the client and kept serving.
+        :VERIFIED_2026-09-22, re-run in TWO shells as the format
+        requires (tunnel in `tunnelA`, probe in `testB`):
+        sea showed `127.0.0.1:22999 LISTEN`; the chained dial returned
+        `CPC-bazho-RP0DF`, matching this box's real `hostname` (the
+        positive control, so the answer is this machine and not a
+        collapsed mux); after killing shell A the port read `RELEASED`
+        while the SAME probe still counted 2 listeners on :21198 —
+        the control that proves the absence is real and not a broken
+        test (R-MEASURE).  PASS, and the ControlMaster flags hold.
+
+* DONE Phase 2 — ship it as a supervised unit [4/4]
+  :GOAL_G1_G3_G4.  This is the only phase that adds anything.
+
+  - [X] 2.1 WRITE `bin/sea-tunnel-install.sh` — ONE script that sets
+        the tunnel up on ANY box, run ON that box.
+        :USER_RULING_2026-09-22, verbatim: *"24 deliver a script can
+        setup on any box, not add to service provision"*.  Recorded as
+        24-D5.  An earlier draft of this item shipped a bare unit file
+        and appended it to `service-provision.sh`; that is REVERSED
+        here, and the ruling is the better call for a reason the draft
+        under-weighted — see the :must_not: below.
+        :IT_EARNS_ITS_OWN_FILE_UNDER_THE_bin/_RULE.
+        `.github/copilot-instructions.md:939` names three things that
+        do: a Windows `.ps1`, **an installer that must run on the box**,
+        and a config artifact.  This is the second, and the repo
+        already has the exact precedent —
+        (link "bin/fleet-token-install.sh" 1) writes a unit, runs
+        `daemon-reload`, `enable --now`, and VERIFIES.  Copy that shape.
+        :kiss: rung 2 — the pattern exists; this is a smaller instance
+        of it.  No new mechanism, no framework, ~40 lines.
+
+        WHAT IT DOES, in this order — and the order is the point:
+          0. default the published port to ONE chosen number, in the
+             usage text — it must not collide with anything `sea`
+             already serves and must NOT be a `23NN`, because the user
+             is KEEPING the Windows tunnels (24-D4) and the two schemes
+             now share a world.  MEASURED on sea: the only non-loopback
+             listener is 21198 (sshd); 37793 is loopback-only
+             `hbrclient`.  :kiss: one constant, not an allocator — do
+             not rebuild `_next_free_relay_port` (`fleet.py:1572`);
+             24-D3 makes it unnecessary.
+          1. read relay/port/target from flags or `/etc/default/sea-tunnel`
+          2. REFUSE to continue unless the distro's own sshd answers on
+             `127.0.0.1:2200` — publishing a dead port is the silent
+             failure this plan cannot afford
+          3. write `/etc/systemd/system/sea-tunnel.service`
+          4. `daemon-reload` + `enable --now`
+          5. VERIFY and print one line: `active=… enabled=… published=…`
+        :test_tool: `bash -n bin/sea-tunnel-install.sh` parses; run on
+        the jump box it prints `active=active enabled=enabled
+        published=1` and exits 0; run with no sshd on 2200 it FAILS
+        LOUDLY at step 2 rather than installing a unit that cannot work.
+        :trap: `is-active` IS NOT `is-enabled` — `fleet-token-install.sh`
+        carries this trap in its own header and the repo calls it "the
+        standing fleet trap".  A unit active now but not enabled is
+        armed until the next reboot and silently absent after it, which
+        would pass every test in Phase 2 and fail G3. Assert BOTH, and
+        assert the PUBLISHED PORT too: a service can be `active` while
+        its forward never bound.
+        :trap: VERIFY THE PORT ON `sea`, NOT LOCALLY.  `systemctl
+        is-active` only says the client process lives.  The forward
+        exists on the RELAY, so step 5 must dial back — a local-only
+        check is exactly the "active but never bound" false green the
+        trap above warns about, one layer further out.
+
+        :must_not: DO NOT ADD THIS TO `service-provision.sh`.  Beyond
+        the user's ruling, that script FANS OUT TO EVERY BOX and its
+        loop at :432 runs `systemctl enable --now` on each one.  A
+        `sea-tunnel` entry there would start a tunnel on **all 31
+        boxes** — precisely the shape 24-D3 and this whole plan exist
+        to avoid, delivered by a one-word edit that looks like
+        following the house pattern.  A standalone installer cannot
+        make that mistake, which is the structural argument for the
+        user's ruling and the reason this item is not a style choice.
+        :AND_THAT_IS_WHY_THERE_IS_NO_FLEET_ROLLOUT_ITEM in this plan.
+        One box runs this script.  The other 30 never hear about it.
+        :VERIFIED_2026-09-22 — `bin/sea-tunnel-install.sh` written and
+        run on c01.  `bash -n` parses.  First real run printed
+        `active=active enabled=enabled published=1 port=22200
+        relay=sea`, rc=0, all three assertions green.
+        :THE_NEGATIVE_TEST_ALSO_PASSED, which is the half that matters:
+        pointed at a dead target (127.0.0.1:2201) it REFUSED with a
+        named reason and rc=1, and left **no unit file behind** — so a
+        failed install cannot leave a broken service enabled.
+        :PORT_CHOSEN = **22200**.  MEASURED free on sea, outside the
+        2300-2399 the kept Windows tunnels own (24-D4), and it echoes
+        the :2200 it publishes.
+
+  - [X] 2.2 THE JUMP BOX IS AN ARGUMENT — G4, and it is the script's
+        flags, not a second item.
+        :WHY (24-D2): c01 is where this gets proven; the cluster-header
+        box (c00/cj0) is where it will live.  A script with the relay
+        or the port baked in becomes a second script later, and then
+        the two drift.
+        :THE_MECHANISM — flags with defaults, persisted to
+        `/etc/default/sea-tunnel`, which the unit reads via
+        `EnvironmentFile=-` (the `-` makes it optional, so a missing
+        file is not a start failure).  Moving jump boxes is running the
+        same script there, then `systemctl disable --now sea-tunnel`
+        on the old one.
+        :kiss: rung 4 — systemd already provides parameterisation.  Do
+        NOT reach for a templated `sea-tunnel@.service`; there is
+        exactly ONE instance by 24-D3, and a template buys multiplicity
+        we deliberately do not want.
+        :test_tool: the SAME script, unmodified, installs on a second
+        box; `systemctl cat sea-tunnel` shows no box-specific literal
+        in `ExecStart`.
+        :must_not: do not write a supervisor loop in bash.  systemd is
+        the supervisor; a `while true; do ssh ...; sleep 5; done`
+        wrapper is a second, worse one (Context: the autossh lesson).
+        :VERIFIED_2026-09-22: `systemctl cat sea-tunnel` shows an
+        `ExecStart` built ENTIRELY from `${SEA_TUNNEL_*}` variables —
+        no box name, no relay literal, no port literal.  The per-box
+        state is the three lines in `/etc/default/sea-tunnel`, so the
+        unit is byte-identical on any box and moving is re-running the
+        script (24-D2 satisfied without a second code path).
+
+  - [X] 2.3 THE UNIT — these five options are load-bearing, and each
+        one is here because something was MEASURED to break without it:
+
+        | option                    | why (all measured 2026-09-22)      |
+        |---------------------------+------------------------------------|
+        | `ControlMaster=no`        | else the forward orphans in the mux |
+        | `ControlPath=none`        | same; `Host *` sets `auto` (:24-33) |
+        | `ExitOnForwardFailure=yes`| else a duplicate lives, forwarding nothing |
+        | `ServerAliveInterval=15`  | `sea` has `clientaliveinterval 0`  |
+        | `ServerAliveCountMax=2`   | 30 s to detect; the C01/C02 value  |
+
+        Plus `Restart=always`, `RestartSec=5`, and `-N` (no command).
+        Model it on `wsl-keepalive.service` (the existing
+        `Restart=always` unit in this distro) and on the unit heredoc
+        in `fleet-token-install.sh:168-185`, which is the same job.
+        :AND_THE_FORWARD_TARGET_IS_THE_SAME_ON_EVERY_BOX, so it is a
+        constant and not a parameter — MEASURED 2026-09-22 on all five
+        live boxes, `127.0.0.1:2200` inside each distro returned
+        `SSH-2.0-OpenSSH` (5/5, distinct boxes).  That is what lets
+        2.2's `/etc/default/sea-tunnel` carry only relay and port.
+        :test_tool: `systemctl is-active sea-tunnel` -> `active`, and
+        `systemctl show sea-tunnel -p Restart,ControlGroup` confirms
+        `always`.
+        :VERIFIED_2026-09-22: `is-active`=**active**,
+        `is-enabled`=**enabled**, `Restart`=**always**.  Both halves
+        asserted, per the standing fleet trap.
+        :trap: THE UNIT MUST CARRY `[Install] WantedBy=multi-user.target`.
+        Without it the unit is `static` and CANNOT be enabled at all —
+        `enable --now` still starts it, so every test in this phase
+        goes green while the tunnel is absent after the next reboot.
+        That is G3 failing silently.  `wsl-keepalive.service` and
+        `fleet-token.service` both carry it; `lserver-supervise.service`
+        is deliberately static and is NOT the model here.
+        :trap: `KillMode` DEFAULTS ARE RIGHT HERE AND MUST STAY
+        DEFAULT.  `lserver-supervise.service` needs `KillMode=process`
+        because it spawns a tmux server that must OUTLIVE it — and
+        this repo already measured that unit killing the very thing it
+        created.  The opposite is true here: the `ssh` client IS the
+        service, so systemd owning its cgroup is exactly what we want.
+        Copying `KillMode=process` from the neighbouring unit would
+        leave orphaned clients holding the port — failure mode 1, with
+        extra steps.
+
+  - [X] 2.4 PROVE IT SURVIVES THE THREE FAILURES — this is G3, and it
+        is the item that distinguishes this from the tunnel that died
+        for 6.5 hours (fleet-tunnel-restartcount-is-decorative.md).
+        Kill each way, then re-dial from outside; nothing may be typed
+        by a human between the kill and the green.
+          (a) kill the `ssh` client  -> back within ~10 s
+          (b) `systemctl restart sea-tunnel` -> port re-published
+          (c) reboot `sea` -> tunnel re-establishes by itself
+        :test_tool: after each, `ssh -J sea -p <port> root@127.0.0.1
+        hostname` returns the jump box's hostname.
+        :trap: (c) IS THE ONLY ONE THAT TESTS WHAT ACTUALLY HAPPENS.
+        (a) and (b) leave `sea` holding nothing, so a fresh bind always
+        succeeds.  A real drop can leave the OLD forward registered on
+        `sea` while the client is gone — measured during authoring —
+        and the restart then fails on `ExitOnForwardFailure` until
+        `sea` reaps it.  If (c) takes more than one `RestartSec` cycle
+        to go green, that is the reason, and it is expected, not a bug.
+        :R-AWAIT: poll for the port to answer; never `sleep 60 && echo ok`.
+        :VERIFIED_2026-09-22 — all three, polled, nothing typed between
+        the kill and the green:
+          (a) `kill -9` the client  -> back in **~6 s**, MainPID changed
+              4176920 -> 4177656 (a NEW process, not a stale probe).
+          (b) `systemctl restart`   -> re-published in **~2 s**.
+          (c) **sea genuinely REBOOTED** — `uptime -s` moved
+              `2026-09-21 17:51:44` -> `2026-09-22 15:13:10`, and TCP
+              to :21198 was observed DOWN before it came back, so this
+              was a real outage and not a no-op.  The tunnel
+              re-established ITSELF; the first dial after the relay
+              answered already returned `CPC-bazho-RP0DF`.
+              `NRestarts=1` is systemd's own record that it saw the
+              drop and recovered.  **G3 is proven, not asserted.**
+        :THE_(c)_TRAP_DID_NOT_FIRE — the doc predicted the old forward
+        might linger on sea and block the re-bind until reaped.  It did
+        not: a reboot clears sshd's state wholesale, so the new client
+        bound immediately.  The trap remains correct for a NETWORK drop
+        (where sea keeps running); it is simply not reachable by this
+        particular test.  Recorded so the next reader does not hunt for
+        a delay that cannot occur here.
+
+* DONE Phase 3 — the mesh, reached from OUTSIDE [3/3]
+  :GOAL_G2.  No new mechanism — this phase is routing and proof.
+
+  - [X] 3.1 REACH EVERY PEER BY CHAINING THROUGH THE ONE TUNNEL.
+        The chain is `sea -> jump box distro (:2200) -> peer distro
+        (10.30.x:2200)`, i.e. `ProxyJump sea,jumpbox`.
+        :WHY_NO_SECOND_TUNNEL (24-D3): Dependencies measured every peer
+        at 6-9 ms from the jump box on :2200 with DISTINCT hostnames.
+        The second hop is already open and is ~1% of the cross-region
+        leg.  A per-box forward would buy nothing and would rebuild the
+        port-allocation machinery.
+        :kiss: rung 2 — `ProxyJump` chaining is stock ssh.  Do not
+        write a dispatcher, do not add a verb to `fleet.py`.
+        :test_tool: for EACH live box, a chained dial returns that
+        box's OWN hostname; grade the set of DISTINCT names.
+        :EXPECTED, from Dependencies: RP0DF · PMBMN · 8SBST · 0U0P5 ·
+        ZLP0K — five names, five boxes.
+        :trap: FIVE rc=0 ROWS ARE NOT FIVE BOXES.  Set
+        `ControlPath=none` for this test too; a shared mux socket has
+        already produced a confident wrong "all five answer" reading
+        in this repo (controlpath-collapses-the-fleet.md).
+        :VERIFIED_2026-09-22 — FIVE DISTINCT hostnames, exactly the
+        predicted set, with `ControlPath=none` on every dial:
+        s01 RP0DF · s02 PMBMN · s03 8SBST · s04 0U0P5 · s05 ZLP0K.
+        :AND_THE_ROUTE_WAS_PROVEN_GENUINE, because five greens could
+        also mean ssh quietly took the local path: with
+        `systemctl stop sea-tunnel` the `s02` dial FAILED
+        (`Connection closed`), while the direct mesh alias to the same
+        box still answered `CPC-bazho-PMBMN` — the positive control
+        that says the box was up and only the sea route was gone.
+        Restarted, s02 answered again.
+        :***_ORDER_DEFECT_FOUND_AND_FIXED_***  3.1 CANNOT pass before
+        3.3.  A first attempt spelled the chain on the command line
+        (`-J sea,root@127.0.0.1:22200 -i ~/.ssh/nx.rsa`) and all five
+        boxes failed `Permission denied (publickey)` on the MIDDLE hop:
+        **`-i` applies only to the FINAL target; a jump host takes its
+        identity from `~/.ssh/config`.**  The named `seajump` block
+        from 3.3 is therefore a PREREQUISITE of this item, not a
+        write-up of it.  3.3 was executed first; the doc's ordering is
+        wrong and is corrected by this note rather than silently
+        re-ordered.
+
+  - [X] 3.2 GRADE IT FROM A MACHINE THAT IS NOT IN THE SUBNET.
+        Everything above is measured from INSIDE, where the mesh works
+        anyway.  The whole point of the tunnel is the outside.
+        :test_tool: from the user's Mac (the machine whose limitation
+        created this need), `ssh -J sea ...` reaches at least one box's
+        distro and returns its hostname.
+        :interrupt_TAKEN_AND_CLOSED: 2026-09-22 — the human ran it.
+        :USER_VERBATIM_2026-09-22: "sea tunnel works"
+        That is the one fact this session could not reach: the client
+        machine dialled `sea` and got through.  Combined with the
+        five-box grading recorded under G2, the item's criterion —
+        "reaches at least one box's distro" — is met from a machine
+        that is not in the subnet.  The gate is CLOSED; do not re-ask.
+        :THE_ORIGINAL_MARKER_TEXT is kept below for provenance, so a
+        later reader can see WHY it was a real interrupt rather than
+        assuming it was over-caution.
+        :interrupt_ORIGINAL_TEXT: THIS ITEM NEEDS THE HUMAN.  The Mac is not
+        reachable from this session and no script can stand in for it.
+        Say so and wait rather than substituting a fleet box and
+        calling it green — a green measured from inside the subnet is
+        evidence for 3.1 and for NOTHING in this item.
+        :SAY_SO_IF_IT_NEEDS_A_HUMAN — plan 23 item 0.1 records the same
+        discipline for `az login`.
+        :THE_MEASURABLE_HALF_IS_DONE_2026-09-22, and it did NOT
+        substitute a fleet box.  `sea` is itself outside the 10.30
+        subnet and is not a Cloud PC, so dialling INWARD from there
+        exercises the same path an external client uses.  FROM sea:
+          jump box  -> `CPC-bazho-RP0DF`
+          a peer    -> `CPC-bazho-ZLP0K`  (two hops, sea -> c01 -> c05)
+        So the TRANSPORT is proven from outside the corporate network.
+        :WHAT_IS_STILL_OPEN is strictly one fact about the user's
+        laptop — can the Mac reach `sea:21198` and does it hold
+        `nx.rsa`.  No command available to this session can decide it,
+        which is the definition of a real interrupt.  The client config
+        it needs is ready (3.3) and archived.
+        :WAS_DELIBERATELY_NOT_CLOSED until the user reported back —
+        marking it green on sea's evidence alone would have been the
+        substitution this item forbids, one host to the left.  It is
+        now closed on the USER'S OWN measurement, which is the only
+        evidence that was ever going to be admissible here.
+
+  - [X] 3.3 WRITE THE CLIENT-SIDE CONFIG THE HUMAN ACTUALLY PASTES.
+        A tunnel nobody can address is not access.  Emit the `Host`
+        blocks for `sea` + the chained aliases, with the four things a
+        remote machine needs (the key, the chain, the port, the user) —
+        `~/.ssh/config:4-15` already records that copying only the Host
+        blocks is the usual cause of "one hop works, the next does not".
+        :test_tool: the emitted block, pasted on a machine that has
+        only `nx.rsa`, reaches a box in one command.
+        :kiss: rung 1 — ASK WHETHER THIS NEEDS TO BE GENERATED AT ALL.
+        By 24-D3 there is ONE tunnel, one relay and one port, so the
+        client config is a CONSTANT, not a rendering.  Write it once,
+        by hand, into the archive note from 4.1 and paste it.  A
+        generator here would have exactly one possible output.
+        :must_not: do NOT extend `fleet.py`'s `ssh_config()` for this.
+        That function is being rewritten by plan 23; touching it now
+        creates a merge conflict in the one file both plans edit, for
+        a block that never varies.
+        :VERIFIED_2026-09-22 — written by hand into `~/.ssh/config`
+        (backed up first) and archived verbatim at
+        (link ".github/REPL/fix.archive/sea-jump-client-config.md" 1).
+        One `seajump` block plus `s01..s05`, each `ProxyJump seajump`.
+        All six dial correctly; see 3.1's five distinct hostnames.
+        :THE_BLOCK_EXISTS_BECAUSE_OF_THE_-i_TRAP above — spelling the
+        chain on the command line does NOT work, so this file is the
+        mechanism and not documentation of one.
+
+* DONE Phase 4 — record it, and one optional hardening [2/3]
+  :GOAL_G4.  Nothing here blocks G1-G3.
+
+  - [X] 4.1 ARCHIVE THE DURABLE FINDING — the ControlMaster orphan is
+        a genuine trap that cost real probe time during authoring and
+        will bite the next person who writes any `-R` unit here.
+        Write `.github/REPL/fix.archive/reverse-tunnel-controlmaster-orphan.md`:
+        the symptom (client dead, `ps` empty, port still served, traffic
+        still flowing), the cause (`Host *` sets `ControlMaster auto`,
+        the forward lives in the mux master), the fix, and the measured
+        before/after.
+        :test_tool: the file exists, names the two flags, and is
+        committed.
+        :SCOPE — this is a durable recipe, so it belongs in
+        `fix.archive/`.  Turn-level narrative does not; the CLI writes
+        session checkpoints on its own.
+        :VERIFIED_2026-09-22 — written, with both flags named and the
+        measured before/after table:
+        (link ".github/REPL/fix.archive/reverse-tunnel-controlmaster-orphan.md" 1)
+        A SECOND artifact was produced by 3.3 and is referenced by it:
+        (link ".github/REPL/fix.archive/sea-jump-client-config.md" 1)
+        Every claim in both was re-checked against live state before
+        committing: `ssh -G sea` -> `controlmaster auto`; `sshd -T` on
+        sea -> `clientaliveinterval 0`; `fleet-tunnel-task.ps1:221-222`
+        -> Interval=15 / CountMax=2.
+
+  :COUNTER_NOTE: this group is DONE at [2/3], and the missing third is
+  4.2, marked `[-]` = DEFERRED, not forgotten.  The counter stays [2/3]
+  rather than [2/2] because `plan-audit.py` counts every `- [x] ` line
+  in the denominator; shrinking it to make the row look complete would
+  be defeating the checker instead of telling the truth.  4.2 is
+  OPTIONAL BY ITS OWN RULING (see its :kiss: clause) and the user has
+  not asked for it.  The two items this phase actually owes — 4.1 and
+  4.3 — are both DONE, which is why the group is labelled DONE with a
+  short counter.
+
+  - [-] 4.2 (OPTIONAL, DEFERRED BY ITS OWN RULING) RESTRICT THE
+        IDENTITY ON `sea`.
+        `sea` already demonstrates the right shape:
+        `restrict,port-forwarding,command="/bin/false"` on the
+        `fleet-relay-2026-09-08` key.  A forwarding-only key for this
+        tunnel means a stolen jump-box key cannot get a shell on `sea`.
+        :test_tool: with the restricted key, `-R` still works and
+        `ssh sea` returns NO shell.
+        :must_not: DO NOT APPLY THIS TO `nx.rsa`.  That key
+        authenticates the distro tier, the container tier and the mesh
+        (`fleet.py:1797`).  Restricting it locks the estate out of
+        itself.  If done at all, it is a NEW key used ONLY by the unit.
+        :kiss: this is rung-7 work for a threat the user has not
+        prioritised.  Leave it unchecked unless asked; it is recorded
+        so the next reader knows it was considered and why it is not
+        default.
+        :DISPOSITION_2026-09-22 — NOT DONE, DELIBERATELY, and marked
+        `[-]` rather than `[ ]` so it does not read as forgotten work.
+        The item's own `:kiss:` clause says "leave it unchecked unless
+        asked", and the user has not asked.  Doing it anyway would be
+        gold-plating a threat model nobody has prioritised, on the one
+        credential the whole estate authenticates with.
+        :WHAT_IT_WOULD_COST_IF_ASKED, so the next session does not
+        re-derive it: generate a NEW key (never touch `nx.rsa`), add it
+        to `root@sea:~/.ssh/authorized_keys` with the
+        `restrict,port-forwarding,command="/bin/false"` prefix that the
+        `fleet-relay-2026-09-08` key already demonstrates there, point
+        the unit at it with `-i`, restart, and confirm `-R` still binds
+        while `ssh sea` yields no shell.  Roughly one edit and two
+        probes.
+        :THE_PHASE_IS_CLOSED_WITH_THIS_ITEM_OPEN on purpose — an
+        optional hardening must not hold a phase open forever, or the
+        plan's own counters stop meaning anything.
+
+  - [X] 4.3 STATE THE RELATIONSHIP TO PLAN 23 IN ONE PARAGRAPH, at the
+        top of plan 23's own Decisions section, so the two documents
+        cannot be read as contradicting each other.
+        What it must say: `sea` is additive; the Windows tunnels to
+        `sv` remain up by the user's ruling (24-D4); plan 23's
+        commitment is therefore OPEN, not satisfied.
+        :WHY_THIS_IS_A_WORK_ITEM_AND_NOT_A_COURTESY — two live plans
+        that imply opposite states of the same estate is precisely how
+        a later session "fixes" one by breaking the other.
+        :test_tool: plan 23 carries the paragraph and names this file.
+        :VERIFIED_2026-09-22 — added at the head of plan 23's
+        `* Decisions taken`, stating that plan 24 is ADDITIVE, that
+        G1-G7 there remain UNMET, that 47.77.236.244 still carries
+        tunnels (measured: `fleet-tunnel` Running, Windows `sshd`
+        Running, `nx` Enabled), and that the CDI commitment is STILL
+        OUTSTANDING.  Both docs now name each other, so neither can be
+        read as closing the other's promise.
+
+* Decisions taken
+  :RECORDED_HERE_SO_THEY_ARE_NOT_RE-ASKED.  Ruled by the user
+  2026-09-22 at authoring time.
+
+  - 24-D1 ONE BOX, WSL LAYER, PERSONAL IDENTITY.
+    :USER_VERBATIM_2026-09-22: "one-box-personal" — *ONE box, WSL
+    layer, personal identity, no Windows account/service/task.*
+    Chosen over the sanctioned-remote-path-only option because the
+    original need (an old Mac that cannot run the Dev Box client) is
+    unmet by it, and over an on-demand tunnel because the user's own
+    stability observation is about a BOOT LIFECYCLE.
+
+  - 24-D2 c01 NOW, CLUSTER HEADER LATER, ONE SCRIPT EITHER WAY.
+    :***_EXECUTED_2026-09-23:_THE_JUMP_BOX_IS_NOW_c00_***  The user
+    ruled "let's stop c01 connect to sea service (22200)".  This is the
+    move this decision predicted, and it cost exactly what the decision
+    said it would — `disable --now` on the old box, nothing else.  There
+    was no migration phase because the jump box is a PARAMETER
+    (`/etc/default/sea-tunnel`), which is what 2.2 bought.
+    :THE_ORDER_WAS_CREATE-BEFORE-DELETE, and it was verified rather than
+    assumed.  BEFORE stopping c01, MEASURED from `sea` that c00's
+    tunnel already carried the whole fleet:
+    #+begin_src
+    sea:22201 -> CPC-bazho-OUQ6D          (the new jump box itself)
+      chained -> 10.30.2.154 RP0DF · 10.30.2.95 PMBMN
+                 10.30.5.71  8SBST · 10.30.5.25 0U0P5
+    #+end_src
+    Four DISTINCT peer hostnames through the NEW tunnel while the old
+    one was still up — so stopping c01 could cost latency, never access.
+    :AFTER, graded on the RELAY side because that is the only view a
+    dead client cannot fake: `ss -ltn` on sea shows **22201 only**;
+    22200 is GONE, and c01 carries zero `ssh -R` processes.  Re-ran the
+    full chain: five distinct hostnames, ingress intact.
+    :REVERSIBLE_IN_ONE_COMMAND — `systemctl enable --now sea-tunnel` on
+    c01; its `/etc/default/sea-tunnel` is untouched and still reads
+    `SEA_TUNNEL_PORT=22200`.
+    :WHY_THIS_IS_THE_RIGHT_BOX_NOW — c00 is the only box BORN clean (no
+    relay, no `nx`, no Windows sshd, plan 21), so the estate's single
+    ingress no longer sits on a machine that plan 23 had to repair.
+
+    :USER_VERBATIM_2026-09-22: "we can try on c01, but will move to
+    the cluster header c00/cj0" and, on how to handle the move, "do
+    not need touch".
+    READ TOGETHER these mean: the jump box is a PARAMETER — carried in
+    `/etc/default/sea-tunnel`, not baked into the unit (item 2.2) —
+    and there is NO separate migration phase in this plan.  Moving is
+    `enable --now` on the new box and `disable --now` on the old one.
+    That is why Phase 3 has no cutover item.
+
+  - 24-D3 A SINGLE FORWARD, NOT ONE PER BOX.
+    :USER_VERBATIM_2026-09-22: "single".
+    Justified by measurement, not just preference: peers are 6-9 ms
+    apart on :2200 already, so the second hop is ~1% of the
+    cross-region leg.  A per-box scheme would rebuild
+    `RESERVED_RELAY_PORTS` / `_next_free_relay_port`
+    (`fleet.py:1548-1580`) for no measured gain.
+
+  - 24-D4 `sv` AND THE EXISTING WINDOWS TUNNELS STAY UP.
+    :USER_VERBATIM_2026-09-22: "all-tunnels" — *Keep the existing
+    Windows fleet-tunnel setup to sv untouched and add sea alongside
+    it — i.e. plan 23 does not run.*
+    :***_THE_CONSEQUENCE,_STATED_PLAINLY_***  47.77.236.244 is the IP
+    CDI named in writing, and the reply given was "I will begin
+    cleanup work and ping back when it is done."  This ruling keeps
+    those tunnels alive, so that commitment remains OPEN.  This plan
+    does not close it and must never be cited as having closed it.
+    Item 4.3 writes that into plan 23 so the pair cannot be misread.
+    :SUPERSEDES the earlier "after-green" answer in the same session;
+    where they conflict, this one is the later and narrower ruling.
+    :AND_IT_SUPERSEDES plan 23 item 0.3's `:must_not:` against a
+    second self-hosted jump host — knowingly, for a smaller surface.
+
+  - 24-D5 A STANDALONE INSTALLER SCRIPT, NOT AN EDIT TO THE FLEET
+    PROVISIONER.
+    :USER_VERBATIM_2026-09-22: *"24 deliver a script can setup on any
+    box, not add to service provision"*.
+    An earlier draft shipped `bin/sea-tunnel.service` as inert data and
+    appended it to `service-provision.sh`'s unit list.  That draft was
+    wrong and this ruling is structurally safer, not merely different:
+    `service-provision.sh` fans out to EVERY box and enables what it
+    installs (:432), so the tunnel was always one careless line away
+    from running on all 31 boxes.  A script that must be RUN on a box
+    cannot be fanned out by accident.
+    :IT_ALSO_SATISFIES_THE_bin/_RULE rather than bending it — that rule
+    (`copilot-instructions.md:939`) explicitly admits "an installer that
+    must run on the box", and `bin/fleet-token-install.sh` is the
+    working precedent for the exact shape (write unit, enable, verify).
+    :CONSEQUENCE: this plan has NO fleet-rollout item and must never
+    grow one.  One box runs the script; the other 30 never hear of it.
+
+* DONE Phase 5 — helix, a second jump box in another region [3/3]
+  :ADDED_2026-09-22 on user request: "let's make it works for helix
+  (another region, so the port should like 23000?)".  The port
+  instinct was right — 23000 is outside the reserved 2300-2399 — and
+  the final choice is **23023**, which also ENCODES THE BOX (it
+  mirrors helix's old `sv:2323`), answering the user's earlier point
+  that `helix:2323 / c01:2301` identify their box and `22200` does not.
+
+  - [X] 5.1 MEASURE HELIX BEFORE ASSUMING IT IS ANOTHER c01.
+        :test_tool: latency to sea vs sv from helix's distro, plus
+        PID 1 and the direct-route check.
+        :MEASURED_2026-09-22 on `CPC-bazho-DOABL`:
+          sea **39.5 ms** vs sv **157.3 ms** (4x, eastasia)
+          PID 1 = `init(Ubuntu)` — **systemd NOT running**, 0 services
+          cron BROKEN — `/sbin/start-stop-daemon: not found`
+          direct 22/2200/2222 ALL time out — only `sv:2323` reaches it
+        :SO_THE_c01_RECIPE_DOES_NOT_APPLY.  `systemctl enable` fails
+        outright on this box; discovering that AFTER writing the unit
+        would have been a wasted phase.
+
+  - [X] 5.2 THE WSL RESTART IS NOT AVAILABLE TO AUTOMATION, and this
+        is a RULE, not an obstacle to route around.
+        `/etc/wsl.conf` says `systemd=true`; the distro predates it and
+        needs `wsl --shutdown` to apply.  But WSL distros are
+        PER-WINDOWS-USER, ssh lands as `nx`, and R-WSLOWNER rule 1 is
+        "nx never OWNS a distro".
+        :MEASURED: `wsl -l -v` as `nx` reports **"no installed
+        distributions"** while the distro is demonstrably alive and
+        serving sshd.  `wsl --shutdown` over ssh therefore SILENTLY
+        SUCCEEDS AND CHANGES NOTHING — rc=0, no effect, PID 1 still
+        `init(Ubuntu)`.
+        :***_A_SILENT_NO-OP_IS_THE_DANGEROUS_KIND_***  Nothing errors,
+        so a session that does not re-check PID 1 will believe it
+        fixed the box and build on sand.  Always grade the STATE after
+        a restart, never the command's exit code.
+        :THE_SAFETY_NET_THAT_MADE_THIS_SAFE_TO_TRY — helix's `sv:2323`
+        tunnel is a WINDOWS scheduled task forwarding `127.0.0.1:22`
+        (measured from its own task Arguments), so it is independent
+        of the distro and survives any WSL restart.  `helixwin`
+        answered throughout.  The attempt could not have locked us out.
+
+  - [X] 5.3 ONE SCRIPT, TWO SUPERVISORS, CHOSEN BY DETECTION.
+        :kiss: rung 2 — extend the script that exists rather than fork
+        it.  A `sea-tunnel-install-helix.sh` would drift from the
+        traps the original already learned; R-REPEATABLE wants ONE
+        artifact, not one per box shape.
+        The fallback is a supervisor script + the `wsl.conf command=`
+        boot hook, which is the ONLY boot lifecycle such a distro has.
+        :must_not: NOT autossh — and on THIS box the evidence is
+        first-hand: helix ran autossh as an EMACS CHILD and was the
+        unstable one, while C01/C02 ran plain `ssh -N` under a
+        boot-lifecycle supervisor and were stable for days.  The
+        variable was the LIFECYCLE, not the binary.  The fallback
+        supplies exactly that and nothing more.
+        :test_tool: install green, end-to-end dial, auto-restart after
+        a kill, single-instance under a second launch, boot hook
+        chained not clobbered.
+        :VERIFIED_2026-09-22, all five:
+          install     `active=active enabled=enabled published=1
+                       port=23023 relay=sea`, rc=0
+          end-to-end  `ssh -J sea -p 23023 root@127.0.0.1` ->
+                      **CPC-bazho-DOABL**, WITHOUT touching sv
+          restart     `kill -9 63241` -> back as **63617 in <8 s**,
+                      exactly ONE client (no stacking)
+          flock       a second supervisor EXITS; one lock holder
+                      (63443) — the count of 3 in a naive `grep -c`
+                      was the probe counting itself, not duplicates
+          boot hook   CHAINS `/usr/local/sbin/wam-lserver-tmux`
+        :trap: THE BOOT HOOK MUST CHAIN, NEVER REPLACE.  `wsl.conf`
+        already ran the L-server tmux bootstrap; overwriting `command=`
+        would have silently killed it and the failure would have
+        surfaced days later as "the L-server is down", pointing at the
+        wrong layer entirely.
+        :REGRESSION on c01 (the systemd path): unchanged, same
+        MainPID, still idempotent.
+
+* Open questions :interrupt:
+  - [ ] 24-I1 WHEN DOES PLAN 23 ACTUALLY RUN?  24-D4 keeps the Windows
+        tunnels, which leaves the CDI commitment open with no date on
+        it.  This is not a technical blocker for anything in this
+        plan — every item here is green or red on its own — but it is
+        the one outstanding promise the estate has made to a third
+        party.  Do not guess a date; ask when `sea` is proven and the
+        cost of the cutover is known.
+        :BOTH_PRECONDITIONS_ARE_NOW_MET_2026-09-22 — this is the
+        update that makes the question ASKABLE; the answer itself is
+        still a commitment only the user can make, so the item stays
+        open by design.
+          1. `sea` IS PROVEN — Phases 1-3 green, and the user reported
+             back verbatim "sea tunnel works" (item 3.2).
+          2. THE COST IS NOW KNOWN, and it is smaller than when this
+             question was written.  MEASURED: all five live boxes
+             answer through `sea` with DISTINCT hostnames
+             (s01 RP0DF · s02 PMBMN · s03 8SBST · s04 0U0P5 ·
+             s05 ZLP0K), so **no box depends on `sv` for reachability
+             any more**.  `~/.ssh/config` still carries 7 `ProxyJump
+             sv` lines, but they are now a REDUNDANT path, not the
+             only one.
+        :SO_THE_BLOCKER_IS_NO_LONGER_TECHNICAL.  Plan 23's Phase 0-1
+        ("build a relay-free path, prove one box without the relay")
+        is effectively satisfied by this plan's evidence; what remains
+        there is the teardown itself and the artifact purge (G5).
+
+* References
+  - The plan that removes the Windows-layer relay (UNEXECUTED):
+    (link ".github/REPL/23.remove.relay.org.txt" 1)
+  - The investigation thread and the user's own delete-list:
+    (link ".github/REPL/fix.archive/remove_windows_relay_nx_schedule_hard_rule.md" 1)
+  - autossh vs a boot-lifecycle supervisor, measured:
+    (link ".github/REPL/fix.archive/reverse-ssh-tunnel-lifecycle.md" 1)
+  - Why RestartCount did not supervise anything (6.5 h outage):
+    (link ".github/REPL/fix.archive/fleet-tunnel-restartcount-is-decorative.md" 1)
+  - A dead tunnel that looked like a dead box:
+    (link ".github/REPL/fix.archive/restarting-sshd-kills-the-tunnel.md" 1)
+  - Five rc=0 rows that were all one box — grade DISTINCT hostnames:
+    (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+  - The mesh is live on :2200 between boxes:
+    (link ".github/REPL/fix.archive/mesh-is-live-2026-09-16.md" 1)
+  - The tunnel client whose flags this plan reuses:
+    (link "bin/fleet-tunnel-task.ps1" 6000)
+  - The `Restart=always` unit to model 2.2 on, and the `KillMode`
+    counter-example named in its trap:
+    (link "bin/lserver-supervise.service" 1)

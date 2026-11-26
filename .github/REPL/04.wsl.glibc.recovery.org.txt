@@ -1,0 +1,256 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 04 wsl glibc recovery — reprovision a bricked distro, restore stage 2
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* TODO Goal [1/5]
+  The C01 recovery, turned from a one-off rescue into a repeatable
+  procedure — and the hole it came through, closed.
+
+  - [X] G1 the DAMAGE CANNOT RECUR: no tarball crosses a glibc
+        boundary without a gate that can fail.
+        :DONE_2026-09-16 — bin/glibc-gate.sh, both arms measured, wired
+        into plan 03 (item 4.0) and copilot-instructions.md (R-HARNESS
+        3b) so it cannot be skipped by someone who has not read plan 04.
+  - [ ] G2 the RECOVERY IS A SCRIPT, not a 494-line narrative to
+        re-read under pressure.
+  - [ ] G3 c01 stage 2 is FULLY green and matches c02 clause for
+        clause — not "green enough".
+  - [ ] G4 what is NOT recovered is stated per box, so nobody reads
+        "c01 is back" as "c01 is done".
+  - [ ] G5 the ENGINE-PLACEMENT question is answered with numbers, so
+        "move to Docker Desktop" is chosen or rejected on evidence.
+
+* Dependencies
+  - (link ".github/REPL/fix.archive/c01-wsl-glibc-recovery-2026-09-14.md" 0)
+    THE recovery narrative.  494 lines, written while it was fresh.
+    This plan does NOT restate it; it extracts the repeatable parts.
+  - (link ".github/REPL/fix.archive/glibc-private-symbol-wsl26-vs-container24.md" 0)
+    WHY it broke.  The directional rule and the measured versions.
+  - (link ".github/REPL/03.emacs.bundle.org.txt" 0)
+    The plan that BUILDS the tarballs.  Its build images are the
+    old-glibc side of the boundary.
+  - (link "bin/service-up.sh" 0) stage 2, the thing being restored.
+  - (link "bin/fleet.py" 0) `provision --boxes C01 --stage service`.
+
+* Context
+  :MEASURED_2026-09-14, the numbers this plan is built on:
+
+    glibc, WSL distro tier      c01 2.43  c02 2.43  c03 2.43  c04 2.43
+    glibc, build images         devbox-ubuntu-24.04           2.39
+                                emacs-30.1-treesitter-24.04   2.39
+                                *-arcadia-azurelinux-3.0-*    2.38
+    the symbol                  __nptl_change_stack_perm, GLIBC_PRIVATE
+                                readelf on a healthy 2.43 libc -> 0 hits
+                                (295 OTHER private symbols present)
+
+  So every emacs/devbase tarball is built 4-5 minor versions BELOW
+  every target.  That is the boundary; the gate in 1.1 is the check.
+
+  :THE_FAILURE_SHAPE_THAT_MAKES_THIS_WORTH_A_PLAN — it is invisible
+  to every check that runs before execution.  Not a build error, not
+  an unpack error, and `tar tzf` cannot see it.  It surfaces only
+  when a binary RUNS, and if the payload landed in the loader's path
+  the box can no longer run the tools you would debug it with:
+  `bash` and `cat` both die before main, while `wsl.exe -l -v` still
+  reports `Ubuntu Running 2`.
+
+* DONE Phase 1 — close the hole [2/2] DONE
+
+  - [X] 1.1 A GLIBC GATE THAT CAN FAIL, run BEFORE any tarball copy.
+        The rule is already written down and NOTHING RAN IT — that is
+        exactly how c01 was bricked.  A note is not a gate.
+        bin/glibc-gate.sh compares the build side to each target's
+        DISTRO tier and exits 1 on a mismatch.
+        :trap: ask the tier that will EXECUTE the payload.  One box
+        carries three different glibc (distro 2.43, arcadia container
+        2.38), so "the box's glibc" is not a thing.
+        :test_tool: `bin/glibc-gate.sh c01,c02,c03,c04` -> PASS (all
+        2.43 vs this host); `--build 2.39` -> FAIL on all four, which
+        is the 24.04 emacs pack and MUST be refused.
+        :ACCEPTANCE — the FAIL arm is the one that matters.  A gate
+        that only ever passes has not been shown to gate.
+
+        :DONE_2026-09-16.  BOTH ARMS MEASURED, in a separate shell from
+        the plan edit:
+          c02,c03,c04                -> RESULT=PASS  exit 0
+          c02,c03,c04 --build 2.39   -> RESULT=FAIL  exit 1 (all three)
+        So the gate gates: the 24.04 pack is refused against 2.43 targets.
+        :trap_I_HIT_MYSELF — my first run piped the gate through `tail`
+        and read `RC=0`, which is TAIL's exit code, not the gate's.  A
+        pipeline's `$?` belongs to the LAST stage; check the verdict with
+        a redirect, or `${PIPESTATUS[0]}`.  I nearly recorded a working
+        gate as broken.
+        :UNREACHABLE_IS_A_FAIL, not a skip -- c01 returned
+        `TARGET_c01=unreachable` and rc=1, which is correct: "I could not
+        check" must never read as "it is fine".  (c01's distro has no
+        sshd yet; plan 05 item 1.0c.)
+
+  - [X] 1.2 WIRE THE GATE INTO THE BUNDLE PLAN so it cannot be
+        skipped by someone who has not read this file.
+        Add it to plan 03's drop-in group as a precondition item, and
+        name it in the R-HARNESS section of copilot-instructions.md
+        beside the other never-do rules.
+        :test_tool: `rg -n 'glibc-gate' .github/REPL/03.emacs.bundle.org.txt
+        .github/copilot-instructions.md` -> at least one hit in each.
+
+        :DONE_2026-09-16.  2 hits in each file.
+          plan 03 -> NEW item 4.0, a PRECONDITION at the head of the
+            drop-in group, so it cannot be skipped by someone who never
+            read plan 04.
+          instructions -> NEW R-HARNESS section 3b, beside the other
+            never-do rules ("NEVER put a docker image in LFS").
+        Both state the same three traps: ask the tier that EXECUTES the
+        payload (one box has three glibc); an unreachable target is a
+        FAIL not a skip; the remedy is rebuild-or-static, never "copy it
+        anyway and see".
+
+* TODO Phase 2 — make the recovery repeatable [0/3]
+
+  - [ ] 2.1 EXTRACT THE CHECKLIST from the 494-line narrative into
+        one runnable script, bin/wsl-reprovision.sh.
+        The narrative already ends in a "Repeatable recovery
+        checklist" section — that section is the spec; this item is
+        it as code, with each measured trap as a comment.
+        :WHAT_IT_MUST_COVER, in the order the narrative proved:
+          import a clean distro image -> bootstrap -> salvage
+          read-only from the damaged VHD -> sshd on 26.04 ->
+          persistent WSL anchor -> production-name cutover ->
+          re-check interop.
+        :hard-rule: SALVAGE IS READ-ONLY.  The damaged VHD is
+        mounted to COPY OUT, never to repair in place.  The decision
+        to replace rather than repair is already ruled and recorded
+        in the narrative's "Decision" section; do not re-litigate it.
+        :test_tool: `bash -n bin/wsl-reprovision.sh` and a `--dry-run`
+        that prints every step without mutating.
+        :recommend: dry-run only in this plan.  A live re-import is
+        destructive and c01 is currently HEALTHY — there is nothing
+        to recover, so a live test would have to BREAK a working box
+        to prove the script.  That trade is not worth it.
+
+  - [ ] 2.2 THE POST-IMPORT INTEROP CHECK, because the narrative hit
+        it and it is not obvious.
+        After a name cutover the distro can be Running with working
+        binaries and STILL have broken Windows interop.
+        :test_tool: from the recovered distro,
+        `cmd.exe /c "echo hello"` -> `hello` (console interop) AND
+        `wslpath -w /tmp` -> a `\\wsl.localhost\...` path.
+        :trap: a GUI launch is NOT a valid interop test — measured
+        separately, `cmd.exe /c "start notepad.exe"` is a silent
+        no-op even on a healthy box (session 0, no desktop).  Use a
+        CONSOLE command.
+
+  - [ ] 2.3 RECORD WHAT SALVAGE ACTUALLY RECOVERED, per box, so a
+        later reader does not assume parity.
+        The narrative lists dot-emacs and Copilot session state as
+        recovered.  Everything else on that distro was NOT.
+        :test_tool: the "What was not restored" section names the
+        stage-3 artifacts; assert each is either present or listed
+        as a known gap in 3.2 below.
+
+* TODO Phase 3 — c01 stage 2 to FULL green [0/3]
+
+  - [ ] 3.1 MEASURE FIRST, do not trust the narrative's verdict.
+        :MEASURED_2026-09-14_10:05 — c01 stage 2 re-run:
+            LSERVER={"status":"ok","port":11434}
+            COMPLETION=ok
+            LSERVER_TMUX=STATE HEALTHY panes=1 listeners=1
+            LSERVER_OWNER=bazhou
+            MCP=HEALTHY  MCP_TCP=LISTEN:47390
+            MCP_EXCEL_SHIM=absent   <- the ONLY gap vs c02
+        So the service stage IS green; the user's "still not full
+        green" is right about the SHIM, not about the services.
+        :trap_THAT_CAUSED_THE_CONFUSION — `tmux ls` on c01u shows
+        only `lserver`, which reads as "mcp is missing".  It is not:
+        wwwrootsdx-mcp runs on a PRIVATE socket
+        (~/.local/state/wwwrootsdx/tmux.sock), so a bare `tmux ls`
+        cannot see it.  `recipes.sh tmux` shows all four sockets and
+        reports c01 and c02 identically.
+
+  - [ ] 3.2 INSTALL THE EXCEL SESSION SHIM on c01, closing the one
+        real gap.  Without it Excel spawns into Windows session 0 —
+        it STARTS, gets a valid pid, and can never render a pane.
+        :test_tool: `bin/excel-shim-install.sh c01` then re-run the
+        stage; `MCP_EXCEL_SHIM` must print the shim path, not
+        `absent`.
+        :order: needs an interactive Windows session on the box
+        (`query user` -> a row, not "No User exists"); c01 has one.
+
+  - [ ] 3.3 ASSERT c01 AND c02 CLAUSE FOR CLAUSE, not box by box.
+        A per-box "looks fine" is how the shim gap survived.
+        :test_tool: `recipes.sh tmux -b c01,c02` -> identical ROOT /
+        HUMAN / MCP_SOCK columns, and the stage output's
+        LSERVER/COMPLETION/MCP_TCP/MCP_EXCEL_SHIM lines match.
+        :ACCEPTANCE — CONTAINER may differ: c01 has no officeagent
+        image (measured: 2 images, 0 officeagent) and that is stage
+        3, explicitly out of scope here.
+        :RECONFIRMED_2026-09-14 — c01 `docker ps -a` is EMPTY while
+        dockerd runs (pgrep 1, /usr/bin/docker present) and only two
+        images survive (caapi/amd64.emacs30.1:26.04, ubuntu:26.04).
+        The officeagent container did NOT survive the rebuild, which
+        is Phase 4's point measured on the box that proves it.
+        `bin/ws-path-check.sh c01` therefore reports
+        `CONTAINER=absent / FAIL no-container` — correct output, not a
+        probe bug; c02 returns `HANDSHAKE=...101` from the same script.
+
+* Phase 4 — should the engine live outside the distro? [0/1]
+
+  - [ ] 4.1 :USER_QUESTION_2026-09-14, verbatim: "if we build the image
+        in Windows by docker desktop, the container will survive the wsl
+        broken?"  ANSWER: yes, and the fleet is currently built the
+        fragile way.  MEASURED:
+            BOX    dockerd in distro   docker server OS
+            c01    1                   Ubuntu 26.04 LTS   <- engine IS the distro
+            c02    1                   Ubuntu 26.04 LTS
+            helix  0                   Docker Desktop     <- engine in its OWN VM
+        On c01/c02 dockerd is a process inside the distro, dynamically
+        linked against the same libc — so when glibc broke it was as
+        dead as `bash`.  The container did not survive because there was
+        nothing left to run it.  helix's engine is in Docker Desktop's
+        utility VM, a SEPARATE distro; breaking the working distro leaves
+        it running.
+        :CORROBORATED_INDEPENDENTLY — earlier this session, helix's host
+        `ps` could not see container processes while c02's could, same
+        image and same default PID namespace.  That asymmetry has exactly
+        one cause: helix's containers are not in that distro at all.
+
+        :THE_COST_I_ASSUMED_AND_MEASURED_AWAY.  I claimed Docker Desktop
+        would cost the zero-copy /workspace mount (cross-VM 9p).  WRONG —
+        measured, same directory walk:
+            helix (Docker Desktop)      246 dirs in  0.005s
+            c02   (dockerd in distro)   244 dirs in  0.035s
+        Docker Desktop is not slower; on this probe it is 7x FASTER, and
+        /workspace is fully visible inside its container.  Do not repeat
+        the 9p claim without re-measuring.
+
+        :BUT_IT_MOVES_THE_BLAST_RADIUS,_IT_DOES_NOT_REMOVE_IT.  The
+        docker-desktop VM is still WSL2.  What bricked c01 was a tarball
+        unpacked at / on the DISTRO — which is exactly where the emacs
+        pack goes.  Docker Desktop protects the CONTAINER tier from that;
+        it cannot protect the distro tier.
+        :so_PHASE_1_IS_STILL_THE_LOAD-BEARING_FIX.  One `ldd --version`
+        per side refuses the bad tarball in two seconds and protects the
+        distro, which no engine placement can.  Engine placement is a
+        resilience improvement to evaluate on its own merits, NOT a
+        substitute for the gate.
+        :recommend: gate first (phase 1), then treat the engine move as a
+        separate, reversible change with its own measurement.
+
+* Notes
+** why this plan is not "restore c01"
+   c01 is already restored.  The value left on the table is that the
+   recovery exists only as prose, and the hole that caused it is
+   still open — plan 03 will build the same 2.39 tarballs tomorrow.
+   Phase 1 is therefore the load-bearing phase; phase 3 is the small
+   remainder.

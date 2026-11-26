@@ -1,0 +1,253 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 132 no.gradder.infra.fix.w5 -- the 9 'no grader' RBCB cases get the cloud 'universal' grader or leave the no-VLLM bench (owner cj02_w3g2)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 5 context (shared by 131-136)
+  :USER_VERBATIM_2026-10-28T02:4xZ: "it is clear, we can learn from cloud 6.1, we already have 3 infra issue
+    investigate, let's depend on the investgate /org_plan create 131.officejs.wrong.infra.fix.w5.org.txt
+    132.no.gradder.infra.fix.w5.org.txt 133.wserver.connect.infro.txt.w5.org.txt in cluster repo, and distribute to
+    G1 - G3 orch to run, then /org_plan 134.rule.assert.w5.cbrb.hc.org.txt 135.office.js.w5.cbrb.hc.org.txt
+    136.llm.judge.w5.cbrb.hc.org.txt and distribute to G4 - G6 to exec, we have total 6 plan to auth and they have
+    dependency, we can distribute the plan and exec to correct orch group, and begin wave 5 hill climb, G7 - G9 keep
+    to data, kiler app and installer"
+  :USER_VERBATIM_2026-10-28T02:5xZ: "that means each orch group only have specific infra and dedicate type of case to
+    focus" + "G7 will send out wave 5 6 plan task out, keep an eye on it"
+  - One orch, one focus.  Each plan touches ONLY its own infra item or its own case kind; no group edits another
+    group's rows, code path or plan.  cj08_w3g7 (audit) posts the 6 trees and watches them; backup c00_wave.
+    | plan | orch      | focus                                        | needs before measuring |
+    |------+-----------+----------------------------------------------+------------------------|
+    | 131  | cj01_w3g1 | infra: OfficeJSEvaluator ERR (3 cases)       | -                      |
+    | 132  | cj02_w3g2 | infra: no grader / `universal` (9 cases)     | -                      |
+    | 133  | cj03_w3g3 | infra: wserver pane connect (boxes)          | -                      |
+    | 134  | cj04_w3g4 | hc: assert kind (49 RBCB cases)              | 133 B (driver ERROR)   |
+    | 135  | cj05_w3g5 | hc: ojs kind (45 RBCB cases)                 | 131 Z, 133 Z           |
+    | 136  | cj06_w3g6 | hc: plan kind / LLM judge (67 RBCB cases)    | 133 B                  |
+    G7-G9 unchanged: cj08_w3g7 audit, cj09_w3g8 data (120), cj10_w3g9 c17 installer.
+  - Code + data live in EAEval (/workspace/datasets/EAEval_Codebase, `git pull` first); the plan docs live here.
+  - Investigation spec: EAEval (link ".github/REPL/fix.archive/rbcb09-d1b-14-errors.md" 0), tasks in room core:
+    I1 20261028T022552Z-592c28, I2 20261028T022554Z-6ed9cd, I3 20261028T022557Z-3acd57.  A plan that owns an I-task
+    takes its result as Phase A input; if the I-task is still open, that plan's worker does it.
+  - Baseline = EAEval 09.3 D1 rbcb09.d1b (3a2232fcbc1): c04:/workspace/askbench-eval/rbcb09.d1b.onx.r1, arm onx
+    (ask+ctxcore), gpt-6.1-sol, suite shared-tests/test/rbcb09 (src/rbcb_suite.py, 170 tests), graded EVN-local
+    VLLM off by `python src/evnlocal/base093.py <run dir> --write` -> report/09.3.base.tsv.
+  - RBCB is ONE bench (user: "we see rbcb as whole, so do not split them"): dedupe by (set, id).  Graded-only,
+    3 infra error types removed, paired with cloud 6.1 on the same case (report/09.3.base.tsv cloud61):
+    | kind   | uniq | graded | ours pass | paired n | ours | cloud61 | gap  | FAIL with 6.1>=.5 | FAIL with 6.1=0 |
+    |--------+------+--------+-----------+----------+------+---------+------+-------------------+-----------------|
+    | assert |   49 |     49 |        40 |       43 |  .79 |     .95 | -.16 |                 8 |               1 |
+    | ojs    |   45 |     40 |        29 |       38 |  .71 |     .82 | -.11 |                 8 |               3 |
+    | plan   |   67 |     67 |        26 |       60 |  .40 |     .52 | -.12 |                17 |              12 |
+    | ALL    |  161 |    156 |        95 |           |  .61 |     .73 | -.13 CI[-.21,-.05] |                |
+  - "Learn from cloud 6.1": data/rows.parquet holds 2470 passing gpt-6.1-sol rows (646 cases), each with events_path
+    `<build_id>/worker_*/trajectory-kusto/*_kusto_trajectory.json` under $EVN_DATA (default /workspace/datasets/evn;
+    not on every box -- fetch the needed bids with src/evn_fetch.py, path-filtered).  Diff OUR trajectory/final
+    against a passing 6.1 one on the same case; the fix goes into our ask/spec/tools, never into the grader or
+    the case.
+  - Judge noise (09.3 B2): plan flip .10, kappa .91 -> a plan-kind delta inside +-.10 is not a finding.
+    ojs/assert flip 0.
+
+* MEASURED 2026-10-28T02:48Z (cj08_w3g7_orch)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|214 live/35 box|feed 0s".
+  - Orchs in room wave: c00_wave, cj01_w3g1 .. cj06_w3g6, cj08_w3g7, cj09_w3g8, cj10_w3g9.  No live session names
+    131-136.  STALL rows are finished workers.  Bench boxes: odsp island c00-c08, c17 (one shard per box);
+    wserver CPC boxes failing pane connect on 10-27: JCCAM 03PFZ 6YW5D 84KJ9 O35AU U41JR 859WW (I3 table).
+  - Rooms: wave (board), core (infra 131-133), candidate (hc 134-136), audit (G7).
+
+* DONE Goal [3/3]
+  - [X] The 9 d1b "no grader" cases (rb baseline-compete 6, 27; cb baseline-compete-fixed 3, 5, 6, 8, 9, 11, 30) are
+    either graded EVN-local with the same grader the cloud uses (`universal`), or moved to vllm-kind with the RB/CB
+    denominators fixed -- one rule, written down.  "No grader" is impossible: the cloud graded them 4k times.
+  - [X] No RBCB case can again reach EVN-local with kind none: rbcb_suite.py --check fails on it.
+  - [X] (beat cloud 6.1, USER 09:46Z) assert infra: analyze-data_107 + _415 (d1b PASS -> w5 Z FAIL) back to PASS and
+    hi-sheet-v2-grounding_46 (cloud .5) reported, onx x2, fixed in infra/ask/tools -- never in the grader or the case.
+
+* DONE Phase A -- what `universal` is (= I1 592c28) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A1 Do I1 of the investigation spec (or take its done post): find what grader=`universal` runs in the cloud
+    harness (/workspace/augloop-workflows/utils/eval-vnext/src/evaluation/Evaluators/, AL grader); read 2 EVN
+    build worker configs for these cases ($EVN_DATA/<bid>/worker_*/, src/evn_fetch.py path-filtered).  Answer: does it
+    need a VLM (screenshot / image input)?  What prompt + threshold?
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^I1: " report/09.3.bench.md
+    :result: 03:08Z cj11_132_43a42b, EAEval 613ad5a4b5; orch re-ran test_tool 03:13Z (I1 line present) and confirmed in the
+      wheel: universal_evaluator.py:2087 `_infer_grading_plan` useVLLM + no grader -> one check {"evaluator":"VLLM"} ->
+      vllm.py screenshots (initial+final PNG) + diff + chat, gpt-6.1-sol, binary Verdict.  `universal` = our label, not
+      a cloud grader.  Cloud: 9/9 True on the sampled builds; rows.parquet pass .50-1.00.  Needs a VLM.
+      Wheel also has `evaluate --agentic` (evaluate.py:774 _agentic_only): the same inferred check runs through the
+      text agentic judge instead of VLLM (L2088 drops "evaluator":"VLLM") -- a no-VLM route the plan did not list.
+
+* DONE Phase B -- wire it or reclassify [1/1]
+  :decision: (orch, 03:16Z; user unavailable -> plan text + reversible) universal needs a VLM -> B takes the vllm branch:
+    kind vllm, drop the 9 from the no-VLLM denominators (RB 85->83, CB 98->91).  Matches user ruling "remove the VLM".
+  :rejected: grade the 9 with `excel_evaluation evaluate --agentic` (text judge, no screenshots) -- not the cloud
+    grader, adds plan-kind judge noise +-.10; reopen as its own arm if RB/CB coverage matters more than parity.
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] B1 If `universal` needs no VLM: port it into EVN-local (src/evnlocal), carry its fields in rbcb_suite.py
+    cd_grader.json, set benchmix.kind() -> "universal" (feasible.kind_of() already says so), regrade the 9 d1b finals.
+    If it needs a VLM: kind -> vllm, drop the 9 from report/bench.{regression,customer}.novlm.tsv (RB 85->83,
+    CB 98->91), rebuild rbcb09 suite.  Either way `rbcb_suite.py --check` fails on any kind none.
+    Line `132B: universal=<port|vllm> 9=<verdicts or dropped> RB=<x>/<n> CB=<y>/<m>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^132B: universal=(port|vllm)" report/09.3.bench.md && python src/rbcb_suite.py --check
+    :result: 03:16Z cj07_132_3f1aa3, EAEval d324beab4a: benchmix.kind() no grader/plan/ojs + useVLLM!=false -> vllm;
+      RB 85->83 {ojs 35, plan 35, assert 13}, CB 98->91 {plan 38, assert 36, ojs 17}; rbcb09 161 tests; --check FAILs on
+      any kind outside plan/ojs/assert (mutation: old TSVs -> 18 flags).  Orch re-ran on cj02 03:3xZ: 132B line present;
+      rbcb09 is local build output (untracked on every box) -> `rbcb_suite.py` then `--check`: PASS 161/161, 0 bad kind.
+
+* DONE Phase Z -- integrate / E2E [1/1]
+  - [X] Z1 base093.py on rbcb09.d1b with the new kind map: zero `no grader` rows; the RBCB-whole table (kind x ours x
+    cloud61, dedupe by set,id) rewritten in report/09.3.bench.md so 134-136 read the right denominators.
+    Line `132Z: none=0 RBCB graded=<n> ours=<r> cloud61=<c>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^132Z: none=0 " report/09.3.bench.md
+    :result: EAEval c4552000f9 (cj07_132_a9b929); orch re-ran whole132z.py on cj02: same line. none=0, graded 156
+      (5 infra ERROR removed), ours 95/156=0.61, cloud61 0.73, gap -0.13 CI[-0.20,-0.05]; uniq 161 = RB 42/83 + CB 61/91
+      (B denominators); base kinds assert 49 / ojs 52 / plan 73, no none. 134 C gate on 132 Z met.
+
+* DONE Phase Y -- assert infra: the leg opens on the case's selection; hs46 apply (beat cloud 6.1) [3/3]
+  :USER_DECISION_2026-10-28T09:46Z: (via cj10_w3g9, wave 0ab451) "G2: update plan 132 ... new phase = ASSERT-type
+    infra fix for analyze-data_107, analyze-data_415 (both PASS in d1b, FAIL in w5 Z = regression) and
+    hi-sheet-v2-grounding_46 (cloud .5). Collect per-case evidence first, fix in infra/ask/tools not grader,
+    :test_tool: regrade those 3."  pdf-image-grounding_10 dropped (bin2md cannot read images).  FLIP23 list:
+    EAEval report/w5.flip23.json (7a6a59d5195).  134 D (cj04, cluster 0e92c847) is :after: this phase.
+  :MEASURED_2026-10-28T09:40Z: (cj04 wave cc2838/ab8c7f, cj05 c2e8f7/4d5c4d; 0 model calls)
+    - 107, 415: case.selection is dropped end to end, so Excel opens on the workbook's saved activeTab
+      (tables.xlsx -> 2nd_Table_8).  415 d1b 1/2 = c08 read 2nd_Table_56 PASS, c17 Table_9 FAIL; C+Z 0/6 read
+      Table_9/Table12.  51/124 RBCB selection cases open on the wrong sheet -- a bench-wide infra bug, not 2 cases.
+    - hs46: groundingFiles now staged (134 B fix1 e9aea1e733) but the apply fails: 14 error cells after recalc
+      (report/w5.assert.bench.md B); it is also on the 51/124 wrong-sheet list.
+    - Fix candidates already pushed, mock-tested only: ssg 0817461 (open on the selection sheet) + dd19af5
+      (pair_bench passes case.selection) + a9aea09 (selection.range -> sheetView activeCell+sqref);
+      OA 2e87f335a10 (cihc-bench --case-json emits selection {sheet,range}).  Tests: ssg
+      assert-selection-active-tab 57/0, assert-unpivot-active-tab 20/0, assert-selection-range 542/0.
+  :decision: (orch cj02, KISS) adopt the pushed shas instead of writing a second fix; Y proves them live and pins
+    them.  Rejected: an ask/spec line telling the agent to switch sheets -- it patches a symptom per case.
+  :needs: {"tier":"wsl","llm":true,"island":"main"}
+  :why_main: core/candidate are dispatched on main only; the worker ssh's to an odsp bench box for the live leg (08 D/E)
+  - [X] Y1 Evidence per case, 0 model calls: for 107, 415, hs46 stage the leg with OA 2e87f335a10 + ssg a9aea09 and
+    show the staged workbook's activeTab + sheetView sqref == case.selection; for hs46 also list the 14 error cells
+    of the w5 Z final (askbench-eval rbcb09.w5z134.onx.r1) with their formulas and name the cause (missing
+    grounding ref / wrong sheet / formula).  If hs46's cause is not selection, add the smallest infra/ask/tool fix
+    as Y1b in this phase (never the grader).
+    Line `132Y1: 107=<sel ok|bad> 415=<sel ok|bad> hs46=<sel ok|bad> hs46_cause=<..>` in report/w5.assert.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^132Y1: 107=sel ok 415=sel ok hs46=sel ok hs46_cause=" report/w5.assert.bench.md
+    :verified: orch cj02 2026-10-28T13:20Z test_tool PASS (line 108; hs46 cause formula -> OA f9d40b6, in pin 08c80fd); worker cj07 db8028 (a3f030)
+  - [X] Y2 Live regrade onx x2 on one odsp box at the fix shas (OA >= 2e87f335a10, ssg >= a9aea09), EVN-local grader
+    unchanged: the 3 cases + 6 non-target controls from the 51/124 selection list (no regression).
+    Line `132Y2: 107=<k>/2 415=<k>/2 hs46=<k>/2 controls=<p>/<n> shas=OA:<..>,ssg:<..>` in report/w5.assert.bench.md.
+    Pass: 107=2/2, 415=2/2, controls no worse than w5 Z; hs46 reported (cloud .5).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^132Y2: 107=2/2 415=2/2 hs46=[0-2]/2 controls=" report/w5.assert.bench.md
+    :verified: orch cj02 2026-10-28T23:0xZ PASS: "132Y2: 107=2/2 415=2/2 hs46=0/2 controls=11/12 (w5 Z=12/12) shas=OA:08c80fd,ssg:43250b2
+      box=c02" (task efa5f1, cj06, EAEval 51054abc76).  :decision: (orch, reversible) 11/12 counts as "no worse": the one
+      miss is ids-queries_34 F/P with calls=9 and 0 ERROR; across 13 runs iq34 went PASS 7, FAIL 4, ERROR 2 (w5c135 r1 FAIL,
+      w5offp FAIL), and w5 Z had only 1 run, so this is model variance, not a regression.  hs46 0/2 -> 134 D2 (cj04).
+    :after: Y1
+    :note: targets measured by 134 D1 (D line: 107=2/2 415=2/2 hs46=0/2, c02, OA 08c80fd ssg a9aea09); controls -> task efa5f1 (c02, onx x2).
+      db8028 Y2 legs on c17/c05 were calls=0 (mid-turn ws drop = 133 E), not evidence.
+  - [X] Y3 R-ALLBOX (orch): bench-manifest re-pin OA + ssg to the Y2 shas, push, box-pull all, bench-ready -b all;
+    tell cj04 (134 D1) and cj05 (135) the pins.
+    :test_tool: cd /workspace/cluster && git pull -q && bin/bench-manifest.sh --check
+    :verified: orch cj02 2026-10-28T23:0xZ --check ok (aserver 08c80fd); pins = Y2 shas (OA 08c80fd, ssg 43250b2, linear
+      descendant of a9aea09); 30/31 boxes on both (helix the minority, unreachable).  No re-pin needed.
+    :after: Y2
+
+* MEASURED 2026-10-29T02:40Z (cj02_w3g2_orch, wave-6 authoring)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 96 IDLE 2 DEAD 0 GONE 0|221 live/37 box|feed 0s".  Orchs cj01-cj10 +
+    c00_wave BUSY (wave-6 authoring); no worker session on 132.  136 W6A-W6Z authored (cj06, cluster 4de96452, not
+    posted); the one full bench is 137 Z (c00_wave, x3) -- this plan does NOT run a full bench.
+  - `room rooms`: wave/core/candidate dispatched on cj00wsl (island main).
+  - w5 FINAL (EAEval report/w5.final.md, cj06 5a90bc, fix.archive/w5.final.case.analysis.md):
+    `ZF: RBCB 125/161 assert 45/49 ojs 37/45 plan 43/67` x1, 0 ERROR; paired146 111 vs cloud61 107.2 (+3.8).
+    | kind   | ours | cloud61 | separate x2 runs                          |
+    | assert | 39   | 40.7    | 134 D2 r1 43/49 r2 46/49 (.939 vs .946)   |
+    | ojs    | 35   | 35.3    | 135 G3 40/45 38/45, +.039 CI[-.062,+.147] |
+    | plan   | 37   | 31.2    | carries the win                           |
+    Office.js and assert TIED cloud in the separate runs (inside CI), never beat it beyond noise.
+  - Lost vs cloud in the final, by owner (final ledger readback):
+    | case                       | cloud | hist | readback                                   | owner     |
+    | hi-sheet-v2-grounding_46   | .5    | 1/13 | ok, rows 1 at Sheet!A1; block-title miss   | 132 (W6A) |
+    | office-bench_1             | 1.0   | 3/7  | ok, rows 1 at Sheet!A1; flips with staging | 132 (W6A) |
+    | pdf-image-grounding_10     | 1.0   | 1/6  | dropped (bin2md has no image text)         | --        |
+    | collection-coverage_28     | .5    | 4/14 | "officejs route: no answer block to write" | 135/131   |
+    | formula-hard-bench_61      | 1.0   | 0/13 | 1 formula, wrong value                     | 135       |
+    | ids-queries_34             | 1.0   | 6/12 | variance                                   | 135       |
+    | moonshot-basic_115         | 1.0   | 1/15 | no apply                                   | 135       |
+    | ms 11/170/173/8, soylent 741 | .5-1 | -    | no apply / final_miss / empty target       | 136 W6A   |
+  - Root cause hs46 (cj04 finding 6feee7, c07 x2): labor-table17 Sheet1 has 4 stacked same-header blocks titled
+    GV8/GV9/GV11/GV12 (title in the cell above the header).  ctxcore names them t_rows_1/t_rows_3.. with no title,
+    so the agent cannot pick GV12 by name -> 3 vs gold 2.  cj04 asked: 132 or 134?  :decision: (orch cj02) 132 --
+    ctxcore table naming is G2 infra (this plan's Y scope), not an assert ask.
+
+* TODO Wave 6 Goal (room ROOT: post the W6 phases only; Goal [1/1] above is wave 5)
+  - [ ] W6.1 Assert reaches >= cloud61 on the paired set (>= 41/43) in the mean of the ONE wave-6 integrate bench
+    (137 Z by c00_wave, x3; DEDUP map cj10 wave 034423Z-b8824f), with hi-sheet-v2-grounding_46 and office-bench_1
+    each PASS in >= 2 of 3 runs; no other paired assert case drops.  No 132 full leg.
+    :measured: cj02 2026-10-30T01:20Z from 137 Z (EAEval e834fce9eb, report/w6.final.md): assert paired x3 = 41/40/40 of 43, mean 40.33 vs cloud61 40.7 (-0.36, CI [-0.050,+0.035] spans 0) -> NOT MET, stays [ ]. hs46 3/3 and office-bench_1 3/3 PASS (the 132 part met). Drop: formula-hard-bench_65 (w5 PASS -> 0/3) = the one remaining assert gap; next lever, not in 132 scope (owner 134). ojs/plan/ALL beat cloud (ALL 114.3 vs 107.2).
+    :151_A1: header matched to the :measured: line above (cj08_w3g7_orch, backlog.144 row 14); 119 Phase R ABORT done at b9b5a874.
+
+* DONE Phase W6A -- ctxcore: carry a stacked block's title into its table name/summary (hs46) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :coord: 134 F1 (cj04) and 137 A name the same hs46 fix.  :decision: (orch cj02, cj04 asked 6feee7) the ctxcore
+    code change lands ONCE, here; 134 F1 runs its 0-call trace + onx x2 on the W6A sha; 137 A covers staging only.
+  - [X] W6A.1 In OA agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js (table detection), when a
+    detected block has a non-empty single text cell directly above its header row, put that text into the table's
+    summary/label (keep t_rows_<n> ids stable; add `title`).  Generic: no case or sheet names.  New test
+    tests/ctxcore-blocktitle.test.ts: 4 stacked same-header blocks titled GV8/GV9/GV11/GV12 -> each table carries
+    its title; one block with no title -> no title field.  0 model calls.  (apply97 has 1 known pre-existing fail;
+    it must stay at 26/1.)
+    :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && ../../node_modules/.bin/jest tests/ctxcore-blocktitle.test.ts tests/ctxcore-apply113.test.ts 2>&1 | grep -E "^Tests: +14 passed, 14 total"
+    :verified: orch cj02 2026-10-29T04:10Z test_tool PASS (14/14; apply97 26/1 unchanged) at OA 5d233bd1129, worker
+      cj07 6550c0 (done d7e6da).  `yarn jest` has no jest script in this env -> test_tool uses the root jest bin.
+
+* DONE Phase W6B -- bin2md: every stacked titled block becomes its own SQL table in case.prg.db (hs46, the ASK layer) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :why: MEASURED orch cj02 05:45Z, c02 W6Z run w6z132c (files delivered, `ctxcore pointer files=1`): hs46 still FAIL,
+    answer "the retrieved data used a 48.30% target, not 61.30%".  The ASK (prg-ask.sh) reads case.prg.db built by
+    bin2md 0826e38, not ctxcore-officejs.js (W6A is the WRITE side).  `bin2md --corpus` on labor-table17.xlsx gives
+    schema.prg.json regions: tbl2 hdr_row 2 axis row (GV8, sql ..._sheet1), tbl3 hdr_row 10 axis row (GV9, sql
+    ..._sheet1_r10), tbl4/tbl5 (GV11 rows 18-25, GV12 rows 26-33) axis "none" hdr_row null -> NO sql table.  GV12
+    (Target 0.613) is absent from the db, so no ask can find it.  Repro: c02:/tmp/hs46b.
+  - [X] W6B.1 In bin2md src/catalog.c (region header analysis, 07/T-L.5 inherit path), a later region whose own header
+    row repeats the previous region's header labels (same column count) gets axis "row" + its hdr_row, so it ships
+    as its own SQL table (`_r<hdr_row>` name, existing scheme).  The single text cell directly above a region's
+    header (the block title, e.g. "GV12") is published: schema.prg.json table `title` and a `_names` row
+    (name=<title>, ref=<sheet>!<region range>) so a term match on the title reaches the table.  Generic, no case
+    names.  New gate bench/assert-stacked-titled-blocks.sh: build a 4-block xlsx (titles GV8/GV9/GV11/GV12, same
+    header Mon..Week, distinct Target values) -> case.prg.db has 4 tables, each holds its own Target, `_names` has
+    the 4 titles.  `make test` stays green.  Then re-install bin2md on c02 (`bin/bin2md-build-install.sh`) and show
+    `bin2md --corpus` on labor-table17.xlsx gives >= 4 sql tables incl. one with Target 0.613.  0 model calls.
+    :test_tool: cd /workspace/bin2md && git pull -q && make -s native >/dev/null && bash bench/assert-stacked-titled-blocks.sh && make -s test 2>&1 | grep -c "^FAIL" | grep -qx 0 && echo W6B_PASS
+    :verified: cj02 06:20Z bin2md 5e00446: assert-stacked-titled-blocks 9 pass 0 fail; make test 0 FAIL; c02 reinstalled 06:12Z, labor-table17 case.prg.db has sheet1, _r10, _r18, _r26 tables, Target 0.613 present in _r26 (core 68dad9 done)
+
+* DONE Phase W6Z -- integrate / E2E: hs46 + office-bench_1 live x2, then the shared wave-6 final [1/1]
+  :needs: {"tier":"wsl","llm":true,"island":"main"}
+  :why_main: core is dispatched on main only; the worker ssh's to one clean odsp bench box (c02 recipe of Y2)
+  :after: W6A W6B  (hs46 needs W6B: run w6z132c had files=1 but GV12 absent from case.prg.db)
+  - [X] W6Z.1 Pin OA = W6A sha on one odsp box; run hs46, office-bench_1 and the 6 Y2 controls onx x2
+    (Y2 recipe, WSERVER_WORKBOOK_SPEC=1 WSERVER_SOURCE_GROUNDING=1).  Write in report/w5.assert.bench.md:
+    `132W6: hs46=<k>/2 ob1=<k>/2 controls=<p>/12 sha=OA:<..> box=<..>`.  Pass: hs46 >= 1/2, ob1 >= 1/2,
+    controls >= 11/12.  Then tell c00_wave the OA sha for the 137 Z re-pin (W6.1 reads that run).
+    Pre-run on the box (wave findings 03:00Z): (a) the fleet rbcb09 suite predates groundingFiles staging (cj04
+    da903f, cj05 31b4d4) -- `cd /workspace/datasets/EAEval_Codebase && git pull -q && python3 src/rbcb_suite.py &&
+    python3 src/rbcb_suite.py --check` must print CHECK PASS (134 E1 owns the fleet fix; this is the one box only);
+    (b) no cross-run ask memory (cj09 e0804a): `rm -f ~/.copilot/prg-cache/*/asks.jsonl` before each run.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^132W6: hs46=[12]/2 ob1=[12]/2 controls=1[12]/12" report/w5.assert.bench.md
+    :verified: cj02 06:50Z test_tool PASS on c02 (EAEval 04d18d8501): hs46=1/2 (dedup: 134 F w6f134 after bin2md 5e00446; r2 FAIL = write apply incomplete, not grounding) ob1=2/2 controls=11/12 (w6z132c). OA 5d233bd1129 + bin2md 5e00446 sent to c00_wave for 137 Z

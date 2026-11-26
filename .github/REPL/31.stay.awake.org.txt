@@ -1,0 +1,723 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 31 stay.awake — one plan for "a box that is not answering", merged from 29/29/30
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS — AND WHY THE MERGE IS CORRECT
+  USER QUESTION 2026-09-25: *"should we merge 29.hibernate,
+  29.keep.alive and 30.antihibernate together? because they seems said
+  about the same thing, and can be resolve by wsl configure and windows
+  task, but be careful not break 23.remove.relay"*
+
+  **Yes — and the observation behind it is right.** All three plans
+  open on the same SYMPTOM (`ssh cNNwsl` does not answer) and all three
+  end at the same two levers the user names: a **WSL setting** and a
+  **Windows scheduled task**.  Three plan docs over one symptom cost
+  real money here: 29.hibernate's G1 and 30's G4 are the SAME C06/C07
+  question, and each was investigated separately.
+
+  :***_BUT_THEY_ARE_NOT_ONE_QUESTION,_AND_A_FLAT_MERGE_WOULD_HIDE_THAT. ***
+  MEASURED, the symptom has FOUR distinct causes with four different
+  owners, and a fix for one does nothing for the others:
+
+  | # | the box is... | who stopped it | what brings it back |
+  |---|---------------|----------------|---------------------|
+  | 1 | VM **Running**, distro dead | WSL idle-termination | `wsl.exe` / WinRM (`bin/wsl-wake.sh`) |
+  | 2 | VM **Deallocated** | the FABRIC (stopOnDisconnect) | control plane (`bin/fleet-wake.sh`) |
+  | 3 | VM asleep | guest power policy | `fleet.py nosleep --fix` |
+  | 4 | VM rebooted, nothing re-ran | no boot task | `fleet-vm-boot` |
+  | 5 | Windows up, `WslService` restarted by an MSI (MDE-for-WSL) | Windows Update / Restart Manager | `fleet-vm-boot` with a service-restart trigger (1.4) |
+
+  Cause 1 is a **WSL setting**; causes 2 and 4 are a **Windows task**;
+  cause 3 is `powercfg`.  So the user's two levers are both real and
+  they are NOT interchangeable — which is exactly why the merged plan
+  keeps them as separate graded columns rather than one "awake" flag.
+
+  :***_THE_MERGE_RULE_USED_HERE. ***  Merge the LAYER MAP and the one
+  script (30) with the RESTART PATH (29.keep.alive) and the DETECTION
+  (29.hibernate), because those compose.  Do NOT merge the C06/C07
+  root-cause hunt into them — it is an open research question that has
+  defeated five hypotheses, and letting it block an armable fleet is
+  how 30 ended up `[0/5]` while its own script already worked.
+
+* :***_THE_CONSTRAINT_THAT_OUTRANKS_THIS_ENTIRE_PLAN. ***
+  23.remove.relay is a written commitment to Cyber Defense
+  Investigations, and this plan INSTALLS SCHEDULED TASKS.  That is the
+  exact surface the investigation scanned.
+
+  :THE_RULE,_QUOTED_FROM_23: the delete-glob `fleet-wsl-*` must be
+  **empty by construction** — "a glob that is empty by construction is
+  checkable; a glob with one blessed exception is an argument."  The
+  keep-the-VM-running task was RENAMED `fleet-vm-boot` for precisely
+  this reason (23:245, 23:470).
+
+  :VERIFIED_2026-09-25_BEFORE_WRITING_THIS_PLAN (m00,m01,m03,m08,m17):
+  : BOX  fleet-wsl-*  fleet-vm-*
+  : m00  0            -
+  : m01  0            fleet-vm-boot
+  : m03  0            fleet-vm-boot
+  : m08  0            -
+  : m17  0            -
+  **The banned glob is empty on 5/5 — R-NORELAY is holding.**  And
+  `fleet-vm-boot` is present on only 2 of 5, which is the real gap
+  G3 below inherits from 29.keep.alive's G2.
+
+  :***_SO_EVERY_TASK_THIS_PLAN_CREATES_IS_NAMED_`fleet-vm-*`,_NEVER
+  _`fleet-wsl-*`. ***  A task named `fleet-wsl-keepalive` would be
+  functionally perfect and still a BREACH, because it re-populates a
+  glob the estate promised would stay empty.
+  :test_tool: after ANY item here runs, `Get-ScheduledTask
+  -TaskName "fleet-wsl-*"` returns 0 on every box.  That assertion is
+  in G6 and it is a GATE, not a nicety.
+  (link ".github/REPL/23.remove.relay.org.txt" 470)
+
+* Goal [4/7]
+  A box that was provisioned stays reachable — and when one is not,
+  the fleet says WHICH of the four causes it is, and the way back is
+  one command.
+
+  - [X] G1 THE LAYER MAP IS COMPLETE AND ATTRIBUTED (from 30-G1).
+        Each layer names the tier that owns it and what it can NOT do.
+        :test_tool: `bin/anti-hibernate.sh --report` on a healthy box
+        and on C06 — the rows must DIFFER, or the probe is measuring
+        nothing.  (That control is the item; a uniform table across a
+        healthy and a broken box is evidence about the PROBE.)
+
+  - [X] G2 ONE SCRIPT ARMS EVERY ARMABLE LAYER, IDEMPOTENTLY (30-G2).
+        :test_tool: run twice; the second run reports all `already`
+        and changes nothing.
+
+  - [ ] G3 EVERY REACHABLE BOX CARRIES A `fleet-vm-*` RESTART PATH
+        (29.keep.alive-G2).
+        :SUPERSEDED_SAMPLE — this goal first read "2 of 5 today", from a
+        five-box sample taken while writing the plan.  A concurrent
+        session then built the FLEET-WIDE inventory
+        (`bin/wsl-activation.sh` -> `fix.archive/wsl-activation.tsv`,
+        commit b9f5fb5c) and the real number is worse:
+        : 31 boxes measured, 5 carry a fleet-vm-* task, 26 DO NOT.
+        A 40% sample read as 40% coverage; the fleet is at 16%.  Use the
+        generated TSV as the source, never a hand sample -- that is the
+        whole reason it exists.
+        :***_AND_IT_CONFIRMS_G6_FLEET_WIDE. ***  The same sweep carries
+        `wsl_tasks` per box, asserted 0: **0 breaches across all 31**.
+        R-NORELAY is holding everywhere, not just on the five sampled.
+        :test_tool: `schtasks /Query /TN fleet-vm-boot` per box AND a
+        state assertion — presence is not readiness.
+        :PROGRESS_2026-09-25: 16/16 reachable at state=Running (2.3).
+        The remaining 17 are closed by 2b.5 on wake.
+        :trap: the name is `fleet-vm-boot`.  See the constraint block.
+
+  - [ ] G4 THE RESTART PATH IS PROVEN BY A REAL REBOOT, NOT BY ITS OWN
+        STATE (29.keep.alive-G3).
+        :USER_VERBATIM_2026-09-23: *"because 00 is manually setup, so
+        we do not know if it can survive Windows reboot, let's keep
+        it, when we can verify the wsl will survive Windows host
+        reboot, fleet-vm-boot is unnecessary, otherwise, we need it"*
+        :test_tool: reboot ONE box; assert the distro returns with
+        sshd on 2200 and NO human logon.
+
+  - [ ] G5 DETECTION AND WAKE ARE ONE COMMAND EACH, GRADED ON THE PORT
+        (29.hibernate G3/G4, both already DONE — carried, not redone).
+        :ALREADY_MET by `bin/fleet-awake.sh` and `bin/fleet-wake.sh`;
+        this goal exists so the merge does not LOSE them.  It is
+        closed by re-running them, not by rebuilding them.
+
+  - [X] G6 R-NORELAY IS NOT BREACHED BY THE FIX.
+        :test_tool: `fleet-wsl-*` returns 0 on every box after every
+        item here, and `fleet-vm-*` is the only family present.
+        :MET_2026-09-25: after 2.3 rolled to 16 boxes, `wsltasks=0` on
+        all 16 (the audit line of bin/fleet-vm-boot.ps1 asserts it and
+        the installer REFUSES if the glob is non-empty).
+        :WHY_A_GOAL_AND_NOT_A_FOOTNOTE — this plan's whole method is
+        installing scheduled tasks, which is the one thing the
+        investigation looked for.  A green fleet that breaks the
+        commitment is a FAILED plan, not a partial success.
+
+  - [X] G7 ONE INSTALLER, EVERY CALLER, NO DUPLICATE TASK.
+        `bin/fleet-vm-boot.ps1 -Install` is the ONLY code that registers
+        `fleet-vm-boot`.  box-bootstrap.sh (2b.3), a
+        hand run, and the wsl.conf hook if 5.3 is ever built, all call it; none carries its
+        own task XML.  Re-running any of them is a no-op on a healthy box.
+        :test_tool: (a) `rg -l '<Arguments>.*sleep infinity' bin/` = exactly
+        `bin/fleet-vm-boot.ps1`, i.e. one file carries the task XML.
+        BASELINE 2026-09-25: 2 files (+`bin/provision.ps1`), and 5.4 is
+        what closes it.  (`fleet-task-rename.ps1` re-creates from an
+        EXPORT and writes no XML of its own, so it is correctly outside
+        this grep);
+        :DONE_2026-09-26 -- (a) `rg -l` = `bin/fleet-vm-boot.ps1` only,
+        after provision.ps1 STOPPED registering the task (5.4 aborted, not
+        delegated); (b)+(c) measured on cj10 in 5.1; 17/17 live boxes
+        `action=already` on the 2nd bootstrap run (2b.5).
+        (b) on one box, `-Install` twice -> 2nd line `action=already`,
+        and the count of non-`\Microsoft\` tasks whose action carries
+        `sleep infinity` is 1; (c) a planted duplicate is REFUSED (5.1).
+
+* Context — WHAT ALREADY EXISTS, DO NOT REBUILD IT
+  :***_wsl-activation.sh_IS_THE_LAYER_MAP_G1_ASKS_FOR,_ALREADY_BUILT. ***
+  Added 2026-09-25 by a concurrent session (commit b9f5fb5c):
+  `bin/wsl-activation.sh` -> `.github/REPL/fix.archive/wsl-activation.tsv`,
+  one row per box carrying idlecfg / keepalive / ka_en / vm_tasks /
+  wsl_tasks / measured-at.  It is READ-ONLY and it asserts the
+  R-NORELAY invariant (`wsl_tasks` MUST be 0) in the data itself, which
+  is exactly G6's gate expressed as a column.
+  So G1 and G6 are largely DISCHARGED BY THIS FILE — verify against it
+  rather than writing a second sweep.  Phase 2 is what remains: 26 of 31
+  boxes still lack a restart path.
+  Verified present 2026-09-25:
+  - `bin/anti-hibernate.sh`  183 lines — the layer map + arm (30)
+  - `bin/fleet-awake.sh`     278 lines — power + port + session
+  - `bin/fleet-wake.sh`      181 lines — control-plane wake (STOPPED)
+  - `bin/wsl-wake.sh`        114 lines — WinRM wake (RUNNING, distro dead)
+  - `bin/fleet.py nosleep`   guest power policy, audit + `--fix`
+  - `bin/box-ready.sh`       carries the graded SESSION column
+
+  :***_FOUR_WAKE_PATHS_IS_NOT_DUPLICATION — IT IS THE TABLE ABOVE. ***
+  `wsl-wake` and `fleet-wake` look redundant and are not: one needs the
+  VM **Running**, the other needs it **Stopped**.  Picking by power
+  state is the documented rule.
+  (link ".github/REPL/fix.archive/winrm-vs-devcenter-api-pick-by-power-state.md" 1)
+
+* Main Loop
+  Per box: `bash bin/box-bootstrap.sh` (twice) -> read the FLEETVMBOOT
+  and RESULT rows -> `bin/wsl-activation.sh` -> assert `fleet-wsl-*`
+  is empty.  Stop when every reachable box prints RESULT READY with
+  `action=already` on the 2nd run and the banned glob is empty fleet-wide.
+  :EXECUTION_ORDER (2b and 5 were written by two sessions on the same
+  task; merged 2026-09-25): 5.1 -> 5.2a -> 2b.1 -> 2b.2 -> 2b.3 -> 5.4
+  -> 2b.4 -> 2b.5 -> Phase 3 -> (5.3 only if its gate fires).
+  5.1 comes first because 2b.3 relies on its dup gate and no-op. 5.2a
+  comes before 2b.1 because it decides whether 2b.1 converges the
+  keepalive unit or deletes it.
+
+* DONE Phase 1 — the layer map, measured not assumed [4/4]
+  - [X] 1.1 RUN `--report` ON A HEALTHY BOX AND ON C06.  The rows must
+        differ.  Carried verbatim from 30 Phase 1.
+        :DONE_2026-09-25: two probe bugs fixed first -- HOP default
+        `m08wsl` does not resolve on cj00 (-> `c08`), and distro_probe
+        dialed root@<ip>:2200 with no key so it ALWAYS said `dark`
+        (-> dial the ssh alias).  C06 is healthy today (human logon),
+        so C06 vs C05 match honestly; the DIFFER control was made
+        explicit instead: stop wsl-keepalive on c05 -> row reads
+        `inactive/enabled ... CANNOT=keepalive`; restart -> `-`.  The
+        probe measures the box.
+  - [X] 1.2 RECORD WHICH LAYER EACH OF THE FOUR CAUSES MAPS TO, so a
+        dark box is triaged by table lookup rather than by re-deriving
+        it.  The table in "WHY THIS PLAN EXISTS" is the draft.
+        :DONE_2026-09-25: the table is now FIVE rows (cause 5 from 1.4)
+        and is the record; cause 2's owner is the POOL policy (1.3).
+  - [X] 1.3 CAUSE 2 IS DECIDED BY THE POOL, NOT BY PROJECT OR WSL CONFIG.
+        MEASURED 2026-09-25: every hibernated box sits in a pool with
+        stopOnDisconnect=Enabled/60.  OMRBasicDevBox (Disabled) is the
+        only pool with 0 hibernated boxes.  c09-c16 and cj11 answered
+        at 13:42Z with vmIdleTimeout=-1 and keepalive active+enabled,
+        and were dark by 17:15Z.  So WSL keepalive cannot prevent
+        cause 2; only a connected client, a pool policy change, or a
+        wake can.
+        :CORRECTED_2026-09-26_10:24Z — the clause "OMRBasicDevBox
+        (Disabled) is the only pool with 0 hibernated boxes" is NO
+        LONGER TRUE and was the load-bearing half.  Re-measured, THREE
+        `Enabled` pools now hold 0 hibernated boxes (SPO_southeastasia
+        10/10 Running, AugLoopWorkflowsAsia 1/1, 1ESSydney_JapanEast
+        1/1), and the note's power cells had drifted on 3 of 8 rows
+        (C10, C15 Running; OMRPremium 3 of 4 Running).
+        : hibernated -> pool Enabled   YES  10/10
+        : pool Enabled -> hibernated   NO   17 of 27 are Running
+        So `Disabled` is NECESSARY, not SUFFICIENT: the pool ARMS the
+        reaper, the box's own last-disconnect FIRES it.  Policy is also
+        per POOL-REGION, not per project — OMRPremium is Enabled in
+        japaneast and Disabled in centralindia/eastus/westus2.
+        The item's CONCLUSION is unaffected: WSL keepalive still cannot
+        prevent cause 2.
+        :SECOND_CORRECTION_2026-09-26_10:27Z — AND THE POWER FIELD
+        ITSELF IS UNRELIABLE.  `fleet.py live --force` reported
+        `Hibernated` for C09 and C14 at the SAME MINUTE ssh landed on
+        both (:2200 LISTEN).  C09's own `uptime` said **2 DAYS**, so it
+        was never hibernated in the 17:15Z window this item attributes
+        to stopOnDisconnect — it was dark from c00 for the NETWORK
+        reason measured from three observers, and the fabric merely
+        appeared to confirm a tidier story.
+        : cj11 once held `Running` through 40 min of darkness.
+        : C09/C14 now hold `Hibernated` while serving ssh.
+        One field, BOTH failure directions — so it cannot decide
+        liveness either way.  GRADE THE PORT.
+        :RESOLVED_2026-09-26_10:35Z — c11/c12/c13 dialled: up **2 DAYS**
+        each, `rdp-sxs... Active` on all three.  So ALL FIVE were alive
+        the whole time and NONE hibernated; the RDP correlation is
+        16/16.  Worse, the field OSCILLATES — re-read with `--force`
+        8 minutes later, C09/C12/C13/C14 flipped Hibernated -> Running
+        with no reboot (uptime continuous) and no session change.  So
+        even a FRESH single reading is a coin flip; the instability is
+        upstream of the cache.
+        :***_THE_DEEPER_ERROR — "unreachable from c00" and "asleep" were
+        never the same claim.  c11-c13 are STILL unreachable from c00
+        (timeout, three observers) AND up for 2 days.  Both true.  The
+        network partition was always a sufficient explanation; asking
+        the power field for a cause only supplied a false one.
+        (link ".github/REPL/fix.archive/hibernation-follows-pool-stopondisconnect.md" 1)
+  - [X] 1.4 NEW CAUSE 5: THE MDE-FOR-WSL UPDATE RESTARTS `WslService`.
+        On c16 at 14:00Z, Restart Manager stopped the WSL service, the
+        distro powered off cleanly, and nothing restarted it for 3h25m.
+        Windows was never rebooted.  The same install+stop pair shows
+        up on c17 (09-22) and cj00/06/07/10 (09-23).  The fleet-vm-boot
+        trigger in 2.3 must include a WSL-service-restart event, not
+        only boot/logon.
+        (link ".github/REPL/fix.archive/c16-wsl-stopped-by-mde-plugin-update.md" 1)
+
+* DONE Phase 2 — arm what can be armed [3/3]
+  - [X] 2.1 `anti-hibernate.sh --apply`, idempotent (30 Phase 2).
+        :DONE_2026-09-25: `--arm` run twice on the 10 ODSP boxes; both
+        runs every row `already`, rc=0.
+  - [X] 2.2 `fleet.py nosleep --fix` fleet-wide, then re-audit.
+        :SCOPE_HONESTLY — closes cause 3 and does NOTHING for cause 2.
+        :DONE_2026-09-25: no-sleep.ps1 delivered via distro interop
+        (Windows sshd is gone, R-NORELAY).  Audit of 16 reachable: 5
+        FAIL flat=False (c16, cj00, cj06, cj07, cj10); -Fix applied;
+        re-audit 16/16 verdict=OK.
+  - [X] 2.3 INSTALL `fleet-vm-boot` ON THE BOXES THAT LACK IT (3 of 5
+        measured).  :trap: the name.  See the constraint block.
+        :DONE_2026-09-25: new `bin/fleet-vm-boot.ps1` (audit / -Install,
+        refuses if fleet-wsl-* exists).  Same action as the c01-c05
+        survivor, PLUS an EventTrigger on RestartManager 10003
+        FullPath=wslservice.exe (cause 5; XPath verified on c16's real
+        event, negative control 0).  Rolled to c00-c08, c16, c17, cj00,
+        cj06, cj07, cj10, helix (c01-c05 upgraded in place).  Separate-
+        shell audit: 16/16 present logon=1 rmwsl=1 state=Running
+        wsltasks=0, ssh active.
+        :trap: helix's ssh shell is Medium integrity; HighestAvailable
+        registration is "Access is denied" and Register-ScheduledTask
+        SWALLOWS it (returns null).  Script falls back to LeastPrivilege.
+        :NOT_REACHED: the 17 hibernated boxes (cause 2) -- install on
+        wake via the same script.  :SUPERSEDED_BY_PHASE_2B: the install
+        moves INTO `box-bootstrap.sh`, so a woken box needs one command.
+
+* DONE Phase 2b — `box-bootstrap.sh` is the ONE re-runnable per-box command [5/5]
+  USER 2026-09-25: *"install the fleet-vm-boot.ps1 via alive connection
+  and manually"* ... *"is it should be add to box-bootstrap.sh? make the
+  box-bootstrap.sh can be run repeatly"*
+
+  :***_YES_—_IT_BELONGS_IN_BOOTSTRAP. ***  Bootstrap already owns
+  "make this box reachable", and it already reaches the Windows tier
+  through interop (the firewall rules, `.wslconfig`).  `fleet-vm-boot`
+  is the Windows half of the same job.  A separate script would mean a
+  woken box needs two commands, and one of them will get forgotten.
+  Once this phase is done, the SAME command works over a live ssh and
+  when typed by a human in the distro terminal.
+
+  :***_BUT_TODAY_A_RE-RUN_IS_REFUSED_OR_DANGEROUS. ***  MEASURED
+  2026-09-25 across the 16 live boxes (guard logic evaluated per box):
+  : guard                      boxes that trip it   exit
+  : stage-2 units present      15/16 (not helix)    3
+  : torn-down (sshd Disabled   11/16 (c01-c05, c07,
+  :  or gone + Windows key      c08, c17, helix...)  4
+  :  store present)
+  Forcing past them (`BOX_BOOTSTRAP_FORCE=1`) is WORSE, because the
+  body assumes a bare box:
+  : step               what it does on a LIVE box
+  : squatter purge     deletes helix's hand-written 10-helix.conf
+  : kill -9 :2200      helix has NO systemd, so MainPID never matches;
+  :                    it kills helix's sshd -- the session running it
+  : restart ssh        runs on every invocation, even when nothing changed
+  : keepalive unit     3 different contents live (c01, c06, the rest);
+  :                    rewritten every run
+  : key import         re-imports the Windows store (plan 23's concern)
+  The guards stay in place because the body is unsafe.  So the fix is
+  to make the body convergent, and only after that relax the guards.
+
+  :***_THE_RULE_FOR_EVERY_STEP. ***  check -> `already` | `SET` |
+  `SKIP(<why>)` | `FAILED`.  Change nothing that is already right, and
+  restart nothing whose input did not change.  RE-RUN PROOF = the
+  second run prints no `SET` row, exits 0, and leaves sshd's PID and
+  the md5 of every file it owns unchanged.
+
+  - [X] 2b.1 CONVERGE THE DISTRO STEPS (bin/box-bootstrap.sh).
+        - sshd drop-ins: purge ONLY a file that sets a `Port` other
+          than $PORT (a squatter); keep any other hand-written file
+          (helix 10-helix.conf).  Write 10-fleet.conf only if its md5
+          differs (live md5 today: c9f44474 on every box).
+        - restart ssh ONLY if 10-fleet.conf changed OR nothing is
+          listening on $PORT.
+        - kill the :$PORT holder ONLY if it is not an `sshd` process
+          (check /proc/<pid>/comm), never because MainPID mismatches.
+        - keepalive unit: if an ACTIVE+ENABLED wsl-keepalive already
+          exists, report `already` and leave its content alone (three
+          variants live, all correct).  Write it only if the unit is
+          missing.
+        - sudoers, human user, authorized_keys: write only on a diff.
+          (The key merge is already a `sort -u`.)
+        :test_tool: see 2b.4.
+        :DONE_2026-09-26: squatter = drop-in with a Port != $PORT; 10-fleet
+        written only on diff; ssh.socket sequence only if not already
+        masked+inactive; restart only if conf changed or :$PORT empty;
+        kill only a non-`sshd` holder (/proc/<pid>/comm); authorized_keys,
+        human keys, sudoers replaced only on diff.  Keepalive unit step
+        DELETED per 5.2a PASS.
+
+  - [X] 2b.2 REPLACE THE TWO REFUSALS WITH A SCOPED SKIP.
+        - The stage-2 guard (exit 3) existed ONLY because the body was
+          unsafe on a live box.  Delete it after 2b.1.
+        - The torn-down guard (exit 4) protects ONE step: re-adding
+          fleet.pub and importing the Windows key store (plan 23 5.3).
+          Keep the detection, but skip ONLY that step and print
+          `KEYS SKIP(torn-down; rotate fleet.pub first, plan 23 5.3)`.
+          Every other step still runs.  `BOX_BOOTSTRAP_FORCE=1` now
+          means "import the keys anyway", nothing else.
+        - Exit criterion unchanged: 0 iff :$PORT is listening AND root
+          holds >=1 key AND there is a mesh IP.  A box that skipped
+          KEYS but already holds keys still exits 0.  (MEASURED:
+          fleet.pub is already in distro root on 16/16 boxes; the
+          skip prevents a re-import, not a first import.)
+        :trap: do not "simplify" by dropping the torn-down detection.
+        It is the written commitment in 23.remove.relay.
+        :DONE_2026-09-26: exit 3 guard deleted; torn-down detection sets
+        TORN_DOWN=yes and prints `KEYS SKIP(torn-down; ...)`, the key merge
+        is skipped, every other step runs.
+
+  - [X] 2b.3 ADD THE WINDOWS STEP: `fleet-vm-boot` VIA INTEROP.
+        :DEPENDS_ON: 5.1.  Without the dup gate this call becomes a
+        second installer.
+        - Run `bin/fleet-vm-boot.ps1 -Install` ONCE through
+          `$PS -NoProfile -EncodedCommand ... </dev/null`, the same
+          delivery Phase 2.3 proved on 16 boxes.  After 5.1, `-Install`
+          on a healthy task prints `action=already` and registers nothing,
+          so bootstrap does not need an audit-then-install pair.  Print the
+          line under the key FLEETVMBOOT.
+          `</dev/null` is mandatory: a Windows .exe consumes the rest
+          of the script when bootstrap arrives over `ssh bash -s`.
+        - Treat either verdict=REFUSE (a `fleet-wsl-*` task, or 5.1's
+          `dup:<names>`) as NOT-READY: never install beside a banned or
+          duplicate task (R-NORELAY).  Report it and do not delete it.
+        - REWRITE the "DO NOT ADD A SCHEDULED TASK HERE (23-D6)" and
+          "TWO LAYERS" comments at box-bootstrap.sh ~545.  Both now
+          contradict the code, and "two layers" was refuted by the 0/6
+          on c06/c07 (5.2a).  New text: the task is installed by the one
+          installer, under the `fleet-vm-*` name, which 23-D6 permits.
+        - Add FLEETVMBOOT=OK to the exit criterion.  Without it a
+          rebooted box stays dark, so a READY that omits it is a
+          false green.
+        :trap: the ps1's non-elevated fallback to LeastPrivilege is
+        load-bearing (helix).  Do not add an elevation requirement.
+        :trap: the `fleet-wsl-2200` / `fleet-wsl-2222` names bootstrap
+        gives its Hyper-V FIREWALL rules are NOT the banned glob.  G6
+        is `Get-ScheduledTask fleet-wsl-*`.  Do not rename the firewall
+        rules as part of this item.
+        :DONE_2026-09-26: section 5 copies bin/fleet-vm-boot.ps1 to
+        C:\Windows\Temp and runs `-File ... -Install </dev/null` (the
+        5.1-tested delivery, not -EncodedCommand -- kiss: no payload
+        size worry).  Row FLEETVMBOOT; READY requires verdict=OK.  The
+        23-D6 / TWO LAYERS comments rewritten against the evidence.
+        rules-audit totals unchanged (14 PASS / 2 FAIL / 1 WAIVED; the two
+        FAILs pre-exist: RULE-15 hook absent in this checkout + one other).
+
+  - [X] 2b.4 PROVE RE-RUNNABLE ON LIVE BOXES, TWICE EACH.
+        Targets: c05 (full stage-2, torn-down), helix (no systemd, a
+        hand-written sshd conf, Medium integrity), cj06 (born clean).
+        :test_tool: in a SEPARATE shell from the edit session:
+        : for b in c05 helix cj06; do
+        :   ssh $b 'cd /workspace/cluster && git pull -q &&
+        :     pid0=$(pgrep -o sshd); m0=$(md5sum /etc/ssh/sshd_config.d/*);
+        :     bash bin/box-bootstrap.sh; echo rc=$?;
+        :     bash bin/box-bootstrap.sh > /tmp/bb2.out; echo rc=$?;
+        :     grep -c " SET" /tmp/bb2.out;
+        :     [ "$(pgrep -o sshd)" = "$pid0" ] && echo PID_SAME;
+        :     [ "$(md5sum /etc/ssh/sshd_config.d/*)" = "$m0" ] && echo CONF_SAME'
+        : done
+        PASS = both rc=0, second run has 0 `SET` rows, PID_SAME,
+        CONF_SAME, FLEETVMBOOT verdict=OK action=already on run 2 (State
+        still Running, 267009), `fleet-wsl-*` tasks = 0,
+        and the same ssh session is still alive afterwards.
+        :trap: run it from the driver over ssh, i.e. the session it
+        must not kill.  That IS the test for the helix kill -9 hazard.
+        :DONE_2026-09-26 PASS on 17/17 reachable boxes (cj00/06/07/10,
+        helix from cj10; c00-c08, c16, c17 from helix -- cj10's route to
+        the c boxes jumps via c00 and fails, helix reaches them directly).
+        Every box: rc1=rc2=0, SET rows on run 2 = 0, PID_SAME, CONF_SAME,
+        FLEETVMBOOT verdict=OK action=already, ssh session alive.
+        helix (no systemd, 10-helix.conf) kept 10-helix.conf and its sshd;
+        run 1 SET 10-fleet.conf + sudoers once (drift), run 2 clean.
+        Torn-down boxes (helix, c01-c05, c07, c08, c17) printed
+        `KEYS SKIP(torn-down; ...)`.
+        :FOUND_AND_FIXED: c06/c07 first said NOT-READY -- every .exe
+        "Invalid argument".  /run/WSL/1_interop -> 2_interop was dead; the
+        sockets of later wsl.exe sessions worked.  Bootstrap now picks a
+        live /run/WSL/*_interop up front (d08c906).  Re-run: READY.
+        :trap: with interop dead, the torn-down probe reads sshd mode "" and
+        the key store present -> TORN_DOWN.  With interop live, c06 reads
+        Windows sshd Auto/Running, so it is NOT torn down and its KEYS
+        merge ran; root still holds exactly 1 key (fleet.pub), unchanged.
+        :NOTE: c05 and c16 had checkouts that were dirty or had diverged
+        (untracked walt.org.txt; c16 ahead 3/behind 25).  Their
+        checkouts were NOT touched: the pushed scripts were scp'd to
+        /tmp/bbx and run from there.  cj06 autostash conflicted on the
+        generated fleet-connection.json: restored to HEAD, the local
+        edit stays in cj06 `stash@{0}`.
+
+  - [X] 2b.5 ROLL OUT: LIVE BOXES NOW, WOKEN BOXES ON WAKE, BY HAND WHEN SSH IS DARK.
+        - VIA A LIVE CONNECTION (the 16 reachable):
+          : for b in <reachable>; do ssh $b 'cd /workspace/cluster &&
+          :   git pull -q && bash bin/box-bootstrap.sh | tail -3'; done
+          Each box must print `RESULT READY` and FLEETVMBOOT OK.
+          Prerequisite: `git pull` needs the fleet credential helper
+          (c16 lacked it and was fixed 2026-09-25).  A box whose pull
+          prompts gets the helper first; do not paste a PAT.
+        - ON WAKE (the 17 hibernated): `bin/fleet-wake.sh -b <box>`,
+          then the same line.  cj01-cj05, cj08, cj09 have NEVER been
+          measured (host `-` in wsl-activation.tsv), so they may be
+          genuinely bare.  That is the case bootstrap was written for,
+          and the reason 2b.2 must not break the bare path.
+        - BY HAND (the human is on RDP but ssh from the driver is
+          dark), in the box's Ubuntu terminal:
+          : cd /workspace/cluster && git pull && sudo bash bin/box-bootstrap.sh
+          Opening the Ubuntu terminal starts the distro, so this one
+          line covers the "distro is stopped" case too.  (A `\\wsl$\...`
+          path to the ps1 is NOT a fallback: `\\wsl$` only exists while
+          the distro runs.  If the distro cannot start at all, the task
+          cannot start it either, so fix WSL first.)
+        :test_tool: `bin/wsl-activation.sh` afterwards: every `ok` row
+        shows vm_tasks containing `fleet-vm-boot:Running` and
+        wsl_tasks=0.  Commit the regenerated TSV.
+        :ORDERING: Phase 3's reboot box should be one that went
+        through this, so the reboot tests the shipped path.
+        :DONE_2026-09-26 (live part): 17/17 reachable boxes RESULT READY
+        (see 2b.4).  wsl-activation.sh from helix: every `ok` row shows
+        fleet-vm-boot:Running and wsl_tasks=0; TSV committed.
+        :STILL_OPEN_BY_DESIGN: the 14 unreachable boxes (c09-c15,
+        cj01-cj05, cj08, cj09, cj11) get the same line ON WAKE.  Nothing
+        is pending on the live fleet.
+
+* TODO Phase 3 — prove it with a reboot [0/2]
+  - [ ] 3.1 REBOOT ONE BOX; assert sshd on 2200 returns with no logon.
+        :EXPECT_FAIL_AND_SAY_SO: `fleet-vm-boot` has a LOGON trigger and
+        a WslService-restart trigger, but NO boot trigger, and
+        AutoAdminLogon is empty.  The prediction is "dark until a
+        human logs on".  If it does come back without a logon, record
+        what brought it back.  If it stays dark, record that, and the
+        remaining lever is a boot trigger with an S4U principal (needs
+        elevation; helix has none).
+  - [ ] 3.2 ASSERT `fleet-wsl-*` = 0 AFTER the reboot — a task that
+        re-appears under the banned name at boot is the failure mode
+        this gate exists to catch.
+
+* TODO Phase 4 — honesty and fan-out [0/2]
+  - [ ] 4.1 NAME WHAT CANNOT BE FIXED.  C06/C07 have defeated five
+        hypotheses; a script that "arms" them and exits 0 is a false
+        green (30-G4).  Exit non-zero and NAME the layer.
+  - [ ] 4.2 FAN OUT FROM BOTH DRIVERS — no single host sees every box.
+
+* TODO Phase 5 — one installer, called on every path, never twice [5/6]
+  :USER_ASK_2026-09-25: *"another session add invoke by box-bootstrap.sh,
+  we add it to the wsl configure, wsl configure support install task
+  when restart? do not duplicate install task"* and *"fleet-vm-boot.ps1
+  -Install which will be called by box-bootstrap.sh should also do
+  duplication check"*.
+  :ANSWER_TO_"WSL_CONFIGURE_SUPPORT_INSTALL_TASK_WHEN_RESTART?" — YES,
+  WITH ONE LIMIT THAT DECIDES WHAT IT IS FOR.
+    - The hook is `/etc/wsl.conf` `[boot] command=`.  It runs as root
+      on EVERY distro start, and interop can call `powershell.exe`, so
+      it can run `fleet-vm-boot.ps1 -Install`.  `.wslconfig` (the
+      Windows side) has no hook of any kind.
+    - LIMIT: it runs only when the distro STARTS, so it cannot start a
+      dark VM.  That is the task's job.  So the hook is a SELF-HEAL: it
+      re-converges a task that is missing, logon-only or drifted on
+      any box that does come up.  It does not replace the task.
+    - `command=` holds ONE line and is already taken on every box
+      (`/usr/local/sbin/wam-lserver-tmux`, verified on cj10).  CHAIN,
+      never replace: use the pattern at (link "bin/sea-tunnel-install.sh" 12709).
+      Clobbering it kills the lserver bootstrap without any error.
+  :***_WHY_"DO_NOT_DUPLICATE"_IS_A_CORRECTNESS_RULE,_NOT_TIDINESS_***
+    - `Register-ScheduledTask -Force` replaces BY NAME, so the same name
+      can't duplicate.  The real duplicates are (i) a SECOND NAME with
+      the same `wsl.exe ... sleep infinity` action (the `fleet-wsl-boot`
+      survivor, or any hand-made copy), meaning two VM holders and two
+      `systemctl start ssh`; and (ii) a SECOND INSTALLER whose XML
+      differs.  `provision.ps1` still carries its own logon-only XML,
+      so re-running it DOWNGRADES the two-trigger task and drops
+      cause 5's trigger.
+    - Re-registering a HEALTHY task is not free either.  Plan 23 5.2a
+      measured that a re-register resets the run state (`Running/267009`
+      -> `Ready/267011`), and `IgnoreNew` then swallows `/Run`.  A boot
+      hook that re-registers on every start would do that every start.
+      So `-Install` on an `OK` task must CHANGE NOTHING.
+
+  - [X] 5.1 MAKE `fleet-vm-boot.ps1 -Install` A CONVERGE WITH A DUP GATE.
+        Order inside `-Install`:
+          1. the existing `fleet-wsl-*` REFUSE gate (unchanged);
+          2. DUP GATE: any task outside `\Microsoft\` other than
+             `fleet-vm-boot` whose action contains BOTH `wsl.exe` AND
+             `sleep infinity` -> print `verdict=REFUSE reason=dup:<names>`,
+             exit 3.  Report only; do NOT delete.  Removing a task is
+             plan 23's decision, and a silent delete is how c05 lost 2200;
+          3. AUDIT: if the task is present, logon=1, rmwsl=1, and the
+             action matches -> print `action=already`, register NOTHING;
+          4. only then register (`action=installed` or `action=upgraded`
+             when a logon-only copy was replaced).
+        The one output line gains `action=` and keeps every existing
+        field, so the 16-box audit parser keeps working.
+        :test_tool: in a SEPARATE shell, on one reachable box: `-Install`
+        -> `action=already` (it was rolled in 2.3); `State` still
+        `Running`, `LastTaskResult` still 267009.  Negative control:
+        register `fleet-vm-dup` with the same action -> `-Install`
+        prints `REFUSE reason=dup:fleet-vm-dup` rc=3 -> unregister it
+        -> `-Install` back to `already`.  A gate that never fires
+        proves nothing.
+        :DONE_2026-09-26 on cj10 (via interop, separate shell): before
+        `Running 267009`; audit verdict=OK; `-Install` -> `verdict=OK
+        action=already` rc=0; after `Running 267009` (not re-registered).
+        Negative control: `fleet-vm-dup` (wsl.exe ... sleep infinity) ->
+        `verdict=REFUSE reason=dup:fleet-vm-dup` rc=3; unregistered ->
+        `action=already` rc=0, still `Running 267009`.
+        :trap: `powershell.exe` is NOT on PATH in cj10's ssh shell; use
+        the absolute /mnt/c/... path as box-bootstrap.sh does ($PS).
+  - [X] 5.2 box-bootstrap.sh CALLS IT ONCE -> MERGED INTO 2b.3.
+        :MERGED_2026-09-25: the other session's design (Phase 2b) owns
+        the bootstrap call.  2b.3 now carries this item's `</dev/null`
+        and comment-rewrite points.  CONFLICT RESOLVED in 2b's favor:
+        REFUSE counts as NOT-READY, not "report and pass".  A box
+        carrying a banned or duplicate task breaks R-NORELAY, and a
+        green RESULT on it would be a false green.
+  - [X] 5.2a IS `wsl-keepalive.service` STILL NEEDED NEXT TO THE TASK? (kiss)
+        Both hold the distro with `sleep infinity`, but only the task's
+        copy is a Windows-side `wsl.exe` process, which is what WSL
+        counts.  The unit ALONE measured 0/6 on c06/c07, active+enabled,
+        distro dead <60 s
+        (link ".github/REPL/fix.archive/c06-c07-need-a-logon-session-not-an-idle-timeout.md" 3900).
+        cj10 2026-09-25: pid 137 = unit, pid 1960017 = task (parent
+        `/init`); both are running, so nothing yet shows the unit adds anything.
+        :test_tool: on ONE box that has the task: `systemctl disable
+        --now wsl-keepalive`, wait >= 10 min, then from the driver
+        `ssh <box> uptime` still answers and the distro was not
+        restarted.  PASS -> 2b.1 DELETES the unit step (and disables the
+        three live variants) instead of converging it.  FAIL -> 2b.1
+        keeps its "already if active+enabled" rule, re-enable the unit,
+        and record why.  Run this BEFORE 2b.1.
+        :DONE_2026-09-26 PASS on cj10 (= UQ1GT, relabelled cj08 by
+        1a678fa): `systemctl disable --now
+        wsl-keepalive` at 01:54:44Z; at 02:05:04Z (10m20s) `uptime -s`
+        unchanged (2026-09-23 06:50:22), `ssh cj10 uptime` answered from
+        the driver, unit still inactive.  -> 2b.1 stops INSTALLING the
+        unit.  :DEVIATION (kiss, reversible): existing units on other boxes
+        are LEFT ALONE, not disabled -- harmless, and box-ready /
+        wsl-activation still read them.  UQ1GT's (now cj08) stays disabled as the
+        standing proof.
+        :kiss: the `systemctl start ssh` inside the task action is
+        redundant (ssh is enabled under systemd) but harmless; changing
+        the action forces a fleet re-register (resets run state), so
+        leave it until the action changes for another reason.
+  - [X] 5.1b -INSTALL STARTS A TASK THAT IS NOT RUNNING.
+        :DONE_2026-09-26 -- FOUND ON cj08 (woke; checkout 210 commits
+        stale, no fleet-vm-boot.ps1 in it): task ABSENT.  A fresh
+        `action=installed` left it `state=Ready` / 267011 -- registered,
+        not holding anything until the next logon or WSL restart.  The
+        converge now runs `Start-ScheduledTask` when the task is not
+        Running (never on a Running one: IgnoreNew).  MEASURED cj08: Ready
+        -> one `-Install` -> `state=Running action=already`, twice; cj10
+        (Running) unchanged `action=already`.
+        (The user saw `action=ready` in the report; the script emits only
+        `already|installed|upgraded`, so that was `already`.)
+  - [ ] 5.3 CHAIN THE CONVERGE INTO `/etc/wsl.conf` `[boot]`.
+        :kiss: DEFERRED until a gate fires.  After 5.4 and 2b.5 there is
+        no known path that DRIFTS the task: `provision.ps1` was the only
+        one, and every other path calls the one installer.  Build this
+        only if `bin/wsl-activation.sh` finds an up box whose task is
+        missing, logon-only or not Running AFTER it went through 2b.5.
+        The design below is kept so it need not be re-derived.
+        A hook script `/usr/local/sbin/fleet-boot-hook` runs the
+        PREVIOUS `command=` line first, then the converge in the
+        background, logging to `/var/log/fleet-vm-boot.log`.  Install it
+        idempotently: if `command=` already names the hook, change
+        nothing.  Never chain the hook into itself.
+        :trap: INTEROP MAY NOT BE UP WHEN `command=` RUNS.  cj10's
+        journal at its 09-23 boot:
+        `sh[91]: cannot create /proc/sys/fs/binfmt_misc/WSLInterop:
+        Permission denied`.  So the first `powershell.exe` call may fail
+        at boot.  MEASURE it: if the log shows an exec failure, move the
+        converge into a systemd oneshot unit `After=systemd-binfmt.service`
+        instead.  Do not use a sleep/retry loop.
+        :test_tool: `wsl --shutdown`, then reopen from an attended
+        session.  The log carries ONE FLEETVMBOOT line with
+        `action=already`, lserver still comes up (the chained
+        `wam-lserver-tmux` ran), and `fleet-wsl-*` = 0.
+  - [-] 5.4 provision.ps1 DELEGATES; IT STOPS CARRYING TASK XML.  ABORT
+        Replace the `$wslStart` XML + `schtasks /Create` block
+        (link "bin/provision.ps1" 45851) with a call to
+        `fleet-vm-boot.ps1 -Install`, keeping the `/End`-before-`/Run`
+        start that follows.  RULE-8 in `bin/rules-audit.sh` greps
+        provision.ps1 for the name and the `/End` guard: repoint it at
+        the installer so it still grades "something STARTS the VM".
+        :test_tool: G7 (a) returns one file; `bin/rules-audit.sh` RULE-8
+        PASS, and the PASS/FAIL/WAIVED totals are unchanged from before
+        the edit (14/2/1 on 2026-09-25).
+        :ABORTED_2026-09-26 -- USER: "if box-bootstrap.sh works, why fix
+        provision.ps1, retire it and abort 5.4?"  Delegating would have
+        needed `-Sid` in the installer + companion delivery in fleet.py +
+        a bare-box REST test, all to keep a SECOND caller that runs as
+        SYSTEM.  box-bootstrap.sh already installs the task on 17/17 live
+        boxes.  So provision.ps1's task block was RETIRED, not delegated:
+        the `$wslStart` XML, `schtasks /Create` and `/End`+`/Run` are gone;
+        it now emits `WSLBOOT delegated-to-box-bootstrap.sh(...)`.  Scope
+        kept minimal (kiss): the REST sshd / firewall / fleet-vm-prov
+        halves of provision.ps1 are NOT touched -- their retirement is plan
+        23 Phase 2's job, not this plan's.  RULE-8 repointed at
+        fleet-vm-boot.ps1 (boot EventTrigger + `action='already'` gate) and
+        its box-bootstrap.sh caller.  MEASURED: ParseFile 0 errors; audit
+        14 PASS / 2 FAIL / 1 WAIVED (unchanged); RULE-8 PASS, and FAIL when
+        the bootstrap call is removed (negative control); G7 (a) = 1 file.
+        :consequence: a box born via `fleet.py provision` has NO keepalive
+        task until `box-bootstrap.sh` runs on it -- which it must anyway
+        (plan 21: bootstrap is the bare-box stage 1).
+
+* Decisions
+  - 2026-09-25: `fleet-vm-boot` IS INSTALLED BY `box-bootstrap.sh`, not
+    by a separate roll-out script (user: "is it should be add to
+    box-bootstrap.sh? make the box-bootstrap.sh can be run repeatly").
+    `bin/fleet-vm-boot.ps1` stays as its own file: it is the payload
+    bootstrap delivers, and a human can run it directly when the distro
+    will not start.  Re-runnable means the body CONVERGES (Phase 2b).
+    Forcing past the guards does not count.
+  - ONE INSTALLER (`bin/fleet-vm-boot.ps1 -Install`), MANY CALLERS
+    (2026-09-25, Phase 5).  Every path that wants the task CALLS it;
+    none embeds task XML.  The dup gate REPORTS, never deletes:
+    deleting a task stays plan 23's decision.
+  - MERGE 29.hibernate + 29.keep.alive + 30.antihibernate INTO THIS
+    DOC.  They share one symptom, one layer map and one script; three
+    docs made the SAME C06/C07 question get investigated twice.
+  - DO NOT merge the C06/C07 ROOT CAUSE hunt.  It is open research
+    (five hypotheses dead) and it was blocking an armable fleet.  It
+    stays in `fix.archive` as a finding, and Phase 4.1 treats it as a
+    known-unfixable rather than a blocker.
+  - The three source plans are SUPERSEDED, not deleted — their
+    measured findings (29-F1..F5, 30-F1..F5) are the evidence base
+    and must stay readable.
+
+* Open questions :interrupt:
+  - Does a `Disc` session survive a HOST reboot, or does the box need
+    a fresh login after every restart?  (carried from 29.hibernate)
+  - Why is `vmIdleTimeout=-1` present and CORRECT on C06/C07 while WSL
+    still runs its idle-termination path?  (carried from 30)
+  - C14-C16 remain unresolved for a DIFFERENT reason — no in-project
+    driver.  Re-measured 2026-09-25 from FOUR observers plus helix:
+    `.50/.51/.52/.58` all dark, and a KNOWN-EMPTY control address
+    behaved identically from helix, so no observer here can settle it.
+    Out of scope.  (link ".github/REPL/fix.archive/c14-c16-unresolved-not-wrong.md" 1)
+
+* References
+  (link ".github/REPL/29.hibernate.org.txt" 1)
+  (link ".github/REPL/29.keep.alive.org.txt" 1)
+  (link ".github/REPL/30.antihibernate.org.txt" 1)
+  (link ".github/REPL/23.remove.relay.org.txt" 470)
+  (link ".github/REPL/fix.archive/winrm-vs-devcenter-api-pick-by-power-state.md" 1)
+  (link ".github/REPL/fix.archive/c06-c07-need-a-logon-session-not-an-idle-timeout.md" 1)
+  (link ".github/REPL/fix.archive/fleet-vm-boot-is-not-a-boot-task.md" 1)
+  (link ".github/REPL/fix.archive/bootstrap-scripts-readd-the-fleet-key.md" 1)
+  (link "bin/box-bootstrap.sh" 1)
+  (link "bin/fleet-vm-boot.ps1" 1)

@@ -1,0 +1,8 @@
+; -*- mode: Org;-*-
+#+TITLE: 36 u3 B.2t -- a no-op task plan for the dispatcher's spawn test
+
+* Rule
+  This plan exists only so `plan-route.sh slot start` has a plan to name
+  the slot after (36.u3.dispatch.test.sh case B).  Change NO file, run
+  no build, commit nothing.  Do exactly what the room prompt says: claim
+  with `room.sh next`, then `post done` with `--ref none`, then stop.

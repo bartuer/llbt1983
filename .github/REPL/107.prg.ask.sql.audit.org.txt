@@ -1,0 +1,266 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 107 prg ask SQL audit -- make the SQL prg ask runs obey the sql skill (numbers stored as text, keys, guards, probe)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-18T12:40Z (cj08, cluster 3fe77276, prg-ask.sh 1987 lines)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 45 IDLE 12 DEAD 0 GONE 0|90 live/32 box".  No live session owns 107.
+  - Read first (do not re-derive):
+      fix.archive/prg.ask.sql.pipeline.md   -- the 6 steps a question takes to SQL (plan -> check -> widen -> wide/precise
+                                               -> build -> run); the model writes only `where` and `agg`, jq builds the rest.
+      fix.archive/prg-ask.sql-skill-gap.md  -- rule-by-rule table: sql/SKILL.md vs prg-ask.sh; proposed fixes 1-6.
+      fix.archive/81.prg-ask.sql-audit.md   -- SIZE audit (F1-F9, M1-M7, §5 recall guards); plan 81 A-E,Z DONE.
+      skills/sql/SKILL.md + GUIDE.md        -- §1 TEXT-arithmetic, §1b dates, §2 no pruning, §3 give the join, §6 3-way probe, §7 rejected.
+  - Plan 81 closed the SIZE side; nobody has audited CORRECTNESS.  `rg 'skills/sql|GUIDE' skills/prg/*.sh` = 0 hits.
+  - Rule coverage in prg-ask.sh today:
+    | sql rule                                        | prg-ask today                                              | site                       |
+    |-------------------------------------------------+------------------------------------------------------------+----------------------------|
+    | join keys stay TEXT, never CAST                 | yes: both sides CAST(.. AS TEXT), TRIM / "key %" prefix    | :1198 :1288 :1428 :1458 :1564 :1713 |
+    | dates on <col>__dt                              | yes: planner prompt                                        | :587                       |
+    | names LIKE/TRIM/UPPER                           | yes: planner prompt                                        | :587                       |
+    | numbers: never CAST/SUM/MAX a TEXT number       | NO.  prompt says "CAST(t.col AS TEXT) for numbers" and invites agg SUM/MAX | :587 :592         |
+    | use <col>__num (bin2md 3.11 repaired twin)      | NO.  prg-ask never names __num; only prg-cite.sh:50 (citation) and ask-shape.js:304 (argmax) | -- |
+    | no GLOB '[0-9]*' guard                          | not stated; ask-shape.js:305 guards with GLOB '*[0-9]*' over REPLACE(col,',','') (strips ',' only, not $ ( ) %) | ask-shape.js:304-305 |
+    | do not prune schema (GUIDE §2)                  | cut silently: SQLT = head -c 150000 schema.prg.sql (M4)    | :411                       |
+    | self-correct with SQL + schema hint, not raw err | partial: fb carries the error + "use plain aggregates"    | :622 :625                  |
+    | 3-way verify probe (GUIDE §6)                   | NO for agg cells                                           | --                         |
+    | skill example                                   | prg/SKILL.md:65 teaches CAST(t.p_avg_mw AS REAL)<=0        | prg/SKILL.md:65            |
+  - Reproduced trap on a bin2md corpus (xlsx, /tmp/p107/f, column amt = 1,234 | 500 | (1,200) | 1,234.56 | n/a | 2500):
+      SUM(CAST(t.amt AS REAL)) = 3002.0   MAX(t.amt) = 'n/a'   <- what a model-written agg returns today, rc 0
+      SUM(t.amt__num)          = 4268.56  MAX(t.amt__num) = 2500.0   <- truth
+    The same agg cell is cited on the right rows, so the evidence looks fine while the number is wrong.
+  - __num is NOT always there: bin2md REFUSES the twin for a mixed-unit column (schema comment
+    `--refused: mixed units in one column`, e.g. a column holding 45% and $1,234 and (500)).  For those the GUIDE §1
+    recipe (strip , $ % ( ) + guard "a digit survives") is the only correct form.
+  - A folder of 2-column csvs: `bin2md --corpus DIR` wrote .prg.md/.prg.jsonl but NO case.prg.db / schema.prg.sql
+    (rc 0, no stderr).  Cause is not csv: a text-key 2-column table (>=4 rows) is read as a key-value form (axis:col,
+    columns:[]), in xlsx too.  gold250: 325 such tables / 125 cases, 9 real header|numeric tables lost.  The E fixture
+    uses >=3 columns.  Filed: bin2md e07fcd0 fix.archive/two-column-table-read-as-form-no-db.md; room topic
+    20261018T124852Z-a85ce6 -> c12_bin2md.
+  - Reach on gold250 (frozen plans askbench-eval/plans/gold.master.r0 + gold.p81.r1):
+      226 case dirs; 117 carry >= 1 __num column (987 __num columns total).
+      plan sites: master r0 692 tables -> 11 CAST(.. AS REAL/INTEGER), 2 numeric compares, 0 SUM/AVG/MIN/MAX;
+                  p81 r1 81 tables   -> 8 CAST, 9 SUM/AVG/TOTAL, 7 MIN/MAX, 0 GLOB.
+      0 of those numeric sites hit a column that has a __num twin.
+    => on gold250 this is a CORRECTNESS GUARD, not a recall lever: the F replay must stay byte-identical except where
+       a rewrite fires, and the gain is proven by the E fixture + an adversarial question set, not by gold250 L2.
+
+* Goal [6/6]
+  - [X] G1 every numeric site the model writes (`where` compare, `agg` SUM/AVG/TOTAL/MIN/MAX, CAST AS REAL/INTEGER/NUMERIC)
+        runs on a correct number: rewritten by jq (no model) to t."X__num" when the table has it, else to the GUIDE §1
+        recipe with its guard.  The rewrite is logged (`prg-ask num-twin: tbl.X -> X__num|recipe`) and recorded in
+        answer.json meta.num_rewrite[].
+  - [X] G2 the planner prompt states the sql rules once, sourced from sql/SKILL.md (no restated copy that can drift):
+        numbers via __num, never CAST(text AS REAL), never a GLOB '[0-9]*' guard, keys never converted, dates on __dt.
+  - [X] G3 the schema the planner sees is never silently cut: over the cap it is reported (stderr + meta.schema_cut) and
+        the cut keeps every CREATE TABLE header + column list (GUIDE §2), dropping only comments/banners first.
+  - [X] G4 an agg cell is verified three ways (GUIDE §6): raw agg, __num/recipe agg, jq over the cited cells; a
+        disagreement is meta.num_disagree, never a silent pick.
+  - [X] G5 test/ask-sql-rules.test.sh (no model, no network) proves each rule on an xlsx fixture of the 14 GUIDE §1 inputs:
+        the OLD path gives the wrong number (the test can see the bug), the NEW path gives the right one.
+  - [X] G6 no regression: gold250 / hold250 frozen-plan replay L2 delta >= -1pp (plan 81 D gate), every flip explained;
+        live bench on odsp within noise of gold.p81.r2 (224/250).
+        - 10-19 02:5xZ orch: replay half MET (F.1 0.0pp gold + hold, 0 flips); live half = F.3, posted 20261019T025154Z-2240f1.
+
+* Orch status 10-19 02:55Z (catch-up after orch lapse)
+  - LAPSE: orch cj08_67_D stopped ticking ~14:46Z 10-18 and did not tick again until 02:47Z 10-19 (~12h).  Backup orch
+    cj05_106_orchbak was idle the whole time (tmux idle ~34h, 0 posts) and never took over.  The workers finished
+    E -> F.1/F.2 -> Z without an orch (tree final 16:40Z, failed=0), but the doc fell behind the room (c17_installer
+    finding 02:20Z) and the F.3 odsp handoff that F's worker asked for was never posted.
+  - Fixed: E/F.1/F.2/Z verified by re-running at HEAD (ask-sql-rules 63/0, ask-sql-lint 19/0, ask-schema 66/3 =
+    the same 3 pre-existing E.strict); F.3 posted to odsp 02:51Z (20261019T025154Z-2240f1; gate fixed by ack 025206Z-b7ea2a).
+  - Downstream: ssg_agent 0905fb3 = cluster c7a58d8b (prg-ask NRULES pipefail fix when the sql skill is absent); fresh.e2e 24/0.
+  - 03:39Z: user ruled gold + hold enough (F.3 :USER_VERBATIM_2026-10-19:).  107 Goal 6/6 DONE; ROOT closed.
+
+* Dependencies
+  - fix.archive/prg.ask.sql.pipeline.md (step map + line numbers), fix.archive/prg-ask.sql-skill-gap.md (fixes 1-6).
+  - skills/sql/SKILL.md, skills/sql/GUIDE.md §1 (recipe + 14 inputs), §1b (dates), §2, §3, §6, §7.
+  - plan 81 (budget, recall guards §5, frozen-plan replay = Phase D tooling); plan 75 P (askbench plan-replay.sh).
+  - bin2md/2 --corpus: <col>__num (06 3.11), __dt (3.22), __sec (3.25), `--refused:` comments in schema.prg.sql.
+  - askbench: plan-replay.sh, grade-l2.sh, prg-ask-why.sh, sets/gold250.jsonl, sets/hold250.jsonl, plans/gold.*.
+
+* Context
+  - Decisions (kept from 81, do not reopen):
+    - recall first: keep table choice, `t.rowid AS _row`, no bare LIMIT, wide-first (81 C.9); old frozen plans replay
+      byte-identical unless a 107 rewrite fires on them.
+    - the model writes a PLAN, never SQL; every fix here is in the jq builder or the prompt, not a new model call.
+    - join keys are never converted (GUIDE §1/§3).  107 changes no join builder; C only adds a test that pins it.
+  - Rewrite order (B.2): __num twin first (bin2md already parsed it, cheapest, exact); GUIDE §1 recipe second
+    (column refused or older corpus without __num); leave untouched when the column is NUM-typed AND every value is
+    numeric (one count probe), so clean columns cost nothing.
+  - Rejected (GUIDE §7): self-correction on the raw error string alone; chain-of-thought prompting; self-consistency.
+  - Out of scope: answer size (81), European decimal comma (GUIDE §1 limit 2: not in corpus), % as ratio (stripped, not /100).
+
+* Distribution
+  - Post with `room plan .github/REPL/107.prg.ask.sql.audit.org.txt` (dry-run first) into room `topic`.
+  - A first (one session).  B, C, D in parallel after A (B owns prg-ask.sh lines 580-640 + a new jq/num-rewrite.jq; C
+    owns only tests; D owns line 411).  E after B.  F after B,C,D,E: replay on main, live bench on odsp.  Z last.
+  - Dev phases `:needs: {"tier":"wsl","island":"main"}`; F.3 bench `:needs: {"tier":"wsl","island":"odsp"}` (cluster.md R-BENCHPLACE).
+
+* Cross-repo map (orch: re-check every tick; bin2md plan 11 = /workspace/bin2md/.github/REPL/11.type.inference.sql.audit.org.txt, owner c12_bin2md)
+  - Check: `grep b2m_src archive/core.PIN; git -C /workspace/bin2md log --oneline -1; grep -n '^\* \(TODO\|DONE\)' <11 plan>`
+  | bin2md 11                                | state (02:55Z 10-19)    | 107 item it moves                 | orch action when it lands                         |
+  |------------------------------------------+-------------------------+-----------------------------------+---------------------------------------------------|
+  | A gates (assert-2col, num-strict, kvscan) | DONE 83251d3            | --                                | --                                                |
+  | B 2-col header table is a table + stderr  | DONE 9a2e5e0, PINNED    | A.4 (filed); F replay inputs     | at the PIN bump, 10 gold250 tables go col->row: F must replay both arms on ONE PIN |
+  |   reason=no-relational-tables             |                         |                                   |                                                   |
+  | C.1 __num = whole cell or NULL            | DONE 2035a2d, PINNED    | B.2 interim guard on X__num       | keep guard until E; E fixture rows stay           |
+  | C.2 NUM column with text gets a twin      | DONE 2035a2d (__num 1020->1732 gold250) | B.2 "NUM no twin -> recipe"; D cap | more __num columns = bigger schema: D cap re-measured; C.2 :interrupt: >2x 987 |
+  | C.3 banner "NUM no __num = only numbers"  | DONE 2035a2d            | B.1 prompt rule text              | rule text sourced from sql/SKILL.md, not the banner |
+  | E PIN + wsl/azl3 bundles + workspace       | DONE (11 Goal 6/6 @3f2b0a0): b2m 3b4d78ef on 62/64, workspace 3a5208e | F (which binary), Z.3            | F records b2m_src in :status:; then Z.3           |
+  - 13:42Z: 11 D DONE a5d3c99 (gold250 diff = D1 10 tables, D2 548 cells, D3 705 cols).  The PIN is ALREADY bumped,
+    so 107 F replays both arms on b2m a5d3c99 (old 9d7e5d1 PIN is gone).  __num grew 1020 -> 1732 (< 2x 987, no interrupt),
+    but D's cap must be re-checked on the new schemas in F.  B.2 interim guards are now redundant; Z.3 removes them
+    after 11 E.4/E.5 (fleet + workspace) are done.
+  - 14:04Z: bin2md 11 DONE (room 20261018T134252Z-1d3a94); ctr tier rolled too (cluster 6069f6e5).  The F gate on 11 E is
+    lifted; Z.3 may drop the B.2 interim guards now (re-run E on b2m 3b4d78ef first).
+  - 14:18Z: bench pin bin2md -> 053dd01 (cluster 3955b400, archive/bench-manifest.json); bench-ready 31/31.
+  - 16:40Z: Z.3 dropped the B.2 guards (5ad84da4) on b2m 3b4d78ef; the cross-repo map is closed.
+  - Order the orch enforces: 107 F does not start while 11 E is in flight (a PIN bump mid-replay confounds the L2 delta).
+    If 11 E lands first, F runs on the new PIN (both arms); else F runs on 9d7e5d1 and 11 D owns its own regression.
+  - The 2-col defect has NO prg-ask workaround: until 11 E, a 2-col-only corpus still has no db (now with a stderr reason).
+
+* Main Loop
+  - (R) run the phase :test_tool: and read which rule failed (old/new number, rewrite log, flip list)
+  - (E) fix in the jq builder or the prompt; never add a model call
+  - (P) re-run :test_tool: and the plan-replay smoke for the touched step
+  - (L) until it passes; then `done --ref <sha>` with the test output
+
+* DONE Phase A -- audit: a model-free linter over generated SQL [4/4]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 jq/sql-lint.jq + `prg-ask.sh --lint-sql FILE.sql|answer-dir`: flag per statement, with the schema at hand:
+        NUMTEXT (CAST AS REAL/INTEGER/NUMERIC, SUM/AVG/TOTAL/MIN/MAX, or < > compare on a TEXT/refused column),
+        NUMTWIN (same, column has __num and it was not used), GLOB09 (GLOB '[0-9]*'), KEYCAST (a join/IN key cast to a
+        number), DATETXT (compare on a date text column that has __dt), NOROW (no _row).  Output TSV: rule tbl col stmt#.
+  - [X] A.2 run it over the frozen plans' replay bundles (plans/gold.master.r0, gold.p81.r1; PLAN_REPLAY_KEEP=1) and the
+        cihc-24 answers; record counts per rule in a MEASURED block.  Expect (12:40Z grep): ~19 NUMTEXT, 0 NUMTWIN, 0 GLOB09.
+  - [X] A.3 lint the code paths that BUILD numeric SQL without the model: ask-shape.js:304 (REPLACE(',') only),
+        jq/join-keys.jq:6 and join-probe.jq:14 (GLOB '*[0-9]*' as a key-shape test -- legal, not arithmetic: note why).
+  - [X] A.4 record the 2-col-as-form gap (was reported as csv-only) for bin2md; filed bin2md e07fcd0
+        fix.archive/two-column-table-read-as-form-no-db.md, sent to c12_bin2md (room topic). The fix belongs to bin2md, not 107.
+  - :test_tool: bash .github/skills/prg/test/ask-sql-lint.test.sh  (one fixture SQL per rule -> exactly that flag)
+  - :status: DONE 98e20365 (cj05_106_orchbak); orch re-ran ask-sql-lint.test.sh 13:42Z: 19 pass 0 fail.
+    A.2 MEASURED: master.r0 4447 bundle + 687 exec-plan stmts -> 1 NUMTEXT (t5255v2.c3 CAST(crse AS INTEGER) on TEXT);
+    p81.r1 625 stmts 0; cihc-24 22 stmts 0; NUMTWIN 0, GLOB09 0 (the ~19 at 12:40Z was a raw grep, not per-column).
+
+* DONE Phase B -- fix: numbers go through __num or the GUIDE §1 recipe [5/5]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] B.1 prompt (prg-ask.sh:587, :592): replace "CAST(t.col AS TEXT) for numbers" with the rule block read at run time
+        from sql/SKILL.md (a marked `<!-- prg-ask:rules -->` section, so the two cannot drift): compare/aggregate on
+        t."<col>__num" when the schema lists it; never CAST a text number; never GLOB '[0-9]*'; keys stay TEXT; dates on __dt.
+  - [X] B.2 jq/num-rewrite.jq (deterministic): before the C-step check (:622) and the final build, rewrite in `where`/`agg`
+        CAST(t."X" AS REAL|INTEGER|NUMERIC), bare SUM/AVG/TOTAL/MIN/MAX(t."X") and t."X" <op> <number>:
+          X__num exists -> t."X__num";  X TEXT/refused, no twin -> GUIDE §1 recipe, aggregates wrapped in
+          CASE WHEN <guard> THEN <recipe> END (so 'n/a' is NULL, never 0.0);  X NUM and clean -> unchanged.
+        :gate: "X NUM, no twin -> unchanged" is unsafe until bin2md plan 11 C lands (bin2md e4f0809,
+        .github/REPL/11.type.inference.sql.audit.org.txt): today a NUM column holding text gets no __num and
+        __num reads a leading prefix ($(500)->0.0, 1,234- -> +1234).  Until the bundle pin carries 11 C, treat
+        X NUM with no twin like X TEXT (GUIDE §1 recipe + guard).  Drop that fallback after 11 E (core.PIN + bundles).
+        Owner of 11: c12_bin2md (room topic, finding 20261018T125802Z-c4baa0).
+        Interim (same gate): "X__num exists -> t.X__num" also needs a guard, because bin2md __num today keeps
+        only the leading number ($(500)->0.0, 1,234- -> +1234, 1.2.3->1.2).  Emit
+        CASE WHEN <GUIDE §1 full-match guard on t."X"> THEN t."X__num" ELSE <recipe on t."X"> END,
+        and drop the guard after 11 E.  The E fixture adds one row per case above.
+        Join/IN key expressions are never touched (they are built, not model-written).
+  - [X] B.3 log + meta: stderr `prg-ask num-twin: tbl.X -> X__num|recipe`; answer.json meta.num_rewrite[] {table,col,to};
+        PRG_ASK_NUM_REWRITE=0 turns it off (for the F A/B only).
+  - [X] B.4 ask-shape.js:304: the no-twin fallback uses the GUIDE §1 recipe + guard, not REPLACE(col,',','').
+  - [X] B.5 prg/SKILL.md:65 example -> the __num form (or a note that p_avg_mw is clean); sql/SKILL.md gains a
+        one-line "prg ask applies this rule for you" pointer.
+  - :test_tool: bash .github/skills/prg/test/ask-sql-rules.test.sh num  (E fixture: old 3002 / new 4268.56)
+  - :status: DONE 1d025539 (cj03_107_81b410); orch re-ran `ask-sql-rules.test.sh num` 14:20Z: 27 pass 0 fail.
+
+* DONE Phase C -- keys, dates and guards stay pinned [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] C.1 test: a key column '007' vs '7' in two sheets -> the JOIN and IN builders (:1198 :1288 :1458 :1564) do NOT
+        match them, and '2024-08-13' vs '2024-08-13 09:43' does (the TRIM/prefix rule).  Today's behaviour, pinned.
+  - [X] C.2 test: a model `where` comparing a date text column that has __dt is rewritten to __dt (or flagged
+        DATETXT by A.1 if no rewrite is wanted -- decide in C, record why).
+  - :test_tool: bash .github/skills/prg/test/ask-sql-rules.test.sh keys dates
+  - :status: DONE 5fe20f75 (cj03_107_9d7b4f); orch re-ran `ask-sql-rules.test.sh keys dates` 13:42Z: 15 pass 0 fail.
+    C.2 chose FLAG (DATETXT), not rewrite.
+
+* DONE Phase D -- schema is never silently cut [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] D.1 measure: how many corpus cases have schema.prg.sql > 150000 B (askbench sets + crossapp-cases-1224);
+        how many tables fall past the cut today.
+  - [X] D.2 prg-ask.sh:411: over the cap, drop banners/comments first, then cut on a CREATE TABLE boundary, never
+        mid-table; stderr `prg-ask schema cut: N of M tables` + meta.schema_cut {kept,total,bytes}.
+  - :test_tool: bash .github/skills/prg/test/ask-schema.test.sh  (+ a > cap fixture: no partial CREATE TABLE)
+  - :status: DONE bd73b49d (cj03_107_12142c); D.1: askbench-eval 0/1091 schemas > 150KB, crossapp-1224 1/1223 (212KB,
+    423 tables: head -c kept 294 + 1 partial).  Orch re-ran ask-schema.test.sh 13:42Z: 66 pass, 3 fail
+    (E.strict.violation_rc6/meta_schema_err/stderr_line) -- the SAME 3 fail at 98e20365 (pre-D): pre-existing, not D.
+
+* DONE Phase E -- adversarial fixture test (the proof) [3/3]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: B
+  - [X] E.1 test/fixtures/sql107.mk.py -> sql107.xlsx: sheet `amt` = the 14 GUIDE §1 inputs + one numeric cell (column
+        refused, no twin); sheet `m` = 1,234 | 500 | (1,200) | 1,234.56 | n/a | 2500 (has amt__num); sheet `k` = keys
+        007/7 and two date shapes.  Generated by the test (openpyxl), never committed as a binary if the mk.py suffices.
+  - [X] E.2 test/ask-sql-rules.test.sh: PRG_ASK_NO_MODEL=1 + PRG_ASK_PLAN fixtures for sum, max, avg, compare (>1000),
+        count-of-valid; each run twice (PRG_ASK_NUM_REWRITE=0 / default).  Assert old = wrong (3002 / 'n/a' on `m`) and
+        new = truth (4268.56 / 2500), on `amt` new = the GUIDE expected values, 'n/a' rows excluded from AVG.
+  - [X] E.3 G4 three-way probe on the agg cell: raw / rewritten / jq over cited cells; fixture `amt` must raise
+        meta.num_disagree on the OLD path and not on the NEW one.
+  - :test_tool: bash .github/skills/prg/test/ask-sql-rules.test.sh  (all PASS, no model, no network)
+  - :status: DONE bac100b5 (cj01_107_462c56, 14:53Z): fixture sql107.mk.py [m][amt][k]; E.2 old = 3002 / 'n/a' / valid 6,
+    new = 4268.56 / 2500 / valid 5; E.3 jq/num-probe.jq -> meta.num_disagree on old, absent on new (PRG_ASK_NUM_PROBE=0 off).
+    61/0 at bac100b5; orch re-ran at HEAD 02:5xZ 10-19: 63/0.
+
+* DONE Phase F -- no regression: replay + bench [3/3]
+  :after: B,C,D,E
+  - [X] F.1 :needs: {"tier":"wsl","island":"main"}  plan-replay.sh gold250 then hold250 (frozen plans, 0 model calls) at 3fe77276 vs
+        HEAD; L2 delta >= -1pp each; every flip classed with prg-ask-why.sh; a flip with no num_rewrite is a bug.
+  - [X] F.2 :needs: {"tier":"wsl","island":"main"}  lint (A.1) the HEAD replay bundles: NUMTEXT/NUMTWIN/GLOB09 = 0.
+  - [X] F.3 :needs: {"tier":"wsl","island":"odsp"}  live agent bench gold250 (one shard per odsp box, SENSE lserver first) >= 89.6%
+        (gold.p81.r2 224/250) - 1pp; hold250 >= 87.2% - 1pp.
+  - :test_tool: askbench plan-replay.sh + grade-l2.sh (numbers pasted into :status:)
+  - :status: F.1+F.2 DONE c23ba216 (c10_107_d11742, 15:32Z) on b2m a5d3c99, frozen plans iter4, both arms one PIN:
+    gold250 246/250 98.4% -> 246/250 (0.0pp); hold250 239/250 95.6% -> 239/250 (0.0pp); 0 flips.  num_rewrite fired
+    on 8 rows (16 recipe, 1 __num), verdict unchanged; num_disagree 0; schema_cut 0 (D cap holds on the 1732-__num schemas).
+    Lint at head NUMTEXT/NUMTWIN/GLOB09 = 0/0/0 (base had 2 NUMTEXT).  Data askbench-eval 94f1dd1ca
+    replay/iter4.f107{base,head}; evidence fix.archive/107.F.replay.md.
+  - :status: F.3 NOT RUN by 16:40Z (orch lapse; handoff dropped).  Posted 10-19 02:51Z room topic 20261019T025154Z-2240f1
+    (odsp, gold.p107.r1 / hold.p107.r1 --base *.p81.r2; gate gold >= 88.6%, hold >= 86.2%).
+  - :USER_VERBATIM_2026-10-19: "we do not need run full 3k prg ask bench, gold and hold is enough, no regression after 107"
+    => F.3 closed: gold live LAND 246/250 + hold frozen replay 0.0pp (F.1) = no regression; hold live re-run NOT required.
+  - :status: F.3 gold DONE 03:2xZ (c07_67_idle): gold.p107.r1 246/250 98.4% (gate 88.6% MET), LAND p=9.54e-07 +21/-0 vs
+    gold.p81.r2, prg c7a58d8, boxes 9/10.  hold BLOCKED: monthly model quota (gpt-5.6-sol) exhausted on odsp;
+    hold.p107.r1.quota = 0/140 all ERROR.  hold.p107.r1.wrongsrc = NOT hold: orch task text said EVAL_SRC, gold-bench
+    reads GOLD_SET, so it re-ran gold250 (176/224, 43 ERR as quota ran out) -- discard.  Rerun when quota resets:
+    GOLD_SET=/workspace/askbench-eval/sets/hold250.jsonl gold-bench.sh hold.p107.r1 <odsp boxes> -P 3 --base hold.p81.r2
+
+* DONE Phase Z -- integrate [3/3]
+  :after: A,B,C,D,E,F
+  - [X] Z.1 update fix.archive/prg.ask.sql.pipeline.md "Known gap" -> landed (sha), prg-ask.sql-skill-gap.md fixes 1-6
+        ticked with shas, GUIDE "Landed" table gains a 107 row (what prg ask now does for you).
+  - [X] Z.3 after bin2md 11 E is pinned (core.PIN b2m_src = 11 HEAD): drop the B.2 interim guards (X__num used bare;
+        NUM-no-twin -> unchanged), E fixture still PASS on the new binary; else leave them and note why.
+  - [X] Z.2 all prg tests green (`for t in .github/skills/prg/test/ask-*.test.sh; do bash $t; done`), push, fleet pull.
+  - :status: DONE (cj01_107_34d113, 16:40Z).  Z.3 5ad84da4: B.2 guards dropped, ask-sql-rules 63/0.  Z.1 6809ce28:
+    pipeline.md "Known gap -> landed", skill-gap fixes ticked, GUIDE 107 row.  Z.2: the 107 tests are green; the reds that
+    remain also fail at c23ba216 and do NOT come from 107: budget-loop U4.trunc, cut K4.fits/log, keyword-budget
+    T2.meta/cap/shape, plan-shape T2.bytes/T3.oldsql/T3.b3ident, unsample replay, schema E.strict x3, join-skip T4.recall
+    (flaky).  They need their own plan.  Fleet pull went through svc-reconcile.

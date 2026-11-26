@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "17daead2",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-58-10-653Z_17daead2.json",
+  "ts": "2026-11-25T07:58:13.172Z",
+  "durationMs": 2520,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "Reminder is set. Back to the running turns.",
+    "toolInvocations": [
+      {
+        "id": "toolu_01M3GqzQtxFyovqSenwU97Gf",
+        "type": "function",
+        "function": {
+          "name": "read_bash",
+          "arguments": {
+            "shellId": "ec13",
+            "delay": 150
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 170064,
+      "outputToken": 125
+    }
+  }
+}

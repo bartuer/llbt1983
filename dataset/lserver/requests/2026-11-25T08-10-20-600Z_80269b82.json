@@ -1,0 +1,12 @@
+{
+  "model": "gpt-6.1-sol",
+  "input": [
+    {
+      "role": "user",
+      "content": "say ok"
+    }
+  ],
+  "max_output_tokens": 16,
+  "stream": false,
+  "store": false
+}

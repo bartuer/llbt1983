@@ -1,0 +1,305 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 101 S1-S4.pairwise.demo -- per scenario, ask+ctxcore (onx) vs vanilla (off) on the same case, same box, two Excel windows left open for review
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* RESULT 2026-10-15T11:55Z (orch c00_cli_fix) -- fix.archive/101.pairwise.demo.md @0aeeb8ae
+  - off 5/28 (17.9%) vs onx 26/28 (92.9%); bench-verdict LAND p=5.7e-06 flips +22/-1.
+  - Median wall_s: off 66.2 vs onx 105.8 (onx is slower; S2 is the only scenario at parity).
+  - kept=2 sessions ready on 28/28.  Caveat: on c15 both EXCEL processes are live (execute_script OK) but have MainWindowHandle=0
+    (status Unknown), so on-screen review there is unconfirmed.  The other 27 boxes have titled windows.
+* MEASURED 2026-10-15T10:42Z (c00_cli_fix)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 30 IDLE 2 DEAD 0 GONE 0|100 live/36 box".  Nobody names
+    plan 101, h4-wide.sh or wserver_leg.py.  cluster HEAD f979a67c, ssg_agent 8dc84ae, wwwrootsdx 5415bfe.
+  - Vanilla baseline exists and is what the user remembers ("seldom passes").  Paired h4.28 iters (same box,
+    same case, --arms off,onx):
+    | iter    | off (vanilla) | onx (ask+ctxcore) |
+    |---------+---------------+-------------------|
+    | h4.h4   | 5/28          | 17/28             |
+    | h4.h4r2 | 3/28          | 14/28             |
+    | h4.z1   | 1/28          | 14/28             |
+    Latest onx-only, 6-sol: h4.z100za 28/28, h4.z99fb 27/28.  No paired run since the onx gains.
+  - The runner already does the pairwise demo shape: ssg-sim `server.py bench --pair --arm wserver
+    --arms off,onx` runs lane off and lane on at once per case = 2 Excel instances on one box.  The iter is
+    <set>.<tag>.<arm>.r<n> (pair_bench.py:683) -> tag s1.pairwise gives h4.s1.pairwise.{off,onx}.r1.
+    The ledger row has wall_s (latency) and verdict.
+  - The window closes because of wserver_leg.py:1158 `finally: m.call("close_session")`, on every leg.  The wwwrootsdx MCP
+    also has close_all_sessions (the reaper for the next run).
+  - bin/h4-wide.sh (the 28-wide launcher) hardcodes `--arms onx` and the iter name h4.<TAG><letter>.onx.r1.  It has
+    H4W_BOXES (named boxes) and H4W_ONLY (case ids), and its gate is PASS>=23/28.
+  - Cases /workspace/.h4/h4/cases: S1 6, S2 6, S3 6, S4 10 = 28 -> 1 case per box = 28 boxes.
+  - bench-ready (05:27Z json): 26 ready && idle; c04 c17 cj02 cj03 cj05 busy.  Phase C re-measures.
+  - groups: the room is core (the user asked for it; hub c00wsl, dispatched).  Create no new room.
+  - waves: A (ssg_agent) || B (cluster h4-wide.sh) -> C (readiness, both lanes) -> D,E,F,G in parallel
+    on disjoint box groups -> Z.
+
+* MEASURED 2026-10-16 (c05_topology_optimize) -- off lane gets no input path
+  - The onx prefix is built in OA agents/excel-agent/eval/cihc/cihc-bench.py: INVOKE["ctxcore"] = "Use ctxcore (ASK,
+    then WRITE) to answer from the attached files. ", added in --case-json when --invoke ctxcore is given.
+    pair_bench.py ARMS maps arm -> (lane, invoke): off=("off",None), onx=("on","ctxcore").  So the off query is the
+    raw case text and names no folder or file.
+  - Plan 102 scan (h4.rca/102.off.r1/scan.jsonl, 24/31 rows, 7 unreachable via the cj00 relay): forbidden reads 0/24.
+    3 runs leaked (soc-17-2061 PASS, soc-11-9072 PASS, CIH-04 FAIL): the agent ran find over /workspace/datasets and
+    parsed the case's own inputs.  Most of the other runs never found the inputs, which is why off is 5/28.
+  - The adapter already has the binary-only list: _ground(k) = the files in k["corpus"] minus the open workbook,
+    excluding names that contain ".prg." (S3 = its one csv; an S4 workbook-only case = the workbook).  Every bin2md
+    artifact in the 27 corpora has ".prg." in its name (.prg.jsonl/.md/.db/.sql/.json/.md.failed).  So no
+    dataset copy or cleaning is needed.
+  - The off container mounts host /workspace at the same path, so a host full path opens unchanged in the agent.
+  - kiss (user /kiss): no upload WI, no jail/forbid WI.  A post-run scan (forbidden == 0) is the check.
+    # kiss: the paths sit next to the .prg.* files; upgrade to a binary-only copy (datasets/h4-bin/<case>) when the scan shows forbidden > 0.
+
+* DONE Goal [6/8] (G7/G8 ABORT)
+  The user comes back, runs `cli eval --ls`, and sees 4 finished pairwise iters.  On about 28 boxes, 2 Excel windows each are still open:
+  - [X] G1 8 rows: h4.s{1..4}.pairwise.{off,onx}.r1, st ok, ERROR 0.  Each case ran on one box, both arms
+        at the same time.
+  - [X] G2 Per scenario: the pass rate and median wall_s for onx vs off, in fix.archive/101.pairwise.demo.md.
+        Pooled, onx PASS > off PASS (bin/bench-verdict.py LAND or NOISE stated, no hiding).
+  - [X] G3 Every demo box still shows 2 Excel windows (lane off and lane on) with the case title.  The fleet
+        sweep counts 2 open sessions per box.
+  - [X] G4 The next bench run on those boxes is not blocked by the open windows (it reaps them first).
+  - [X] G5 Bench-readiness wave done: >= 28 boxes READY on BOTH lanes before launch.
+  - [X] G6 Fair off lane (Phase H): h4.offp28.offp.r1 is 28/28 cases with ERROR 0.  The query is the raw text plus only
+        the full paths of the case's input binaries.  The scan shows forbidden == 0 on 28/28 rows.  offp vs off vs onx
+        is in the demo doc, and plan 102 has the input it needs.
+  - [-] G7 ABORT (retro cj04 10-31: superseded by plan 112 h20 in CD) Join mining (Phase J): CD hard material (users/cih/cdhard) gains lane J.  Each case is a VERBATIM CD question
+        that only a JOIN of >= 2 tables answers (S4-like cross-file, or p54-like many sheets in one workbook), with
+        model-free gold that passes grade.sh.  REPORT.J.md counts kept/drop per jclass and names the new scenario shapes.
+  - [-] G8 ABORT (retro cj04 10-31: superseded by plan 112, h112e1 offp 10/19 onx 14/19) h20 (Phase K): 20 join cases = top 10 of ~1000 CD cdhard (RANK.J) + top 10 of ~1200 microcosmo e1224
+        (RANK.MC), both ranked by bin2md join complexity, each VERIFIED by offp: offp fails or is blocked for lack of
+        a join query while onx passes.  They run as one bench set (h4-wide.sh with a case root).
+
+  - MEASURED 2026-10-15 (user, c10): a WSERVER_KEEP_OPEN window whose Copilot pane sits idle for hours shows a
+    sign-in prompt.  That is the session timing out, not a broken box.  Keep-open is for a live demo only: reap
+    (kept.sids) right after the demo, and always before the next onx/pairwise run.
+
+* Dependencies
+  - ssg_agent .github/skills/ssg-sim/{server.py,pair_bench.py,wserver_leg.py}; wwwrootsdx MCP (close_session,
+    close_all_sessions, list_sessions).
+  - cluster bin/h4-wide.sh, bin/bench-ready.sh, bin/bench-gate.sh, bin/bench-verdict.py, bin/eval-ls.py.
+  - askbench-eval tags/<TAG>.md (the spend-gate note, plan 99 A.2).
+
+* Context
+  - "vanilla" = lane off: the Excel agent with no prg ask and no ctxcore flight.  "onx" = lane on, plus adapter
+    --invoke ctxcore (OA 52 K).
+  - Model: gpt6sol (the h4.z100za model) on both arms.  The arms differ only in ask+ctxcore.
+  - Latency is reported, not gated.  If onx is slower, the doc says so.
+  - Two Excel windows per box are already the norm (2 lanes); keep-open only skips the final close.
+
+* DONE Phase A -- wserver legs can leave the Excel window open [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 ssg_agent wserver_leg.py: when WSERVER_KEEP_OPEN=1, the finally block skips close_session (it still
+        saves, grades and closes the MCP pipe).  rec["kept_open"]=sid.  The default is unchanged.
+  - [X] A.2 Reaper: when WSERVER_KEEP_OPEN is set, pair_bench calls close_all_sessions once per lane before
+        its first case, so a kept window never blocks the next start_session ("Existing session has not
+        been closed yet").
+  - [X] A.3 Unit/fixture test: tests/assert-ssg-bench-wserver.sh asserts the fake MCP saw no close_session with
+        KEEP_OPEN=1, and did see close_all_sessions.
+  - verified 11:12Z by orch: worker ssg_agent fd76d9d; orch fix 14fc65e -- the live wwwrootsdx MCP answers
+    "unknown method" to close_all_sessions/list_sessions (service-main.ts has start/execute/close_session/status
+    only), so the reaper closes the sids in <stage>/kept.sids.  Live c00 CIH-04 off,onx x3: run 2 started fine
+    over run 1's open windows; run 3 reaped 2 and kept 2 (session_status ready, both windows visible).
+    Fixture (v) ALL PASS.
+  - :test_tool: tests/assert-ssg-bench-wserver.sh PASS.  On one ready box, run 1 case with --arms off,onx and
+        WSERVER_KEEP_OPEN=1 -> MCP list_sessions shows 2 sessions after exit.  A second run on the same box
+        starts clean (reaped) and passes.
+
+* DONE Phase B -- h4-wide.sh runs a named pairwise iter on a box group [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] B.1 bin/h4-wide.sh: add H4W_ARMS (default onx; off,onx = pairwise) and H4W_NAME (exact tag, no letter
+        suffix, ITERS=1).  The gate and report read every arm's ledger.  H4W_MIN_PASS=0 is allowed for a demo.
+        It passes WSERVER_KEEP_OPEN through to the box.
+  - [X] B.2 Spend-gate notes askbench-eval/tags/s{1..4}.pairwise.md (gpt6sol, grader AL, set h4.28 per scenario).
+  - verified by orch: cluster ccc3c05a; worker dry-run printed 6 shard lines + h4.s1.pairwise.{off,onx}.r1;
+    old tags byte-identical.  tags/s{1..4}.pairwise.md are local on c00 (gitignored).
+  - :test_tool: `H4W_DRY=1 H4W_NAME=s1.pairwise H4W_ARMS=off,onx H4W_BOXES=<6> H4W_ONLY=<S1 ids>
+        bin/h4-wide.sh s1.pairwise 1` prints 6 shard->box lines and the iter names h4.s1.pairwise.{off,onx}.r1.
+        Re-run an old tag without the new vars: the output is byte-identical.
+
+* DONE Phase C -- bench-readiness wave, both lanes, and box groups [3/3]
+  :needs: {"tier":"wsl"}
+  :after: A,B
+  - [X] C.1 Fleet pull cluster and ssg_agent.  Run bench-ready.sh -b all.  Fix not-READY boxes via room repair
+        (container-up.sh --lane on/off) until >= 28 are READY on both lanes and idle.
+  - [X] C.2 Close any leftover Excel sessions on the chosen boxes (close_all_sessions per lane).
+  - [X] C.3 Write fix.archive/101.groups.md: 4 disjoint groups, S1 6 / S2 6 / S3 6 / S4 10 boxes, case->box
+        map in sorted order.  If < 28 boxes are ready, S4 runs 2 cases on one box, serially, and the doc names it.
+  - verified 11:21Z by orch: worker 15aaab3f; bench-ready 11:18Z 30/31 (cj06 busy); groups S1 c00-c05, S2 c06-c11,
+    S3 c12-c17, S4 cj00-cj05,cj07-cj10 (fix.archive/101.groups.md); manifest ssg pin 14fc65e (650602b0).
+  - :test_tool: bench-ready json: every grouped box ready && !busy on both lanes; groups disjoint; 28 cases mapped.
+
+* DONE Phase D -- s1.pairwise [1/1]
+  :after: C
+  - [X] D.1 `WSERVER_KEEP_OPEN=1 H4W_MODEL=gpt6sol H4W_ARMS=off,onx H4W_NAME=s1.pairwise H4W_MIN_PASS=0
+        H4W_BOXES=<S1 group> H4W_ONLY=<S1 ids> bin/h4-wide.sh s1.pairwise 1`
+  - :test_tool: cli eval --ls 'h4.s1.pairwise*' -> 2 rows, 6/6 cases each, ERROR 0.
+
+* DONE Phase E -- s2.pairwise [1/1]
+  :after: C
+  - [X] E.1 Same as D.1 with S2 and its group.
+  - :test_tool: cli eval --ls 'h4.s2.pairwise*' -> 2 rows, 6/6 cases each, ERROR 0.
+
+* DONE Phase F -- s3.pairwise [1/1]
+  :after: C
+  - [X] F.1 Same as D.1 with S3 and its group.
+  - :test_tool: cli eval --ls 'h4.s3.pairwise*' -> 2 rows, 6/6 cases each, ERROR 0.
+
+* DONE Phase G -- s4.pairwise [1/1]
+  :after: C
+  - [X] G.1 Same as D.1 with S4 and its group (10 boxes).
+  - :test_tool: cli eval --ls 'h4.s4.pairwise*' -> 2 rows, 10/10 cases each, ERROR 0.
+
+* DONE Phase Z -- integrate: demo table and windows left open [2/2]
+  :after: A,B,C,D,E,F,G
+  - [X] Z.1 fix.archive/101.pairwise.demo.md: per S, off vs onx PASS/n, pass %, and median and p90 wall_s,
+        plus the bench-verdict.py line for the pooled 28 cases.  Add the box->case map for the human
+        review.
+  - [X] Z.2 Fleet sweep: on every demo box, the MCP list_sessions count on lane off + lane on = 2.  Do not close them.
+  - :test_tool: cli eval --ls 'h4.s*.pairwise*' = 8 rows ok; the sweep shows 28/28 boxes with 2 sessions; the
+        doc table matches the ledgers.
+
+* DONE Phase H -- off lane with full input paths (offp), off-only rerun, for plan 102 [6/6]
+  :after: Z
+  - [X] H.1 OA cihc-bench.py: INVOKE gains "files".  `--case-json ID --invoke files` puts this prefix on the query:
+        "The input files for this task are at these full paths: <corpus>/<f1>; <corpus>/<f2>; ... "
+        <f> = _ground(k) in its order.  The prefix lists no other path.  Same layer and same
+        mechanism as the onx ctxcore prefix.
+        - :test_tool: on every one of the 28 h4 ids, --case-json --invoke files: the prompt has every _ground path,
+          each path exists, the prompt has no ".prg.", and the prompt ends with the raw query unchanged.
+  - [X] H.2 ssg_agent pair_bench.py ARMS gains "offp": ("off", "files") (lane off + path prefix).  The off and onx
+        arms are unchanged, so history stays comparable.  meta/ledger record invoke=files.
+        - :test_tool: tests/assert-ssg-bench-wserver.sh (m)-style dry run `--arms offp` -> h4.t.offp.r1, ledger
+          rows lane=off invoke=files, and the adapter called with --invoke files.
+  - verified by orch: OA b23c9879b9 (28/28 ids: paths exist, no .prg., raw query kept); ssg baa12de (m2) ALL PASS.
+  - [X] H.3 Push OA and ssg_agent, then fleet pull on the 28 bench boxes.  h4-wide.sh needs no change: H4W_ARMS passes
+        through.  `H4W_DRY=1 H4W_ARMS=offp H4W_NAME=offp28 bin/h4-wide.sh offp28` plans 28 shards.
+        - manifest pins: ssg baa12de, OA b23c987 (bench-manifest.sh BENCH pins), then bin/bench-deploy.sh <28 boxes>.
+        - Reap kept windows first: a kept-open (A.1) Copilot pane left idle for hours shows a sign-in prompt (user,
+          c10 2026-10-15).  On each bench box run wserver_leg.reap_sessions (closes <stage>/kept.sids) -> 0 sids left.
+  - verified by orch: bench-deploy all -> 29/31 READY (c05/c10 wwwrootsdx ahead by a doc-only commit, reset to pin 5415bfe);
+    h4-reap.sh closed 56/56 kept windows (c11-c13 via H4_JUMP=c10); DRY plans 28 shards c00-c17 cj00-cj09.
+  - [X] H.4 Off-only rerun, one case per box, lane off only:
+        `H4W_MODEL=gpt6sol H4W_ARMS=offp H4W_NAME=offp28 H4W_MIN_PASS=0 bin/h4-wide.sh offp28`
+        - :test_tool: cli eval --ls 'h4.offp28*' -> 1 row, 28/28 cases, ERROR 0.
+  - [X] H.5 cluster bin/h4-off-scan.py takes the iter glob (default h4.s?.pairwise.off.r1).  Run it on h4.offp28.offp.r1
+        -> askbench-eval/h4.rca/102.offp.r1/scan.jsonl.  Retry unreachable boxes from a non-cj00 relay.
+        - :test_tool: 28/28 rows scanned, forbidden == 0 on every row (any > 0 -> that row is invalid and the kiss
+          ceiling above is hit).  leak and parse are reported per row.
+  - [X] H.6 fix.archive/101.pairwise.demo.md gains a row: off (raw) 5/28 vs offp (paths) N/28 vs onx 26/28, per S plus
+        median wall_s, with the bench-verdict.py line for offp vs onx.  Hand off to plan 102 (redo the RCA on offp).
+        - :test_tool: the doc table matches the offp ledger; room core gets a finding naming plan 102.
+  - verified by orch: tag offp28 expected_delta +10 (bench-gate (d)); REPORT h4.offp28.offp.r1 PASS=17/28 ERROR=0 wall=348s.
+    scan 28/28, forbidden 0 (scanner now reads r1/<arm>/traces, LEAK += /workspace/.cihc).  Demo doc gained the offp
+    table: off 5/28, offp 17/28, onx 26/28; bench-verdict offp vs onx: flips +9/-0, d=+9, p=0.0039.
+
+* ABORT Phase J -- mine CD cdhard for join-needed questions (lane J), 80 shards at full bandwidth [3/5]
+  :after: H
+  User 2026-10-15: "scan we newly mining hard problem in CP cdhard branch, find those one need join like S4 cases ...
+  maybe figure more scenaio, like p54, even single file with many workbooks could be a join resolve problem ...
+  sessions has ghe + substrate maximum bandwidth (20substrate + 60ghe)".
+  - MEASURED 2026-10-15 (c05):
+    - cdhard kept 94 (A 85, T 6, X 3).  22 of the A cases already join 2+ sheets of one file (bizops131, cm9,
+      common30-44, mfg135-140, supchain121 ...).  So the intra-file join (J2/J3) is real and under-mined.
+    - catalog.jsonl: 5381/10806 CD cases are multi-sheet.  Join-signal pool, minus kept = 2774 (query names >= 2
+      sheets 1032, join verb 1015, tab/sheet word 727).  Top 1280 = 80 shards x 16 rows, 1271 workbooks.
+    - bin2md --corpus on one xlsx already writes join.prg.jsonl (sheet-to-sheet key edges).  Smoke baseline-compete#19
+      ("top 3 customers from Germany who placed the most orders": customers JOIN orders) -> J2, 58 rows, grade PASS.
+    - lserver /v1/models picks the account by model id: Substrate dev-gpt56-sol; GHE gpt-6-luna / gpt-6-sol /
+      gpt-6.1-sol / gpt-5.6-luna.  So PLAN_MODEL selects the account; no extra alias is needed.
+  - [X] J.1 cluster .github/skills/askbench/cdmine/joinscan.py (model-free): catalog -> shards/joinpool.tsv + J01..J80.tsv.
+        cdhard cases/J/build.py (--corpus copy+bin2md+meta; judge = join_gold._judge with the gate ">= 2 tables, any
+        file count").  Protocol shards/README.J.md, taxonomy.md lane J.
+        - :test_tool: joinscan.py --selftest PASS; real run pool 2774, 80x16; grade.sh cases/J -> 1/1 PASS.
+  - verified by orch: cdhard 49965cef4d.
+  - INSIGHT (user 2026-10-15 18:00, "very important"): "best tool to find join is bin2md because it has semantic join
+    discover and the final verify tool is offp, because it failed or blocked by lack join query capability".
+    So: the text signals of J.1 only build the POOL.  bin2md's join graph RANKS it (J.2).  offp DECIDES (Phase K).
+    The 80-session shard fan-out is retired: bin2md ranks the whole pool on one box in ~2 min, so no model reads rows.
+    The J01..J80 shards and README.J.md stay as history; room cd_joinmine ROOT 547c2b is closed as replaced by K.
+  - [X] J.2 cluster .github/skills/askbench/cdmine/rankjoin.py (model-free): bin2md --corpus per pool workbook (cached
+        /tmp/rankjoin), key edges from join.prg.jsonl (verdict candidate, contain >= 0.9, n_shared >= 5, sheets differ).
+        Per row: qconn = query-named sheets in one key-connected component, qedge = key pairs with both ends named,
+        conn/nedge = workbook-wide.  score = 100 qconn + 10 qedge + conn + nedge/10 + hard/100.  -> shards/RANK.J.tsv.
+        Top-N diversity: <= 2 per suite family, 1 per workbook, 1 per query text (repbench == repbench-rule).
+        - MEASURED first run (c05, 24 threads): 2651 workbooks in 1m54s, bin2md fail 83; rows 2691; qconn>=2 534,
+          qconn>=3 117.  Top: finbench-ext#643 (5 linked named sheets), biz-ops#37/#38 (4), office-retail#78,
+          finbench-ext#649, healthcare#146, itbench#119, supply-chain#132 (Carriers|Lane_Master|Rate_Card|Claims).
+        - :test_tool: rankjoin.py --selftest PASS; RANK.J.tsv rows == pool rows - bin2md fails; top 40 printed, no
+          duplicate query text.
+  - USER 2026-10-15 (verbatim): "we already have the microcosmo case folder all parsed by bin2md, so why filter out by
+    most complicate join table ones and ask a question have to answer with the join capability? same rule, same goal,
+    but different candidate, we split the resource, how about top 10 from microcosmo, 10 from CD? total 20?" /
+    "every bench of 3k full e1224 actually have the bin2md artifacts built" / "actually we are ranking top 10 in 1000
+    of 2 source, it should be hard enough for offp".  So h20 = 10 CD + 10 microcosmo; top-10-of-~1000 per source is
+    selective enough that K.2 is a confirmation, not a 2x filter: build 12 per source (2 spare each), not 40.
+  - [X] J.2b cluster .github/skills/askbench/cdmine/mcrank.py (model-free, no bin2md run: reuses each case's
+        files/schema.prg.json).  Join edge = schema fk (bin2md semantic value-overlap, jaccard >= 0.3) between sheet
+        tables (xlsx/csv/txt, >= 5 rows) of DIFFERENT schema kinds (col-name jaccard < 0.5), so weekly copies and
+        "X - Copy" versions (N-way unions, J4) never count as a join.  score = 100 nkind + 10 kind-pairs + min(nfile,9)
+        over the largest join component.  Skips cases already in h4 or cihc S4.  -> cdhard shards/RANK.MC.tsv.
+        Diversity for the top 10: 1 per soc occupation family.
+        - MEASURED (c05, <10 s): 1201 cases ranked (34 already used); nkind>=2 1087, >=3 898, >=4 745.  Top:
+          soc-37-1011 task-9523 (HSKP schedule, 58 kinds), soc-25-9031 task-22439 (22 files), soc-11-1021
+          task-20701 (ADP time-off x schedule master), soc-49-1011 task-2916, soc-51-1011 task-8452 (RFQ x prod).
+        - :test_tool: mcrank.py --selftest PASS (copy pair is not a join); RANK.MC.tsv rows == 1201.
+  - [ ] J.3 Build 12 per source (10 + 2 spare).  CD: top RANK.J rows with cases/J/build.py --corpus + a gold SQL spec
+        that selects rows from >= 2 joined tables (the join bin2md's edge names); the CD question stays VERBATIM.
+        microcosmo: the cihc/S4/build.py pattern (SPECS: case, entity, t1/t2 from the bin2md fk, an authored question
+        that only the join answers, sql; gold = join_gold._judge over the case's case.prg.db).
+        shards/REPORT.J.md: the 24 with source, score, the sheets/keys joined, jclass, kept/drop-why.
+        - :test_tool: grade.sh cases/J exits 0; every case's gold.json sql joins >= 2 tables; REPORT.J.md lists 24.
+        - :decision: 2026-10-15 (user: "most time build db by bin2md, no model involve"; "5.6-sol both substrate
+          and ghe, recommend it"; "careful not cause 429 storm").  Widened to top-40 per source (J3.cd.tsv,
+          J3.mc.tsv, cluster 14c2a39e).  `jbuild.py --prep` built all 80 in 2.5 s with no model calls, on one box.
+          The LLM is used only to AUTHOR spec.json (gold SQL; plus the question for microcosmo).
+          That work is split into 10 sessions, J3.shards.tsv (cluster a44e1c1e), each shard 4 CD + 4 MC
+          interleaved by rank.
+          Room core ROOT 20261015T183128Z-beff0c, with 10 child tasks.
+          Model is gpt-5.6-sol: 7 on GHE (c14 cj01 c03 c04 c06 c15 c16) and 3 on Substrate dev-gpt56-sol (c17 cj03 cj05).
+          Substrate stays far below the 41 rpm fleet cap.
+          GHE launches are staggered 3 s apart, well under the 29/1 s burst cap (fix.archive ghe-429-ceiling).
+          K.2 keeps only the OK specs that offp FAILS or BLOCKS on; from those it picks the top 10 per source.
+          :trap: cihc-bench.py globs only S[1-4], so K.1 must either lay h20 out under S4 (whose load() reads
+          query/files/case_dir and grades by gold addr recall) or extend SCENS.
+  - [ ] J.4 Push cdhard and cluster.  Flip G7, and post a room core finding with the counts.
+
+* ABORT Phase K -- offp verifies the join need; top 20 -> h20 bench set [1/3]
+  :after: J
+  - [X] K.1 Give the bench a case root: h4-wide.sh reads H4W_CASE_ROOT (default /workspace/.h4/h4/cases);
+        bench-ready.sh reads the expected case count per root.  Copy the J.3 24 cases to /workspace/.h4/h20/cases/S5/
+        in the h4 layout (case.json phase "101/K", cd_case, class, query VERBATIM; gold.json; files/), bench-deploy.
+        - :test_tool: H4W_DRY=1 H4W_CASE_ROOT=/workspace/.h4/h20/cases bin/h4-wide.sh j24.dry 1 lists 24 cases;
+          default h4 dry run unchanged (28).
+        :decision: 989bf8a5 + 831ef6ff.  Laid out under S4/ not S5/ (cihc-bench globs S[1-4]; S4 load() = query + files +
+          gold addr list, jbuild's format as-is).  bench-ready.sh NOT touched: it gates the h4 corpus, which stays;
+          h20 presence is made by `cdmine/h20lay.sh --ship BOX..` (rsync j24+h20; MC case dirs are already fleet-wide).
+          Verified: cihc-bench --list on h20 = 8 (first OK specs), --case-json S4/cd08 resolves workbook+corpus,
+          dry run pool 30 / 28 shards, c00 ship OK.
+  - [ ] K.2 offp + onx pairwise on the 24 (H4W_ARMS=offp,onx, the Phase H fair-query rule).  Keep a case iff offp
+        FAILs or is blocked AND its trace shows no working join (no cross-table key match), AND onx PASSes.
+        The first 10 kept per source by rank are h20; the spares stay lane J.  Record the drop reason for each other case
+        (offp passes = no join gap; onx fails = case or gold bug).
+        - :test_tool: ledger h4.j24.{offp,onx}.r1 ERROR 0; h20 list = 10 CD + 10 mc rows each with offp FAIL + onx PASS; the
+          off-lane forbidden scan == 0.
+  - [ ] K.3 Integrate: trim /workspace/.h4/h20/cases to the 20, write askbench-eval h20.case/README.jsonl and
+        fix.archive/101.h20.md (rank, offp-why, onx wall).  Push, flip G8, room core finding.
+        - :test_tool: H4W_DRY=1 H4W_CASE_ROOT=/workspace/.h4/h20/cases bin/h4-wide.sh h20.dry 1 lists 20 cases.

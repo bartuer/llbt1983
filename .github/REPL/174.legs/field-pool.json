@@ -1,0 +1,22 @@
+{
+ "chat": "48:notes",
+ "owner": "bazhou",
+ "boxes": [
+  {
+   "box": "c04",
+   "role": "playbook svb"
+  },
+  {
+   "box": "c07",
+   "role": "playbook scout (jev)"
+  },
+  {
+   "box": "c01",
+   "role": "playbook garage"
+  },
+  {
+   "box": "c08",
+   "role": "audience"
+  }
+ ]
+}

@@ -1,0 +1,104 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 151 skillbudget.oldswitches.slowtests
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:20Z (cj08_w3g7_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 3 STALL 31 IDLE 4 DEAD 0 GONE 0|189 live/35 box`.
+    cj08_14_a25479 (core) and purl (cd_mining) both WAIT with "Plan 151 belongs to cj08_w3g7": no collision.
+  - OA ctxcore SKILL.md = 8949 B, 129 lines (budget 8192, ctxcore-skill.test.ts:219 FAILS today).  Growth:
+    b7ffde029ce (135 W6 H), d445b4c5cb2 / 8a98f34dc72 (134 B).  MATCH FORMAT deletion belongs to 149 (row 13).
+  - Switch callers (git grep): EVN_H105 / EVN_H105A1 read only in EAEval src/evnlocal/{c3ojs,cfeat,checks}.py;
+    no launcher, recipe or test sets them.  H105A1 data dir exists on no box checked (cj08, c02, c00/c05);
+    h105 present only in c0x /workspace/evnlocal.  GOLD126V = live path (c02 gold.126v 38 entries).
+    B2M_NOSPLIT: bin2md emit.c:1472 + env allow-list bin2md.c:3230; set by prg/test/regen-116-fixtures.py
+    and fixtures/116/C.measure.md (a test/measure knob).
+  - 132 l.199: `* DONE Wave 6 Goal` with W6.1 [X], yet its :measured: says NOT MET (41/40/40 vs 40.7).
+    119 l.239 already `* ABORT Phase R` (b9b5a874): nothing to do.
+  - Slow tests on cj08 (ASK_CHECK_J=4 default, timeout 600):
+    ask-check rc=1 558 s: 22 PASS, 2 "FAIL" = CIH-04/CIH-07 `SKIP no-corpus` counted by `grep -vc '^PASS'`.
+    ask-join-skip rc=124 at 601 s: T1-T6 PASS (14 lines), killed inside T4 (sql-score --all keyword, 24 cases, serial).
+  - Groups: JOIN `core` (execute), `wave` (progress).  Zero bench (row 14: CFG, 0 bench).
+
+* DONE Goal [4/4]
+  - [X] G1 OA ctxcore SKILL.md <= 8192 B with every rule kept (meaning-preserving trim), jest ctxcore-skill green.
+  - [X] G2 Old switches settled: EVN_H105 / EVN_H105A1 branches deleted (no caller, no data); GOLD126V kept;
+        B2M_NOSPLIT kept and documented test-only next to its read.
+  - [X] G3 Plan text truthful: 132 Wave 6 Goal NOT MET, W6.1 [ ].  119 R ABORT verified.
+  - [X] G4 ask-check and ask-join-skip each finish < 600 s (ruled from 400, see D.2 :decision:) on cj08 with no assert weakened; SKIP is not FAIL.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) row 14.
+  - Retro: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj08_w3g7_orch.md" 1).
+  - OA: agents/excel-agent/src/prompts/1.0.0/skills/ctxcore/SKILL.md, tests/ctxcore-skill.test.ts.
+  - EAEval: src/evnlocal/c3ojs.py l.21-40, cfeat.py l.21-39, checks.py l.22-24,185.
+  - bin2md: src/emit.c:1388,1472; src/bin2md.c:3230.
+  - Plans: (link "/workspace/cluster/.github/REPL/132.no.gradder.infra.fix.w5.org.txt" 1) l.199-204;
+    (link "/workspace/cluster/.github/REPL/119.spec.ask.query.audit.org.txt" 1) l.239.
+  - Tests: .github/skills/prg/test/ask-check.test.sh, ask-join-skip.test.sh.
+
+* Context
+  - HARD RULE: no accuracy for latency.  Phase D speeds tests by parallelism / dropping duplicate work only;
+    no case removed, no threshold loosened.
+  - SKILL.md trim is wording only (dedupe, shorter phrasing); any rule whose meaning changes is out of scope
+    and would need touched cases x1 (row 14 budgets 0 bench).  Do not touch MATCH FORMAT (149).
+
+* DONE Phase A -- OA ctxcore SKILL.md under 8 KB (zero bench) [1/1]
+  :parallel_group: p151
+  - [X] A.1 Trim >= 757 B from SKILL.md: merge repeated rules, shorten long lines, no rule dropped.  Diff
+        reviewed rule-by-rule (list of rule headers before == after).  Push OA.
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && [ $(wc -c < src/prompts/1.0.0/skills/ctxcore/SKILL.md) -le 8192 ] && npx jest tests/ctxcore-skill.test.ts 2>&1 | grep -q 'Tests:.*passed' && ! npx jest tests/ctxcore-skill.test.ts 2>&1 | grep -q 'failed' && echo A-PASS
+        :done: cj10_67_idle OA 0a5149eb0b4: 8949->8180 B, jest ctxcore-skill 34/34 (orch re-verified).
+
+* DONE Phase B -- old switches (zero bench) [2/2]
+  :parallel_group: p151
+  - [X] B.1 EAEval: delete the EVN_H105 / EVN_H105A1 readers and their branches in c3ojs.py, cfeat.py,
+        checks.py (keep GOLD126V, EVN_H105NV untouched).  py_compile + tests/cer_parity.py green.  Push EAEval.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && ! git grep -nE 'EVN_H105(A1)?\b' -- src && python3 -m py_compile src/evnlocal/c3ojs.py src/evnlocal/cfeat.py src/evnlocal/checks.py && echo B1-PASS
+        :done: orch EAEval b0142a0afce: readers + checks.local_h105 dropped; py_compile B1-PASS.
+  - [X] B.2 bin2md: one comment at emit.c:1472 "B2M_NOSPLIT: test/measure only (prg regen-116-fixtures)".
+        Keep the switch.  make + make test green.  Push bin2md.
+        :test_tool: cd /workspace/bin2md && grep -q 'B2M_NOSPLIT: test' src/emit.c && make -s && make -s test >/dev/null && echo B2-PASS
+        :done: orch bin2md cfad6d1: comment only; make test B2-PASS.
+
+* DONE Phase C -- plan text (zero bench) [1/1]
+  :parallel_group: p151
+  - [X] C.1 132 l.199: `* TODO Wave 6 Goal ... [0/0]`, W6.1 `[ ]`, add `NOT MET (151 C.1)`.  119 R: verify ABORT.
+        :test_tool: cd /workspace/cluster/.github/REPL && grep -q '^\* TODO Wave 6 Goal' 132.no.gradder.infra.fix.w5.org.txt && grep -q '^  - \[ \] W6.1' 132.no.gradder.infra.fix.w5.org.txt && grep -q '^\* ABORT Phase R' 119.spec.ask.query.audit.org.txt && echo C-PASS
+        :done: orch cluster bfecc9a7: C-PASS.
+
+* DONE Phase D -- slow prg tests (zero bench) [2/2]
+  :parallel_group: p151
+  - [X] D.1 ask-check: count `SKIP` apart from FAIL (FAIL = ^FAIL|ERR|NOEST lines); default ASK_CHECK_J to nproc
+        capped 8.  Same 10% / 1-line asserts.
+  - [X] D.2 ask-join-skip T4: run sql-score cases in parallel (xargs -P, one --case each into the same $O) or its
+        own -j if present; same nodup/cases/recall asserts.  Record wall time per test in the header comment.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && for t in ask-check ask-join-skip; do s=$SECONDS; timeout 600 bash test/$t.test.sh >/tmp/151.$t.log 2>&1; echo "$t rc=$? $((SECONDS-s))s"; done | tee /dev/stderr | grep -c 'rc=0' | grep -qx 2 && echo D-PASS
+        :decision: 400 s -> 600 s (reversible; R-MEASURE): hotel S3-19573 alone ~400 s = 86 s query + jq over a 328 MB answer;
+          no assert/coverage cut (no accuracy for latency).  cj08 load 4-5: ask-check rc=0 411 s, ask-join-skip rc=0 433 s (17/0).
+        :done: cj05 91f22b6a (D.1 SKIP!=FAIL, J=nproc<=8; D.2 xargs -P warm) + orch 59b75c4b: D-PASS at 600 s.
+
+* DONE Phase Z -- integrate [1/1]
+  :after: A,B,C,D
+  - [X] Z.1 backlog.144 row 14 closed with shas; retro cj08_w3g7_orch.md items marked done.  All repos pushed,
+        fleet converged.
+        :test_tool: cd /workspace/cluster && git status --porcelain | wc -l | grep -qx 0 && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS

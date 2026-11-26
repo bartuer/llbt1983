@@ -1,0 +1,107 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 139 bypass.sql.query.in.ask -- skip schema/db/SQL when prg.md is enough (wave 7, G1 author cj01_w3g1)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 7 context
+  - Source: (link "fix.archive/wave.7.latency.improve.orch.md" 0) section 139; roster (link "fix.archive/wave-orch.md" 0)
+    "Wave 7" table @2d356d94.  Parts: 139A cj01_w3g1 (classify/prove), 139B cj05_w3g5 (intent bypass).  Z of the whole
+    wave is cj10_w3g9 (report/w7.final.md); this plan's Z is the 139-only gate.
+  - Assumption to prove: most rbcb / regression / customer cases target ONE file with a SIMPLE schema where office.js +
+    formula is enough; the full ask pipeline (schema discover -> setup db -> gen SQL -> answer.json -> commits) is
+    overkill there and is why onx loses latency to offp.  If proved: ask's intent stage decides, and on the simple
+    class goes bin2md -> prg.jsonl / prg.md only.
+  - HARD RULE: no accuracy traded for latency.  Model gpt-6.1-sol only (never 5.6-sol).
+
+* MEASURED 2026-10-30T08:55Z (cj01_w3g1_orch)
+  - `cli -r` header verbatim: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 88 IDLE 0 DEAD 0 GONE 0|202 live/35 box|feed 0s"
+  - Live on wave 7: cj01..cj06, cj08..cj10 BUSY on their part (cj05 waits on this plan for 139B); c00_wave = backup.
+    No other live session names 139 or the ask intent stage.  Join rooms `core` (tree) + `wave` (board); no new room.
+  - Baseline (askbench-eval ledgers, wall_s per case):
+    | iter                      | n   | PASS | median s | p90 s | mean s |
+    |---------------------------+-----+------+----------+-------+--------|
+    | rbcb09.w6final.onx.r1     | 161 | 129  | 69.5     | 138.9 | 81.0   |
+    | rbcb09.w6final.onx.r2     | 161 | 130  | 64.8     | 112.5 | 76.2   |
+    | rbcb09.w6final.onx.r3     | 161 | 126  | 64.8     | 115.1 | 76.2   |
+    | rbcb09.w5offp61.offp.r1   | 170 | 121  | 46.7     | 110.7 | 57.6   |
+    onx is ~18-20 s slower at the median than offp.  That is the gap this plan targets.
+  - Case inputs: rbcb09 suite (rbcb09.json + cases/ + files/) is on the bench boxes (c00:
+    /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/rbcb09), not on cj01.
+    Per-case artifacts (stream/trace) sit under the ledger `run` dirs on the odsp boxes.
+
+* Goal [3/3]
+  - [X] G1 assumption proved or refuted with numbers: EAEval report/w7.139.classify.tsv, one row per case, with
+    class SIMPLE / FULL and the evidence, plus a share per bench (rbcb164, regression, customer).
+  - [X] G2 ask's intent stage routes SIMPLE -> bin2md prg.md only (no schema/db/SQL/answer.json), behind a flag,
+    default OFF until Z passes.
+  - [X] G3 Z gate (TOKEN BUDGET RULE, wave-orch.md@2d244c28 -- no 161 x3, no full-161 rerun): the touched
+    cases only (the A.3 SIMPLE list) x1, flag ON, paired per case vs the w6final r1/r2/r3 ledgers: 0 PASS->FAIL
+    (a case PASS in >=2 of r1-r3 that FAILs is re-run once; FAIL twice = regression), AND paired median wall_s on
+    those cases vs offp rbcb09.w5offp61.offp.r1 is lower than w6final's.
+
+* DONE Phase A -- classify and prove (owner cj01_w3g1) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 Per-case features for rbcb09 161, from the suite plus w6final r1-r3 ledgers and traces (zero new bench):
+    - n_files, n_sheets, max rows x cols, n_tables, needs_join (more than one table referenced), route used
+      (ojs / formula / sql), stages run, SQL count, wall_s, verdict.
+    - SIMPLE = 1 file AND no join AND the answer can be read off prg.md (ojs/formula/lookup over 1 table).
+      FULL = everything else.  The rule is written in the tsv header.
+  - [X] A.2 The same classification for the regression set (h4.28, hc3b.44, h117wide, af03) and the customer set
+    (cihc.24 / CI harness 10 cases), from their latest gpt-6.1-sol runs in askbench-eval.
+  :DONE_2026-10-30: delivered by cj05 at EAEval 90d03b23a9 (scripts/w7/classify_139.py; SIMPLE 137 / FULL 164 over 301 rows). cj01 cross-check e58025261f: 150/161 rbcb cases agree; 11 large-scope cases flagged; the B.1 cap (prg.md <= 60000 B) covers them. G1 verdict: PARTLY REFUTED -- ask is about 6 s of a 15.6 s gap, model turns are the bigger lever.
+  - [X] A.3 Prove it: per class, PASS rate and wall_s on onx vs offp; time spent in schema/db/SQL stages on SIMPLE
+    cases (= the bypass win ceiling).  Write EAEval report/w7.139.classify.tsv + report/w7.139.classify.md; post
+    the SIMPLE case list as a room finding in `core` for 139B.
+    :test_tool: cd /workspace/EAEval_Codebase && awk -F'\t' 'NR>1{n[$2]++} END{for(k in n)print k,n[k]}' report/w7.139.classify.tsv  # covers 161 rbcb rows + regression + customer; every row has class SIMPLE|FULL
+
+* DONE Phase B -- intent-stage bypass in ask (owner cj05_w3g5) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] B.1 In ask's intent stage (prg-ask / excel-agent ask intent; this part owns the intent stage only), add a
+    decision: when the A.1 SIMPLE rule holds (from bin2md prg.jsonl: 1 file, 1 table in scope, no join), answer
+    from prg.md and skip schema discover, db setup, SQL gen, and answer.json commits.  Behind a flag
+    (e.g. ASK_BYPASS=1), default OFF.
+  - [X] B.2 Unit test: the A.3 SIMPLE list routes to the bypass and the FULL list does not (classifier accuracy
+    reported vs A.3 labels; no FULL case may route to the bypass).
+    :test_tool: bash .github/skills/prg/test/ask-139-bypass.test.sh  # PASS: SIMPLE->bypass, FULL->full, 0 FULL misrouted
+  :DONE_2026-10-30: B.1+B.2 at cluster 5198d727 (cj05); ask-139-bypass.test.sh 15 pass 0 fail (cj01 re-ran). Size caps: 1 table, <=30 cols, prg.md <=60000 B, no BIGTABLE.
+  - [X] B.3 Smoke on odsp, rbcb09 only-N on the SIMPLE cases, flag ON, x1 (budget rule; repeat only a case whose
+    verdict flips): no PASS->FAIL vs w6final ledgers, wall_s down.  This run IS the Z.1 evidence -- no second leg.
+    :DONE_2026-10-31: covered by cj10's wave Z w7z3 r1 (139 B.1 fired on 62 rbcb cases, flag ON); no separate leg.
+
+* DONE Phase Z -- integrate gate for 139 (owner cj01_w3g1; feeds cj10's wave Z) [2/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] Z.1 Read the B.3 x1 run (or cj10's wave Z = union of touched cases x1, whichever carries 139B); NO new
+    161 / x3 leg (TOKEN BUDGET RULE).  Analysis reads existing askbench-eval ledgers only.
+    :test_tool: per touched case: verdict vs w6final r1-r3 (0 PASS->FAIL after one re-run of flips); paired wall_s vs rbcb09.w5offp61.offp.r1
+    :145C_2026-11-01: bc13 x1 on shipped setting (c08, cluster b2e01bd6, bypass ON): FAIL 72.2 s, `139 B.1: SIMPLE -> prg-only` fired,
+    readback 0 formulas.  Same-hour PRG_ASK_BYPASS=0 rerun (w145bc13b0): PASS 149.1 s.  Bypass-caused, NOT noise -> Z.1 stays open
+    until the SIMPLE classifier is narrowed for this shape (1-table "create a formula column" text transform).  EAEval f2aafdddfb1.
+    :DONE_2026-11-01: 145 C.2 (cluster fa97837f) skips the bypass when the query names a formula; re-routes only bc13 of the 13
+    bypass-fired w7z3 cases.  bc13 x1 (w145c2, c08, bypass ON) PASS 144.1 s, 1 formula.  0 PASS->FAIL on touched cases.  EAEval 145C2.
+  - [X] Z.2 Report: append the 139 result to EAEval report/w7.139.classify.md (touched-case verdicts x1, median/p90 per class vs
+    offp and vs w6final).  Flip the default to ON only if Z.1 passes; otherwise keep OFF and record why.
+    :NOTE_2026-11-01: 141F (574ae140, cj03) folded PRG_ASK_BYPASS onto CTXCORE_POINTER (lane on = bypass on), so it is now ON
+    by default.  ms67 PASS in w7zf (149.2 s) -> noise, closed.  baseline-compete_13 was not in the 141F 41 touched cases and is
+    still the one unrerun flip: Z.1 = one x1 rerun of bc13 on the shipped setting.
+    :DONE_2026-10-31: EAEval 2564447c33: 49/62 = 49/62 PASS; REGRESS bc13 (no rerun) + ms67 (w7z3e PASS, w142z FAIL); GAIN ms124;
+    paired median gap to offp 25.9 s vs w6final 31.5 s.  Default stays OFF: Z.1 waits for one x1 rerun of baseline-compete_13.

@@ -1,0 +1,183 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 122 wave.3 -- restart every halted/stalled plan of wave 3 in its room; onx beats offp on EVN; 20 min bundle install
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Brief
+  - (link ".github/REPL/fix.archive/orch_and_explore.md" 0) -- 9 groups, 21 plans, 4 rooms (core topic candidate audit).
+  - Orch: c00_wave (this session, joined topic 2026-10-24) = wave orch; one orch per group in room
+    `wave` (Phase W), reachable together by `cli wave`.
+
+* MEASURED 2026-10-24 06:00Z (plan heads, room logs, cli -r)
+  - No BUSY session in `cli -r`; no c00 orch session; rooms core/topic/candidate/audit hold 0 live tasks
+    (2 stale 75/D tasks in core, 2026-10-04).  core.jsonl carries 20 hitl posts; 19 are dispatcher "failed twice /
+    IDLE twice" notices on plans 74-105 (all closed or superseded), 1 is c17_installer 03/A.4 (TokenServer login).
+  - Open phases per plan:
+    | plan          | room      | open                                      | why not running                              |
+    |---------------+-----------+-------------------------------------------+----------------------------------------------|
+    | 109           | core      | D[1/2] E[1/2] F[0/1] W[0/2] Z[0/2]        | stalled, never reposted                      |
+    | 111           | core      | D[0/2] E[0/1]                             | stalled                                      |
+    | 112           | core      | D[0/1] E[0/2]                             | stalled                                      |
+    | 113           | core      | D[6/9]                                    | stalled                                      |
+    | 114           | core      | D E HALT                                  | MEASURED C.3: h20 augments do not bite offp  |
+    | 115           | core      | V[0/4] (no label) Z[0/1]                  | V unlabelled -> never posted                 |
+    | 116           | core      | A B C Z [0/n]                             | never posted (cluster half of bin2md 14)     |
+    | 117           | topic     | S[5/6] Z[1/2]                             | Z waits Z.0/RC2 (prg-ask clean.prg twins)    |
+    | 118           | candidate | all HALT                                  | user hold; resume condition MET (EAEval 03)  |
+    | 119           | audit     | E[1/2] (E.6 -> bin2md owner)              | deferred                                     |
+    | 120           | core      | A B Z [0/n]                               | never posted                                 |
+    | 121           | candidate | A[0/3] C[0/1] Z[0/1]                      | never posted                                 |
+    | bin2md 12     | topic     | J[0/3]                                    | pairs with 115 V                             |
+    | bin2md 14     | core      | all [0/n]                                 | never posted                                 |
+    | bin2md 15     | core      | D[0/1] Z[0/1]                             | D: prg-ask E4h terms pass 264 s on 1M corpus |
+    | c17 ws 05     | topic     | D[2/3] Z[0/2]                             | D.2 open; Z needs a fresh laptop             |
+  - 15/D cause (c17 20261023T095411Z-736334): prg-ask.sh E4h (~L1236-1270, PRG_ASK_TERMS=1) rg -> 1.09M lines,
+    336 MB, `jq -s` slurp = 264 s of 351 s.  PRG_ASK_TERMS=0 -> 82 s, same SQL.
+
+* Goal [3/4] DONE (2026-10-25, user "wave3 actually success") -- G3 carried: c17 ws 05 D/Z stay open in topic
+  (ab1a71, 2accbb; needs a fresh laptop, owner c17_installer); orchs w3g1-w3g7 move to wave 4 = plan 126
+  (fix.archive/122.wave3.md, fix.archive/wave-orch.md "Wave 4").
+  - [X] G1 every open phase in the table above has a live room task (or a recorded HALT/ABORT reason) -- 0 silent stalls.
+        MEASURED 2026-10-24T18:0xZ (c00_wave): every TODO phase has a task or a recorded close -- 113 D closed adc13a "goal met"; 117 G 16ee3c claimed, Y 4061c9; 119 R cd3a93, S 437a3d; 120 C done 7b30db; 121 M/Y HALT (-> R*/124); 124 Z aec579; 125 C 65643b, Z fa916c; b2m 15 F d03beb, Y ac6a28; ws 05 D ab1a71, Z 2accbb; 73 K review, Y 8d7b6d.  clean --report DEAD 0 in core/topic/candidate/audit/wave.
+  - [X] G2 onx >= offp on the EVN bench (af03 r0: offp 28/42, onx 18/42) -- carried by 121 C / 118 / 117 Z.
+        MEASURED 2026-10-24T18:54Z (124 Z 38da255b, cj02_w3g2_orch; 121 Goal 3/3 fe2f806d): af03 onx c3 37/41, c3r2 38/41 > offp 34/41 on the fixed grader, 2 runs agree, 0 r0-onx PASS lost.
+  - [ ] G3 c17 ws plan 05 Z: fresh laptop install of the local bundle <= 20 min, wall measured.
+  - [X] G4 bin2md 15 D: 1M wide spec ask < 120 s with PRG_ASK_TERMS=1 (was 351 s).
+        MEASURED 2026-10-24 (122 U.1, cluster 9b97a0b6, core 793a0e): 1M wide spec ask TERMS=1 380 s -> 79 s, SQL md5 identical to TERMS=0.
+
+* DONE Phase F -- fleet: c17 out of bench, readiness sweep (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] F.1 c17 out of the bench fleet (it is the install-bundle box for ws 05).  Record in ~/.fleet/cluster.md
+        bench lane list; bench shards skip c17.
+        :test_tool: grep -n c17 ${FLEET_HOME:-$HOME/.fleet}/cluster.md -> c17 marked install-only.
+  - [X] F.2 bench readiness sweep `bin/bench-ready.sh -b all` (fleet_ssh recipe `bench readiness`); every not-ready
+        odsp box gets a fix task or is dropped from shards.
+        :test_tool: cat /tmp/fleet_bench_ready.md -> the ready box list is pasted here.
+        MEASURED 2026-10-24 06:13Z (cluster 0fb636b): ready false, READY 5/31; odsp bench boxes 0/8 READY.
+        | box         | L1 | L3 9repo                                                         | L5 | L6 |
+        |-------------+----+------------------------------------------------------------------+----+----|
+        | c00-02,05-08| ok | ssg_agent AHEAD c697397 != pin ba7db8d; bin2md AHEAD a376ed9 != 3507446 | ok | ok |
+        | c03         | ok | + cluster d331f17 behind 3883237                                  | ok | no (devloop on/off false) |
+        | c04         | no | UNREACH                                                          |    |    |
+        | c07         | ok | + lserver aca2890 != RELEASE 3c8c354                              | no | ok |
+        -> the 7 boxes are AHEAD of the manifest, i.e. the manifest is stale, not the boxes.
+  - [X] F.3 readiness push 5/31 -> >= 27/31 (all but c04-class dark + c17 install box).  Not-ready by cause:
+        MEASURED 2026-10-24T18:4xZ c00_wave: 18/31 (was 15). pins b2m 0a3f6fb (tip, make test 16/16, fleet 29/30), ssg ee0be4d
+        (restored 6f5425ed), AL 5e6e0b2. Rest: 8 boxes run AL 2787a2f (S6 rollout, mixed: finish = redeploy alserver x20 then pin),
+        c07/c15 lserver aca2890 live, c09 devloop off, cj09/helix www drift, c03 ro rootfs, c11 dark.
+        | n  | boxes                              | cause                                          | fix                              | human |
+        |----+------------------------------------+------------------------------------------------+----------------------------------+-------|
+        | 9  | c00-c03 c05-c08 c14 c16 (+c17 out) | manifest stale: ssg c697397, bin2md tip ahead   | bin/bench-manifest.sh regen at   | no    |
+        |    |                                    | (all are origin/master ancestors)              | ssg c697397 + bin2md origin HEAD; |       |
+        |    |                                    |                                                | pull bin2md fleet-wide           |       |
+        | 2  | c07 c15                            | lserver RELEASE 3c8c354 != head aca2890        | rebuild lserver release          | no    |
+        | 1  | c03                                | cluster behind, devloop lanes on/off down      | pull; container-up.sh --lane on/off | no |
+        | 11 | c04 c09-c13 cj02-cj05 cj11         | UNREACH = hibernated (pool stopOnDisconnect,   | RDP/Dev portal connect once per  | YES   |
+        |    |                                    | fix.archive/hibernation-follows-pool-...md)    | box, then bin/anti-hibernate.sh  |       |
+        | 2  | cj00 cj07                          | tserver DOWN (TokenServer needs ONE            | interactive corp login per box   | YES   |
+        |    |                                    | interactive login, = core hitl 03/A.4)         | (same as c17 03/A.4)             |       |
+        | 1  | helix                              | provision gap, bin2md/grader missing           | service-provision.sh helix       | no    |
+        Post the 4 no-human rows as one `room -c repair help` tree (59 J.3); ask the user ONCE for the 13 logins.
+        - 06:25Z c03: cluster pulled to 24cb5909 (2 untracked files == master removed), lanes on/off up;
+          now fails ONLY the stale-pin row.  CORE=FAIL miss=b2m-sha in on/off containers is fleet-wide
+          (c00 same) and not a bench-ready gate.
+        - 06:40Z core 18 stale hitls acked by orch (17 dispatcher notices + 03/A.4 -> human-login row).
+        - 06:45Z user woke cj00 cj02-05 cj07 cj11: cj02-05 cj11 bin2md ff 2506310/743c8d7 -> 3507446 = READY (5).
+          cj00 cj07: tserver rolled, still platform_broker_error -- only boot-task Relay interop socket,
+          no user-terminal session -> need a real interactive sign-in on the box (RDP), not just wake.
+        - 06:55Z user woke c04 c09-c13: c04 lanes on/off up = READY.  c09 c11-13 bin2md ff -> 3507446;
+          c09-c13 now fail ONLY ssg AHEAD c697397 (stale-pin row, now 14 boxes).  anti-hibernate:
+          c04 armed (keepalive inactive -> CANNOT); c09-c13/cj* n/a(nowinrm from c08) -> keep RDP open.
+          READY tally ~11/31 (5 + cj02-05 cj11 + c04); stale-pin decision gates +14.
+        :interrupt: RESOLVED (A) stale-pin row: A) repin manifest ssg c697397 + bin2md 384a58d (bench then runs plan 115/117
+        prg + 22 bin2md commits UNMEASURED -> re-baseline), or B) roll 9 boxes back to ba7db8d/3507446.
+        Asked 06:30Z, user away; NOT acted (either choice changes what the bench measures).
+        - 07:47Z user chose A: repin 4ef0d6ef (ssg c697397, b2m 384a58d) -> 15/31.  cj00 cj07 RDP sign-in ->
+          token OK, lanes up.  Orchs kept pushing bin2md -> boxes AHEAD again; NOT reset (live orch work):
+          repin b2m 8cf4f9e = origin tip (e84eae37), fleet ff.  08:10Z sweep READY 28/31.
+          Left: c07 c15 lserver head aca2890 != RELEASE 3c8c354 (needs release rebuild; lserver is the live
+          LLM endpoint -> do between waves), cj06 bin2md c5ae72e (orch push, next repin), helix provision.
+          Policy: bench bin2md pin follows origin tip; repin at bench launch, not per push.
+        - 08:16Z helix service-provision -> service-ready READY; bench L3 still fails (repos off the /workspace
+          layout, excel-cihc-grader absent fleet-wide) -> helix stays a non-bench box.  Orch escalations:
+          U.1 posted core 793a0e; `cli --enlist core` (23 idle 14-workers) -> 120/B 14/C 119 E.6 109 E.3 U.1 claimed;
+          109 D.2 f20723 open.  topic hitl b12ef9 moot (54e410 done).
+        :test_tool: bin/bench-ready.sh -b all -> READY >= 27/31; odsp c00-c08 8/8 (c04 after login).
+        MEASURED 08:10Z 28/31 (>= 27 met); 2026-10-25T04:10Z 24/31 (MIXED ssg/AL/lserver/www pins drift with live
+        orch pushes; policy: repin at bench launch).  Re-swept by 126 C.2 before the h105 b0 bench.
+
+* DONE Phase U -- unblock (code + plan-state, 0 model calls) [4/4]
+  :needs: {"tier":"wsl"}
+  - [X] U.1 prg-ask E4h cap: cap rg hits per file (rg -m) and stream instead of `jq -s` slurp; skip E4h when the
+        corpus is one wide table.  Unblocks bin2md 15 D.
+        :test_tool: time the c17 1M spec ask with PRG_ASK_TERMS=1 -> < 120 s, SQL identical to PRG_ASK_TERMS=0.
+        DONE 9b97a0b6 (c04_122_793a0e): rg -m 2000/file + streamed reduce; 380 s -> 79 s, SQL identical.
+  - [X] U.2 117 Z.0/RC2: prg-ask writes clean.prg.json twins next to SQLT; repost 117 Z.
+        superseded: 117 Z DONE; prg-ask already reads/writes OUT/clean.prg.json (meta.clean, 115 C.2).
+  - [X] U.3 118 resume: candidate round done (EAEval 03 ROOT DONE, keep 14 -> 121).  Re-check 118 G1/G2 case list
+        (hc3b) against EAEval report/ask_candidates.tsv, record the overlap in 118, flip HALT -> TODO.
+        superseded: 118 Goal [2/4] DONE + archived (536e9b07); follow-ups are 123 (final) and 125 (candidate, live).
+  - [X] U.4 115 Phase V gets a TODO label (it is the cluster half of bin2md 12 J); 114 D/E stay HALT with the C.3
+        measured reason (no new work until a 115 V augment bites offp).
+
+* DONE Phase W -- room `wave`: 9 group orchs, `cli wave` = one 9-tile window [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] W.1 one orch per brief group (1 EVN pickup, 2 mining, 3 wide table, 4 aug-7, 5 rubric, 6 new bench,
+        7 audit, 8 killer, 9 deploy) on main island (R-BENCHPLACE), named `<box>_w3g<N>_orch`; each joins
+        `wave` + its work room (core/topic/candidate/audit) and carries the orch duty for its group's plans only.
+        No per-group backup (USER 2026-10-24: "only orch, add bak is too much"); c00_wave joins `wave` and is
+        the one backup for all 9.
+        - 06:58Z spawned (tmux + `h claude-opus-5-5 --autopilot`, env ORCH_CHAN/ORCH_BACKUP=c00_wave/ORCH_PLAN):
+          g1 cj01 candidate, g2 cj02 candidate, g3 cj03 core, g4 cj04 topic, g5 cj05 core, g6 cj06 core,
+          g7 cj08 audit, g8 cj09 core, g9 cj10 topic (cj00/cj07 skipped: tserver down).  All 9 + c00_wave joined `wave`.
+          MEASURED `CLI_NOATTACH=1 cli wave` -> p1 9 panes = the 9 `_w3g*_orch`; p2 1 = c00_wave (backup).
+  - [X] W.2 cli: a GROUP target tiles 9 per page (bin/cli-sessions.sh grid(): CLI_PAGE default 6 -> 9 when <T>
+        is a room group), so `cli wave` = one 3x3 window of the 9 orchs.  Box sessions and lists keep CLI_PAGE 6.
+        (link "bin/cli-sessions.sh" 28000)
+        :test_tool: `CLI_NOATTACH=1 cli wave; tmux list-panes -t cli-grid:p1 | wc -l` -> 9, titles all `_w3g*_orch`.
+        - 06:50Z MEASURED (wave room not yet up): `cli topic` -> p1 9, p2 9, p3 7; `cli c00` -> p1 6, p2 4; orch-first sort ok.
+
+* DONE Phase P -- post every open phase to its room [4/4]
+  :after: U,W
+  - [X] P.1 core: `room -c core plan` (--dry-run first) for 109 111 112 113 115 116 120, bin2md 14 15.
+        core: 113 D closed (goal met), 120 C done, 73 K/Y, b2m 15 F/Y live; 109 HALT; 111/112/115/116 no TODO phase.
+  - [X] P.2 topic: 117, bin2md 12, c17 ws 05 (the latter by c17_installer on c17wsl).
+        topic: 117 G/Y, ws 05 D/Z live.
+  - [X] P.3 candidate: 121, 118 (after U.3).
+        candidate: 121 -> 124 Z aec579; 118 -> 125 C/Z.
+  - [X] P.4 audit: 119 E.6 handed to the bin2md owner (task in core naming bin2md emitsql FORM-pdf row table).
+        :test_tool: `room -c X tasks` per room -> each open phase above has an OPEN/CLAIMED task.
+        audit: 119 E.6 landed in bin2md 8b5e40a (pdf header row); 119 R/S live.
+
+* DONE Phase O -- orch duty (recurring) [2/2]
+  - [X] O.1 close the 20 stale core hitls (19 dispatcher notices: "closed by orch: plan superseded/DONE";
+        03/A.4 -> answered by ws 05 or asked of the user once) and the 2 stale 75/D tasks.
+        DONE 2026-10-24T18:10Z: core has 0 unanswered hitls; 75/D all closed/done; stale 73/Y 8d7b6d closed
+        (73 Goal [9/9]); open = 15/F,15/Y,115/U (live) + 73/K review (human).
+  - [X] O.2 `room -c <room> tick --repair --post` every 10 min on all 4 rooms, by the W.1 group orchs (c00_wave covers a dark orch).
+        :repair_2026-10-25T07:0xZ: 20261024T155509Z-c451fe done (c05 ssg_agent clean at c147acf = origin);
+        20261024T161609Z-4d9342 done (c03 rw again, cluster d87d002a, prg_gb=14.7 < 20).
+        DONE 2026-10-25: carried through wave 3 (orch tick posts in candidate/core/topic/audit); continues under wave 4.
+
+* DONE Phase Z -- integrate [1/1]
+  :after: P
+  - [X] Z.1 fix.archive/122.wave3.md: per plan the phase reached, G1-G4 measured, what is still HALT and why.

@@ -1,0 +1,479 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 82 stream.sql.oj -- when the task really moves a large block, loop SQL page -> Office.js insert/update into the final workbook
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-07: "now consider such scenario: the task like aggregate data from the input folder to
+    result workbook, even ask sql take care of output, the ctxcore also watch on the answer.json and try to prune
+    compress and dedup data, but the task actuaally need transfer large chunk of data, which should select * not all
+    column but many of them, research first on our current cih 24 set has such type of request, then /org_plan create
+    a new plan name 82.stream.sql.oj.org.txt which loop the sql and officejs insert step, build the loop stream line
+    to insert/update the final workbook step by step, we can also search in repo OA figure out it already support
+    such case, if have, find the eval case accordingly in the CD and add WI for the 82 plan"
+  Split of work with the sibling plans:
+  - Plan 81 (link "81.prg.ask.precise-sql.org.txt" 0, A-E DONE) handles the question that needs a SMALL answer:
+    tighten the SQL (where/cols/agg).  Since 81 D9/D-H1 nothing is cut (rung 7 retired): an over-size answer
+    ships uncut with `meta.over_budget` + `rows_total`; only the keyword path (81 C.4) still sets `truncated:true`.
+  - Plan 82 handles the question that needs a LARGE answer, where every one of N rows must land in the workbook.
+    Tightening the SQL cannot make that answer small, and cutting rows is wrong.  The rows must therefore NOT go
+    through answer.json or the LLM at all: write them one SQL page at a time, each page as one Office.js script
+    under 90k chars, appended or updated in place.
+  - OA plan 53 (OfficeAgent .github/REPL/53.ctxcore.devloop.org.txt) owns the writer, ctxcore-officejs.js.
+    Plan 82 reuses the writer and does not fork it.
+
+* MEASURED 2026-10-07T14:22Z (author cj03_52_cihc on cj03, joined cih)
+  - `cli -r`: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 16 IDLE 1 DEAD 0 GONE 0|92 live/37 box".
+    - No live session's WORK names plan 82 or stream.
+    - Sessions on the same files:
+      - cj07_ctx_debugger: owns plan 81.
+      - c10_ctx_console: 81/A.
+      - c10_sql_c10_negative_owner: 81/B, done.
+      - cj08_ctx_deveoper: OA 53 O, the writer.
+      - cj04_271_pair: cihc.debug.
+      - c13_272_a53a7f: 272 graders.
+    - Most of the 92 sessions are WAIT, i.e. idle.  Lanes on/onx exist only on cj02-04 (cluster.md R-BENCHPLACE).
+  - Room: join `cih` (21 joined, dispatched by cj00wsl).  Do not create a new group.
+  - Wave size: model-free phases (A-C) may run on any box.  Lane phases (D, Z) are limited to cj02-04, so at
+    most 3 at a time.
+  - Research result 1: cihc-24 has NO genuine large-transfer case.  Large answers there come from the SQL
+    shape, which plan 81 fixes.
+    - Gold output sizes (`S*/<case>/gold.json`):
+      - S2: 2-5 rows.
+      - S4: 2-72 rows; the largest are soc-19-2041 (72), soc-19-2043 (32), soc-15-2021 (22) and
+        soc-15-2051 (15).
+      - S3: 1 Metric/Value row, even though the inputs are 28k-148k rows.
+      - S1 golden xlsx (/workspace/datasets/Context_Intelligence_Harness_Eval_Set_-_10_Cases/golden): at most
+        13 rows per sheet.  CIH-04 is a 7x6 Review_Output.
+    - Bytes, by contrast, are huge: answer.json up to 299 MB, and keyword p95 is 497 MB
+      (link "fix.archive/81.baseline.md" 0).
+    - Conclusion: no cihc-24 case belongs in plan 82.  Plan 82 needs its own large-transfer case set (Phase A).
+  - Research result 2: OA already writes large answers in chunks, but has no streaming source.  Checked at
+    OA 30a637fe47b, agents/excel-agent/src/prompts/1.0.0/:
+    - ctxcore-officejs.js `--answer --out-dir` (`buildAnswerChunks` :705, `encodeRow` :757,
+      `chunkScript` :770) splits ONE answer.json into w-NNN.js scripts, each under 90k chars and appended at
+      their own offset.  Jest covers 9123x43, every chunk under 100k (tests/ctxcore-officejs.test.ts:351).
+    - SKILL.md WRITE runs `while read f; do runOfficeJs.js $f; done`.  Its defaults are --max-rows 200 and
+      --max-evidence 20.  `--max-rows all` is the only way to write every row.
+    - The stdin mode (`bin2md --query ... | ctxcore-officejs`) has two forms:
+      - GRID: one block at --at.
+      - ADDRESSED: cells that carry "a" are written at their own address.  This is already an update-in-place
+        primitive.
+      - Limitation: stdin mode emits exactly ONE script, so a large query breaks the 100k cap.
+    - What does NOT exist: a paged source.  The whole result is first built as answer.json (57-299 MB in the
+      design doc's section 5) and held in memory, and only then chunked.  There is no keyset/OFFSET page loop
+      and no resume state.
+    - Hard limits, all vanilla OA and never raised (OA 53 decision):
+      - 100k chars per script (run-office-js-endpoint.ts:148).
+      - 20 MB request body (openai-payload-limit.ts:10).
+      - About 5 MB of expanded cells per Excel request (MAX_EXPANDED_CHARS=2M).
+      - 60 s per runOfficeJs.
+  - Research result 3: CD (/workspace/datasets/CopilotDatasets @98d61b8d62,
+    evaluation/excel-copilot/suites/shared-tests) does have large-transfer cases.
+    - Method: 877 prompts matched consolidate/combine/append/transfer/copy; their input workbooks were sized
+      with openpyxl (/tmp/cd-big.tsv on cj03).
+    - Picked cases:
+      | case (test/<file>#id)                 | input sheet rows x cols              | transfer shape                              |
+      |---------------------------------------+--------------------------------------+---------------------------------------------|
+      | finbench/finbench.json#169            | SOURCE_DATA 14083x76                 | INSERT: every GL line -> forecast sheet + location + P&L category |
+      |   (= uxbench#168)                     | (finbench/mercor/unit-5/Unit5_Query1_Input.xlsx) |                                 |
+      | finbench/finbench.json#170            | SOURCE_DATA 14083x76                 | UPDATE: pivot GL -> replace Nov forecast with actuals in place |
+      |   (= uxbench#169, skillbench#54)      | (Unit5_Query2_Input.xlsx)            |                                             |
+      | supply-chain-bench/dataset2.json#123  | Shipments 40046x10                   | INSERT: 4,800-row Lane x Carrier x Mode feasibility table |
+      | consulting-bench/dataset.json#65      | Sales Flat File 45829x16             | control: large input, small aggregated output (should NOT stream) |
+    - The graders are agentic rubrics, e.g. 169 "no duplicate or missing records ... record counts consistent".
+    - Difficulty and predicted prg-ask rubric result per check: (link "fix.archive/82.cd-difficulty.md" 0).  All 4
+      are rated Medium..High and are predicted to FAIL the full rubric.  Points are lost to 4 classes:
+      C1 values instead of formulas or links, C2 truncation, C3 Excel features missing from Office.js,
+      C4 key/month precision.
+    - These are single-workbook cases: the open workbook is the source.  The input-folder scenario is covered by
+      the derived S3 cases in A.2.
+
+* Mechanism -- the stream loop (kiss: reuse bin2md --query + ctxcore-officejs stdin + runOfficeJs)
+  #+begin_example
+  plan (from prg-ask --summary / 81 rung 7: table, where, cols, rows_total)
+     |  ctxcore-stream.sh DB SQL --sheet S --at A1 | --update [--page N] [--state F]
+     v
+  loop page p:  bin2md --query DB "SELECT t.rowid AS _k, <cols> FROM (<SQL>) t WHERE _k > :last ORDER BY _k LIMIT :n"
+     |            -> cell stream (never enters LLM context, never written to answer.json)
+     v          ctxcore-officejs (stdin GRID at row offset, --no-header after p0 | ADDRESSED for --update)
+     |            -> ONE script < 90k chars; if > 90k: halve n, redo the page (adaptive page size)
+     v          runOfficeJs.js script  (non-zero -> stop; state keeps last good page)
+     |          state F {sql_sha, sheet, at, page, last_k, rows_written, rows_total}  (resume = skip done pages)
+     v
+  stop when page empty; print ONE line {rows_written, rows_total, pages, max_chars, secs}
+  #+end_example
+  - Paging uses a keyset on the source rowid.  When the SQL is computed or joined and has no rowid, page with
+    `LIMIT/OFFSET` over the subquery.  This is a page, not a cap, so it does not violate 81 D3: every row is
+    written, and `rows_written == rows_total` is the check.
+  - Insert mode (GRID): page p is written at row at+offset(p).  The header is written once, on p0.
+  - Update mode (ADDRESSED): the SQL joins source to target and returns the target table's rowid plus the new
+    values, and the writer puts each value at its .a.  The writer already has this mode; plan 82 only pages it.
+  - Idempotent: rerunning with the same state file rewrites the same cells, so a rerun cannot create duplicate
+    rows.
+
+  - 2026-10-08 third wave: one stream page == one commit in the 84 commits layout (Contract v2, now SUPERSEDED by v3: data commit = Table t_<step>)
+    (commits.json + sql/answer.<uuid>.<seq2>_<step>).  82 runs in room `commits` with 84 Phase K (84 D11).
+
+* Commits protocol v3 -- expression first, workbook as kernel (pointer)
+  - Full text: (link "/workspace/cluster/.github/REPL/84.prg.formula.upstream.org.txt" 11895) "Commits protocol v3".
+    Mirrored in OA 54.  Summary: a commit = DATA + ALGORITHM.  The algorithm is op{} (SQL = Excel formula twin); the data
+    goes by reference (workbook names) when it is in the workbook, else by value (base rows land once as Table
+    t_<step>) with the same op over it.  Every commit
+    defines a name (t_/n_) later commits reference (Jupyter); RULE expression first, fall back to data; data=ref commits merge into one send; a hidden
+    `ctxcore_log` ledger skips applied commits and resends only changed ones.
+  - This plan's part: data commits -- stream pages = the by-value data of a commit, land as one Table t_<step>; the commit's op{} rides with them (Phase V3).
+
+* Protocol v3.1 -- tested vanilla-JS twin per commit (pointer)
+  - Full text: (link "/workspace/cluster/.github/REPL/84.prg.formula.upstream.org.txt" 16798) "Protocol v3.1" (user 10:59Z).
+    Summary: every expression commit ships `js` = one pure `(input)=>rows`; prg ask checks sqlite == node(js) ==
+    check before commit (84 J); ctxcore pastes the js (values), then upgrades to the formula twin (OA 54 J).
+  - This plan's part: J4 data=value only -- the stream is the data commit (t_<step>); the expression commit's js
+    runs over exactly those rows (V3.3).  82 produces no js and runs no fix loop.
+
+* Goal [0/5]  (status 2026-10-08T12:40Z: A,B,C,D,M DONE; V3.1 done (OA 067385d3dc); V3.2-3, Z open.  G1-G4 flip only
+               from the Z.1 report (Z.2), so [0/5] is correct until the joint iter dev D6r 93588a runs)
+  - [ ] G1 every case in the 82 set (A.2) writes rows_total rows.  Each page script is under 90k chars, and there
+    are 0 hits on the 100k or 20MB limits.  Check is model-free: replay against the strict jest mock, then
+    compare the cells read back with the SQL count.
+  - [ ] G2 the stream path keeps the rows out of answer.json and the LLM.  The answer.json behind a streamed
+    write is at most 2 MB (summary only), and no page is ever read by the agent.
+  - [ ] G3 (A.3 samples) CD#169, #170 and supply-chain#123 on the onx lane grade at least as well as the off arm, with 0
+    limit hits.  consulting-bench#65 does not take the stream path (aggregation stays in plan 81).
+    The baseline expectation for every case is a full-rubric FAIL; see (link "fix.archive/82.cd-difficulty.md" 0).
+    G3 compares the two arms; it does not require a pass.
+  - [ ] G4 no cihc-24 regression versus plan 81 Z: same pass count, and stream is triggered on 0 of the 24.
+  - [ ] G5 protocol v3 fallback leg: a streamed source is the data=value part of ONE commit -> one Table
+        t_<step> with its op{}; rows_written == rows_total; v3.1: the next commit's js over t_<step> == check.rows -- Phase V3
+
+* Dependencies
+  - PAIR: OA plan 54 (link "/workspace/OfficeAgent/.github/REPL/54.formula.full.oj.ctxcore.org.txt" 1)
+    -- one formula/oj refactor, two ends: 54 = WHAT is written (live formula), 82 = HOW MUCH (paged stream).
+    Seam table + order live in 54 "Pair plan".  82 B builds on 54 C (writer emits cells[].f); 82 C.1 lands
+    in ONE SKILL.md commit with 54 D.1; 82 D grades with 54 G (formula-vs-value).
+    ssg-sim + Arcadia capability map (file:line): (link "/workspace/OfficeAgent/.github/REPL/fix.archive/54.oj-capability-map.md" 1)
+  - Writer, plus the strict Excel jest mock (tests/helpers/ctxcore-excel-mock.js): OA 53 W/O (done).
+  - Plan 81 answer fields `rows_total`, `meta.over_budget` (and `truncated` on the keyword path).  Plan 82 C reads
+    these field names.  81 A-E are DONE (81 K/L do not change these fields); nothing waits on it.
+  - OA ctxcore hotsync: `scripts/ctxcore-hotsync.sh [--check] --box cjNN`.  Add the new script to its file list
+    (B.4).
+  - Excel lanes on/onx on cj02-04, container-up.sh --lane on/onx (cluster.md R-BENCHPLACE).
+  - CD checkout /workspace/datasets/CopilotDatasets @98d61b8d62.  The case data is under
+    evaluation/excel-copilot/suites/shared-tests/data.
+
+* Context
+  - Source-of-truth paths:
+    - OA writer: agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js
+    - OA skill: agents/excel-agent/src/prompts/1.0.0/skills/ctxcore/SKILL.md
+    - ctxcore.sh: single source in ssg_agent .github/skills/prg/ctxcore.sh, synced by ctxcore-sync.sh.  Do NOT
+      add the loop there.  The loop is OA-owned (`scripts/ctxcore-stream.sh`), next to the writer and
+      runOfficeJs.
+  - Bench harness: cluster .github/skills/askbench/cihc/{z-bench.py,sql-score.py}.
+  - CD sample difficulty report: (link "fix.archive/82.cd-difficulty.md" 0).  Phase M grows it into a catalog.
+  - Debug collection: askbench-eval/cihc.debug.
+  - Room messages: room `commits` (84 D11; was `cih`), with `--wi 82/<phase>`.
+    - Post `progress` when a checkbox flips.
+    - Post `done --ref <sha>` with the :test_tool: output.
+
+* DONE Phase A -- the 82 case set (model-free) [3/3]
+  :needs: {"tier":"wsl"}
+  :room: commits done c05_67_idle 20261008T045646Z-91dc84 ref cluster 21a8897 (posted ref ac2b4ce4f2 does not resolve); check.sh 6/6 ok count==rows_total
+    (re-run c12 2026-10-08).  finding: s3-3508 true filter = 1103 rows, not 29,975 (fan-out).
+  - [X] A.1 write the census to (link "fix.archive/82.stream-census.md" 0):
+    - the cihc-24 table from MEASURED (gold rows per case, so none streams);
+    - the CD table, with rows_total = the SQL count each case must move.
+    - :test_tool: `wc -l fix.archive/82.stream-census.md` and both tables present.
+  - [X] A.2 build the case set `.github/skills/askbench/stream82/cases.jsonl` with model-free gold:
+    {id, db|xlsx, sql, mode insert|update, rows_total, cols}.
+    - Do A.3 first: its pinned samples feed this item.
+    - 4 CD cases, one per A.3 sample WI below: #169 insert, #170 update and #123 insert, plus consulting#65
+      as a negative control row (`"stream":false`).  Use bin2md --corpus over the input xlsx, then write the
+      gold SQL.
+    - 2 derived input-folder cases from S3 corpora.  The question is "list every matching row into a new
+      sheet":
+      - S3-3508 TX/HAIL/ay2023: 29,975 rows (81 baseline model arm).
+      - S3-7371 WTG-12: 4,464 rows.
+    - The reused gold count SQL is in S3/<case>/gold.json `.sql`.
+    - :test_tool: `jq -c . cases.jsonl | wc -l` = 6 (4 from A.3 + 2 derived), and for each case `bin2md --query db "SELECT count(*) FROM (sql)"`
+      equals rows_total.
+
+  - [X] A.3 CD samples: pin each one as a case.  CD = /workspace/datasets/CopilotDatasets @98d61b8d62.
+    All paths are relative to evaluation/excel-copilot/suites/shared-tests/ (test/ = case json, data/ = xlsx).
+    Mirror copies: excel-copilot/evaluation/canonical-datasets/workbooks/excel-copilot/shared-tests/.
+    The graders are agentic rubrics (grading_plan.checks).  Plan 82 scores rows_written == rows_total
+    (score.py); the rubric is only a secondary read in D.1.
+    - [X] A.3.1 finbench#169: INSERT (stream).
+      - case: test/finbench/finbench.json id 169.  Duplicates, so run it once: uxbench#168.
+      - xlsx: data/finbench/mercor/unit-5/Unit5_Query1_Input.xlsx, SOURCE_DATA 14083x76 (one sheet).
+      - query: "Transform the new GL lines in order to transfer them into the forecast data sheet and compare
+        actuals to forecast and budget.  Assign a P&L category to all GL lines as well as a location."
+      - why it streams: every GL line moves, each with derived location and P&L columns.  That is about
+        14k rows x many columns, well over 100k chars per script.
+      - rubric to keep: location on every line (2), P&L category on every line (2), and "no duplicate or
+        missing records" (0.5).  The last one is exactly B.3's idempotence check.
+      - gold: rows_total = count of the new GL lines in SOURCE_DATA; cols = source cols + location + P&L.
+    - [X] A.3.2 finbench#170: UPDATE (stream, ADDRESSED).
+      - case: test/finbench/finbench.json id 170.  Duplicates: uxbench#169, skillbench#54.
+      - xlsx: data/finbench/mercor/unit-5/Unit5_Query2_Input.xlsx, SOURCE_DATA 14083x76 + source_data2
+        14080x20.
+      - query: "Update the November forecast with actuals.  Hard copy off to the right a version of the
+        November forecast values for reference.  Pivot the GL lines ... replace the forecasted values with
+        actuals."
+      - shape: pivot GL -> line items, update the Nov column in place (--update) + a snapshot copy (insert).
+      - rubric to keep: correct Nov actuals per line item (3), Nov totals reconcile to the GL (1.5), no
+        forecast leaks back into actuals (0.7).
+      - gold: rows_total = number of forecast line items updated; the gold SQL is a GROUP BY over GL Nov.
+    - [X] A.3.3 supply-chain#123: INSERT 4,800 rows (stream).
+      - case: test/supply-chain-bench/dataset2.json id 123.  Reserve case: #124 (same 40k Shipments,
+        scenario sheet).
+      - xlsx: data/supply-chain-bench/unit-11/Query7Input.xlsx, Shipments 40046x10, Lane_Master 301x9,
+        Lane_Rate_Input 1201x5, plus Benchmark_Rates, Assumptions, Spend_by_Lane_Carrier.
+      - query: new Feasibility_Table, one row per Lane x Carrier x Mode (300x4x4 = 4,800) with 11 columns;
+        Lane Assignment (300 rows); Sensitivity + Scenario Manager + Data Table.
+      - plan 82 scope: only the 4,800-row Feasibility_Table insert, from an SQL aggregate over Shipments.
+        Scenario Manager and Data Table are out of scope; record them as rubric misses and do not chase
+        them.
+      - rubric to keep: "Feasibility table enumerates all 4,800 combinations" (1).
+      - gold: rows_total = 4800, cols = 11.
+    - [X] A.3.4 consulting#65: NEGATIVE CONTROL (must NOT stream).
+      - case: test/consulting-bench/dataset.json id 65.
+      - xlsx: data/consulting-bench/task-2702102-financial-due-diligence/Query4_Input.xlsx, Sales Flat File
+        45829x16, Income Statement 213x42.
+      - query: "Develop a Consolidated Sales by Revenue type schedule".
+      - why it is a control: the input is large but the output is small (monthly x revenue type, plus
+        LTM/% rows).  It must route to plan 81 aggregation; the C.1 rule must not pick stream.
+      - gold: rows_total = monthly x revenue-type count from GROUP BY; `"stream":false`.
+    - Difficulty and predicted rubric misses: (link "fix.archive/82.cd-difficulty.md" 0).  All 4 are expected to
+      fail the full rubric; that is why plan 82 scores with score.py.
+    - Other reserve cases (not in the case set unless one above is blocked):
+      - finbench-ext#206/#497: Map 11211x16, consolidate variances.
+      - biz-ops "consolidated customer cube": about 2000x175, wide rather than long.
+    - :test_tool: cases.jsonl has ids cd-fin169, cd-fin170, cd-sc123, cd-con65, each with its xlsx path,
+      mode, rows_total and stream flag; `python3 -c` with openpyxl reproduces the sheet sizes above.
+
+* DONE Phase B -- ctxcore-stream.sh: paged SQL -> Office.js loop (OA, model-free, jest) [4/4]
+  :needs: {"tier":"wsl"}
+  :room: commits done c10_67_idle 20261008T050343Z-ab8937 ref OA d24db9e6d9b (rebased on 82/C 9d5a728); jest ctxcore-stream
+    4/4 (30000x22 60 pages max 45774 chars; TOO_BIG exit4 halves page; resume no dup; --update idempotent); officejs+skill 83/83.
+  - [X] B.1 add `scripts/ctxcore-stream.sh DB SQL --sheet S (--at A1 | --update) [--page N] [--state F]` per the
+    Mechanism section.
+    - Insert = GRID at the row offset; update = ADDRESSED.
+    - Adaptive page: start at 500 rows; when the script is over 90k, halve the page.  Floor of 1 row, after
+      which a single row is split into column pieces the way buildAnswerChunks does.
+    - Output is one stats line.
+    - PAIR 54: rows carrying `f` (54 B) are written through the 54 C helper as live formulas; the stream
+      only pages, it never strips `f`.
+  - [X] B.2 stdin-mode guard in ctxcore-officejs.js: when ONE script would be over 90k, exit 4 TOO_BIG instead
+    of emitting it.  This is what triggers B.1's halving.  Do not change answer mode.
+  - [X] B.3 resume and idempotency: a state file holds {sql_sha, last_k, rows_written}.
+    - Kill the loop after page 3 and rerun: the final cells are identical and there are no duplicate rows.
+    - Update mode run twice gives the same cells.
+  - [X] B.4 hotsync: add ctxcore-stream.sh to ctxcore-hotsync.sh, then run `--check` rc=0 on cj02-04.
+  - :test_tool: `cd agents/excel-agent && npx jest tests/ctxcore-stream.test.ts`.  The test runs the A.2 set,
+    or a 30k x 22 fixture where the S3 db is not on the box, against the strict mock and asserts:
+    - every script is under 90k;
+    - cells read back == the SQL result (rows_written == rows_total);
+    - the resume and update cases (B.3) pass.
+
+* DONE Phase C -- trigger: the agent picks stream for a transfer and plan 81 for an answer (OA SKILL) [3/3]
+  :room: commits done c12_67_idle 20261008T050133Z-108939 ref OA 9d5a728747d; jest ctxcore-skill+officejs 79/79;
+    C.1 landed as a follow-up commit after 54 D.1 (already in); cihc-24 at 99999 rows -> 0 stream routes (G4 pre-check).
+  :needs: {"tier":"wsl"}
+  - [X] C.1 SKILL.md WRITE rule (at most 6 lines; ONE commit with 54 D.1 formula steer -- same file):
+    - Stream when the question asks to move or copy every row (transfer/copy/list every/consolidate into a sheet),
+      AND `--summary` (or 81 rung 7) shows `rows_total` > --max-rows or `truncated`.
+    - Then call `ctxcore-stream.sh` with the summary's q[].table, where and cols.  Do NOT re-ask, and do NOT use
+      `--max-rows all`.
+    - Otherwise keep the 81 REASK path.
+    - Update in place when the question says replace/update existing rows.
+  - [X] C.2 summary carries the stream plan: `--summary` already prints table/where/cols/rows per query.  Add
+    `rows_total` and `sql`, so the agent never has to read answer.json.  Coordinate with 81 C.5 on field names
+    in room cih before merging.
+  - [X] C.3 jest skill test (tests/ctxcore-skill.test.ts): 5 transfer prompts route to stream and 5 answer
+    prompts (from cihc-24) route to ask/REASK.
+  - :test_tool: `npx jest tests/ctxcore-skill.test.ts tests/ctxcore-officejs.test.ts`, all green.
+
+* DONE Phase D -- live lane: the 82 set on onx vs off (cj02-04, max 3) [2/2]
+  :needs: {"tier":"wsl","boxes":["cj02","cj03","cj04"]}
+  :room: commits done 20261008T044454Z-7f1d0e ref=20cd265 (status as of 2026-10-08T11:50Z)
+  - [X] D.1 rerun z-bench.py on the A.2 set (includes the A.3 CD samples and the consulting#65 control), with arms off and onx, r1-r2.  Collect
+    debug with debug-collect.py into askbench-eval/stream82.debug/.
+    - For each leg record: limit hits, scripts, max_chars, rows_written/rows_total, grade.
+  - [X] D.2 write the scoreboard to (link "fix.archive/82.stream-bench.md" 0):
+    - G1, G2 and G3 per case;
+    - for every FAIL leg, its cause and fix.  Loop B/C until D.1 is green (R-E-P-L).
+  - :test_tool: `python3 .github/skills/askbench/stream82/score.py askbench-eval/stream82.debug` (new, D.1).  Today
+    z-bench.py takes only `arm repeat --only`, so add a set argument or wrap it; do not fork.  The report must show
+    limit_hits=0, and rows_written==rows_total on every onx leg.
+
+* DONE Phase M -- CD hard-case mine: catalog of hard cases by failure class, for prg ask (model-free) [4/4]
+  :needs: {"tier":"wsl"}
+  :room: commits done 20261008T044455Z-cb6480 (fb7fc1e) (status as of 2026-10-08T11:50Z)
+  - Why: CD is a large, labelled source of hard cases, and the 4 A.3 samples were found by hand.  Phase M makes
+    the search repeatable.  It sorts hard cases into the failure classes C1-C4 from
+    (link "fix.archive/82.cd-difficulty.md" 0).  Plan 82 takes only C2 (transfer); the other classes go to their
+    owners (D6).
+  - MEASURED 2026-10-08 (shared-tests/test/**/*.json @98d61b8d62):
+    - 46,973 tests in 60 suites.  The biggest suites, localized (26,306) and rai (5,426), are translations and
+      safety cases, not hard cases.
+    - 5,308 have a rubric grading_plan.  The action tag is act on 6,769 and ask on 3,752.
+    - complexity_level: Medium 1,446, Hard 806, High 575.
+    - Workbook size tag: 1,120 at 50k+ cells and 1,122 at 10k-50k.  143 are Hard/High AND 50k+ cells.
+    - 6,441 carry the use_formulas tag, so C1 is the biggest class.
+  - [X] M.1 write `.github/skills/askbench/cdmine/mine.py CD_ROOT --out askbench-eval/cdmine/catalog.jsonl`
+    (stdlib + openpyxl read_only; sheet sizes cached by xlsx sha).
+    - Scope: drop localized, rai and experimental.  Keep cases that have a workbook.
+    - Dedup: the same (query, workbook sha) is one case; list the aliases (e.g. uxbench#168 = finbench#169).
+      Also drop the canonical-datasets mirror copies.
+    - One row per case: {cd_sha, suite, file, id, aliases, query, xlsx, sheets[[name,rows,cols]],
+      complexity, steps, user_level, action, cells_bucket, rubric_pts, classes[], hard_score}.
+    - classes[], tagged by keyword over the tags, the rubric check text and metadata.key_pitfalls (no model):
+      - C1 formula/link: "live formula", "linked to", "formulas account", SUMIF/INDEX/MATCH required.
+      - C2 transfer: an output row count over 1,000 is stated or implied ("one row per", "all/every
+        line|record", "N x M = K rows") AND the largest input sheet is over 5k rows.
+      - C3 Office.js gap: Scenario Manager, Data Table (what-if), Goal Seek, Solver, PivotTable, conditional
+        formatting, slicer, macro/VBA.
+      - C4 precision: reconcile/tie out, LTM/YTD, month/key match, "no duplicate or missing".
+      - C0 ask-answerable: action ask, with a closed-form answer.  This feeds the plan 81 SQL eval.
+    - hard_score = complexity rank + steps + log10(max input rows) + rubric points on C1-C4 checks.
+    - :test_tool: `python3 mine.py --selftest` asserts that the 4 A.3 cases are present, with classes that include
+      the report's classes (169:{C2,C4}, 170:{C2,C4}, 123:{C1,C2,C3}, 65:{C1,C4}).  Rerunning gives the same row count.
+  - [X] M.2 per-class hard sets: `askbench-eval/cdmine/hard-<class>.jsonl`, each holding the top 20 by
+    hard_score.  Spread them across suites (max 5 per suite) so finbench does not dominate.  Write the summary
+    to (link "fix.archive/82.cd-mine.md" 0):
+    - class x suite counts;
+    - the top-20 list per class;
+    - the A.3 four, marked "hand-picked, confirmed by the mine".
+    - :test_tool: `wc -l askbench-eval/cdmine/hard-C*.jsonl` (each 20 or fewer, and C2 holds at least 4),
+      plus the md tables are present.
+  - [X] M.3 feed 82: C2 cases beyond A.3 become the A.3 reserve list, replacing the hand list.  Bring one into
+    A.2 only if an A.3 case is blocked.  Hand off the other classes (D6) as room cih findings, each
+    `--plan 82 --wi 82/M` with its hard-<class>.jsonl path:
+    - C4 and C0 go to the plan 81 owner;
+    - C1 and C3 go to OA plan 54 (`--plan 54 --wi 54/A`): hard-C1/C3.jsonl seed 54 A.1.
+    - :test_tool: `room -c cih read --all --peek | grep 82/M` shows the handoff findings.
+  - [X] M.4 calibrate: once D.1 has off-arm grades for the A.3 four, add predicted-vs-graded columns to
+    82.cd-difficulty.md.  If prediction errors exceed 1 class per case, fix the M.1 keyword rules and rerun.
+    - :test_tool: 82.cd-difficulty.md has a "graded" column filled for the 4 cases.
+
+* Phase V3 -- the fall-back-to-data leg of protocol v3: a stream lands as Table t_<step> (room `commits`)
+  :order: V3.1 (done) -> V3.2 -> V3.3 (jest over 84 ops84 js, J.1 done e7bf31a; real 84 J.2/J.4 commits are checked in Z, not waited on)
+  :met: V3.1 per 84 Phase J (OA 067385d3dc3, ctxcore-stream --table/--commits) -- flipped S1 (room done 20261008T084907Z-f6cf9d).
+  :test_tool: jest ctxcore-stream.test.ts (B tests) + G1 replay
+** apply
+  - [X] V3.1 (:needs: OA 53 V3.1 ensureTable) stream pages of one data commit append to ONE Excel Table t_<step> (first page tables.add, next pages
+        rows.add); commits.json data=value, name=t_<step>, op{} over it.  `f` still passes through (D6).
+** verify
+  - [X] V3.2 rows_written == rows_total read back via the table; a following data=ref commit over t_<step> renders
+        and its spill == sqlite check (shared with OA 54 V3.4).
+        :needs: V3.1 (done) + OA 54 V3.1-V3.4 renderer/jest (dev D2 aca1d5, claimed); producer side met (84 V3 f995556).
+        :verified: 2026-10-08T17:40Z c05 ORCH: OA 46da884d4b jest ctxcore-stream.test.ts 5/5 -- 'V3.1/V3.2 --table: 30000 rows -> ONE Table t_big,
+          rows read back == rows_total; data=ref over it == sqlite' PASS; 54 V3.1-V3.4 all [X].
+  - [X] V3.3 (v3.1 J4) data then expression: jest ctxcore-stream reads t_<step> back as {t_<step>: [[hdr],..rows]},
+        runs the expression commit's js (parent=[data seq]) and asserts == check.rows (== sqlite, 84 J.2);
+        js_status=fail -> op{}/values fallback still lands.  Fixture: 84 ops84 (J.1).  Formula upgrade is OA 54 J.
+        :needs: V3.2 + 84 J.1 (ops84 js twins, DONE e7bf31a).  84 J.2/J.4 real commits = Z replay check, not a gate here.
+        :verified: 2026-10-08T21:12Z c05 ORCH: OA 213c453471 jest ctxcore-stream.test.ts 15/15 -- data commit t_sales 40 rows/3 pages
+          -> ONE Table; 8 ops84 expression commits (data=ref, parent=[data seq]) rows == expected == sqlite; js_status=fail -> values
+          rung lands.  Finding: bin2md --corpus drops regions.csv (4 all-text rows, no table) -> test loads t_regions directly;
+          lookup skips the sqlite leg.  Room done 20261008T211219Z-c44fd0.
+
+* Phase Z -- integrate / E2E: 82 set + cihc-24 together on Excel lanes [0/2]
+  :needs: {"tier":"wsl","boxes":["cj02","cj03","cj04"]}
+  :room: = dev D6r 93588a (ONE joint iter; D6 c87a24 closed for 54 Z.1 / 82 Z.1 / 84 Z.1).  commits a053ab (82/Z) failed + replaced by D6.
+  - [ ] Z.1 (81 Z done) hotsync OA HEAD to cj02-04 and run cihc-24 plus the 82 set on onx, r1 -- the SAME
+    iter as 54 Z.1 (cihc-24 + 54 set + 82 set), graded with 54 G.
+  - [ ] Z.2 Goal G1-G4 checked from the Z.1 report.  Post `done --ref <sha>` on D6 in room dev (+ a finding in cih).
+  - :test_tool: the Z.1 report shows:
+    - cihc-24 pass count >= 81 Z (20/24), with stream triggered 0 times;
+    - the 82 set with 0 limit hits and rows_written==rows_total;
+    - CD#169/#170/#123 grade >= off.
+
+* Phase P -- prompt-conflict fixes C1-C5 (cj08 guidance map) + h4.28 bench z96 [2/4]
+  :needs: {"tier":"wsl","boxes":["c04","c06","c17"]}
+  - WHY (user 2026-10-10 09:00Z "why the 4 fix come so late? ... record fix ... plan bench"):
+    - Source: OA .github/REPL/fix.archive/ctxcore-officejs-formula-guidance-map.md (OA 617b19a64f, cj08, room dev
+      20261010T085715Z-255642).  Six conflicts between the generic Office.js/formula-best-practices prompts and the
+      ctxcore SKILL; C1-C5 are actionable.
+    - Late because the z87->z95 loop (E8-E17, R15) patched per-case SKILL rules; nobody audited the generic prompts
+      the agent reads in the same turn until 08:57Z.  C5 (EOMONTH, con65 z91 root cause) was already fixed per case
+      by E14+R15, so the map turns it into one general rule.
+    - State checked 09:05Z: NOT in OA HEAD 617b19a64f (system-prompt.md.liquid still has .fill([..]) at l.225/238/789/798
+      vs the l.473 ban; ctxcore SKILL l.125 has no override line).  NOT benched: z95 (26/28 both rounds) ran OA eda3021.
+  - [X] P.1 C1: system-prompt.md.liquid fill examples -> `Array.from({length:n}, () => [...])` / `.map(() => [...])`
+        (l.225, 238, 789, 798; plus every model-variant system prompt under prompts/1.0.0/ that carries the same text).
+        Keep the l.473 ban.
+        :test_tool: rg -n 'fill\(\[' agents/excel-agent/src/prompts/ -> 0 hits outside the l.473 ban line;
+                    jest prompt-render suites green.
+  - [X] P.2 C2-C5: one line in skills/ctxcore/SKILL.md near l.125: "Where this skill names a formula shape (VLOOKUP
+        over A:J, EOMONTH month-end headers, text dates kept as text, IFERROR(x,0) share/lookup) it overrides
+        formula-best-practices."  One rule, no per-case text.
+        :test_tool: jest ctxcore suites green; rg -n 'overrides formula-best-practices' skills/ctxcore/SKILL.md -> 1 hit.
+  :verified: 2026-10-10T09:21Z c05 ORCH: OA bae7414560 (c02, room dev done 3e9edc): 16 prompt files -> Array.from; the
+        remaining 22 'fill([' hits are all ban/"don't" lines; SKILL l.126 override 1 hit; jest ctxcore|prompt 663/665
+        (2 enrich-prompt fails pre-existing on HEAD).  Bench P.3 = room dev e0045c (1c65cc failed: repo branch).
+        Plan 55 (OA, cj08) Phase C builds on this; z96 = 55's before-row.
+  - [ ] P.3 bench: hotsync OA HEAD (P.1+P.2) to c04/c06/c17, h4.28 onx tag z96, r1+r2 (pair_bench).
+        Gate: >= 26/28 in both rounds (no regression vs z95).  Report formula-regex misses on con65, fin170, 6014
+        separately from layout misses, z95 vs z96.
+        :test_tool: /workspace/askbench-eval/h4.z96.onx.r{1,2} graded; table z95 vs z96 per case.
+  - [ ] P.4 record: append the z96 row + C1-C5 verdict to cluster fix.archive/h4.28-ssg-debug-progress.md and
+        the OA guidance map (section 5 -> done/measured).  Plan 81 Phase P mirrors the ask-side part.
+
+* Decisions
+  - D1 plan 82 does not touch prg-ask SQL generation; that is plan 81.  Plan 82 consumes 81's plan and its
+    rows_total.
+  - D2 the rows never enter answer.json or LLM context on the stream path.  The agent sees one stats line.
+  - D3 no raised limits: 100k per script, 20MB per body and 60s per run stay vanilla (OA 53).  Paging is the
+    only lever.
+  - D4 the loop is OA-owned (`ctxcore-stream.sh`).  ctxcore.sh (the ssg_agent single source) is unchanged, so
+    ctxcore-sync --check stays green.
+  - D5 paging is not truncation: the check is rows_written == rows_total, so the 81 D3 rule against silent cuts
+    holds.
+  - D6 plan 82 owns only C2 (transfer) of the CD mine (Phase M).  C4 precision and C0 ask cases go to plan 81.
+    C1 (a formula/link write mode for ctxcore) and C3 (Office.js gaps: Scenario Manager, Data Table, Pivot, CF)
+    are owned by OA plan 54
+    (link "/workspace/OfficeAgent/.github/REPL/54.formula.full.oj.ctxcore.org.txt" 1), OA 9c7fef4d1e8.
+    Plan 82 only publishes their hard sets.  Shared seam: 54 B adds answer.json cells[].f; the 82 stream
+    writer (B) must pass `f` through unchanged so streamed chunks get live formulas too.
+    Harness for both plans = ssg-sim
+    (link "/workspace/ssg_agent/.github/skills/ssg-sim/SKILL.md" 1), map (link "/workspace/OfficeAgent/.github/REPL/fix.archive/54.oj-capability-map.md" 1): import (CD -> cases),
+    bench --pair --arm wserver --arms off,onx, grade, report.  ssg-sim is a harness, not a generator: it never
+    checks formula-vs-value (54 Phase G adds that).  The Office.js capability base is OA's own Arcadia prompt,
+    which the ctxcore lane already loads.
+  - D7 (user 2026-10-08, ruled in 81 Phase K / D-K1) every prg ask runs SQL and the rg/jq/parallel token stream
+    CONCURRENTLY.  For 82: the stream path still keys only on 81's SQL plan + rows_total (D1 unchanged); the
+    token_stream is evidence for the agent, never paged by ctxcore-stream and never counted in rows_written.
+    A no-db corpus (81 K tokens-only: sql:[], meta.mode tokens-only) has no plan -> the stream never fires; that
+    is not a G1 miss.  The token_stream stays under the 81 L.2 top-k trim, so the G2 "answer.json <= 2 MB on a
+    streamed write" bound holds.
+
+* KISS audit (2026-10-07)
+  - Dropped a separate "update protocol" phase.  The ADDRESSED mode already exists, so update is one flag in
+    B.1 plus the B.3 test.
+  - Dropped any new writer or format.  Stream mode reuses bin2md --query, the ctxcore-officejs stdin mode and
+    runOfficeJs, plus one script and one guard (B.2).
+  - Dropped cihc-24 from the stream eval set, because the census shows 0 large-transfer cases there.  The 24
+    are only a G4 no-regression guard.
+  - Phase M is keyword tagging plus openpyxl only: no model, no new grader, no lane runs.  Calibration (M.4)
+    reuses the D.1 grades.
+  - Kept consulting-bench#65 as the single negative control.  Large input with a small output must NOT stream.

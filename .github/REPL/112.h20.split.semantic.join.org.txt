@@ -1,0 +1,196 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 112 h20.split.semantic.join -- spread S5 CD workbooks into fuzzy-header multi-format files; h20 (< 20 cases) bench
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-20T10:09Z
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 93 IDLE 0 DEAD 0 GONE 0|147 live/36 box|feed 0s"
+  - Room core: dispatcher c00wsl; joined c05_67_idle c14_67_idle c15_67_idle cj10_67_idle container_core (all STALL).
+    No live session touches h20 / a CD splitter.  Plan 111 (cluster_h110review): 32/34 C reviews published, C14/C15
+    re-kicked, D/E open.  Phases here do not read 111 output until E.
+  - bin2md probe (/tmp/p112: one 2-col table as docx, pptx, pdf, md, csv, headers "Vendor Ref" / "supplier id" /
+    "Supplier #" / "SupplierCode"):
+    | fmt  | --cells rows | in case.prg.db | join.prg.jsonl pair to the others          |
+    |------+--------------+----------------+--------------------------------------------|
+    | docx |            6 | yes            | jaccard 1 on the key, despite 4 header names |
+    | pptx |            6 | yes            | jaccard 1                                  |
+    | md   |            6 | yes            | jaccard 1                                  |
+    | csv  |            6 | yes            | jaccard 1                                  |
+    | pdf  |            0 | NO (text block) | none -- pdf tables reach a model only as text |
+    => header fuzz alone does not hide the join from onx's join graph (values match); pdf DOES hide a table from SQL.
+  - h30c S5 CD (DS 343bda1, PIN_DS 343bda1): 17 cases with gold.af.json; each = ONE input xlsx (2-7 sheets, up to
+    2521 rows), so every join today is sheet-to-sheet inside one workbook.  Shared workbooks: cd03=cd04, cd05=cd21,
+    cd12=cd13, cd18=cd19.  AF format.sheet is null for cd03 cd04 cd17 cd39 (answer may land in an input sheet).
+  - Paths: H30C=/workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/h30c;
+    DS=/workspace/datasets/CopilotDatasets (branch users/cih/h30).
+  - Python: python-docx, python-pptx, openpyxl import OK; reportlab missing -> pdf = soffice --headless --convert-to pdf.
+  - Bench: bin/h4-wide.sh H4W_CASES_FROM=<suite dir> (set = dir basename, bench-ready checks count vs suite json);
+    odsp boxes, one shard per box (R-BENCHPLACE).  DS suites have no `h20` dir (the /workspace/.h4/h20 of plan 101 K is a
+    local j24 layout, unrelated).
+
+* DONE Goal [5/5]
+  - [X] splitter: one S5 CD workbook -> folder of docx/pptx/pdf/md/csv (+ 1 target xlsx), fuzzy headers, all cells kept
+  - [X] verified on the pilot: reassembly == original sheets, join recoverable, query free of tab names, AF gold unchanged
+  - [X] h20 suite (< 20 cases) in CopilotDatasets, PIN_DS repinned, on every bench box
+  - [X] h20 bench offp + onx, AF grade (AL)  (h112e1: offp 10/19, onx 14/19, n=1)
+  - [X] per-case cause review: semantic join = the top failure class (or a measured reason why not); fix.archive/112.h20.md
+
+* Dependencies
+  - h30c suite (DS 343bda1): cases/S1 (CIH-04, CIH-07), cases/S4 p54 x3, cases/S5 cd* (case.json query+sql, gold.af.json).
+  - cihc AF grader af_grade (AL 5e6e0b26b, .github/skills/askbench/cihc/af-gold.py) -- grades answer VALUES, so it is
+    layout-free; the format check reads format.sheet/headers of the OUTPUT tab only.
+  - bin2md (--cells / --corpus), soffice, python-docx/pptx/openpyxl.
+  - bin/h4-wide.sh (H4W_CASES_FROM, H4W_ARMS=off,onx, H4W_NAME), bin/bench-manifest.sh PIN_DS, bin/bench-ready.sh.
+  - plan 111 E fix.archive/111.h110.case.review.md (cause classes reused in E).
+
+* Context
+  :USER_VERBATIM_2026-10-20b: "/org_plan after 111 review done, based on it and our discussing about big table let's keep
+  S4 p54, $1, for S5 CD case, for columns in each sheet in the $5, we extract it out and save as another format file:
+  docx, pdf, ppt .. fuzzy the column name (in pdt, ppt, md title) bin2md will handle them well, because there are not in
+  the same xlsx anymore, even one sheet columns not in the same file (overlap by join column in different file), we keep
+  the cells but spread them in a folder files, create 112 by /org_plan, first verify the input data change works,
+  semantic join will raise as the main cause.then /exec_plan 102 in room core, the goal is to make the new less than 20
+  eval case h20"
+  - Read as: "$1" = S1, "$5" = S5, "pdt" = pdf, "exec_plan 102" = this plan (112).  h20 = S1 CIH-04/07 (2) + S4 p54 x3
+    (3) + split S5 CD (14) = 19.  soc (S4, no AF gold) and mc (S5, already multi-file) are not in h20.
+  - Why (111 / 110 discussion): in h30c the offp FAILs were mostly grader/format, not join; every CD join is inside one
+    xlsx, so the model sees aligned tabs.  Spreading columns over files with different names makes the join SEMANTIC.
+  - Split rules (S5 CD, per input sheet):
+    1. Key = the sheet's unique id column (the JOIN ON column in case.json .sql, else the first unique column).
+    2. Sheet with a unique key and > 3 columns -> its non-key columns go in 2-3 groups; every group file repeats the key.
+       Sheet without a unique key (fact tables, e.g. Expense Actuals 2401x5) -> moves WHOLE to one file.
+    3. Every cell value is kept exactly (no rounding, no reformat); only headers, titles and file names change.
+    4. Fuzz: each copy of a column gets a different header (synonym / case / separator / abbreviation, e.g.
+       Supplier_ID -> "Vendor Ref", "supplier id", "Supplier #"); file name + heading/slide title are fuzzy too (no
+       original sheet name).  Deterministic: a per-case map file, no model call.
+    5. Format by size (MEASURED: pdf has 0 cells): <= 40 rows -> pdf or pptx; <= 400 rows -> docx or md; larger -> csv.
+       Each case uses >= 3 formats.  The pdf table keeps its values readable as text (bin2md block), not as SQL cells.
+    6. Target workbook = an xlsx holding only the sheets the AF answer writes into (format.sheet null -> keep the sheet
+       the original answer edits; else an xlsx with the Assumptions sheet if any, else one empty sheet).
+    7. Query: drop tab names and Table[Col] refs ("from the Inspections tab" -> "from the inspection records"); every
+       other word kept.  gold.af.json copied unchanged (values do not depend on layout).
+  - Limited substrate: 0 model calls in A/C; pilot B = 2 cases x 2 arms; D = 19 x 2 arms, one run.
+
+* Distribution (room core)
+  - Lane ghe (gpt-6.1-sol default).  A and C on any wsl box; B and D need odsp (bench).  Strictly serial A -> E.
+  - Orch c00_repair_orch: tick 10 min, verify each child's :test_tool:, flip [X]; no claim progress 30 min ->
+    pane-read, restart once, re-post.
+
+* DONE Phase A -- splitter + verifier (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 .github/skills/askbench/cdmine/cdsplit.py CASE_DIR OUT_DIR [--map MAP.json]: reads the case xlsx + case.json
+        sql, applies Context split rules 1-6, writes OUT_DIR/files/* and OUT_DIR/split.json (per output file: format,
+        title, source sheet, columns [orig -> fuzzy], rows).  A missing --map is generated with a fixed synonym table
+        and saved, so a re-run is byte-identical.
+  - [X] A.2 cdsplit.py --verify OUT_DIR: (a) bin2md --corpus OUT_DIR/files; (b) REASSEMBLY: for every source sheet,
+        join its fragments on the key (cells from .prg.jsonl; pdf from pdftotext rows) -> equals the original sheet's
+        cells (same row count, same value multiset per column); (c) JOIN: for every split key, join.prg.jsonl has a
+        non-pdf pair with jaccard >= 0.9, or the key sits in a pdf (logged `text-only`); (d) no output file name, title
+        or header equals an original sheet name.  Prints `VERIFY <case> ok|FAIL <why>`.
+  - :test_tool: python3 .github/skills/askbench/cdmine/cdsplit.py $H30C/cases/S5/cd16_manufacturing-bench_144 /tmp/s16
+    && python3 .github/skills/askbench/cdmine/cdsplit.py --verify /tmp/s16 -> `VERIFY cd16... ok`; run twice -> same sha256.
+
+  - ORCH_VERIFIED 2026-10-20T10:55Z c00: cdsplit ed0e91b7, cd16 x2 same sha256 (sha256 e5f7d60d on c00), VERIFY ok.
+
+* DONE Phase B -- pilot: does the input change work? (cd16, cd10) [4/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [X] B.1 Split cd16 (group-agg, Inspections x Deliveries) and cd10 (m:n, 4 sheets); rewrite their query (rule 7);
+        lay a 2-case suite /workspace/.h4/h20p/{h20p.json,cases/S5/<c>/{case.json,gold.af.json},files/j20/<c>/files}
+        in the h30c shape (case_dir ./files/j20/<c>).
+  - [X] B.2 H4W_CASES_FROM=/workspace/.h4/h20p H4W_ARMS=off,onx H4W_NAME=h112p bin/h4-wide.sh (1 box); AF-grade.
+        Per arm and case record: verdict, recall, files read k/n, and the first trace line where the model links the
+        two fuzzy keys (or never does).
+  - [X] B.3 Gate: both cases run end to end on both arms (final.xlsx + AL grade, no infra error), and each case shows
+        >= 1 join-step event in a trace (a wrong/missing key match, a pdf-only table re-typed, or an explicit
+        key-mapping step).  If no arm needed a join step -> tune rules 2/4/5 here (one round) before C.
+  - :test_tool: 4 ledger rows in h112p.{off,onx}.r1 with af_grade; askbench-eval/h30.debug/112.pilot.md with a
+    join-evidence line per row.
+
+  - ORCH FINDING 2026-10-20T11:05Z (pilot h20p.h112p, c03): offp 0/2 recall 0.0 -- offp only got the target xlsx
+    (Assumptions sheet), traces name 0 split files, answers "please upload the records": a non-xlsx-input
+    capability gap, NOT a semantic-join failure.  onx (ctxcore) loaded all split files: cd16 PASS recall 1.0,
+    cd10 FAIL recall 0.88.  Gate before C: offp must receive the split folder (fair arm) or h20 scores onx only.
+  - [X] B.4 decide offp input path (attach split folder to offp | onx-only h20); C stays blocked until set.
+        :interrupt_TAKEN_AND_CLOSED: :USER_VERBATIM: "for Phase C, 1 absolutely" -> offp gets the split folder.
+        The pilot ran arm `off` (no paths) by mistake; arm `offp` = cihc-bench INVOKE["files"] lists every
+        file in the case files/ dir (target xlsx excluded).  Checked on h20 cd03: all 6 split paths in the prompt.
+  - ORCH_VERIFIED 2026-10-20T14:10Z B: askbench-eval 04320dc6 h30.debug/112.pilot.md, 4 af_grade rows (2 off, 2 onx).
+
+* DONE Phase C -- build h20 in CopilotDatasets, repin, deploy (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: B
+  - [X] C.1 Pick 14 of the 17 AF CD cases: drop cd17 (8x2 tiny lookup), cd39 (null format, 6 answers) and the case
+        with the fewest join edges in its .sql (tie -> fewest answers).  Split each (shared workbooks split once,
+        same map), rewrite queries, VERIFY all ok.
+  - [X] C.2 DS users/cih/h30: suite dir shared-tests/test/h20/ = h20.json (19 tests: CIH-04, CIH-07, p54 x3 copied from
+        h30c.json; 14 split CD with groundingFiles = the split files, workbook = the target xlsx), cases/S1 S4 S5,
+        files/{cih,p54} (copy of h30c), files/j20/<c>/files.  Commit (adds files only), push.
+  - [X] C.3 bin/bench-manifest.sh PIN_DS = the new DS sha; push cluster; box-pull all; bench-ready.sh -b all with
+        BENCH_CASES_FROM=.../h20 -> every odsp box ready.
+  - :test_tool: jq '.tests|length' $DS/.../h20/h20.json -> 19; for c in the 14: cdsplit.py --verify -> ok;
+    H4W_DRY=1 H4W_CASES_FROM=$DS/.../h20 bin/h4-wide.sh h112 -> "cases 19"; bench-ready: 0 not-ready odsp boxes.
+  - ORCH_VERIFIED 2026-10-20T14:10Z C (c03 64cb7327): h20.json tests 19; H4W_DRY -> cases 19; re-split from h30c +
+    --verify 14/14 ok (DS has no split.json; pdf/pptx bytes differ only by embedded timestamps); bench-ready 31/31.
+
+* DONE Phase D -- h20 bench offp + onx (one run) [1/1]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: C
+  - [X] D.1 H4W_CASES_FROM=<h20> H4W_ARMS=offp,onx H4W_NAME=h112e1 bin/h4-wide.sh (one shard per odsp box).  AF-grade
+        (AL); copy finals to askbench-eval/h30.debug/h112e1.{offp,onx}.r1/<case>/ (row.json, final.xlsx, trace).
+  - :test_tool: 38 ledger rows (19 x 2), each with final.xlsx and regrade AL; table offp k/19, onx k/19.
+
+* DONE Phase E -- cause review + integrate [2/2]
+  :needs: {"tier":"wsl"}
+  :after: D
+  - [X] E.1 Per FAIL row (and per PASS with recall < 1): one cause class from {semantic-join (wrong/missing key match
+        across files), pdf-text (table only in pdf), big-table, grader/format, apply/infra, other} with the trace line.
+        Compare with h30c (same cases, h30r2 / h110e1): how many FAILs moved to semantic-join.
+  - [X] E.2 fix.archive/112.h20.md: split rules, pilot evidence, h20 table (offp/onx per case vs h30c), cause histogram;
+        verdict "semantic join is the top cause" yes/no with numbers; if no, the measured reason and the next rule
+        change.  Push askbench-eval + cluster; room -c core post finding.
+  - :ORCH_INTERIM_2026-10-20T15Z: h112e1 18/19 rows: offp split 11/13 (= h30c.h30r2 11/13 pre-split), onx split 10/13;
+        controls offp 2/5, onx 4/5.  9 offp PASS traces read (cd06/10/12/13/21/23/24/25/27): every one lists the case
+        folder, reads md/csv/docx/pptx/pdf, joins on IDENTICAL key values (S01, R0001, SKU) despite fuzzy headers,
+        then reconciles counts/totals.  Header-only fuzz is not a semantic join.  Candidate next rule (E.2 input):
+        cdsplit perturbs key VALUES per file (S01/Store 1/STR-001; period 2025-10/Oct-25/FY26 P1; bridge lookup file;
+        orphan rows) -> h20 v2.  Finding 20261020T144318Z-be4a0d.
+        cd21 timing: onx 138s (prg-ask 25s detects JOINs then "both picked whole -- JOIN skipped (81/C.3)", 12/12
+        unfiltered SELECT t.*, 1.46MB > 80KB budget, --apply fail "no verify line" + REASK; model rebuilt join itself
+        via XLOOKUP(resp,responseref,storeref) helper col).  offp 221s (python dict join resp->rating 58s; ~130s
+        emitting a hardcoded-array Excel JS).  E.1 add cause class "ctxcore-join-skipped/REASK" (onx-side).
+        cd21 cost (session.shutdown): onx 7.10 AIU / 10 req / in 220.6k / out 2.9k; offp 5.44 AIU / 10 req /
+        in 190.4k / out 4.9k -> onx faster but dearer today; ~6 of its 10 req are post-apply-fail recovery.
+  - E.3 MOVED to 113.wasting.fix.org.txt (JOIN/GROUP BY in SQL + apply-recovery waste; Phase D there carries the
+        cd21 test: onx PASS, no REASK, AIU < 5.44, wall < 221 s).
+  - MEASURED 2026-10-24 07:05Z (w3g5 orch, cj05): room tasks 112/D done ref=askbench-eval ee8343d89 (c03), 112/E done
+    ref=cluster 3496d684 (c02), 2026-10-20; plan never flipped.  Re-run: h112e1.{offp,onx}.r1 19+19 final.xlsx;
+    112.h20.md semantic-join=3; verdict "No: semantic join is not the top cause (0/14 versus apply/infra 8/14)" =
+    all 14 FAIL rows classed.  E.3 lives in 113.
+  - :test_tool: test -s .github/REPL/fix.archive/112.h20.md && grep -c 'semantic-join' .github/REPL/fix.archive/112.h20.md
+    (>= 1); every FAIL row in h112e1 has a class (grep count = FAIL count).
+
+* Kiss review
+  - One script (cdsplit.py) does split + verify; no model writes data; fuzz map is a file, so a re-run is identical.
+  - No new grader: AF gold grades values, which the split keeps; the reassembly test is the proof of that.
+  - Pilot is 2 cases on 1 box before the 19-case run (limited substrate); one bench run, n = 1, stated as such.
+  - S1/S4 p54 are copied, not changed.  soc/mc are left out rather than reworked (user scope: S5 CD split).

@@ -1,0 +1,359 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 127 disk.space -- keep every box's HOST C: (where the WSL ext4.vhdx lives) from filling; rank the occupiers, then rotate logs, purge sessions, compress bench output, and shrink the vhdx
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-25T02:40Z (cj09_w3g8_orch, cluster 27f3e8b6)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 93 IDLE 0 DEAD 0 GONE 0|206 live/35 box`.  No live session's WORK
+    names disk/space/127.  Overlap: plan 120 C (prg-silo.sh purge-sessions, same orch).  Join room `core`;
+    box-pinned repair rows go to room `repair` (58).
+  - ROOT CAUSE c03 read-only (user: "c03 has full disk and fs readonly lock because it use all space"):
+    - The guest `/` is a 1007G ext4.vhdx, but the vhdx file sits on host C: (925G).  The guest saw 256G free
+      while host C: had 4G.  When the vhdx can no longer grow, its writes fail, and ext4 `errors=remount-ro`
+      makes `/` read-only.  c03 was rebooted ~02:10Z and is RW again, but C: still has 4G free: it will happen
+      again.
+    - c03: vhdx 709G, guest used 701G, host C: 922/925G.  The vhdx is NOT sparse (no `sparseVhd` in .wslconfig),
+      so a delete inside the guest never gives space back to C:; it only lets the guest reuse blocks.
+    - Every current guard (svc prgdu, df in the guest) watches the guest, which is the wrong disk.
+  - HOST C: free (fleet-ssh `df /mnt/c`), the real risk:
+      c07 2G  c03 4G  c00 6G   (100%: next to go read-only)
+      c17 55G  c02 82G  c01 113G  c04 162G  c05 171G  c06 182G  c08 208G   (odsp island: 925G C:, bench boxes)
+      main island (1-2T C:): all >= 380G free.  c11 unreachable (unknown; maybe the same failure).
+  - vhdx vs guest used: c00 678/594G  c07 670/616G  c17 625/550G  c02 618/517G  c01 584/480G  c03 709/701G.
+  - Ranked occupiers (guest GB; c00 c01 c02 c03 c07 c17 du -xd2; same shape on every bench box):
+     1. /workspace/datasets/CopilotDatasets      200  (94 of that is .git; a full clone on every box)
+     2. /workspace/tmp13 (c03 only)              219  (d1/ev/evaluation/excel-copilot/suites 152, d1/ed 40,
+                                                       ev.cv 2.2G; ad-hoc 2026-10-22/23 copies, no plan owns it)
+     3. /var/lib/containerd                      81-104 (docker images 44-81G, ~55% reclaimable; build cache 22G)
+     4. /root/.copilot/session-state             35-79  (CLI sessions: c00 9349 sids, c06 7547, c02 6002;
+                                                       c03 3904 of which 3746 > 7 d)
+     5. /workspace/askbench-eval                 22-35  (raw bench runs, uncompressed)
+     6. /workspace/OfficeAgent 30, augloop-workflows 27, workspace/.git 37 (c17), .purl115n/prg 34 (c07)
+     7. logs: journald 1-3.9G (no SystemMaxUse), /var/log 2G (syslog 96-102M per week)
+     8. /root/.officeagent-on/copilot/session-state (prg)  3-45  (plan 120 owns it; 7-day purge ran 01:5xZ)
+
+* MEASURED 2026-10-25T04:05Z (cj09_w3g8_orch, cluster c75ed34d) -- update after c03 reboot
+  - Host C: (fleet-ssh `df /mnt/c`; every odsp C: is 925G):
+      c03 3G  c07 3G  c00 6G (100%)  |  c17 54G (95%)  c02 82G (92%)  c01 113G (88%)  |  c04 162G  c05 170G
+      c06 182G  c08 208G.  Guest `/` free at the same time: 340-554G.  The guest has 50-180x more "free" than
+      the disk under it.  All 10 `/` rw; `journalctl -k` remount-ro count 0, except c03 1 (the 10-24 event, before
+      the 02:10Z reboot; 58 G.356 / G.321 "root ext4 emergency_ro").
+  - Disk-investigation tools (`command -v`): gdu + dust on c00 and c03 only (in /usr/bin since 2026-01);
+    nothing on the other 8.  ncdu not on any.  apt candidates: gdu 5.25.0, du-dust 1.2.4, ncdu 1.22.
+  - Guest /etc/wsl.conf (same on all 10): `[boot] command=/usr/local/sbin/wam-lserver-tmux, systemd=true;
+    [user] default=bazhou`.  It has no disk setting and needs none: the disk settings are on the HOST.
+  - Host C:\Users\bazhou\.wslconfig (c00 c03 c07): `[wsl2] networkingMode=mirrored, vmIdleTimeout=-1`.  No
+    `sparseVhd`, no `defaultVhdSize`.  The distro vhdx has a 1007G max size on a 925G C:.  So it can always
+    try to grow past the host disk: the guest gets EIO instead of ENOSPC, and ext4 remounts `/` read-only.
+  - vhdx size: c00 679G, c03 709G, c07 671G.  /mnt/d is 100G (1G used) on every odsp box: too small to move
+    a vhdx to, fine for a tar.zst archive.
+  - CLI session-state /root/.copilot/session-state (sids total / > 7 d / size):
+      c00 9049/8917 65G   c06 7547/7450   c02 6002/5900   c08 4514/4437   c01 4089/3979   c04 3580/3398
+      c05 3066/2968   c07 3036/2906 32G   c17 2128/1953   c03 158/0 36G (purged by 58 G.361).
+  - c03 /workspace/tmp13 (219G at 02:40Z) is gone at 04:05Z; c03 /workspace is now 318G (datasets 211G).
+
+* MEASURED 2026-10-25T04:30Z (cj10_w3g9_orch) -- Windows partition layout: odsp HAS a 2T disk, it is split
+  `Get-Disk`/`Get-Partition` via ssh <box>wsl + /mnt/c/.../powershell.exe (elevated, admin=True):
+  | island | boxes            | disk  | layout (physical order)                                                |
+  |--------+------------------+-------+------------------------------------------------------------------------|
+  | odsp   | c00-c08, c17     | 2048G | p1 rsvd, p2 recovery 0.4G, p3 EFI 0.1G, p4 C: 924G NTFS, p5 D: 100G      |
+  |        |                  |       | NTFS "Data", p6 Q: 1023G ReFS "DevDrive"                               |
+  | main   | c09              | 2048G | single C: 2047G                                                        |
+  | main   | cj00 cj06-cj08   | 1024G | single C: 1023G (a bigger C: needs an Azure disk resize -- not needed) |
+  - D: is EMPTY on c00 c02 c03 c07 c17 (only $RECYCLE.BIN + System Volume Information).
+  - Q: ~280G used: .tools 34G (Windows npm prefix Q:\.tools\.npm-global = augloop / AL launcher,
+    bin/al-cli-install-win.ps1:53; nuget, dotnet, QuickBuild), nugetcache 104G (regenerable), spocore 105G
+    (c03, not a git top), src/ (GridMgr LetMeIn ODC Odsp.DevBox SPO-AzureMA SafeRollout; last write 2026-09).
+  - BitLocker off on C: D: Q:; pagefile C:\pagefile.sys; WSL 3.0.4.0.  D: and Q: sit physically right after
+    C:, so `Resize-Partition C` grows online into them once they are removed (no reboot, WSL keeps running).
+  - P.1 DONE 04:27-04:29Z on c07 c03 c00 (room repair maint + finding 20261025T042931Z-c77e12):
+    | box | C: before        | C: after           |
+    | c07 | 924G, 2.0G free  | 1024G, 102.0G free |
+    | c03 | 924G, 3.0G free  | 1024G, 103.0G free |
+    | c00 | 924G, 5.8G free  | 1024G, 105.8G free |
+    Guest `/` stayed rw on all three; no session lost.
+
+* Incident analysis: why c00 c03 c07 (and next c17 c02) fill up
+  Three causes have to happen together.  Removing any one of them prevents the incident:
+  1. Session-state is never cleaned: 2-9k CLI sids per box, 97% older than 7 days, 32-65G per box.  askbench /
+     bench runs make one sid per test and nothing removes them (plan 120 C only purges the prg files inside).
+  2. Large folders with no owner: c03 tmp13 219G (ad-hoc 10-22/23 copies), a 200G datasets clone on every box,
+     unpruned docker images (44-81G).  Nothing is time-bound, so they stay.
+  3. Small host disk: odsp C: is 925G and holds Windows plus a vhdx with a 1007G max size, and the vhdx is not
+     sparse.  A delete in the guest never returns space to C:.  The vhdx only grows, to its high-water mark.
+  - Counter-example: the main island has 1-2T C: and every box has >= 380G free with the same workload.  With a
+    2T C: none of this would have happened, because the vhdx max (1007G) fits inside the host disk with room to
+    spare.  So the durable fix is either a 2T C: on odsp (H.1, human) or vhdx max < C: free + sparse (F).
+  - Correction (04:30Z MEASURED): cause 3 is not the hardware.  The odsp disk IS 2048G, same as c09; it was
+    partitioned into C 924 / D 100 / Q 1023.  Merge D: and Q: into C: (Phase P) and C: is ~2047G, the
+    1007G vhdx max fits with ~1T to spare, exactly like c09.  H.1 is answered by the user: one partition.
+    Cleanup (B/D/E) only buys time.
+
+* Goal [2/4]
+  - [X] G1 Host C: free >= 100G on every odsp box (c00-c08, c17), measured by `disk-sense.sh`.
+        Note 05:1xZ: met in fact by P (every odsp box C: free 1125-1330G, measured by /tmp/mergeQ.sh), stays [ ]
+        until disk-sense.sh (A) exists and measures it.
+        :verified: 2026-10-31T21:3xZ cj09_w3g8_orch retro (README e6ce5d41), zero bench: fleet-ssh `df /mnt/c`: odsp
+          c00-c08,c17 C: free 1053-1320G (all >= 100G; main 337-1478G).  Measured without disk-sense.sh (A ABORT).
+  - [ ] G2 The fleet watches the right disk: the svc grid gets a `hostc` cell, and host C: < 50G free posts one
+        box-pinned repair task (no new daemon).
+  - [ ] G3 The free space stays: journald/syslog/docker logs capped; CLI sessions and docker images purged on
+        a timer; bench raw output compressed; the vhdx gives freed space back (sparse).
+  - [X] G4 No box goes read-only for 7 days after Z (`dmesg`/journal has no `remount-ro`).
+
+* Dependencies
+  - fleet-ssh: .github/skills/fleet_ssh/fleet-ssh.sh (`-b all COL='cmd'`).
+  - purge-sessions with the tmux-manifest / `cli -r` guard: .github/skills/prg/prg-silo.sh (120 C, 6c070db0,
+    b2802cdd).  Reuse that guard; do not write a second one.
+  - svc grid + svc-reconcile repair tasks (plan 59 D.1; `room maint` before any wsl --shutdown).
+  - Windows side: the host user is `bazhou`; the vhdx is at
+    /mnt/c/Users/bazhou/AppData/Local/wsl/{GUID}/ext4.vhdx.  Host commands go through
+    /mnt/c/Windows/System32/wsl.exe and cmd.exe/powershell.exe from inside the guest (ssh c03c has no
+    powershell on PATH).  WSL 3.0.4: `wsl --manage <distro> --set-sparse true` exists.
+
+* Context
+  - User constraint (verbatim, plan 120): "remember not delete working session which manageed by tmux and
+    list by cli -r".  Every purge in this plan keeps those sids.
+  - User constraint: "7-day cutoff" for bench sessions.
+  - Deleting non-regenerable data (tmp13, datasets clone, askbench-eval raw) is :interrupt: -- ask first.
+
+* ABORT Phase A -- disk-sense.sh: one line per box, host disk first
+  - [ ] A.1 bin/disk-sense.sh: one line
+        `box hostc_free_gb=N hostc_pct=N vhdx_gb=N guest_used_gb=N sparse=0|1 top=dir:GB,dir:GB,dir:GB`
+        (top = the 5 largest of the ranked list above, `du -xs` with a 120 s timeout).  rc 1 when
+        hostc_free_gb < DISK_HOSTC_MIN_GB (50).  Boxes without /mnt/c print `hostc=na`.
+  - [ ] A.2 Add a `hostc` cell to the svc grid (recipes.sh svc), next to prgdu; rc 1 -> svc-reconcile posts a
+        box-pinned repair task (same path as 120 C.2).
+  - [ ] A.3 :test_tool: `fleet-ssh.sh -b all d='bash /workspace/cluster/bin/disk-sense.sh'` prints 31 rows;
+        c07/c03/c00 rc 1; `room -c repair tasks` shows one hostc row per box under 50G.
+
+* TODO Phase B -- at-risk boxes, one by one: investigate, purge, give space back to C: [10/11]
+  :needs: {"island":"odsp"}
+  At-risk list (host C: free at 04:05Z, worst first).  Work one box at a time and finish it before the next:
+  investigate -> purge -> reclaim -> measure.  Per box:
+    - `room maint <box> 60 "127 B disk"` first.
+    - Investigate: `gdu -n -x /` (or `dust -x -d 2 /`) top 15 dirs; `du -sh /root/.copilot/session-state`;
+      `docker system df`.  Record the top 5 under the box's item.
+    - Purge (regenerable, no :interrupt:): CLI sids > 7 d, keeping every tmux-manifest / `cli -r` sid (D.1
+      guard; until D.1 lands, list with `find -mindepth 1 -maxdepth 1 -mtime +7`, drop the `cli -r` sids,
+      then rm); `docker image prune -a -f --filter until=168h`; `docker builder prune -f`;
+      `journalctl --vacuum-size=300M`; prg 7-day purge (120 C.3 recipe).
+    - Anything not regenerable (an unowned big folder, bench raw, datasets) -> :interrupt:, ask; do not delete.
+    - Reclaim: `fstrim -av`, then compact/sparse the vhdx (B.R).  Measure host C: before and after.
+  - [X] B.0 Install the investigation tools fleet-wide: `apt-get install -y gdu du-dust ncdu` on 31/31, and add
+        them to bin/service-provision.sh so a new box has them.  Test: `command -v gdu dust ncdu` on 31/31.
+        PASS 08:4xZ (cj10): fleet-ssh -b all `command -v gdu dust ncdu` ok=3/3 on 31/31; service-provision.sh step 1 list += gdu du-dust ncdu.
+  - [X] B.c03 c03: C: 3G, vhdx 709G, guest free 554G.  tmp13 already gone and sids already purged (158 left).
+        So the guest has ~380G of freed blocks that sit in the vhdx: only B.R gives them back.  The first box for B.R.
+        DONE ~08:41Z (cj10): host C: 1126G free after P; sids 166 (none > 7 d), journal 1.6G->263M, fstrim.  vhdx compact left to B.R.
+  - [X] B.c07 c07: C: 3G, vhdx 671G, 3036 sids (2906 > 7 d, 32G).  Live bench box (122 F.3 deferred a restart):
+        coordinate in core before `room maint`.
+        DONE (cj10): earlier hand purge (sids 3036->6, .purl115n test folder deleted, docker prune) + journal 1.9G->284M; C: 1125G free.
+  - [X] B.c00 c00: C: 6G, vhdx 679G, 9049 sids (8917 > 7 d, 65G: the largest).
+        DONE ~08:41Z (cj10): 8915 sids > 7 d purged (8.0G; 2 manifest sids kept), journal 3.4G->276M; C: 1129G, guest 542G free.
+  - [X] B.c17 c17: C: 54G (95%).
+        DONE (cj10): earlier hand purge (sids 2128->7, docker prune) + journal 1.6G->255M; C: 1177G free.
+  - [X] B.c02 c02: C: 82G (92%), 6002 sids.
+        DONE ~08:41Z (cj10): 5900 sids purged (35.4G), journal 1.7G->273M; C: 1205G, guest 547G free.
+  - [X] B.c01 c01: C: 113G (88%), 4089 sids.
+        DONE ~08:41Z (cj10): 3979 sids purged (19.4G), journal 1.7G->267M; C: 1236G, guest 570G free.
+  - [X] B.next c04 162G, c05 170G, c06 182G (7547 sids), c08 208G: purge only (no vhdx work) unless < 100G.
+        DONE ~08:41Z (cj10): sids purged c04 3398 (7.1G) c05 2968 (7.0G) c06 7450 (6.3G) c08 4437 (10.2G); journals ->~260M; C: 1285-1331G.
+  - [X] B.2 c03 /workspace/tmp13 (219G): MOOT.  It no longer exists at 04:05Z, deleted outside this plan (no
+        user ruling was needed; nothing to archive).
+  - [ ] B.R Give the space back to C:.  Freed guest blocks stay in the vhdx until it is compacted.  On the host
+        (ssh c03c/cmd.exe; PowerShell as admin), after `fstrim -av` in the guest:
+        1. `wsl --shutdown` from a host scheduled task (a guest session dies with it), under `room maint`.
+        2. `wsl --manage Ubuntu --set-sparse true` (WSL >= 2.0; this box is 3.0.4).  If that is refused:
+           `Optimize-VHD -Path <vhdx> -Mode Full` (Hyper-V module) or diskpart
+           `select vdisk file=<vhdx>` / `attach vdisk readonly` / `compact vdisk` / `detach vdisk`.
+        3. Cap the max size below the host disk: `wsl --manage Ubuntu --resize 800GB`.  Then a full guest gets
+           ENOSPC (an app error) instead of EIO -> remount-ro (an outage).  Shrinking needs used < new size.
+        4. Start the distro; the wsl.conf boot command brings lserver back; check `/` rw, lserver curl 200.
+        Do c03 first and record vhdx before/after; then c07, c00.
+  - [X] B.4 :test_tool: on every B.<box>: host C: free >= 50G (>= 100G for G1), `/` rw, lserver curl 200,
+        `cli -r` sid list the same before and after.
+        PASS 2026-10-25 (cj10, fleet-ssh 10 odsp boxes): host C: free 1125-1331G (>=100G), `/` rw 10/10,
+        lserver :11434/health 200 10/10, tmux-manifest (cli -r) sid set md5 identical before/after 10/10.
+        Purge rule: dir has no FILE mtime < 7 d (dir mtimes were bumped by 120 C prg purge), not env-live, no live
+        inuse lock, not in tmux-manifest.  Total ~93G sids + ~10G journal freed (guest).  B.R still open: no box has 0 live.
+
+* ABORT Phase C -- rotate logs
+  :after: A
+  - [ ] C.1 journald: /etc/systemd/journald.conf.d/127-cap.conf `SystemMaxUse=500M`; restart journald.
+  - [ ] C.2 rsyslog: /etc/logrotate.d/rsyslog -> `daily`, `maxsize 100M`, `rotate 7`, `compress`.
+  - [ ] C.3 docker: /etc/docker/daemon.json `log-driver json-file`, `log-opts max-size=50m max-file=3`
+        (only applies to new containers; note which lanes need a re-up).
+  - [ ] C.4 Ship C.1-C.3 in bin/service-provision.sh (it already owns box config) so a new box gets them.
+  - [ ] C.5 :test_tool: on all 31: `journalctl --disk-usage` <= 0.5G, `logrotate -d /etc/logrotate.conf`
+        clean, `jq '."log-opts"' /etc/docker/daemon.json` non-null.
+
+* ABORT Phase D -- purge sessions and images on a timer
+  :after: A
+  - [ ] D.1 prg-silo.sh purge-sessions (or a sibling `purge-cli`) gains a root arg so the same 7-day +
+        tmux-manifest + cli -r guard also cleans /root/.copilot/session-state.  Test: a manifest sid > 7 d is
+        kept; a dead sid > 7 d goes; a sid with a live pid goes nowhere.
+  - [ ] D.2 One systemd timer per box (daily 04:00 local): purge-sessions (prg + cli roots, 7 d),
+        `docker image prune -a --filter until=168h`, `docker builder prune --filter until=168h`, `fstrim -a`.
+        No new daemon; the timer goes through service-provision.sh.
+  - [ ] D.3 :test_tool: `systemctl list-timers | grep 127` on 31/31; one forced run per island logs
+        `purged=N freed_mb=N` and keeps every `cli -r` sid (compare `cli -r` before/after).
+
+* ABORT Phase E -- compress bench output
+  :after: A
+  - [ ] E.1 Measure first: per-box askbench-eval / .purl* / tmp* size by age (> 7 d, > 30 d) and by type
+        (raw/ turn dirs vs reports).  Record the table here.
+  - [ ] E.2 :interrupt: rule for old bench raw: tar.zst in place (keep report .md + summary json
+        uncompressed), move to D: on odsp, or delete after ssg-sim / askbench debug copies exist?  Ask once;
+        the answer covers askbench-eval, .purl*, tmp*.
+  - [ ] E.3 bin/bench-compress.sh <dir> --older 7d [--dry-run]: one tar.zst per run dir, verify
+        `zstd -t` before removing the source, print `dirs=N before_gb=N after_gb=N`.
+  - [ ] E.4 Datasets clone (200G x every box, .git 94G): `git gc --aggressive` + `git sparse-checkout` to the
+        paths the bench reads (eval-datasets/, evaluation/excel-copilot), or one shallow clone.  Measure
+        first on one box; :interrupt: before applying fleet-wide.
+  - [ ] E.5 :test_tool: bench-compress.sh dry-run then real on one odsp box; a 115.T / 119 bench re-reads a
+        compressed run (debug-collect.py still finds its files, or unpacks on demand).
+
+* TODO Phase P -- one Windows partition per odsp box: C: = the whole 2T disk [8/9]  (P.5 deferred: guest resize waits for 0 live sessions)
+  :needs: {"island":"odsp"}
+  :decision: delete D: (empty) and Q: (DevDrive) and Resize-Partition C to SizeMax (~2047G) -- user ruling below.
+  :rejected: `wsl --manage <distro> --move Q:\wsl` -- keeps two partitions, puts the vhdx on ReFS DevDrive.
+  :rejected: Azure 2T disk resize -- the disk is already 2048G.
+  :rejected: vhdx cap 800GB (old F.1/F.2) as the durable fix -- with a 2047G C: the 1007G max already fits.
+  - [X] P.1 Remove empty D:, extend C: +100G, online.  Script /tmp/mergeD.sh pattern: abort if D: has any file
+        outside $RECYCLE.BIN / System Volume Information; Remove-Partition; Update-Disk; Resize-Partition C
+        (Get-PartitionSupportedSize C).SizeMax.  Done on c07 c03 c00 (see MEASURED 04:30Z).
+  - [X] P.1b Same on c01 c04 c05 c06 c08 (re-check D: empty per box first).  DONE 04:40Z on c17 (54 -> 154G
+        free) and c02 (82 -> 182G free); 04:47Z c01 112.7->212.7G, c04 161->261G, c05 170->270G, c06 181->281G, c08 207->307G (all C: 1024.4G, online, no reboot).
+        c17/c02 survey ("maybe due to install"): it is NOT a Windows install.  C: used 870G/843G = vhdx
+        625G/618G + ProgramData 96G/92G (of which ProgramData\docker 73G/72G = Windows Docker engine data,
+        separate from the WSL docker) + Windows 60G + Program Files 60+25G + Temp 17G/8G.  Next: prune the
+        Windows-side docker (ProgramData\docker, needs `docker` from Windows, :interrupt: if it holds images
+        someone uses), and fstrim + sparse the vhdx (P.5).
+  - Note MEASURED 04:48Z (c07 c03): guest `lsblk` sdd = 1T, `df /` size = 1007G.  That is the vhdx VIRTUAL
+    max (WSL default 1T), not C:.  Growing C: does NOT grow the guest, now or after a WSL restart: only
+    `wsl --manage <distro> --resize` (needs wsl --shutdown) does.  It is not needed for safety either: once
+    C: is 2047G, a vhdx capped at 1007G can never fill C: (incident root cause gone, no restart).
+  - Q: survey 04:46Z (c00 c01 c03 c04 c05 c07 c17; c02 c06 c08 pending): Q:\ = .tools 33.9G + nugetcache
+    104.2G + LocalNugetFeed 0G (+ spocore ~105G on c03).  No vhdx, no service, no scheduled task on Q:.
+    Env pointing at Q: (all boxes): NPM_CONFIG_PREFIX NPM_CONFIG_CACHE YARN_CACHE_FOLDER NUGET_PACKAGES
+    NUGET_HTTP_CACHE_PATH NUGET_SCRATCH NUGET_PLUGIN_PATHS NUGET_NETCORE_PLUGIN_PATHS NUGET_NETFX_PLUGIN_PATHS
+    NUGET_PLUGINS_CACHE_PATH NugetMachineInstallRoot QUICKBUILD_INSTALL_PATH, and Path entries
+    Q:\.tools\dotnet Q:\.tools\QuickBuild Q:\.tools\.npm-global Q:\spocore\...\.dotnet\tools.
+  - [X] P.2 Repoint Q: env to C:, nothing copied.  MEASURED c07: Q:\.tools = .nuget 28.4G + QuickBuild 5.3G
+        (regenerable caches, unchanged since 2026-09-06); .npm-global\node_modules, .npm, dotnet all EMPTY, so
+        no robocopy.  Script /tmp/mergeQ.sh: backup to C:\.tools\env-before-Q-removal.txt; NPM_CONFIG_PREFIX /
+        NPM_CONFIG_CACHE / YARN_CACHE_FOLDER -> C:\.tools\{.npm-global,.npm,.yarn}; nuget*/QuickBuild vars
+        deleted; Q:\ Path entries dropped (+ C:\.tools\.npm-global on User Path).  bin/al-cli-install-win.ps1:53
+        is a comment only (no default) -> reworded.  :test_tool: c07 fresh env: Machine NPM_CONFIG_PREFIX =
+        C:\.tools\.npm-global, `npm prefix -g` = C:\.tools\.npm-global, `dotnet --version` 10.0.402
+        (C:\Program Files\dotnet).  A long-lived process (sshd/cserver) keeps its OLD env until restarted --
+        harmless, Q: refs only affect npm -g installs from that process.
+  - [X] P.3 :interrupt_TAKEN_AND_CLOSED: Q: disposition per box before delete.
+        :USER_VERBATIM_2026-10-25: "do Q, clean c07, and delete D on c01, c04, c05, c06 and c08"
+        :USER_VERBATIM_2026-10-25: "spocore is unrelated to our work, what about the src?"
+        :decision: everything on Q: dropped (nugetcache, LocalNugetFeed, .tools caches, stock spocore, stock
+        src).  src = the same 10 stock team repos on every box; c07 measured dirty=0 unpushed=0 on all 10.
+        No vhdx / service / scheduled task on Q: (survey all 10 boxes).  The earlier per-repo guard is
+        superseded by the user's ruling.
+  - [X] P.4 Remove-Partition Q, Update-Disk, Resize-Partition C SizeMax -- online, WSL untouched.
+        DONE 2026-10-25 05:0xZ (C: free before -> after, all C: 1024.4 -> 2047.4G, "left Q: refs" empty):
+        c07 102->1125G, c03 103->1126G, c00 106->1129G, c17 154->1177G, c02 182->1205G, c01 213->1236G,
+        c04 261->1284G, c05 270->1293G, c06 281->1304G, c08 307->1330G.  Disk 0 = Reserved/Recovery/System/C.
+  - [ ] P.5 DEFERRED -- grow the guest to ~1.8T: NOT now.
+        :USER_VERBATIM_2026-10-25: "not reboot wsl instance because there is session running there"
+        :decision: P.1-P.4 are online (no WSL restart) and alone remove the fill risk (vhdx max 1007G < C:
+        2047G).  The guest stays 1007G until a box has 0 live sessions (no room claim on the box, no
+        session-state inuse.*.lock with a live pid); only then, under `room -c repair post maint box=B
+        until=+30m`: wsl --shutdown, `wsl --manage <distro> --set-sparse true`, `--resize 1800GB`, start.
+        Never shut down WSL with a live session.  :test_tool: guest `df -BG /` size >= 1700G, `/` rw,
+        lserver :11434/health 200, `cli -r` list unchanged vs before.
+        :rejected: resize now -- kills running sessions; no safety gain since the 1007G cap already fits C:.
+  - [X] P.6 Box order: critical first (c07 c03 c00), then c17 c02, then c01 c04 c05 c06 c08.  (c07 alone
+        first as the canary, then the other 9 in one parallel batch, maint posted per box.)
+  - [X] P.7 :test_tool: per odsp box: C: size >= 2040G, only C: + system partitions on disk 0, guest `/` rw,
+        no WSL restart happened (guest `uptime` older than the P start).  PASS 10/10: C: 2047.4G; guest `/`
+        1007G rw on all; uptime c07 9d c00 9d c17 9d c08 7d c01 5d c05 5d c06 4d c02 4d c04 22h c03 2h49m
+        (c03's = its earlier 04:0xZ reboot, before P) -- no restart by P.  c07: lserver 200, 25 inuse locks.
+        Also c07 guest clean (D.1 by hand): images 16G + builder 57G + 88 sessions + 13412 lserver logs,
+        used 616G -> 546G (freed 70G).
+  - [X] P.8 Provision stage does P for every new odsp box.
+        :USER_VERBATIM_2026-10-25: "add odps disk purge (remove D, Q) and wsl.conf to use full Windows C size
+        to cluster bootstrap provision stage script, then next time we provision odsp machine they are there"
+        bin/provision.ps1 step 5c (param -OneCPartition, default $true; runs as SYSTEM, Storage cmdlets OK):
+        D: removed only if it has no file; Q: removed only if its top level is the stock set (.tools
+        nugetcache LocalNugetFeed spocore src) else KEPT + reported; Q: env repointed as P.2; C: -> SizeMax;
+        emits PART_D / PART_Q / PART_C.  Step 6b .wslconfig gains `defaultVhdSize=1800GB` +
+        `[experimental] sparseVhd=true`, so the distro the human installs later is born 1800G sparse (< 2047G
+        C:).  An existing distro is NOT resized by provision (SYSTEM has no WSL verbs) -- that is P.5.
+        :test_tool: step 5c extracted and run as admin on c07 + c03 (already merged): PART_D=absent
+        PART_Q=absent PART_C=2,047G (idempotent no-op); ParseFile errors 0.  The removal path is the same
+        code as /tmp/mergeQ.sh + /tmp/mergeD.sh, which ran on all 10 boxes.  A first real run on a fresh odsp
+        box (next provision) is the remaining E2E -> Z.
+
+* ABORT Phase F -- new .wslconfig + vhdx resize, fleet-wide (stop the growth past C:)
+  :after: B,P
+  - Note: after P the vhdx (1007G) < C: (2047G); F keeps only sparseVhd + autoMemoryReclaim, no 800GB cap.
+  - [X] F.1 Host C:\Users\bazhou\.wslconfig on every odsp box (keep the current keys, add the disk ones):
+        ```
+        [wsl2]
+        networkingMode=mirrored
+        vmIdleTimeout=-1
+        defaultVhdSize=1800GB     ; new distros: max < 2047G C:
+        [experimental]
+        sparseVhd=true            ; new distros are created sparse
+        autoMemoryReclaim=gradual
+        ```
+        Check each key against `wsl --version` docs before writing (key names move between WSL releases;
+        https://learn.microsoft.com/windows/wsl/wsl-config).  Guest /etc/wsl.conf stays as it is.
+        DONE 05:0xZ on all 10 odsp boxes (c00-c08 c17): backup .wslconfig.before127, file = the block above
+        (no comments).  CONFIGURED not applied: read at the next WSL start, no restart done.  provision.ps1 6b
+        writes the same block.
+  - [ ] F.2 Existing distro: = P.5 (sparse + resize 1800GB, only on a box with 0 live sessions).
+  - [ ] F.3 :test_tool: per box, vhdx_gb - guest_used_gb < 20 after a D.2 run (fstrim reaches the host), and
+        `wsl --manage` shows sparse; the guest `df /` size is 1800G (< C: size).
+  - [ ] F.4 main-island OMRBaseDevBox boxes cj00 cj06 cj07 cj08: a 1T C:, so the vhdx can outgrow C: (USER 2026-10-25:
+        "notice the risk OMRBaseDevBox has only 1T space in total, cj00, cj6-8").
+        MEASURED 2026-10-25: C: 1024G with 379-429G free; ext4.vhdx 430-473G, max 1007G (> C:).  Every other cj box
+        has a 2T C:.  Host .wslconfig = only [wsl2] networkingMode=mirrored, vmIdleTimeout=-1 (no cap, no sparse).
+        Guest / is 10-48% used, so there is no fire today; the risk is growth (docker pulls, datasets, sessions).
+        :trap: do NOT copy the F.1 block: 1800GB > the 1024G C:.  Size the cap from C:, about 800GB.
+        Fix: (a) host .wslconfig adds defaultVhdSize=800GB + [experimental] sparseVhd=true, autoMemoryReclaim=gradual
+        (configured, read at the next WSL start; no restart); (b) existing distro: wsl --manage --set-sparse and
+        --resize 800GB only at 0 live sessions (as F.2); (c) until then, guest purge (docker/sessions) + fstrim;
+        (d) provision.ps1 6b sizes defaultVhdSize from the C: size (C: 2T -> 1800GB, C: 1T -> 800GB), not a fixed 1800GB.
+        Waits for the user's OK on (a)/(b) (main-island boxes, not in F.1's odsp scope).
+
+* TODO Phase H -- hardware: 2T C: on odsp
+  - [X] H.1 :interrupt_TAKEN_AND_CLOSED: the main island (1-2T C:) never hit this.  Ask the user / box owner
+        whether odsp c00-c08 + c17 can get a 2T system disk (or a second disk to move the vhdx to).
+        :USER_VERBATIM_2026-10-25: "almost all Windows C <= 1T is not from main island, so the problem like
+        Windows have 2T space but some one stupid partition the disk, ... solution ... to have only one
+        partition on Windows side, then WSL will automatically can configure to 2T space!"
+        -> MEASURED true (04:30Z); executed as Phase P.
+
+* TODO Phase Z -- integrate / E2E
+  :after: A,B,C,D,E,F,P
+  - [ ] Z.1 :test_tool: `fleet-ssh.sh -b all d='bash /workspace/cluster/bin/disk-sense.sh'`: every odsp box
+        hostc_free_gb >= 100, every main box >= 300; svc grid hostc green; 0 open hostc repair rows.
+  - [ ] Z.2 Flip G1-G3; set a 7-day check for G4 (`journalctl -k | grep -c remount-ro` = 0 on 31/31).
+  - [ ] Z.3 Durable finding -> .github/REPL/fix.archive/wsl-vhdx-host-disk.md (guest df lies; watch host C:).

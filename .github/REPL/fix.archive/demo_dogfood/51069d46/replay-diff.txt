@@ -1,0 +1,59 @@
+LOST   20261122T171806Z-1d0f7a view
+LOST   20261122T173715Z-1873cf abort
+LOST   20261122T173742Z-502655 playbook_start
+LOST   20261122T174922Z-07bff1 abort
+RECIPE 20261122T182153Z-36d49b bench_manifest  (live: recovered)
+RECIPE 20261122T182155Z-a06b3d escalation  (live: recovered)
+RECIPE 20261122T182155Z-997816 escalation  (live: recovered)
+RECIPE 20261122T182156Z-91570c lane_model  (live: recovered)
+RECIPE 20261122T182156Z-7083c0 escalation  (live: recovered)
+LOST   20261123T015456Z-867a73 owner_chat
+LOST   20261123T015456Z-867a73 triage
+RECIPE 20261123T023331Z-8f024d warm  (live: abort,event_review,leftovers,meeting_stop)
+LOST   20261123T050523Z-ac8115 playbook_start
+RECIPE 20261123T050850Z-072230 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051108Z-866ab2 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051109Z-92c8ca escalation  (live: recovered,warm_box)
+RECIPE 20261123T051248Z-c08a56 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051312Z-9c2369 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051618Z-dba5f6 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051619Z-883783 escalation  (live: recovered,warm_box)
+RECIPE 20261123T051940Z-9b31d6 escalation  (live: recovered,warm_box)
+RECIPE 20261123T072500Z-413768 escalation  (live: recovered,warm_box)
+RECIPE 20261123T072624Z-061872 escalation  (live: recovered,warm_box)
+RECIPE 20261123T072625Z-379f4b slow_pool_pull  (live: escalation,recovered)
+RECIPE 20261123T072803Z-b12c01 escalation  (live: recovered,warm_box)
+RECIPE 20261123T072923Z-245b72 escalation  (live: recovered,warm_box)
+RECIPE 20261123T072924Z-70435d slow_pool_pull  (live: escalation,recovered)
+RECIPE 20261123T074214Z-331860 escalation  (live: warm_box)
+RECIPE 20261123T074214Z-f425fb slow_pool_pull  (live: escalation,recovered)
+RECIPE 20261123T074237Z-8eab32 slow_pool_pull  (live: escalation,recovered)
+RECIPE 20261123T074800Z-dccc2d triage  (live: owner_chat,stuck)
+RECIPE 20261123T074833Z-9e96f7 slow_pool_pull  (live: escalation,recovered)
+LOST   20261123T075108Z-8e18b1 playbook_start
+RECIPE 20261123T075234Z-330230 escalation  (live: warm_box)
+RECIPE 20261123T075236Z-9765ad slow_pool_pull  (live: escalation)
+LOST   20261123T075717Z-e88ade view
+RECIPE 20261123T075848Z-6791f3 escalation  (live: warm_box)
+RECIPE 20261123T080259Z-ba81fd escalation  (live: warm_box)
+RECIPE 20261123T080459Z-5cf47a escalation  (live: warm_box)
+RECIPE 20261123T080500Z-997668 slow_pool_pull  (live: escalation,recovered)
+RECIPE 20261123T080622Z-a360d4 escalation  (live: warm_box)
+RECIPE 20261123T080628Z-518423 playbook_start  (live: escalation,owner_chat)
+LOST   20261123T080634Z-80c891 view
+LOST   20261123T080636Z-e3fc36 view
+LOST   20261123T080638Z-45c7d2 view
+RECIPE 20261123T080712Z-7b3890 playbook_start  (live: escalation,owner_chat)
+RECIPE 20261123T081201Z-4297f6 slow_pool_pull  (live: escalation)
+RECIPE 20261123T081543Z-e0b5ab slow_pool_pull  (live: escalation)
+RECIPE 20261123T083304Z-01dc34 slow_pool_pull  (live: recovered)
+RECIPE 20261123T084614Z-642c69 lane_model  (live: recovered)
+RECIPE 20261123T084614Z-582afb lane_model  (live: recovered)
+LOST   20261123T084610Z-3ac2d3 stuck
+LOST   20261123T084702Z-a3bcce stuck
+LOST   20261123T084802Z-75f8b1 stuck
+LOST   20261123T084922Z-5e2711 stuck
+LOST   20261123T084948Z-d6d96f stuck
+LOST   20261123T085030Z-a7deb8 stuck
+RECIPE 20261123T085941Z-060858 slow_pool_pull  (live: recovered)
+REPLAY-DIFF effects=435 lost=18 recipe=40

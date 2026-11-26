@@ -1,0 +1,104 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 85 h4.rootcause.research -- why h4.28 fell from 17/28 to 14/28 (z1), case by case, with evidence
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-08: "the error from 4 -> 6,8 the pass from 60 -> 50, we need carefully research on all
+    last ask + ctxcore h4.28 bench error result, the upstream and downstream skill code change, the grade and run
+    system, the generated artifacts, the bin2md/rg/jq invoke telemetry, the sql, jstwin, commits, officejs/formula
+    especially already in the cih.debug folder, and not forget the ssg-sim run folder, research case by case
+    carefully, find the detailed root case, code audit, first sync the repos, then use all bandwidth we have on
+    lserver, distributed all case study to room sessions, not only figure out why fail but also find our intention
+    -> query -> commits expression in data and js -> emit officejs really works or not works, first collect
+    evidence, each failed one need a seperate report, then aggregate, /org_plan create a plan create such research
+    skills first, like 'fleet_ssh rootcausepath h4.28 lastday' will list all resources, steps to take reseach,
+    then lot's of report will generate in askbench repo, commit and sync, create the skill subcommand first, then
+    run rootcausepath output links distributed i research session"
+
+* MEASURED 2026-10-08T23:10Z (author c05_67_idle on c05, ORCH, joined dev/commits/topic)
+  - `cli -r`: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 11 IDLE 1 DEAD 0 GONE 0|94 live/35 box".
+  - No live session's WORK names plan 85 or h4.rca.  Plans 81/82/84 sessions touch the code under study
+    (prg ask, commits v3, OA ctxcore) but are idle (WAIT 5-25h).
+  - Free odsp sessions (WAIT): c00_54_7f094a, c00_67_done, c01_67_Z1b_done, c01_81_5db7c8, c02_54_7f094a,
+    ctx_fix2 (c02), c03_267_R, ctx_fix3 (c03), c04_67_Z1b_done, c06_67_done, c07_67_done, c08_67_done,
+    c08_75_1eee3a.  Plus dev/commits/topic idle sessions on main/cj.  Research is model-free reading, so any box.
+  - Rooms: dev (14 joined), commits (~25), topic (~40), all dispatched by c00wsl.  No new group.
+  - Wave: 14 case tasks at once (one per case); >= 14 free sessions exist.
+  - Score (ledgers, onx leg):
+    | iter         | pass  | error | oa          | prg     | ssg     |
+    | h4.h4.onx.r1 | 17/28 | 4     | 8313793c782 | d8881f8 | 6e2ff72 |
+    | h4.z1.onx.r1 | 14/28 | 6     | 213c453471b | 6815a56 | ea8c513 |
+    Between them: 19 prg/askbench commits (81 K/L ask-shape, 84 V3.x/J.x commits v3 + js twins) and 10 OA
+    excel-agent commits.  b2m 6879ad1 and CD 6a09045c90 unchanged.
+  - z1 FAIL/ERROR = 14.  9 of them PASSed in h4 (the regression set):
+    CIH-07, soc-17-2081, 9072, 2061, 4031-1538, 7371, 2111-21880, 2041-1520 (and 21830 went ERROR->FAIL).
+
+* Goal [0/3]
+  - [X] G1 every z1 FAIL/ERROR case has its own report `askbench-eval/h4.rca/z1/<case>.md` with evidence,
+    root cause (bucket + file:line), and a yes/no per step intent -> query -> commits (data + js) -> officejs.
+  - [X] G2 `askbench-eval/h4.rca/z1/README.md` aggregates them: bucket table, the h4->z1 regression delta mapped
+    to the commits that caused it, and the ranked fix list with owner plan.
+  - [X] G3 durable summary in (link "fix.archive/85.h4-z1-rootcause.md" 0).
+
+* Dependencies
+  - Evidence: `askbench-eval/h4.debug/z1.onx.r1/<scen>__<case>/` (debug-collect.py; pushed 48c49df4 f8cbb86e 2a1c6c05).
+  - Index tool: `bin/rootcausepath.py`, recipe `fleet_ssh/recipes.sh rootcausepath` (SKILL.md "Recipes").
+  - Grader: OA agents/excel-agent/eval/cihc/cihc-bench.py `--grade <case> <final.xlsx>` (model-free, ~1 s).
+  - Prior RCA buckets: (link "fix.archive/h4r3-onx-fail-rca.md" 0).
+
+* Context
+  - Report buckets: A layout/plan-ignores-intent, B settle, C timeout, D corpus/ingest, E grader/harness,
+    F query/answer wrong, G commits/officejs emit wrong.
+  - Each ctx file ends with the 10 research steps.  Follow them; do not run any model or bench.
+  - Push reports with `cluster/.github/skills/askbench/ae-sync.sh push "85/C <case>" h4.rca/z1/<case>.md`.
+
+* DONE Phase A -- research tool: rootcausepath (model-free) [2/2]
+  - [X] A.1 `bin/rootcausepath.py SET [WINDOW] [--iter] [--out DIR] [--tasks]` + recipe + SKILL.md.
+    - :test_tool: `recipes.sh rootcausepath h4.28 lastday --tasks | wc -l` = 14.
+  - [X] A.2 `--out h4.rca/z1` writes 14 `<case>.ctx.md` + index.md in askbench-eval.
+
+* DONE Phase B -- evidence collected (c04 c06 c17) [1/1]
+  - [X] B.1 debug-collect.py on each run box -> h4.debug/z1.onx.r1 (14 dirs).
+
+* DONE Phase C -- per-case research, one room task per case :parallel_group:
+  - 2026-10-09 04:51Z: reposted all 14 as repo=cluster@master (askbench-eval has no joined
+    member -> dispatcher found no candidate); dispatcher hang fixed in fba727d
+    (registry read filtered hub-side).
+  :needs: {"tier":"wsl"}
+  - [X] C.1..C.14 one task per line of `rootcausepath h4.28 lastday --tasks`.
+    Read `h4.rca/z1/<case>.ctx.md`, write `h4.rca/z1/<case>.md`:
+    1. Evidence (paths, telemetry, grader diff, quoted lines).
+    2. Intent -> query -> commits (data + js twin) -> officejs: works / breaks, at which step.
+    3. Root cause, bucket A-G, code audit with repo file:line and the commit that changed it (h4 -> z1).
+    4. Fix + owner plan (81/82/84/OA 53/54/harness).
+    - :test_tool: the report exists in askbench-eval main and has the 4 headers.
+
+* DONE Phase D -- integrate: aggregate and summarize
+  - [X] D.1 README.md in h4.rca/z1 (G2); fix.archive/85.h4-z1-rootcause.md (G3).
+  - [X] D.2 post findings to commits/dev; new fix WIs go to the owner plans, not here.
+    - askbench-eval f2d0171a h4.rca/z1/README.md; owners: OA 54 H (v3 writer), al-grader 272 (grade.py:55), 81 L (ask-shape), ssg_agent harness (wserver_leg), 84 V3 (ask-commits), A-type WI (intent).
+    - :test_tool: `ls h4.rca/z1/*.md | grep -v ctx | wc -l` = 15 (14 + README).
+
+* KISS audit (2026-10-08)
+  - No new collector: debug-collect.py already exists.  No new grader: cihc-bench --grade.
+  - Phase C is reading only; fixes land in owner plans so this plan stays research.

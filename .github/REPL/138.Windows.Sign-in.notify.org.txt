@@ -1,0 +1,209 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 138 Windows sign-in notification in cluster maintenance
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item, read and obey the current rules in:
+
+    - .github/copilot-instructions.md
+    - ../lserver/.github/copilot-instructions.md
+    - ../wwwrootsdx/.github/copilot-instructions.md (if its auth path changes)
+
+  These instruction files remain the source of truth; this plan does not
+  restate their rules.
+
+* Execution environment
+  This plan runs on the multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing. Where it defines parallelism, it outranks
+  subagent fan-out. This plan does not restate it.
+
+* DONE Goal [3/3]
+  - [X] G1 Cluster maintenance distinguishes usable local Windows/WAM auth,
+        required human sign-in, and inconclusive/unreachable checks per box.
+  - [X] G2 Notify the human with the exact Windows computer name and action;
+        deduplicate unchanged incidents and clear only on verified recovery.
+  - [X] G3 Ship tested probes/maintenance integration and verify all 31
+        boxes, without automatic sign-in, credential clearing or reboots.
+
+* Dependencies
+  - :LATEST_USER_REQUEST_2026-10-30:
+    "verify all 31 box has no wam bridge login problem by manually login, close 18 and focus on cluster 138 how to hook windows security signin to our room notification"
+  - :GATE_STATUS_2026-10-30T05:20Z: fresh WAM, direct real completion and
+    live completion pass on c00-c17 and cj00-cj11. helix/c18 is UNTESTED:
+    SSH fails directly and from cj00 while the cj02 control succeeds.
+    No 31/31 success or plan-18 closure has been claimed. The canonical
+    rows are in lserver fix.archive/18.wam-recovery.tsv. Notification
+    implementation remains gated; do not mark the work below complete
+    merely because its design is already recorded.
+  - :GATE_TAKEN_2026-10-30T07:40Z: user ran "/exec_plan 138 in room
+    repair" after a human sign-in wave. Re-measured 05:16-05:26Z from c01:
+    tserver /token/ado fresh mint + ADO connectionData HTTP200 on c00-c15,
+    c17, cj00-cj11 (30/31); helix SSH banner timeout (unreachable, not an
+    auth verdict). Plan 18's residual (helix access, B3 pane proof) does
+    not block a read-only probe + notification; helix stays an explicit
+    `unreachable` row. Tree posted to room `repair` (one serial A->B->C).
+  - Execution is gated on completion of lserver plan 18, including its
+    applicable downstream verification and delivery requirements:
+    (link "../../../lserver/.github/REPL/18.massive.wam.bridge.token.fail.fix.org.txt" 1)
+  - Plan 18 is NOT complete at authoring. cj10 recovered after human
+    security sign-in; manual sign-in on the remaining affected boxes is
+    underway. Do not start implementation merely because the canary passed.
+  - Reuse the verified Windows user/session bridge and existing cluster
+    maintenance path. Fleet collection belongs in a fleet.py verb, not a
+    separate SSH fan-out daemon or parallel implementation.
+  - Use a direct-GHE engineering session if local WAM is unavailable.
+    Before claiming work, re-SENSE and skip another live owner's files.
+
+* MEASURED 2026-10-30
+  Commands: =ls ~/.fleet=, =cli -r=, =room rooms=.
+  Exact count header:
+  =ASK 0 HITL 0 PERM 0 ERR 5 STALL 92 IDLE 2 DEAD 0 GONE 0|218 live/38 box|feed 0s=
+  The display includes container labels; it does not describe 38 physical
+  boxes. All 31 canonical boxes have sessions; no fully unoccupied worker
+  box was measured. No BUSY row was displayed. Use one serial owner and
+  no parallel wave. Join the existing repair room.
+  Full prompt-free displayed session/group/work roster:
+  (link "fix.archive/138.signin-sense.tsv" 1)
+  Clipped display labels remain clipped rather than guessed. No displayed
+  WORK names plan 138. The existing direct-GHE session
+  cj10_wam_bridge_fix / 5f768c47-0578-4466-be42-b89830ca2aaf owns plan 18;
+  that known owner is not a free worker or permission for duplicate work.
+
+* Context
+  :USER_VERBATIM_2026-10-30:
+  "shoud we also add such PRT check in cluster maintain script? after the lserver done, let's create a new org in cluster 138.Windows.Sign-in.notify.org.txt"
+
+  Plan 18 measured a necessary distinction: cj10 had PRT YES and future
+  expiry while silent WAM returned invalid_grant/interaction_required and
+  the fallback exposed AADSTS135010. After the user's required security
+  sign-in at 04:36 UTC, its PRT update advanced from October 19 to
+  October 30 04:36:01 UTC. Fresh original acquisition, fresh-token real
+  Substrate completion, and live-service completion all passed without
+  source/runtime/service restart or reboot; c01 remained a working control.
+  (link "../../../lserver/.github/REPL/fix.archive/18.massive-wam-bridge-token-fail.md" 1)
+
+  The subsequent all-box check found eight successful original acquisitions,
+  fourteen explicit original-flow failures, and nine cut-off checks.
+  Silent probes on all nine cut-off hosts separately confirmed
+  invalid_grant/interaction_required. The 23 remaining failing boxes were
+  supplied to the human for normal Windows security sign-in. These are
+  observations, not a permanent inventory or proof of the same tenant policy.
+
+  :decision: PRT status/update/expiry are diagnostic metadata, not an auth
+  verdict. Collect them in the actual human broker context, never infer
+  absence from session 0 or read token values into the maintenance cache.
+  :decision: "Fresh process" bypasses server memory cache, not necessarily
+  Windows broker caches. Report actual acquisition/protected-operation
+  results without claiming a newly issued STS grant.
+  :decision: Notification only; do not automate consent/MFA, force sign-out,
+  reset credentials, rejoin devices, or manufacture a service uptime limit.
+  :rejected: Seven-day age threshold, PRT YES == healthy, health endpoint ==
+  usable auth, or any broker exception == needs human sign-in.
+
+* DONE Phase A -- define the measured auth-state contract [2/2]
+  :needs: {"tier":"wsl","island":"main","lane":"ghe"}
+  - [X] A1 After plan 18 closes, trace the existing fleet.py collection,
+        svc-probe/bench-ready facts, and room tick/maintenance path. Pin
+        the smallest integration and exact local L/W/T auth entry points.
+        Preserve their distinct client IDs, resource scopes and lifecycles.
+        :test_tool: record actual file:line owners and executable probe
+        commands in the plan before editing; no duplicate fan-out service.
+  - [X] A2 Specify one per-box record: box, actual Windows computer name,
+        observed UTC, transport/probe exit status, L/W/T result as applicable,
+        actual-session PRT metadata and safe broker codes. Distinguish
+        auth_ok, needs_signin, auth_failed, unknown and unreachable.
+        Prove needs_signin with a known interaction requirement, not just
+        age, missing metadata, zero enumerated accounts or a timeout.
+        :test_tool: fixture cases for PRT YES + rejected grant, working
+        original fallback with zero accounts (c17 precedent), session-0
+        status, HTTP 429, empty/cut probe and unreachable host; no false OK
+        or unsupported sign-in diagnosis.
+        :VERIFIED_2026-10-30T07:50Z: orch reran python3 bin/auth-state.test.py
+        -> 15/15 ok @6dba9308 (c10_75_0e9c4d); owners + probe in
+        (link "fix.archive/138.A.auth-state-contract.md" 1)
+
+* DONE Phase B -- integrate probe and human notification [2/2]
+  :needs: {"tier":"wsl","island":"main","lane":"ghe"}
+  :after: A
+  - [X] B1 Add the minimal read-only collection to the existing fleet
+        mechanism and publish its sanitized facts atomically. Use a fresh
+        local acquisition path; disable neighbor-token fallback as proof
+        of this box's health. Preserve unknown/cut results explicitly.
+        Do not launch an interactive fallback/UI as a periodic background
+        check. Use plan 18's proven safe path and classify uncertainty.
+        :test_tool: focused collector regressions plus a same-command live
+        good control and affected host when available; 31 explicit rows.
+  - [X] B2 Surface actionable sign-in incidents through existing cluster
+        maintenance/room reporting: box, Windows name, safe reason, evidence
+        time, and "complete Windows security sign-in". Emit on transitions;
+        unchanged ticks must not repeatedly notify or create duplicate tasks.
+        Clear on fresh local auth success, with a protected request when
+        verifying incident recovery; retain new failures/unknown states.
+        :test_tool: python3 bin/room-tick.test.py
+        :test_tool: focused transition fixtures: failure -> one notice,
+        repeated failure -> no duplicate, unknown -> not healthy, genuine
+        recovery -> resolved, new failure -> new incident. No token/account
+        identifiers or raw auth configuration in room posts or fact files.
+        :VERIFIED_2026-10-30T08:00Z: orch @e483b73e (c10_75_0e9c4d):
+        signin-collector.test.py 0 failures; auth-state.test.py transitions
+        all ok; room-tick.test.py OK.  Live `fleet.py signin --boxes ...`
+        07:59Z: 31 rows -> 27 auth_ok, unknown c17/cj07 (zero accounts,
+        not proof), cj00 (no interop), unreachable helix; no needs_signin.
+
+* DONE Phase C -- integrate and verify delivery [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: B
+  - [X] C1 Run targeted tests and the repo rules audit. Commit/push the
+        changed owning repos, update existing manifest/bundle inputs when
+        needed, and converge every box via the WSL tier. Report dirty,
+        diverged and unreachable hosts without overwriting their work.
+        :test_tool: bin/rules-audit.sh
+        :test_tool: bin/bench-ready.sh -b all
+        :test_tool: per-box expected/deployed SHA and exact notification
+        integration version; current estate and provisioning both correct.
+  - [X] C2 Verify end to end: a supported interaction-required failure
+        yields one actionable notice; legitimate human sign-in followed by
+        local mint and protected request resolves it. Use fixtures if all
+        live boxes are healthy; never induce failure by deleting credentials.
+        Do not issue real LLM completions on every maintenance tick.
+        :test_tool: replay plan 18's before/after as a notification fixture,
+        plus measured all-31 live auth-state rows; no omitted failed host.
+        Update this plan and close the room task with evidence and SHAs.
+        :VERIFIED_2026-10-30T08:12Z: orch @08b3f872 (c10_75_0e9c4d):
+        svc-reconcile.py runs `fleet.py signin --notify --min-age 3600`;
+        plan-18 replay fixture in signin-collector.test.py; all 3 tests OK.
+        Fleet: 30/31 boxes contain 08b3f872, helix unreachable.  Live 31
+        rows (07:59Z) 27 auth_ok / 3 unknown / 1 unreachable / 0 needs_signin.
+        rules-audit: RULE-15 (pre-commit hook) + RULE-16 (ssh-alias caller)
+        FAIL, both pre-existing and outside 138's files.
+
+* Main loop
+  Wait for the explicit plan-18 prerequisite, then A -> B -> C. Read the
+  failure, make the smallest owning change, run its tests separately, and
+  flip a checkbox only when its stated check passes. This document requests
+  no implementation or new recurring schedule before that prerequisite.
+
+* Review
+  :kiss: Reuse fleet.py, existing user-session bridge, fact publication and
+  maintenance/room tick. No daemon, new auth library, reboot policy, periodic
+  interactive prompt, or blanket billed completion sweep is needed.
+  :frontier: User settled scope and order: notify through cluster
+  maintenance after lserver recovery. No unresolved product choice requires
+  a new approval; uncertain causes stay unknown rather than being guessed.
+  :rejected: A timer declaring auth broken, a PRT-expiry-only alert, neighbor
+  token success masking local failure, or logging raw broker exception text.
+
+* References
+  - (link "../copilot-instructions.md" 1)
+  - (link "../../bin/fleet.py" 1)
+  - (link "../../bin/svc-probe.sh" 1)
+  - (link "../../bin/bench-ready.sh" 1)
+  - (link "../../bin/room.py" 1)
+  - (link "../../bin/room-tick.test.py" 1)
+  - (link "../../bin/ado-token.mjs" 1)
+  - (link "../../bin/fleet-token-server.mjs" 1)
+  - (link "fix.archive/138.signin-sense.tsv" 1)

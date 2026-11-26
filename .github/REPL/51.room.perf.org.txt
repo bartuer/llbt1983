@@ -1,0 +1,169 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 51 room.perf -- `cli -r` in seconds under `watch -n 2`; hub log archive; latest room per session
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-30T04:36Z (cj07, 36-agent-room-u2)
+  - `cli -r` 8m54s (04:0xZ).  Header then: `...|2 live/2 box`.
+  - hubs cj00wsl c16wsl c00wsl: fleet.jsonl 13,608,040 B, 43,795 progress
+    lines of which 43,387 are room-dispatch `reclaimed` -- one per second
+    from 2026-09-29T15:46Z to 04:19Z.  Every other chan <= 85 KB.
+  - root cause: c00 room-dispatch hold->GONE->reclaim spun 1/s on
+    20260929T152501Z-2bd653 (claimant c09 slot dead, strikes=2 so
+    reclaim() returned without changing state, _drive re-held at once).
+  - link cost for 4 MB: cj00wsl 0.3s, c16wsl 30s, c00wsl 118s (ssh setup ~15s).
+  - after a0cfc89 + c276868: `room last` 152s -> 0.9s, `room rooms` 1-2.8s
+    per hub (~260 KB each), `cli -r` 3.1-3.5s.
+  - groups: run in room_implment (existing) -- do not make a new one.
+
+* Goal
+  `cli -r` is the body of `watch -n 2 cli`, so one frame must finish well
+  inside the interval, independent of how long any hub log has grown.
+  Target: `cli -r` <= 2s p50 with all 3 hubs up, and O(live sessions),
+  not O(log bytes).  Plus two features that fall out of the same index:
+  the hub log is archived so it only carries what live sessions need, and
+  each session has ONE latest room, used to rejoin after a reboot.
+
+* Findings
+  - F1 a0cfc89 bin/room-dispatch.py: at strikes >= 2 `_drive` waits for a
+    change instead of re-holding a claimed task.  Offline test: strikes=2
+    -> 0 holds; strikes=0 -> normal path unchanged; old code 84k holds in
+    0.2s.  Deployed cj00wsl c16wsl (pull), c00wsl (single-file checkout:
+    its tree has unrelated local edits that block `git pull`).
+  - F2 c276868 bin/room.py last: hub-side reduce `tac | grep kind | awk
+    newest-per-from` -> 21,807 B/hub instead of 13.6 MB.  Output equal to
+    the old version except a same-second tie (now: last written wins).
+  - F3 c276868 bin/cli-sessions.sh refresh: `room rooms` runs in parallel
+    with the probe sweep (it ran after it, +~2s every frame).
+  - F4 every dispatcher record goes to fleet.jsonl as progress/hitl
+    (fleet.py _record).  One stuck loop = unbounded chan growth, and every
+    reader that greps the whole chan pays for it on every frame.
+  - F5 `room rooms` still reads every join/leave/task/.. line of every chan
+    on every hub (~260 KB/hub) and unions the 3 hubs client-side.
+
+* Work items
+** TODO A. readers are O(state), not O(log)  [3/4]  done_when MET (A.3 deferred)
+   - [X] A.1 `room last` hub-side reduce.  c276868.
+   - [X] A.2 `cli -r` overlaps `rooms` with the sweep.  c276868.
+   - [ ] A.3 `room rooms` hub-side reduce: per chan emit only the LAST
+         join|leave per `from` and the LAST state line per task root
+         (tac + awk seen[]), not every line.  done_when: bytes/hub <= 40 KB
+         and `room rooms` output identical to the old one on all chans.
+         :deferred: MEASURED 2026-09-30: real rooms feed is ~255 KB/hub (task
+         64K ack 55K pass 42K done 38K); over the mux that is 0.03-0.4 s, and
+         a progress flood never reaches it (grep drops progress; A.5 flood =
+         1257 B).  Not the bottleneck after A.4 -- reopen only if a task-kind
+         flood appears.
+   - [X] A.4 one hub, not the union of 3, when hubs agree: ask the fastest
+         (cj00wsl for main island) first; fall back to the next only on
+         failure.  Union stays available as `room rooms --all-hubs`.
+         Hubs are kept in sync by post (36 A.2); plan 50 B reconciles on boot.
+         DONE: hub_read() = hub_run first-answer; `rooms|last --all-hubs` =
+         old union.  MEASURED: rooms 1.4-1.95s -> 0.35s, last 0.75-0.96s ->
+         0.41s; `last` output identical; `rooms` differs only in hubs[] /
+         dispatched[] lists (one hub) and 3 s42b.*.test chans only on c00.
+         cli -r x3: 1.40 1.28 1.39 s (was 8m54s).  39.cli.test 96/0.
+   - [X] A.5 :test_tool: bin/room-perf-bench.sh -- builds a flooded fixture
+         chan (50k progress lines) in a temp ROOM_DIR, times `room last`
+         and `room rooms` against it, fails if either reads > 100 KB or
+         exceeds 1s locally.  Naive arm = the pre-c276868 grep.
+         GREEN: last 427 B 0.37s, rooms 1257 B 0.13s; naive arm 10.0 MB.
+   done_when: `time cli -r` <= 2s three runs in a row from cj07, and
+   A.5 green.
+
+** TODO B. the dispatcher cannot flood a chan  [4/5]
+   - [X] B.1 no re-hold at strikes >= 2.  a0cfc89.
+   - [X] B.2 verify on c00 (0 at 04:37Z, active): `journalctl -u room-dispatch --since -10min |
+         grep -c reclaimed` = 0 (ssh to c00 failed rc 255 at 04:22Z).
+   - [X] B.3 dedupe _record: the same (tid, verb) posted again within 60s
+         is counted in memory, not appended; one summary line per minute
+         at most.  done_when: the strike_test loop against a temp hub
+         appends <= 2 lines/min.
+         DONE in fleet._record: registry row always lands (strikes() counts
+         rows); the ROOM post is suppressed for the same (unit,event,box)
+         within 60s and the next one carries "(+N same in 60s)"; hitl never
+         suppressed.  Test: 1000 reclaims in 50s -> 1002 rows, 3 room lines.
+   - [X] B.4 move /tmp/strike_test.py into the repo test dir as the
+         regression for B.1.  -> .github/REPL/test/51.dispatch.flood.py
+         (B.1 + B.3, ALL PASS).
+   - [ ] B.5 close 2bd653: already superseded by 20260929T154340Z-50daa6
+         (plan 50 PLACEMENT).  CORRECTION 2026-09-30: author is
+         c02_32-firewall (room_implment), state claimed by a gone c09 session,
+         so `failed` from the author does not close it (derive: open only);
+         claimant pass or author re-post needed.  Its author withdraws it;
+         else :interrupt: ask human.
+   done_when: B.2 = 0 and B.3 test green.
+
+** TODO C. hub log archive  :interrupt:  [1/4]
+   Deletes data from the live chan -- user ruling needed before C.2 runs.
+   - [X] C.1 bin/room-archive.sh CHAN [--dry-run]: under the chan flock,
+         move lines older than 7 days to <chan>.YYYYMM.jsonl.gz, KEEP every
+         line still needed for state: the latest join|leave per `from`,
+         every line of a task root that is not final, and its final line.
+         Idempotent; prints kept/archived counts.
+         DONE as bin/room-archive.py (runs on a hub, `ssh H python3 - CHAN <
+         bin/room-archive.py`).  Keeps EVERY state line (join..review), the
+         newest line per from, lines < --days; takes post's lock
+         (realpath.lock).  Fixture: 5004 -> 5 lines, rooms/last/tasks
+         identical, 2nd run moves 0.  Hub dry-run fleet --days 0: 43848 ->
+         44 lines, 13.6 MB -> 19.9 KB on all 3 (7-day default moves 0: the
+         flood is 1 day old).
+   - [ ] C.2 :interrupt: asked 2026-09-30 05:04Z, user unavailable -> NOT run
+         (most reversible = do nothing; A made readers O(state), so the 13.6 MB
+         no longer costs cli time).  Command when ruled: for h in cj00wsl
+         c16wsl c00wsl; do ssh $h python3 - fleet --days 0 < bin/room-archive.py; done
+         one-shot: archive fleet.jsonl on all 3 hubs (drops the 43,387
+         reclaim lines to .gz).  done_when: fleet.jsonl < 1 MB on each hub,
+         `room rooms` joined/task state identical before and after.
+   - [ ] C.3 a daily timer on each hub (with room-dispatch) runs C.1 for
+         every chan.
+   - [ ] C.4 `room log --archive` reads the .gz too, for history questions.
+
+** TODO D. latest room per session; rejoin after reboot  [4/4]  (done_when reboot test pending)
+   - [X] D.1 `room where [NAME]`: the chan of NAME's newest join (by ts
+         across all chans) that is not followed by a leave -> one line.
+         Multiple joined rooms: the latest wins, the rest are listed as
+         `also`.  Built on the A.3 reduced output (no extra hub pass).
+         DONE: rooms JSON gains `since` {name: join ts}; `room where` prints
+         `CHAN\talso A,B`, rc 1 when in none (one rooms pass, one hub).
+   - [X] D.2 cli GROUP column shows the latest room first.
+         regroup sorts (name, chan, since) by since desc; 39.cli.test 96/0.
+   - [X] D.3 plan 50 C.5 (re-join after restore) uses `room where` for the
+         restored session instead of scanning the chans itself; the
+         manifest `group` field (tmux-manifest `name|cwd|sid|model|group|
+         launcher`) is written from `room where` at save time (50 C.1).
+         DONE cli-restore.py: save's group = rooms .since order (latest
+         first); restore posts join per chan AS the session (ROOM_FROM),
+         oldest first so the latest is latest again; a row that fails to
+         restore posts `leave why=reboot-lost`.  Tested s51.test: restore ->
+         `room where t51-restore` = s51.test.
+   - [X] D.4 plan 50 C.7 (cli refresh on boot) inherits A: a boot-time
+         `cli -r` is seconds, not minutes.
+         DONE: restore ends with `cli --refresh` when it restored any row
+         (restore total 2.2s incl. refresh, cj07).  room/cli found via PATH
+         (/usr/local/bin symlinks): the unit runs a COPY in /usr/local/sbin.
+   done_when: reboot one test box in plan 50 E's harness: the restored
+   session is back in its latest room and `cli -r` shows it within 1 frame.
+
+* Order
+  A.3 A.4 A.5 and B.2-B.5 in parallel (different files).  C after the user
+  rules on :interrupt:.  D after A.3.

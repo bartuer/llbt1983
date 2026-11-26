@@ -1,0 +1,291 @@
+; -*- mode: Org;-*-
+
+#+TITLE: cj09 from cj03 — peer-to-peer provision, intra-region
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Context
+  One edge of plan 25 Phase 7's fan-out tree (user ruling 2026-09-24).
+    (link "../25.japan.east.from.helix.org.txt" 1)
+    (link "./README.md" 1)
+
+  : source      cj03   10.12.0.191
+  : destination cj09   10.12.0.248
+  : transport   intra-region 10.12 peer link — MEASURED 50.0 MB/s
+  :             (vs 34.9 MB/s from helix; cj00->cj02, rsync, 2026-09-24)
+
+  :trap: DO NOT LATENCY-TEST THIS LINK WITH `bash /dev/tcp`.  cj00
+  measures **111 ms to its own 127.0.0.1**, so that probe reports the
+  box's own overhead, not distance — it made the CLOSER link look 2x
+  worse than the cross-region one.  Grade THROUGHPUT.
+
+* Goal [3/3]
+  - [X] G1 STAGE 2 — `bin/service-ready.sh cj09` exits 0, VERDICT=READY.
+  - [X] G2 STAGE 3 — `bin/harness-ready.sh cj09` reaches 6/7
+        (`H4_WV2=noask` is CANNOT TELL on a box with no Excel, by the
+        grader's own legend — it cannot go green and must not be
+        reported as a red work item).
+  - [X] G3 BORN CLEAN — no `nx`, no Windows sshd, no `:22`, no
+        `fleet-*` task, each with a live control beside it.
+
+* Phase 0 — the SOURCE must actually hold the payload [1/1]
+  :***_A_SEEDER_THAT_DOES_NOT_HOLD_THE_PAYLOAD_IS_NOT_A_SEEDER._***
+
+  - [X] 0.1 VERIFY cj03 HAS A COMPLETE OfficeAgent TREE.
+        : ssh cj03 'du -sh /workspace/OfficeAgent; \
+        :   test -f /workspace/OfficeAgent/scripts/dev-loop-tmux.sh \
+        :   && echo COMPLETE || echo INCOMPLETE'
+        Want: **32 G** and `COMPLETE`.
+        :MEASURED_2026-09-24 — cj03 is **INCOMPLETE**.  It holds 24-25 G of a
+        32 G tree and `scripts/dev-loop-tmux.sh` is ABSENT, so this
+        phase is REAL WORK: repair the source before running Phase 1.
+        : rsync -a --partial --inplace /workspace/OfficeAgent/ cj03:/workspace/OfficeAgent/
+        (from cj00 or cj01, which are complete)
+        :trap: `test -d` CANNOT TELL A COMPLETE TREE FROM AN
+        INTERRUPTED ONE.  cj02-cj05 hold 24-25 G of a 32 G tree with
+        the RIGHT top-level file count (79) and the RIGHT `.git` size
+        (16 G), so every cheap check passes.  The discriminator is a
+        NAMED FILE THE CONSUMER OPENS — `scripts/dev-loop-tmux.sh`,
+        which `container-up.sh` needs to wrap the api tmux session.
+        Without it `harness-ready.sh` says `H2_API=nosess`, which reads
+        as an api-server fault and is not.
+        :AND_STAGE_2_DOES_NOT_GRADE_THIS.  cj03 can be READY 13/13 and
+        still be useless as a seeder; `service-ready.sh` never looks at
+        the OfficeAgent tree.
+        :REMEASURED_2026-09-24_BY_THIS_SESSION — the plan's
+        `INCOMPLETE` above is now STALE.  cj03 was repaired between the
+        plan being written and this run, so Phase 0 was NOT real work.
+        Graded WITH the two known-complete controls beside it, exactly
+        as the trap demands, since "32G COMPLETE" alone cannot prove the
+        probe can also report INCOMPLETE:
+
+        : box    du    dev-loop-tmux.sh   .git   top-level
+        : cj03   32G   COMPLETE           16G    52      <- the SEEDER
+        : cj01   32G   COMPLETE           16G    52      <- CONTROL, known good
+        : cj00   32G   COMPLETE           16G    52      <- CONTROL, this box
+        : cj09   --    INCOMPLETE          --     0      <- CONTROL, proves the
+        :                                                   probe CAN say no
+
+        The cj09 row is the positive control the trap asks for: a bare
+        box reports INCOMPLETE through the same command, so cj03's
+        COMPLETE is a real result and not a probe that always says yes.
+        Identity, not size, settles it — `scripts/dev-loop-tmux.sh` is
+        byte-identical on seeder and control (5274 b, md5 `8463a5f14b0c`)
+        and both sit on the same commit `e0ad55a42d5d` with 32 entries
+        in `scripts/`.  NO REPAIR RSYNC WAS RUN; there was nothing to
+        repair.  README.md's pair-4 row ("source payload INCOMPLETE") is
+        stale for the same reason.
+
+* Phase 1 — stage 2 on cj09 [2/2]
+  - [X] 1.1 PROVISION.  Run FROM a box inside 10.12 (cj00), not helix —
+        intra-region peer copy, no cross-edge hop.
+        : bin/service-provision.sh cj09
+        :trap: THE BOX RUNS ITS OWN CHECKOUT.  Confirm the driver's
+        `/workspace/cluster` is current first; a stale copy runs a
+        provisioner without the LFS-hydration, ghcp+emacs and
+        `/etc/environment` fixes and reports success anyway.
+        :DONE_2026-09-24 from cj00 (10.12.0.153), intra-region.
+        The staleness trap FIRED and was real: the driver was
+        `[ahead 1, behind 3]` and `bin/service-provision.sh` was one of
+        the three incoming files.  Merged origin/master FIRST (ccedb77);
+        the merge keeps this session's own step-5b3 lserver re-exec fix
+        AND takes the incoming ones, which a `reset --hard` would have
+        discarded.  Only then provisioned.
+        :***_THE_PHANTOM_SYNTAX_ERROR_WAS_A_SIBLING_EDITING_MY_SCRIPT._***
+        Run 1 completed EVERY step green and then died with
+        `line 878: unexpected EOF while looking for matching \``.
+        That names a line and a token, so it reads as a real bug in the
+        provisioner — it is not.  The discriminator, per R-REPEATABLE's
+        "never edit a script while a copy of it is running":
+        : bash -n bin/service-provision.sh   -> PARSES CLEANLY (912 lines)
+        : run started                           03:19
+        : bin/service-provision.sh mtime        03:24:41   <- DURING the run
+        : line 878 in the on-disk file          a plain `systemctl stop`
+        This is a SHARED checkout and a sibling session (cj07's pair)
+        rewrote the file mid-flight; bash reads by byte offset, so the
+        live process resumed at the wrong one.  The script was correct
+        and editing it would have "fixed" code that was never wrong.
+        :FIX_THAT_GENERALISES — `cp bin/service-provision.sh /tmp/` and
+        run the COPY (md5 verified identical).  The provisioner is
+        idempotent by contract, so re-running was free, and a copy aside
+        is immune to any sibling's next `git` operation.  Worth
+        promoting into the fan-out driver for every shared-checkout run.
+        :trap: RUN 2 LOOKED WORSE AND THE BOX WAS FINE.  It reported
+        `fleet-token NO_BUNDLE` and `supervise UNIT_COPY_FAILED` — both
+        transient, caused by the same sibling staging `archive/` at that
+        instant, not by cj09.  GRADE THE BOX, NOT THE PROVISIONER'S
+        STDOUT: `archive/tserver.tar.gz` is present, and on cj09
+        `fleet-token` is active+enabled with all three supervise units
+        active.  A provisioner log line is an intermediate, not a
+        verdict; `service-ready.sh` is the verdict.
+
+  - [X] 1.2 :test_tool: `bin/service-ready.sh cj09` -> rc=0 READY 13/13.
+        :THREE_THINGS_THE_PROVISIONER_STILL_DOES_NOT_DO, each measured
+        on an earlier box in this region — do them if a cell is red:
+        (a) **WAM runtime cache** — `/mnt/c/Users/Public/wam-lserver/`
+            (98 MB of MSAL native binaries) is NOT created by any
+            script.  Absent -> `TOKEN=ERR`, body *"no bootstrapped WAM
+            runtime ... start L-server once to create it"* — which is
+            misleading: starting L-server does NOT create it.  Copy it:
+            : rsync -a /mnt/c/Users/Public/wam-lserver/ cj09:/mnt/c/Users/Public/wam-lserver/
+        (b) **`/etc/environment`** — the provisioner writes
+            `L_WINDOWS_NODE` to the drop-in and `.bashrc`.  A box with
+            only those TWO mints tokens and cannot COMPLETE:
+            `TOKEN=mint` green, `COMPL=NOSTOP` red, error
+            `TOKEN_WSL_WAM_BOOTSTRAP_NODE_MISSING` naming a node that
+            IS installed.  Three writers, three readers — set all.
+        (c) **restart after (a)/(b)** — `systemctl restart
+            fleet-token`, then kill and relaunch the lserver tmux
+            session so the pane inherits the new environment.
+        :trap: `TOKEN=ERR` ON A FIRST GRADE CAN ALSO BE A STARTUP RACE.
+        Re-grade once before investigating.
+        :MEASURED_2026-09-24 — rc=0, READY, 13/13 on the FIRST grade:
+        : BOX   RG JQ PARALLEL LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS VERDICT
+        : cj09  y  y  y        up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        :NONE_OF_(a)/(b)/(c)_WAS_HAND-WORK — and that is the news.  All
+        three are now IN the provisioner and ran automatically:
+        (a) `wam-runtime seeded from this driver` (98 MB, the step that
+            looks like a 10-minute hang and is just the copy);
+        (b) `win-node ... NODE_ENV=set:... dropin=written`;
+        (c) `lserver-env re-exec'd, inherited` — this session's own
+            step 5b3, the fix born from cj08's `COMPL=NOSTOP`.
+        cj09 is the FIRST box to go bare->READY with `COMPL=ok` on the
+        first grade, which is the evidence that 5b3 works: cj08 needed
+        it by hand, cj09 never did.  R-REPEATABLE's two halves, closed.
+
+* Phase 2 — stage 3 on cj09 [2/2]
+  - [X] 2.1 DOCKER + IMAGE + CONTAINER.
+        : # docker is NOT installed by any provisioner on these boxes
+        : ssh cj09 'command -v docker || curl -fsSL https://get.docker.com | sh'
+        : # ship the image over the peer link, streamed, no temp file
+        : ssh cj03 'docker save officeagent:devlatest | gzip -1' \
+        :   | ssh cj09 'gunzip -c | docker load'
+        :MEASURED_2026-09-24 — **cj03 CANNOT SEED THE IMAGE.**  The line
+        above names cj03 because cj03 is this pair's rsync source, but
+        the image is a SEPARATE payload and cj03 does not hold it:
+        : cj00  ID=sha256:1c76b9badab6   <- has docker + image
+        : cj06  ID=sha256:1c76b9badab6   <- has docker + image
+        : cj07  ID=sha256:1c76b9badab6   <- has docker + image
+        : cj01  docker=NO   cj02 docker=NO   cj03 docker=NO
+        : cj04  docker=NO   cj05 docker=NO
+        Note the shape: the six ORIGINAL seeders cj01-cj05 have no
+        docker at all, while the freshly-provisioned DESTINATIONS
+        cj06/cj07 do — because `container-up.sh` installed it there.
+        The tree's rsync edge and its image edge are NOT the same
+        graph, and assuming they are is how this step would have died
+        on a `docker: command not found` blamed on cj09.
+        :SOURCE_USED — **cj00** (this driver), which holds the image and
+        is inside 10.12 exactly like cj03, so the peer link and its
+        measured 50 MB/s are unchanged.  Ship from cj00, not cj03.
+        : ssh cj09 'cd /workspace/cluster && bash bin/container-up.sh'
+        :trap: **containerd's UNIT FILE CAN EXIST AND systemd NOT SEE
+        IT.**  MEASURED on cj00: `containerd.io` shipped
+        `/lib/systemd/system/containerd.service`, but `/lib` is a REAL
+        DIRECTORY on this Ubuntu 26.04 distro and `systemd-analyze
+        unit-paths` lists only `/usr/lib/systemd/system`.  `ls` showed
+        the file while `systemctl enable` said *"Unit does not exist"*.
+        dockerd then looped 151 times on a containerd socket that never
+        appeared.  Fix: copy the unit to `/usr/lib/systemd/system/`,
+        `daemon-reload`, `enable --now containerd`.
+        :VERIFY_BY_Id,_NEVER_BY_SIZE — `docker images` reports 18.7 GB
+        (sum of layers, shared included); the wire cost is ~5.0 GB
+        gzipped.  Size and name are exactly the properties that lied in
+        the OneDrive 0-byte failure.
+        : docker image inspect officeagent:devlatest --format '{{.Id}}'   # both ends
+        :DONE_2026-09-24.  **THE containerd TRAP FIRED, EXACTLY AS WRITTEN.**
+        Measured on cj09 while `get.docker.com` was still running:
+        : /lib/systemd/system/containerd.service        EXISTS (1242 b)
+        : /usr/lib/systemd/system/containerd.service    No such file
+        : ls -ld /lib                                   drwxr-xr-x  <- REAL DIR
+        : systemd-analyze unit-paths | grep lib/systemd -> ONLY /usr/lib/...
+        : systemctl is-active docker containerd  -> activating / inactive
+        : systemctl show docker -p NRestarts     -> NRestarts=12 and climbing
+        The 12 restarts are the same loop the trap records at 151 — I
+        caught it early only because the trap told me where to look.  The
+        installer never "hung": it was dockerd retrying a containerd
+        socket that could not appear.  Fix applied verbatim — copy the
+        unit to `/usr/lib/systemd/system/`, `daemon-reload`,
+        `enable --now containerd` -> `containerd=active`, then
+        `reset-failed` + restart docker -> `docker=active`, server
+        **29.8.1**.  (docker.service/.socket copied the same way.)
+        :VERIFIED_BY_Id_NOT_SIZE, both ends, as the rule demands:
+        : cj00  sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        : cj09  sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        Identical.  Streamed `docker save | gzip -1 | ssh 'gunzip | docker
+        load'` in **591 s** with no temp file on either end.
+        :container-up.sh -> `IMAGE=1c76b9badab6 CONTAINER=created
+        SSHD=running DNS=ok API={"status":"healthy"} APITMUX=wrapped`.
+        `APITMUX=wrapped` is the direct dividend of Phase 0: it is the
+        step that needs `scripts/dev-loop-tmux.sh`, and it is the one
+        that would have reported `H2_API=nosess` had the seeder been
+        incomplete.
+
+  - [X] 2.2 :test_tool: `bin/harness-ready.sh cj09` -> 6/7.
+        Want `H1_CTR=1 IMAGE=y P2222=up H2_API=healthy EMACS_WSL=y
+        EMACS_CTR=y`, with `H4_WV2=noask`.
+        :rc=1_IS_EXPECTED_AND_CORRECT — see G2.
+        :MEASURED_2026-09-24 — 6/7, every wanted cell green:
+        : BOX   H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj09  1      y     up    healthy y         y         noask  GAP
+        : rc=1
+        `VERDICT=GAP` and `rc=1` are the CORRECT result here, not a
+        failure: the only non-green cell is `H4_WV2=noask`, which the
+        grader's own legend defines as *"Windows tier did not answer --
+        CANNOT TELL, not a pass"*.  cj09 has no Excel, so that cell
+        cannot go green and must NOT be filed as a red work item (G2).
+        Reporting this box as "1 failure" would be the false-RED twin of
+        the false-GREEN this repo keeps guarding against.
+        :SHIPPED_THE_FIX (R-REPEATABLE, both halves) — the containerd
+        repair from 2.1 was hand-run on cj00 and again here, so it is now
+        `container-up.sh` **step 0**, the stage that already assumed a
+        working daemon at step 1 and never checked for one.  Gate tested
+        on BOTH arms on cj09, because an arm that never fires is not
+        tested: healthy -> `DOCKERD=ok` (no-op); unit deliberately
+        deleted + units stopped -> `DOCKERD=repaired:containerd=active`.
+        Fleet half: cj00/cj06/cj07/cj09 (every box with docker) already
+        carry the unit in `/usr/lib` — no drift, so the value is stopping
+        the NEXT box being born broken.
+        :trap: RESTARTING dockerd DROPS THE api TMUX SESSION.  My own
+        break-arm test re-graded as `H2_API=nosess` — the exact symptom
+        Phase 0 warns reads as an api-server fault.  It was neither a bad
+        payload nor a bad api-server: the container restarted and nothing
+        had re-wrapped the pane.  Re-running the idempotent
+        `container-up.sh` restored `APITMUX=wrapped` / `API=healthy` and
+        the grade returned to 6/7.  Same family as step 5b3's lesson — a
+        PROCESS's environment and a PROCESS's existence both die on
+        restart, and only a re-exec brings them back.
+
+* Phase 3 — born clean [1/1]
+  - [X] 3.1 :test_tool: R-NORELAY scan WITH live controls.
+        : sshd=absent  nx=absent  p22=0  fleet=none
+        : controls: tasks>300  users=4     <- proves the probe sees things
+        :trap: A COUNT OF 0 WITH NO CONTROL IS NOT EVIDENCE.  A probe
+        that is silently failing also returns 0.
+        :MEASURED_2026-09-24 — rc=0:
+        : BOX   SSHD    NX      P22  FLEET  TASKS  USERS  VERDICT
+        : cj09  absent  absent  0    none   304    4      CLEAN-BORN
+        The four zeros are the claim; `TASKS=304 USERS=4` are what make
+        them evidence.  Both controls are non-empty in the SAME
+        powershell session, so the probe demonstrably enumerated tasks
+        and accounts and still found no Windows sshd, no `nx`, nothing
+        on `:22` and no `fleet-*` task.  Had the controls come back
+        empty the verdict would be UNKNOWN, not clean.
+        :RAN_THE_SCRIPT,_DID_NOT_RE-TYPE_THE_PROBE — `bin/norelay-scan.sh`
+        (added by the sibling cj06 pair this session) already encodes
+        these four checks plus both controls.  R-REPEATABLE says the
+        hand-typed version must not be re-derived per pair; this is the
+        third pair to consume it instead of re-inventing it.
+        :NOT_A_CLAIM_ABOUT_THE_ESTATE.  This is a per-BOX verdict for
+        cj09 only (R-FLEET).  It says cj09 was BORN clean; it is not
+        evidence that the five boxes still carrying the tunnel have been
+        cleaned, and must not be cited to the investigation as such.

@@ -1,0 +1,53 @@
+#+TITLE: 155 — hero5 analyze-data_411 latency: audit of 068e4c9b + same-hour paired control
+#+STARTUP: content
+# owner task: wave 20261104T120622Z-ce9dc4 (wi hero5-411/A, from cj08_w3g7_orch); worker cj10_67_idle
+# audited: .github/REPL/fix.archive/hero5-411-latency.md@068e4c9b ; vs 153 C (PRG_ASK_APPLY default 0) + 144 Phase C
+# HARD RULE: no accuracy for latency. Touched case x1 only (no 161, no x3).
+
+* TODO Goal [1/3]
+  - [X] G1 Write-up numbers re-derived from the raw traces (no eval needed)
+  - [ ] G2 Real 411 gain measured by same-hour paired control (base vs fix arm) — BLOCKED: no fix landed
+  - [ ] G3 Fixes F1-F3 landed and each gated by G2 with pass beside wall
+
+* MEASURED (2026-11-04, from ll=DESKTOP-MTU7IN0:/workspace/ssg-sim/pair_ctxcore-DESKTOP-MTU7IN0-1104193{5,9}_*)
+  Source: r1/onx/*.response.json durationMs (harness wall) + traces/*/aserver/*/events.jsonl
+  (turn_start->assistant.message = think; tool.execution_start->complete = tool).
+  | run      | verdict | wall claim | durationMs | agent session | turns | think | tool | hand-written Office.js after --apply |
+  |----------+---------+------------+------------+---------------+-------+-------+------+--------------------------------------|
+  | 11041935 | PASS    | 95.8 s     | 94.9 s     | 66.7 s        | 9     | 51.0  | 15.4 | 3 programs + grep: 31.9 s think      |
+  | 11041939 | PASS    | 72.1 s     | 69.9 s     | 48.6 s        | 7     | 36.8  | 11.5 | 1 program + grep: 17.6 s think       |
+  Delta 11041935 -> 11041939: wall -25.0 s, all of it from extra model turns (think -14.2, tool -3.9 of which prg-ask 13.1->9.4).
+
+* Audit table (claim @068e4c9b vs re-derived)
+  | claim                                         | re-derived                                   | ok?          |
+  |-----------------------------------------------+----------------------------------------------+--------------|
+  | run1 PASS 95.8 s, 11 calls                    | PASS, durationMs 94.9 s, 9 turns/9 tools     | ~ (wall +0.9 s, wall source = bench clock not durationMs) |
+  | run2 PASS 72.1 s, 10 calls                    | PASS, durationMs 69.9 s, 7 turns/6 tools     | ~ (wall +2.2 s) |
+  | model think 37.2 s / 7 turns                  | 36.8 s / 7 turns                             | yes          |
+  | harness 23.4 s (pre 17.6 + post 5.8)          | wall - session = 21.3 s (69.9-48.6)          | ~ yes        |
+  | prg-ask 9.4 s + --apply 1.4 s                 | 9.4 s + 1.4 s                                | yes exact    |
+  | Excel apply 0.6 s                             | 0.6 s (the hand-written CORREL program)      | yes          |
+  | redundant 2nd write ~17.6 s (25%)             | grep 5.8 + Office.js 11.8 = 17.6 s think     | yes exact    |
+  | run1 did it 3x (~+18 s)                       | 3 programs + grep = 31.9 s; vs run2 +14.3 s   | yes (+14 not +18) |
+  | "72 vs 96 = gain"                             | SAME code (no commit between 11:35Z and 11:39Z); variance in model turn count | NOT a gain |
+  | PRG_ASK_APPLY                                 | default 0 in both; --apply invoked by model via SKILL, not the 153 C fold | consistent w/ 153 G5 |
+
+* Verdict
+  - Breakdown in the write-up is CORRECT (re-derived within 0.4 s per bucket); walls are bench-clock, ~1-2 s above durationMs.
+  - The 95.8 -> 72.1 s difference is run-to-run model variance (9 vs 7 turns) on identical code; it is NOT a measured gain.
+    Same conclusion as 153 G5 (w153f gain was endpoint/time-of-day). Real 411 gain = UNPROVEN.
+  - Fixes F1-F3 are proposals only: ctxcore SKILL.md has no "after --apply do not hand-write" rule; prg-ask
+    answer memo still bypassed under PRG_STAGE_DIR; no warm-pane change. So there is no fix arm to pair -> no eval run (zero bench).
+
+* Phase A — audit [3/3] DONE
+  - [X] A.1 re-derive both runs' wall/turns/think/tool from traces (table above)
+  - [X] A.2 confirm no fix landed between/after the runs (OA, ssg_agent, workspace git log; SKILL grep)
+  - [X] A.3 verdict recorded; pass beside wall
+
+* Phase B — paired control (144 Phase C protocol) [0/4]
+  - [ ] B.1 land F1: ctxcore SKILL.md rule "after --apply returns ok, verify with one read; do not hand-write another write program" (~15 s claimed)
+  - [ ] B.2 land F3: allow prg-ask answer-memo hit when PRG_STAGE_DIR is set (~8 s claimed)
+  - [ ] B.3 same-hour pair on ll: base (F off) then fix (F on), back-to-back, analyze-data_411 x1 each, alternating order once (ABBA = 4 runs max)
+        :test_tool: bin/bench-ctxcore.sh run --only analyze-data_411   (per arm; read durationMs + verdict)
+        accept: fix arm PASS in every run AND median wall < base median; report pass beside wall
+  - [ ] B.4 F2 (warm pane) only if B.3 leaves harness > 15 s

@@ -1,0 +1,474 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 59 agentic.orchestrator.cserver -- close the repair/reboot loop: probe posts, maint silences, probe closes
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-01T04:40Z (cj07, cli -r + room rooms + svc --tsv)
+  - header `12 live/11 box`.  busy: c00_rescue (reboot, 54/H), c02 54 slot,
+    cj00_opus55_commit (repair, 56.populate/B).  Nobody's WORK names 59.
+  - rooms: `repair` 32 lines (3 tasks, ALL hand-posted), `reboot` 34 lines.
+    dispatchers: cj00wsl / c00wsl / c16wsl `room-dispatch.service --all --watch`
+    (Restart=on-failure), one child per active chan.
+  - `recipes.sh svc --tsv`: 12 problem lines; c14/c15/c16 alserver
+    `old:af714d7` (want 231a635) has NO task -- the loop is open.
+  - installed `/usr/local/sbin/cli-restore.py`: 2/31 at the 54 version.
+
+* MEASURED 2026-10-01T07:58Z (c00, fleet_ssh harness sweep + room repair)
+  - sweep: 31 boxes in about 90 s, 1 fully green (c01).  The problems fell into
+    6 fix-groups (docker, container, mounts, emacs, Excel, WV2).
+  - posted as ONE task 20261001T074728Z-bbbf6d to `repair` with helper names
+    as advisory text.  c01 acked in 20 s and took ALL groups.  The helpers
+    were never involved (fix.archive/room-task-distribution-harness.md).
+  - ask+collect: `cli s:<name> "<question>"` to the 2 c09 al_smoke sessions,
+    then `tmux capture-pane`.  Both answered within 1 min.  No room message
+    carried the answer (23/23 AL_SMOKE PASS lived only in the panes and in
+    the commit c16a9db).
+  - membership: the plan 15 claimant session was not in `repair` until it
+    was joined by hand (20261001T075541Z-a9ce75).
+
+* DONE Goal [8/8]
+  - [X] G1 CLOSED LOOP: a problem cell from `recipes.sh svc --tsv` becomes ONE
+        box-pinned room task with no human or session posting it; a
+        re-sweep that shows the cell still bad never posts a duplicate.
+  - [X] G2 PROBE CLOSES: a task's cell ok on the sweep after its `done` ->
+        the reconciler posts `pass`; still bad -> `failed` (task reopens).
+  - [X] G3 MAINT SILENCES: a planned disruption (`room post maint`) on box X
+        suppresses tasks for X until it expires; `50.reboot.survive.sh`
+        announces itself.  The c07 04:04Z incident replays with 0 tasks.
+  - [X] G4 NO SILENT DRIFT / NO BROKEN TREE: installed copies of repo tools
+        are a probed cell (old -> task); `box-pull.sh` never leaves conflict
+        markers in the live tree.
+  - [X] G5 AGENT-REACHABLE: cserver exposes `community_svc` and
+        `community_maint`, so any MCP session can sense and silence.
+  - [X] G6 ISLAND SENTINELS (Phase I): each island has 2 sessions on 2
+        non-gateway boxes, joined to reboot+repair.  Their timers detect a
+        stalled gateway tunnel (the 05:50Z cj00 case) and restart it, and
+        each pair restores its partner session.  Nobody types a command.
+
+  - [X] GJ SCENARIO PATTERNS (Phase J): the 5 classic orchestrator shapes
+        (fan-out read, broadcast, ask+collect, distribute, helper pairs) each
+        have ONE named command with a :test_tool: replay, and all of them
+        run in parallel by default.  Nobody has to compose them by hand --
+        including a plan doc's own tree (`room plan`, J.6).
+  - [X] GK REGION LEAD (Phase K): each island has a lead (gateway: hub +
+        dispatcher + tunnel) and a backup (sentinel-a box with its own sea
+        tunnel); stopping a gateway tunnel leaves the island reachable.
+
+
+* Dependencies
+  - plan 57 (svc, `--tsv`, expected = archive release) DONE.
+  - plan 58 (box pin `--needs box`, version-aware provision) DONE.
+  - plan 54 (boot heal, `room recover`) in flight on c00_rescue -- 59 does
+    NOT edit cli-restore.py; it only probes the installed copy's sha.
+  - plan 56 owns alserver/aserver content; 59 POSTS their cells to the room
+    but tags `owner=56` in the body so a 56 session takes them.
+  - plan 36 owns room.py/room-dispatch.py; 59 adds one kind (`maint`) and
+    one tool, both backward-compatible (old readers ignore unknown kinds?
+    MEASURE in B.1 before relying on it).
+
+* Context
+  - postmortem: (link ".github/REPL/fix.archive/agentic-maintain-postmortem.md" 0)
+    gaps G1..G8; this plan takes G1 G2 G3 G4 G5 G8 (G6 restart=no -> E.1).
+    G7 (one hub per island = SPOF) is plan 36's; recorded in E.2, not built.
+  - k8s shape: sweep = watch, reconciler = controller (deterministic, posts
+    and closes), agent = operator (diagnoses and fixes the unknown cause).
+    The deterministic part NOTICES; the agent part THINKS.  Never invert it.
+  - :trap: no sleep/poll loops in agents.  The sweep cadence is a systemd
+    `.timer` on the hub (like orch-collect.timer), not a session loop.
+  - :trap: `box-pull.sh` uses `git pull --autostash`; a stash-pop conflict
+    leaves `<<<<<<<` in tracked files (cj07 b1ed23d, c09 cli-sessions.sh).
+  - :trap: helix is excluded from room-dispatch's box list (58 :trap:);
+    pin helix cells as `box:helix` anyway, but body says `ssh helix` so an
+    unpinned repost works.
+
+* DONE Phase A -- reconciler: sweep -> dedup'd pinned tasks [3/3]
+  - [X] A.1 (6b70aec) `bin/svc-reconcile.py`: run `recipes.sh svc --tsv`, key each
+        problem line `svc:box:cell` (cell w/o sha suffix: old/DOWN/OFF/?),
+        read `room -c repair tasks --open` (and `reboot`), post a task ONLY
+        for keys with no open task whose title carries the key; pin
+        `--needs {"tier":"wsl","box":B}`; skip `aserver OFF` (expected);
+        title `svc KEY`, done_when `recipes.sh svc -b B --tsv | grep -c
+        "^B\tSVC\t" == 0`.  `--dry-run` prints what it would post.
+        :test_tool: bin/svc-reconcile.py --dry-run  (twice: identical output;
+        with one planted open task for c14:alserver:old -> that key absent)
+  - [X] A.2 (6b70aec) close by probe (G2/G8): for each repair task in state `done`
+        with no `pass`/`failed`, re-grade its key from the SAME sweep; ok ->
+        `post pass --reply-to T`, still bad -> `post failed "probe: still
+        CELL" --reply-to T`.
+        :test_tool: plant a done task for an ok cell -> reconciler posts pass
+  - [X] A.3 (6b70aec) `bin/svc-reconcile.{service,timer}` on cj00wsl (OnCalendar
+        every 10 min, Persistent=true), installed by box-bootstrap for hubs.
+        :test_tool: systemctl list-timers svc-reconcile.timer on cj00wsl;
+        journalctl -u svc-reconcile -n 20 shows one sweep, 0 duplicates
+  - note 2026-10-02 task 014036Z-d581d4 (wi 59/A): reconciler raised
+        `cj00:ssh:bad sess:361`; worked under plan 58 Phase H.5 (helix
+        room-mux stale-socket leak, fix 7dd88e5) -- 59/A itself unchanged.
+
+* DONE Phase B -- maintenance window (G3) [3/3]
+  - [X] B.1 (bfcc811) room kind `maint`: `room post maint "box=c07 until=ISO why"`.
+        MEASURE first that an old room.py reading a chan with an unknown
+        kind does not crash (`room tasks`, dispatcher).  `room maint` lists
+        active windows (until > now).
+        :test_tool: room -c repair post maint "box=cj99 until=+5m test";
+                    room -c repair maint | grep cj99
+  - [X] B.2 (bfcc811) svc-reconcile skips boxes in an active window (any chan in
+        {repair, reboot}) and prints `SILENCED box`.
+        :test_tool: maint on a box with a planted bad cell -> --dry-run shows
+                    SILENCED, no post
+  - [X] B.3 (bfcc811) `.github/REPL/test/50.reboot.survive.sh` posts `maint box=$B
+        until=+15m "t50 wsl --shutdown"` to `repair` before the shutdown.
+        :test_tool: grep -n 'post maint' .github/REPL/test/50.reboot.survive.sh
+
+* DONE Phase C -- drift + safe pull (G4) [2/2]
+  - [X] C.1 (f56832a) `bin/svc-probe.sh` emits a `tools` row: for each installed copy
+        box-bootstrap puts in /usr/local/sbin (cli-restore.py, orch-collect.py,
+        ...) compare sha256 to the repo file; any mismatch -> `tools old:N`.
+        recipes.sh svc grades it like a server (expected = repo HEAD).
+        Repair recipe in the task body: `sudo bin/box-bootstrap.sh --step
+        <installs>` (or the exact install line; MEASURE which exists).
+        :test_tool: recipes.sh svc --tsv | grep tools  (shows the 29 pre-54
+                    boxes as old before repair; 0 after)
+  - [X] C.2 (f56832a) `bin/box-pull.sh`: after the pull, if `git diff --name-only
+        --diff-filter=U` or `git grep -l '^<<<<<<< '` on tracked files is
+        non-empty -> `git checkout HEAD -- <those files>` (upstream content;
+        the WIP stays in `git stash list`, never dropped) and print
+        `CONFLICT kept-in-stash files=...` instead of OK.
+        :test_tool: in a scratch clone: dirty edit that conflicts upstream ->
+                    box-pull prints CONFLICT, file has no markers, stash@{0}
+                    holds the edit
+
+* DONE Phase D -- cserver: sense and silence from any MCP session (G5) [1/1]
+  - [X] D.1 (7366e60) `bin/cserver.py` tools `community_svc {box?}` (runs `recipes.sh
+        svc [-b box] --tsv`) and `community_maint {box, minutes, why}` (posts
+        maint to repair).  Same thin-wrapper shape as community_post.
+        :test_tool: printf '<initialize + tools/list>' | bin/cserver.py |
+                    grep -c 'community_svc\|community_maint' == 2
+
+* DONE Phase E -- resilience [2/2]
+  - [X] E.1 (1441353) containers the probe grades (officeagent-dev) run with
+        `--restart unless-stopped`; fix where they are created (MEASURE: grep
+        docker run in bin/ + 56's recipe) and `docker update` live ones.
+        :test_tool: fleet: docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+                    officeagent-dev -> unless-stopped on every box that has it
+  - [X] E.2 (finding 20261001T043953Z-a2bc4b) hub SPOF (G7): measure what a dead cj00wsl hub does to the main
+        island (room post fails? queued?) and post the finding + a `desire`
+        to room_implment for plan 36.  Do not build failover here.
+        :test_tool: the finding id is recorded in this item
+
+* DONE Phase F -- integrate + E2E [2/2]
+  - [X] F.1 (b0476d8+de517aa, task d404f6 pass 365a8e) planted DOWN: stop wwwrootsdx-mcp on a test box -> next reconcile
+        sweep posts exactly 1 pinned task -> a woken/spawned session repairs
+        -> next sweep posts `pass`.  No human line in the thread.
+        :test_tool: room -c repair tasks | grep 'svc <box>:wserver'  (one
+                    task, state pass)
+  - [X] F.2 (maint e78a22 c13, 0 posted) planned reboot: `50.reboot.survive.sh <box>` -> 0 repair tasks for
+        that box during the window; after expiry, the sweep is clean.
+        :test_tool: room -c repair tasks --open | grep -c <box> == 0
+
+* DONE Phase G -- healthy pool: at least 1 idle member per dispatched room [2/2]
+  AUDIT 2026-10-01 (fix.archive/maint-plans-audit.md gap g): nothing keeps a
+  worker available.  `cli --enlist` is manual, so a pinned task waits until
+  a member happens to go idle.
+  - [X] G.1 (ac05e44) svc-reconcile.py: on each tick, count the live idle joined members
+        of each room in --chans (room members + live probe).  If the count
+        is 0 and the room has an open task, post one `pool CHAN` task whose
+        ref is this plan; the dispatcher spawns it (spawn already handles
+        .org.txt refs).  Dedup key = pool:CHAN.
+  - [X] G.2 (ac05e44, stub 1/0/0 PASS) :test_tool: svc-reconcile --dry-run against a stub with 0 idle +
+        1 open -> 1 pool task; with 1 idle -> 0; a second tick -> 0 (dedup).
+
+* DONE Phase H -- one cause, one task (from the 04:50Z storm) [3/3]
+  - [X] H.1 (1370be31; live: repair FLEET tasks done by cj00_opus55_commit)
+        svc-reconcile groups problem keys sharing (svc, cell, want) across
+        >= RECONCILE_FLEET_N (default 3) boxes into ONE unpinned task
+        `svc FLEET:SVC:CELL want=W boxes=..` whose body says the fix is
+        `recipes.sh` fleet box-pull (+ tools install), not N pinned repairs.
+        MEASURED 04:50Z: 27 `cserver:old` tasks, one per box, all = checkout
+        behind origin after 59 B/D pushes (cj07 task 4de19f: pull -> clean).
+        :test_tool: svc-reconcile --dry-run against a stub with 5 boxes
+                    cserver old:X -> exactly 1 POST, 0 pinned
+  - [X] H.2 (1370be31 stub: planted done + all ok -> pass, c03 old -> failed)
+        the fleet task closes by probe like A.2 (all listed boxes ok ->
+        pass).  :test_tool: planted done FLEET task, stub all ok -> pass
+  - [X] H.3 room 877610 (one cause, one fleet fix): c14/c15/c16/cj08
+        relay=orphan:N.  MEASURED 07:05Z: every orphan = ppid-1
+        `ssh -q -W 10.30.0.6|.61:2200 c00` (c03/c04: TCP ok, NO banner), +1
+        per ~120 s, spawned by cron `cli-sessions.sh --refresh` (cj08, c15)
+        and cli-restore.service (c16).  Cause: the ProxyCommand from
+        ssh-config-islands.sh was `sh -c "ssh -W .. gw || ssh -W .. bb"`; on
+        banner timeout or `timeout 15` the outer ssh kills only the sh, so
+        the inner -W leg re-parents to pid 1 forever.  Repro cj08:
+        `timeout 15 ssh c04wsl true` rc=255 -> +1 leg.  Fix: generator pc()
+        runs the primary leg in the background under a HUP/TERM/INT trap
+        that kills it (stdin via fd 3), then execs the backup.  Same repro
+        -> rc=255, 0 legs; c00/c01/c14/c16 still reach the targets; a bogus
+        primary falls back to the backup.  Rolled with `--push all`: 29 ok,
+        c04 unreachable, cj08 via --apply; Host count stays 66.  Killed only
+        the pids svc-probe listed (cj08 2315715).  +11 min: 0 new legs.
+        :test_tool: done_when `svc -b c14,c15,c16,cj08 --tsv` relay !ok = 0
+        room 2ec810 (07:44Z, cj00..cj07 relay=orphan:1 each): NOT a new cause --
+        each = ONE pre-H.3 leg `ssh -W 10.30.0.6:2200 c00`, started 07:05-07:06Z
+        (before the 07:36Z roll); all 7 boxes already carry the trap pc().
+        Repro cj00 `timeout 15 ssh c04wsl true` rc=255 -> +0 legs.  Killed only
+        the svc-probe-listed pid per box; done_when relay !ok = 0 PASS.
+  - note (not 59's): t50 `still up 20s` control false-FAILs when a box is back
+    in <20s (F.2 c13) -- reported to room reboot for plan 50.
+
+* DONE Phase I -- island sentinels: 2 sessions per island watch and rescue each other [5/5]
+  USER 2026-10-01: "the reboot and repair room should have such arrange: for
+  each island, we need 2 session watch and rescue each other, for example,
+  seems the whole cj00 relay network become very slow or no response".
+  - MEASURED 2026-10-01T06:05Z c09 (the 05:50Z cj00 incident, reboot
+    30c5e1 + d82867):
+    - every cross-island hop rides ONE reverse tunnel per island gateway:
+      `sea-tunnel.service` (`ssh -N -R 2220N:127.0.0.1:2200 sea`, Alive 15x2)
+      on cj00wsl (main :22202), c00wsl (odsp :22201), c16wsl (sydney :22203).
+    - 05:50Z: cj00's tunnel was head-of-line blocked by bulk channels (Send-Q
+      ~700KB, several 18h 164MB copies).  The unit stayed `active`, cj00wsl
+      itself stayed up 1d+, and from odsp the island looked DOWN.  It healed
+      itself ~06:0xZ, about 15 min later, with no sentinel involved.
+      => `systemctl is-active` and on-island ssh are BOTH green during the
+      fault; only a round trip THROUGH sea sees it.
+    - round trip cj00wsl -> sea -> 127.0.0.1:22202 -> cj00wsl `true`: 11.2s
+      healthy (rc=0).
+    - on-island peers reach their gateway directly, not via sea:
+      c10->cj00wsl 1.2s, cj07->cj00wsl 0.3s, c03->c00wsl 0.3s,
+      c14->c16wsl 0.9s; `sudo -n systemctl` works on every hop.  So the
+      gateway is repairable from inside its island when sea is stalled.
+    - reboot/repair today: members only on c00/c09/c13/cj00 + u2; sydney 0,
+      odsp 1 (c00_rescue, which sits ON the gateway).  The pool (Phase G)
+      counts idle members, not island coverage.
+  - :decision: the watcher is deterministic (a systemd timer, the :trap: no
+    session loops); the two sessions are the operators it wakes.
+    Sentinels are NOT on the gateway box (the box under suspicion), and
+    the two in a pair sit on different boxes.  helix is excluded (58 :trap:).
+    | island | gateway | sentinel pair (box)  | session names            |
+    | main   | cj00wsl | c10, cj07            | sentinel-main-a / -b     |
+    | odsp   | c00wsl  | c03, c05             | sentinel-odsp-a / -b     |
+    | sydney | c16wsl  | c14, c15             | sentinel-sydney-a / -b   |
+    The pair lives in ONE place: a `SENTINELS` table at the top of
+    bin/island-watch.sh.  Session names have no box prefix (39 J short names).
+  - [X] I.1 (248242a, VERIFIED c05: island-watch.sh selftest 19 PASS 0 FAIL) `bin/island-watch.sh` (run on each sentinel box, every 2 min,
+        `island-watch.{service,timer}` installed by service-provision.sh
+        for the boxes in SENTINELS).  Probes, each with a timeout:
+        (a) TUNNEL: `ssh sea "ssh -p 2220N 127.0.0.1 true"` <= 30s
+            (11.2s healthy);
+        (b) GATEWAY: on-island `ssh GW systemctl is-active sea-tunnel room-dispatch`;
+        (c) PARTNER: `ssh PARTNER tmux has-session -t =sentinel-ISL-x` plus
+            `cli` state not ERR.
+        Actions:
+        - (a) fails 2 ticks in a row while (b) is ok -> `sudo systemctl
+          restart sea-tunnel` on GW.  Take `flock /run/island-watch.GW`
+          on GW so the two sentinels never both restart it.
+        - (b) GW dark -> `bin/wsl-wake.sh GW` (WinRM from a peer).
+        - (c) partner session gone/ERR -> `cli-restore.py` on the partner,
+          else `cli <name> --rescue` (52 ladder).
+        - Every action posts ONE `finding` to room reboot.  `room post`
+          lands on any hub that answers (E.2), so a dead GW hub still
+          leaves a record.
+        No action while the island is in a `maint` window (Phase B).
+        :test_tool: ISLAND_WATCH_STUB tick table (tunnel ok/bad x gw ok/dark
+                    x partner ok/gone) -> exactly the expected action per
+                    row, with bad 1 tick -> no restart and 2 ticks -> 1 restart
+  - [X] I.2 (VERIFIED c05: room rooms reboot+repair 6 sentinel-* each; cli -r 6 rows) enlist the 6 sessions: create `sentinel-ISL-{a,b}` on the
+        SENTINELS boxes (cwd /workspace/cluster), joined to reboot AND
+        repair (`room join`), and in the cli-restore manifest so a reboot
+        brings them back (plan 50).  Pinned reboot tasks for an island go to
+        its sentinels first: `--needs {"island":ISL}`.
+        :test_tool: `room rooms` reboot+repair `joined` has 6 sentinel-*
+                    names; `cli -r` shows 6 rows, 2 per island, all on
+                    their SENTINELS boxes
+  - [X] I.3 (2a8e6fe, VERIFIED c05: 1 island-watch-c15 finding 10:18:22Z, c16 SIGSTOP->restart 3.7 min; ssh c14wsl true ok) E2E planted tunnel stall on the smallest island (sydney): on
+        c16wsl `kill -STOP` the sea-tunnel ssh, which simulates the 05:50Z
+        HOL block with the unit still `active`.  No maint is posted, because
+        maint would silence the watcher itself, and svc-reconcile does not
+        probe the tunnel.
+        Within 2 ticks one sentinel restarts sea-tunnel, (a) is green
+        again, and reboot has exactly 1 finding.
+        :test_tool: from odsp `ssh c14wsl true` rc=0 within 6 min of the
+                    STOP; `grep -c island-watch` on reboot == 1
+  - [X] I.4 (VERIFIED c05: island-watch-c10 finding 10:23:03Z restore; cli -r sentinel rows 6) E2E partner rescue: kill sentinel-main-b's tmux on cj07.
+        Within 1 tick sentinel-main-a's watcher restores it (same name,
+        rejoined) and posts 1 finding.
+        :test_tool: `cli -r | grep -c sentinel-main` == 2 within 3 min
+  - [X] I.5 root cause of 05:50Z, owned by plan 56: bulk copies (populate
+        or rsync to/from 104.43.2.78) must not share the control tunnel.
+        Post a `desire` to plan 56 (a separate tunnel or `rsync --bwlimit`)
+        and record its id here.  Do not build it in 59.
+        :test_tool: the desire id is recorded in this item
+        -> answered by plan 60 root 20261001T070240Z-75efe9 (DONE; E2E finding
+           20261001T081009Z-27e0f6) (60.relay.jam.guard.org.txt Phase A; evidence
+           fix.archive/jam_investigate/findings.md).  60 C.1 feeds I.1 a
+           bulk-vs-stall signal so I.1 drains before it restarts.
+
+* DONE Phase J -- classic orchestrator scenario patterns (all parallel) [8/8]
+  USER 2026-10-01: "make such community help each other pattern as a recipe
+  of room skill ... include classic scenario pattern for orchestrator, we
+  have fleet_ssh, the cli/room send message and such complicated task, but
+  in nature is parallel".
+  The 5 shapes, from cheapest to richest.  Use the cheapest one that fits:
+  | shape        | tool                          | state kept   |
+  |--------------+-------------------------------+--------------|
+  | fan-out read | fleet-ssh.sh -b all -j 16     | none (stdout)|
+  | broadcast    | cli <group|box> "<msg>"       | none         |
+  | ask+collect  | cli s:<name> + capture-pane   | none -> room |
+  | distribute   | room post task / next         | room thread  |
+  | helper pairs | ROOT + child per group, box pin | room thread |
+  - [X] J.1 (da79bc8) recipe catalog: one § in fix.archive/orchestration-shape.md
+        listing the 5 shapes with one runnable command each, linked from
+        the room and fleet_ssh SKILL.md files.  Text only; no new code.
+        :test_tool: the table has 5 shape rows and each command
+                    runs (dry) without error
+  - [X] J.2 (7ba8d2d) ask+collect leaves a trace: `cli ask <target> "<q>"` = send,
+        97241a6 (c13, parallel dup ask()) shadowed it; removed in the dedupe commit (CLI 2026.10.02.1).
+        wait for the pane to go idle (bounded, default 5 min), then post the
+        last reply line as a `finding` to the target's room.  Its replies
+        then survive the panes (the c09 smoke answer case).
+        :test_tool: `cli ask s:j2-ask-test "reply: pong"` -> exactly 1 finding
+                    containing pong in the room within 2 min.  j2-ask-test is a
+                    THROWAWAY session the test spawns and kills itself.
+        :trap: NEVER aim a test ping at a live user session.  The first spec
+               named c00_cli_fix, so 3 "reply: pong" turns (09:23Z c13,
+               09:28/09:29Z the J worker) landed in the user's working pane.
+               They broke its turns, and the user does not need them:
+               `cli -r` LAST already shows every session's reply.
+  - [X] J.3 (3c47a86) helper pairs, one command: `room help <sweep.json>` reads
+        [{problem, boxes, fix}] and picks the nearest green helper per group
+        that can reach all its boxes (fleet-route table, same island, else
+        the island gateway).  It posts ROOT + 1 child per group pinned with
+        `needs.box=<helper>` + integrate (deps all, done_when = re-sweep).
+        `--dry-run` prints the plan.
+        :test_tool: --dry-run on /tmp/harness.problems.json (6 groups) ->
+                    1 ROOT + 6 pinned children + 1 integrate, and no helper
+                    pinned to a box it cannot reach
+  - [X] J.4 (da79bc8) claimant joins: a session spawned or claiming a task in room R
+        is joined to R (`room next` posts join if the session is not
+        already a member).
+        :test_tool: fresh session claims a task in `repair` -> `room rooms`
+                    lists it under repair.joined
+  - [X] J.5 (ee7f992e) E2E replay of the harness sweep with J.3.  Children are claimed
+        on >= 3 distinct helper boxes in parallel, and integrate re-sweeps.
+        Re-sweep FIRST (plan 61 is fixing Excel/WV2 right now); drop any
+        group an open plan-61 task already owns, so no box gets two fixers.
+        :test_tool: `room tasks | grep <ROOT>` shows >= 3 distinct `by=`
+                    boxes; integrate done with sweep green or failed listing
+                    only the boxes no helper can reach
+        VERIFIED 09:50Z c05: J.5 tree c0eb56 -> 5 children by c05,c00,cj00,
+        c09,c10 (5 distinct), integrate c79ac3 ee7f992e; own svc sweep: tools
+        old:1 only c14/c15/c16 (plan 61) + helix (human).  J.2: 5 pong
+        findings in repair; `cli ask` with no args crashed (set -u $1) ->
+        fixed to print usage.
+  - [X] J.6 plan = tree, one command: `room plan <NN.org.txt>` posts ROOT
+        (ref=plan@HEAD sha, done_when="Goal [M/M]") + 1 child per non-DONE
+        `* Phase X -- title` (body names the phase, done_when = its
+        :test_tool: lines) + the phase titled integrate/E2E as integrate
+        `--deps` all others, then the author split.  Placement: an optional
+        `:needs: {json}` line under a phase header (else tier wsl).  Every
+        child body ends with the worker rule: "do ONLY Phase X; pull first;
+        do NOT edit the plan doc; done --ref <sha> + :test_tool: output".
+        Reuse help_'s post code.  `--dry-run` prints the tree.
+        MEASURED 2026-10-01: 59/60/61 trees were hand-typed (6-17 posts
+        each); cj07 edited plan 60 because the rule lived only in
+        * Distribution (fix.archive/plan-task-tree.md).
+        :decision: kiss -- one subcommand over help_'s existing post code; no
+                   new protocol kinds, no plan-doc writes by the tool.
+        :rejected: a room-side plan mirror / auto-flip of [X] (2 writers of
+                   the plan doc; orchestrator verification is the value).
+        :test_tool: `room plan .github/REPL/60.relay.jam.guard.org.txt
+                    --all --dry-run` -> ROOT + A,B,C,D + integrate E deps
+                    A..D, A/B needs island main; on 59 (no --all) only
+                    G,I,J children
+  - [X] J.7 recipe text: room SKILL "Init a distributed plan" uses
+        `room plan`; org_plan SKILL says a phase may carry `:needs:` and the
+        last phase is the integrate; exec_plan SKILL "Finish in the room"
+        links fix.archive/plan-task-tree.md (orchestrator verifies+flips,
+        workers never edit the plan).  Text only.
+        :test_tool: grep -l 'room plan' in the 3 SKILL.md files -> 3 hits
+        VERIFIED 08:50Z c05 (orchestrator): J.6 c2f3081 by c02, J.7 2236781 by
+        c03.  60 --all --dry-run = ROOT + A..D + integrate E deps A,B,C,D,
+        A/B/E island main; 59 -> G,I,J only; 3/3 SKILL hits; room help
+        --dry-run unchanged.  Tree 54f753 was the author split's first live
+        use (ROOT split on post).
+
+  - [X] J.8 (4e6233) 429 storm 01:44-02:23Z: NOT helix-only and NOT per-box.
+        MEASURED every box's lserver (31/31, TOKEN_WSL_WAM_BRIDGE) went
+        0% -> ~60% 429 together; upstream body "LLM API: [Scenario RPM]
+        Throttling enforced ... scenario GUID Default / Excel Agent" = ONE
+        shared RPM policy across the fleet, tripped at ~80-100 fleet
+        req/min (24 BUSY, 17 swarm_loop).  Fix: room_gate.py rl429 =
+        'Rate limited' responses in /workspace/L-server last 5 min;
+        _refuse at >= ORCH_RL429_MAX (3) -> neither `room next` nor the
+        dispatcher's spawn admits new work while the shared quota is
+        spent.  Drained by itself; last real 429 02:22Z, 0 fleet-wide
+        02:22-02:38Z (done_when PASS, BUSY 10).  Match the unescaped
+        '"message": "Rate limited' field -- a bare grep hit 8 OK replies
+        on cj00 whose transcript only discussed 429s.
+
+* DONE Phase K -- region lead: one lead + one backup per island (efficient + redundant) [4/4]
+  USER 2026-10-01: "repair and reboot and help each other room ... have region
+  lead (make network efficient and have redundant backup) design? if not
+  update 59 with the WI group".  Room skill grep: no lead/backup design.
+  - MEASURED 2026-10-01T09:27Z (c00):
+    - fan-out today is FLAT: `fleet-ssh -b all -j 16 hostname` 31/31 in 9.7s;
+      single cross-island hops c00->cj05 2.8s, c00->c14 3.1s, on-island
+      c00->c03 0.3s.  Delegated `ssh cj00wsl 'ssh x12 main peers &'` 2.1s.
+      => efficiency is NOT the pain today; the gap is REDUNDANCY.
+    - every hub already runs a dispatcher (`room-dispatch.py --all --watch`
+      on cj00wsl, c00wsl, c16wsl) and holds its own room jsonl replica
+      (repair 511/512/513 lines) -- the per-island control plane EXISTS.
+    - the single point per island is the PATH: one `sea-tunnel` (+ plan 60
+      `sea-bulk`) on the gateway; every peer's ssh-config is `ProxyJump <gw>`
+      only (bin/ssh-config-islands.sh:167).  Gateway dark => island dark.
+  - :decision: LEAD = the island gateway (it already hosts hub+dispatcher+
+    tunnel); BACKUP = Phase I sentinel `a` box (main c10, odsp c03, sydney
+    c14) -- off the suspect box, already on the watch list.  ONE table:
+    extend Phase I's SENTINELS with a `backup` column, no second table.
+    Delegated fan-out (lead runs the island's share) is OPT-IN only, gated
+    on a measurement showing flat > 2x delegated for `-b all`.
+  - :trap: overlap -- plan 60 owns bulk/jam guard (sea-bulk +10 ports);
+    plan 56 owns bulk copies off the control tunnel.  K adds port +20.
+  - [X] K.1 (f138db9, VERIFIED c05: sea-tunnel-b active c10/c03/c14; sea ss :2222[123] listening) backup tunnel: `sea-tunnel-install.sh --backup` on the BACKUP
+        box -> `sea-tunnel-b.service` `-R 2222N:127.0.0.1:2200` (main 22222,
+        odsp 22221, sydney 22223), same Alive/QoS as the control unit.
+        :test_tool: sea `ss -ltn | grep -c ':2222[123]'` == 3 + cross-island `true` via 2222N rc=0
+  - [X] K.2 (f138db9, VERIFIED c05: ~/.ssh/config 42 gw||backup ProxyCommands; c10b/c14b rc=0, c03b rc=0 from c10; fleet-ssh -b all -j 16 31/31 5.3s) ssh-config fallback: ssh-config-islands.sh emits for each
+        cross-island peer a ProxyCommand that tries `<gw>` then `<backup>`
+        (`ssh -W %h:%p gw || ssh -W %h:%p backup`, ConnectTimeout 5), plus
+        ControlMaster auto / ControlPersist 60 on the sea hop.
+        :test_tool: dead-gw fixture -> fallback rc=0; fleet-ssh -b all 31/31 wall <= 9.7s
+  - [X] K.3 (f138db9+352b613, VERIFIED c05: Region lead grep=1; room rooms 32/32 rows carry backup) lead/backup in the room skill: SKILL.md "Region lead" section
+        (lead = gateway hub+dispatcher, backup = sentinel-a + backup tunnel,
+        who to ask per island); `room rooms` shows `backup` per hub.
+        :test_tool: `rg -c 'Region lead' room/SKILL.md` == 1 + `room rooms` rows carry backup
+  - [X] K.4 (352b613, VERIFIED c05: maint 155bdd 10:25:45Z; 0 c16 repair/reboot tasks after; worker wall odsp->c15 2.8s via backup) E2E failover (integrate, deps K.1 K.2 K.3, after I.3): on sydney
+        `systemctl stop sea-tunnel` on c16wsl (maint posted first, 10 min);
+        from odsp `ssh c15wsl true` rc=0 via backup c14 within 30s; restart
+        the unit; both paths green.  Record wall per path.
+        :test_tool: c16 tunnel stopped -> odsp `ssh c15wsl true` rc=0 <=30s, 0 c16 repair tasks
+
+* Distribution (orchestrator)
+  - room `orchestrator`, dispatched by cj00wsl.  ROOT + one child per
+    independent phase: A, B (B.2 needs A.1's file -> B child deps A),
+    C, D, E; integrate F deps all.
+  - workers: do ONLY your phase; do not edit this plan doc; post
+    `done ref=<sha>` with the :test_tool: output in the note.  The
+    orchestrator (this author) flips [X].

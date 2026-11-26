@@ -1,0 +1,547 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 96 bench ready -- 31 boxes, one version, one repeatable deploy script
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Context
+  - 2026-10-14: plan 99 Phase A bench-gate.sh wraps h4-wide.sh launches (refuses, never caps: R-NOCAP); 99 D = harness ERROR -> 0.
+  :USER_VERBATIM_2026-10-13:
+  "in repair room bench ready wave use the fleet_ssh help each other, first make sure
+  ssh reachable, then check the provison, then check the repo include branch and
+  commits, then check the bundle,running service match the version, the compiled
+  service and binary match the latest version"
+  "version and deployment management just like provision of this repo the init
+  purpose, actually going into choas state without repeatable clean script to manage"
+  "it serious disrupt the last 2 day work, we have take time to resolve it completely"
+  "the goal is make 31 bench ready container prepare for bench"
+
+  - What went wrong in the last two days:
+    - wwwrootsdx ran on two branches across the plan 95 cohort.
+    - svc reported both builds as "ok": it compares against one archive sha, and it
+      does not look at the branch or at the dist that was actually built.
+    - The "opus" lanes served sol (lserver resolvedModel).
+    - That voided runs 95s1/o1/s2/o2.
+  - The repair room meanwhile filed svc tasks that want an older W (969732b,
+    5479d4) than the bundle carries (a6c29a6). That makes three sources of truth.
+  - The cure is the same discipline service-provision.sh brought to stage 2:
+    - ONE manifest says what the version is.
+    - ONE idempotent script brings a box to it.
+    - ONE gate says yes or no.
+    - No hand rolls.
+  - Related plans:
+    - Plan 95 Phase I (cohort of 8) is the first consumer.
+    - Plan 58 B (version-aware provisioner).
+    - wwwrootsdx plan 10 (master-only).
+
+* MEASURED 2026-10-13T02:50Z (author c05_67_idle)
+  - cli -r header, verbatim:
+    =ASK 0 HITL 0 PERM 0 ERR 0 STALL 25 IDLE 0 DEAD 0 GONE 0|95 live/35 box|feed 0s=
+  - Sessions in the repair room on this ground (join them, do not fork):
+    - c02_93_orchbak (plan 95 I.3 ssg_agent lane-model pin, ce1f865)
+    - cj04_oa_smoke (svc lserver task 5c1ad5)
+    - sentinel-main-a@c10 (svc wserver task 5479d4; it wants 969732b, which is stale)
+    - c13 orch_maintainer (plan 58)
+    - c15_al_smoke
+  - Bundles in cluster archive/ (expected = svc):
+    - L 0463d7a.
+      - lserver master is 3bc8fd0, but 0463d7a..3bc8fd0 changes only .github, so the code is identical.
+    - T 657a8f9, W a6c29a6 (db19b93d), C a6476eb, AL 41d50f4, A 682f8a3.
+  - =bench-ready.sh -b <all 31>= (c22e8dfa), 02:55Z: 23 READY / 8 no; every box has reach:
+    | box   | layer | why                                      | task                    |
+    |-------+-------+------------------------------------------+-------------------------|
+    | c13   | 6svc  | L old e91e010                            | 5c1ad5 (cj04_oa_smoke)  |
+    | cj05  | 6svc  | L old 14e7bd7                            | new                     |
+    | cj06  | 9repo+6svc | W old 969732b, tree at 969732b           | new (5479d4 wants this) |
+    | c15   | 6svc  | T (tserver) DOWN                         | new                     |
+    | helix | wv2   | WV2 tree present, pin unreadable         | new                     |
+    | c06   | busy  | run=1 (95b2o, finished; process lingers) | check, not repair       |
+    | cj07  | busy  | run=1                                    | not a defect            |
+    | cj08  | busy  | run=6                                    | not a defect            |
+    - Since the 6-box probe at 02:47Z, the repair room fixed cj02 (L) and the W on
+      c13/c16/cj03, so the wave already works.
+    - "busy" is a scheduling fact, not a defect. A.2 shows it as its own column, kept out of READY.
+  - Repo drift, even on READY boxes:
+    - ssg_agent has 4 shas: 1e62f9e, 523b145, 6fa9e7d, ce1f865.
+    - wwwrootsdx has 2: a6c29a6 (30 boxes) and 969732b (cj06).
+    - OfficeAgent is 682f8a3 everywhere, on branch dki_research/excel_agent_ghcp_container.
+      That is a shared repo, so the branch is allowed.
+  - The gate does not check whether the compiled artifact (wwwrootsdx dist,
+    lserver build) matches the checked-out sha. It needs to.
+
+* Goal [0/6]
+  - [ ] G1 ONE manifest, =archive/bench-manifest.json=, names the repo shas and branches, the
+        bundle shas, the WV2 version and the lane models.
+        - svc, bench-ready and the provisioner all read their expectations from it.
+        - Nothing reads a hand-typed sha.
+  - [ ] G2 ONE command, =bin/bench-deploy.sh BOXES=, brings a box to the manifest. It is idempotent
+        and does no reset or force.
+        - A second run is a no-op. Its stdout is one row per box with "ok" on every column.
+  - [ ] G3 =bin/bench-ready.sh -b <all 31>= exits 0.
+        - Every box passes all 5 layers (short names, no L1-L5):
+          - reach     ssh answers
+          - provision base tools + WV2
+          - 9repo     HEAD == manifest pin EXACTLY (not "contains"), right branch, clean
+          - 6svc      svc running == manifest bundle sha
+          - 4bundle   wserver dist, lserver release, wv2, docker image base hash
+        - Uniform: cluster, OfficeAgent, ssg_agent, wwwrootsdx, grader, askbench-eval
+          carry ONE sha across all 31 boxes (Phase E).
+  - [ ] G4 Plan 95 D reruns on a cohort the gate passed, and the lserver log confirms each lane's model.
+  - [ ] G5 R-NOCAP: no box carries a hand-typed throttle.  =ghe-rpm= comes from the manifest, the gate
+        shows it, and a bench run has 0 L-server-local GHE refusals (Phase I).
+  - [ ] G6 Luna bench is fast and good: h4.28 luna onx at the largest width (one case per READY box,
+        28-wide) finishes in <= 10 min wall (the aserver 600 s poll limit) with 0 ERR, and
+        PASS >= 23/28 (>= 80%) on 2 iters in a row (Phase J).
+
+* DONE Phase A -- manifest + gate: say what "ready" is, per layer [2/2]
+  - VERIFIED 03:20Z (orch c05_67_idle) at 3161e24, done by sentinel-odsp-a@c03:
+    - =bench-manifest.sh --check= ok, rc 0.
+    - =bench-ready.sh -b c05,c13=: c05 READY on all 5 layers. c13 fails 6svc (lserver e91e010 != 0463d7a)
+      and 4bundle (dist cc550ed6 != 8761bf8a), so it fails only on the lserver roll.
+  - [X] A.1 Write =archive/bench-manifest.json=, generated by =bin/bench-manifest.sh=, never by hand.
+        - Sources:
+          - svc's relc/relw read the archive/ bundles;
+          - =git ls-remote= gives the master of the owned repos;
+          - the OA and ssg_agent shas are pinned by the bench plan.
+        - It includes the WV2 version 149.0.4022.98 and the lane→model map.
+        - =svc= and =bench-ready.sh= read their expected values from it.
+          The one-line change in recipes.sh svc is: expected = manifest.
+        :test_tool: =bin/bench-manifest.sh --check= exits 0. It fails when any archive bundle and the manifest disagree.
+  - [X] A.2 Make bench-ready.sh report each of the 5 layers as its own column. The verdict is the AND of all of them.
+        - reach: ssh distro + container :2222.
+        - provision: =service-ready.sh= green.
+        - 9repo: sha==manifest, and branch==master for owned repos (wwwrootsdx plan 10 B.1).
+        - 6svc (running==bundle): the svc cells.
+        - 4bundle (built==sha):
+          - wwwrootsdx: the =service/dist= stamp, or a hash of the dist vs the
+            manifest's dist hash (the merge agent measured one dist hash on all 8);
+          - lserver: the RELEASE.json commit of the running tree.
+        - Each layer needs a stub test: a fake box that fails ONLY that layer gets "no" with that layer named.
+        :test_tool: =bin/bench-ready.sh -b c05,c13= puts c13 in the 6svc column only. Stub tests: 5/5.
+
+* DONE Phase B -- one repeatable deploy script [2/2]
+  - VERIFIED 03:45Z (orch c05_67_idle) at 10ce3084, done by c00_cli_fix:
+    - Worker run 1 took cj05 from NOT (6svc lserver 14e7bd7, 4bundle dist) to READY.
+    - My rerun =bench-deploy.sh cj05= (21s) was a no-op: READY on all 5 layers.
+    - =tasks --open | grep -c 969732b= = 0.
+  :after: A
+  - [X] B.1 Write =bin/bench-deploy.sh BOXES=. It is a thin driver over the existing steps, NOT a new deployer:
+        - provision: =service-provision.sh= (idempotent).
+        - 9repo: fetch, then =merge --ff-only= to the manifest sha.
+          - A dirty tree is stashed with =stash push -u=, and the stash is recorded. Never reset.
+          - It refuses a box that sits on a non-master branch of an owned repo, and prints that box.
+        - 6svc/4bundle:
+          - =SERVICE_PROVISION_ONLY=4= (lserver) and =5= (wserver) roll from the bundle.
+          - A rebuild of the dist only runs when 4bundle fails.
+        - It ends by running =bench-ready.sh -b BOXES=.
+        :test_tool: Run it twice on one stale box (cj05). Run 1 fixes it. Run 2 changes nothing (the diff of the two outputs shows only timestamps).
+  - [X] B.2 Make the svc repair tasks follow the manifest.
+        - The svc-reconcile task text names the manifest sha.
+        - Close any stale tasks that want an older W, e.g. 5479d4 (969732b).
+        :test_tool: =room -c repair tasks --open | grep -c 969732b= gives 0.
+
+* Phase C -- repair wave: 31 boxes, room tasks, boxes help each other
+  :after: B
+  :parallel_group: bench_ready_wave
+  - [ ] C.1 Post one room task per box that is "no", pinned with ="box":"cNN"=. done_when is =bench-ready.sh -b cNN= READY.
+        - Use one task per CAUSE when 3 or more boxes share a layer failure.
+          That matches the svc-reconcile rule: fix once, then roll.
+        - The fixer runs =bench-deploy.sh cNN=.
+        - Boxes help each other: =fleet-ssh.sh -b cNN= from a reachable peer works the dark box, and bulk copies ride
+          =SERVICE_PROVISION_SSH_EXTRA= from a same-subnet peer.
+        - The fixer works through the layers in order: reach first, and a box with no reach gets only a reach task.
+        - helix: the WV2 pin is missing (only the reg key); add it with the plan 95 WV2 recipe.
+        :test_tool: =bin/bench-ready.sh -b <all 31>= gives READY on every row.
+
+* Phase E -- identical versions: one sha per repo on all 31 boxes [0/4]
+  :after: B
+  User 2026-10-13: "all so called bench readiness box cluster,OA,ssg_agent,wwwrootsdx,grader,askbench
+  should be on same commit".
+  - Why it drifted: the gate graded a pin as a "contains" floor, so any HEAD past the pin passed, and
+    box-pull ff's every 15 min with no barrier. MEASURED baseline (/tmp/9repo.before.txt):
+    | repo       | shas on 31 boxes                       | target   |
+    | cluster    | 48d48d0 + cj06 09d304a, cj00 dirty     | origin/master at deploy |
+    | wwwrootsdx | 81a5abb x30, a6c29a6 x1                | 81a5abb  |
+    | OA         | 682f8a3                                | 682f8a3  |
+    | ssg_agent  | 1e62f9e x30, ce1f865 x1                | 1e62f9e  |
+    | grader     | 83cc154 x30, helix 41d50f4             | 83cc154  |
+    | askbench   | 0a6a046 x19, 513e346 x8, other         | origin/main at deploy |
+    | lserver    | 0463d7a (release)                      | 0463d7a  |
+    | bin2md     | 9d7e5d1 x30, 6879ad1 x1                | 9d7e5d1  |
+    | dot-emacs  | cbceef0, 15 boxes missing              | report only |
+    Docker image: base input-hash 93f95d072562 on 31/31; merge tag 3828c54 x19, e1946d1 x11,
+    a908993 x1 (all ancestors of OA pin). Gate = base hash; merge tag reported, rebuild optional.
+  - [ ] E.1 Manifest: exact pin for all 9 repos (+askbench-eval, bin2md, dot-emacs optional) and
+        =image.base_hash=; ssg 1e62f9e, grader 83cc154 (BENCH_PIN_AL); cluster/askbench pinned to the
+        origin tip at manifest time.
+        :test_tool: =jq '.repos|length' archive/bench-manifest.json= gives 9 and no pin is null.
+  - [ ] E.2 Gate: 9repo = sha==pin; layers renamed reach/provision/9repo/6svc/4bundle; image base hash in
+        4bundle; MIXED in uniform for the 6 named repos fails the gate.
+        :test_tool: =bash bin/bench-ready.test.sh= passes.
+  - [ ] E.3 Deploy: =bench-deploy.sh= ff's each repo to the exact pin (never reset; AHEAD is reported);
+        =box-pull.sh= stops at the manifest pin instead of @{u}.
+        :test_tool: second =bench-deploy.sh <all 31>= run is a no-op.
+  - [ ] E.4 Fleet: =bench-deploy.sh <all 31>= (helix first), then the gate.
+        :test_tool: =bin/bench-ready.sh -b <all 31>= rc=0 and its uniform table has one sha per repo.
+  - [ ] E.5 =~/.fleet/fleet-repo.json= (user 2026-10-13): the 9 repos -- name, path, remote name+url,
+        branch, pin, match, owner, lfs -- generated from the manifest; dot-emacs out, CopilotDatasets in
+        (users/cih/cihc-28 16f94f4, lfs, skip-smudge clone). =recipes.sh repo= publishes it and fans a
+        box-side aligner (fetch, ff/merge to pin, autostash, chown, one line per repo) over -b all, then
+        prints BOX x 9-repo.
+        :test_tool: second =recipes.sh repo= run prints no change on any reachable box.
+
+* Phase F -- one detailed table: every layer, every input, every box [0/4]
+  :after: E
+  :USER_VERBATIM_2026-10-13:
+  "so ~/.fleet/fleet-bench-ready.json actually depend on ~/.fleet/fleet-connection.json and
+  ~/.fleet/fleet-service-debug.json ... about recent full cluster check layer by layer, I have not
+  seen the request L1-L5 clear name report, I want to see the fleet_ssh bench ready all information
+  in detailed single table"
+  - MEASURED 2026-10-13T06:45Z on c05 (cluster 26bb1a79):
+    - =fleet-bench-ready.json= ts 06:30:18Z holds ONE box (c10): the last run was =-b c10=, and
+      each run OVERWRITES the file, so the 31-box picture is lost after any subset run.
+    - Inputs it implicitly depends on, and their age:
+      | file                       | ts                   | gives                          | used by bench-ready today |
+      |----------------------------+----------------------+--------------------------------+---------------------------|
+      | fleet-connection.json      | 2026-10-04T15:09:54Z | reach edges per observer       | no (own ssh dial)         |
+      | fleet-service-debug.json   | 2026-10-13T03:44:14Z | svc repo/sha/start/log/tmux    | no (own svc-probe)        |
+      | archive/bench-manifest.json| per commit           | pins, bundles, dist, image     | yes                       |
+    - The printed table has 9 columns (BOX READY reach provision 9repo 6svc 4bundle busy why);
+      the per-repo shas, the 6 svc cells and the 4 bundle values exist in the json but are only
+      visible in the free-text =why= or in the =uniform:= line. So no report shows each layer's
+      named checks side by side.
+  - Layer names are final (no L1-L5 anywhere in output, docs or this plan):
+    | layer     | checks (one column each in F.2)                                          |
+    |-----------+--------------------------------------------------------------------------|
+    | reach     | wsl :2200, ctr :2222, connection edge (fleet-connection.json, age)       |
+    | provision | service-ready.sh base tools, WV2 tree+pin                                |
+    | 9repo     | cluster wwwrootsdx OA ssg grader askbench lserver bin2md CopilotDatasets |
+    | 6svc      | L T W C AL A  (lserver tserver wserver cserver alserver aserver)         |
+    | 4bundle   | wserver dist, lserver release, wv2 version, docker image base hash       |
+  - [ ] F.1 Inputs are explicit: bench-ready.sh reads fleet-connection.json (reach edge + its age) and
+        fleet-service-debug.json (svc sha/repo cross-check), prints their ts in the header, and marks a
+        cell =stale= when an input is older than 6h (FLEET_INPUT_MAX_AGE). A subset run MERGES into
+        fleet-bench-ready.json (per-box ts) instead of overwriting the other boxes.
+        :test_tool: =bin/bench-ready.sh -b c05 && jq '.boxes|length' ~/.fleet/fleet-bench-ready.json= is
+        >1 after a prior 31-box run, and =jq .inputs= names both files with ts.
+  - [ ] F.2 =bin/bench-ready.sh --table= (also =recipes.sh bench= for fleet_ssh) renders ONE table, one
+        row per box, every named check as its own column, grouped under the 5 layer names:
+        BOX READY | reach: wsl ctr edge | provision: base wv2 | 9repo: one cell per repo (sha7, =*= when
+        != pin, =br!= wrong branch, =dirty=) | 6svc: L T W C AL A | 4bundle: dist lrel wv2 img | busy.
+        Cells: =ok= or the bad value; =?= unreachable; =-= not installed. A header line names the
+        manifest commit and both input ts. No summary verdict line (R-FLEET).
+        :test_tool: =bin/bench-ready.sh -b c05,c10 --table | head -3= shows the layer header row and
+        25+ columns; =bash bin/bench-ready.test.sh= passes with a stub per layer naming its column.
+  - [ ] F.3 fleet_ssh SKILL.md: =recipes.sh bench= row in the recipe table, with the layer table above
+        and the dependency on the two ~/.fleet inputs. Plan 96 Goal G3 references F.2 as the report.
+        :test_tool: =grep -c 'recipes.sh bench' .github/skills/fleet_ssh/SKILL.md= >= 1.
+  - [ ] F.4 Run it over all 31 (async, -j 8) after refreshing fleet-connection.json
+        (=python3 bin/fleet-connect.py=) and svc (=recipes.sh svc -b all=); paste the table to the user.
+        :test_tool: the table has 31 rows and every column header from F.2.
+
+* Phase G -- R-ALLBOX: every successful fix in any of the 9 repos reaches all 31 boxes [4/4]
+  :after: E
+  :USER_VERBATIM_2026-10-13:
+  "all change on repo should populate to all 31 box, only c00-c08 has 00acdb3 on OA, add such rule
+  to dev process and update cluster room orchestrator decipline scripts, we will never only update
+  part of the cluster and make branch commits diverse and messy again"
+  "any successfully update fix in any 9 repo should populate to all box to keep consistency and avoid
+  non-sense version corrupt ... make it a hard rule in room orchestrator"
+  - MEASURED 2026-10-13T06:43Z (fleet-bench-ready.json): OA 00acdb3 on 26 boxes, 682f8a3 on
+    c10,c14,c17,cj05,cj11; cluster on 5 shas. Each was a partial push that nobody populated.
+  - HARD RULE (R-ALLBOX in copilot-instructions.md/CLAUDE.md): a push to any of the 9 repos is not
+    done until the 31-box table shows one sha for that repo. Unreachable boxes are named, and
+    converged when they come back.
+  - [X] G.1 orch-duty.md rule 4 ALLBOX (+ room.py fallback): every =room tick= prints it.
+        :test_tool: =room -c core tick | grep -c ALLBOX= >= 1.
+  - [X] G.2 =room tick= prints one =fleet DRIFT repo age sha:n,.. minority BOXES= row per repo that
+        is on more than 1 sha in ~/.fleet/fleet-bench-ready.json. The orch converges it before it posts a new task.
+        :test_tool: =python3 bin/room-tick.test.py= OK (DRIFT fixture: one row, counts, minority).
+  - [X] G.3 Converge now: =bin/bench-manifest.sh=, then
+        =fleet-ssh.sh -b all pull='bash /workspace/cluster/bin/box-pull.sh'=, then
+        =bin/bench-ready.sh -b all=.
+        :test_tool: =room -c core tick= prints no DRIFT row except for dark boxes.
+        MEASURED 2026-10-13T07:2xZ: pin 24ba9f20 pulled to 31/31, =bench-ready.sh -b all= -> =ready: true=,
+        uniform on all 9 repos (OA 00acdb3, cluster 24ba9f2, ...); dot-emacs MIXED is outside the 9.
+  - [X] G.4 L1 git identity =Bartuer Zhou <bazhou@microsoft.com>= on every box, both WSL users + container.
+        :USER_VERBATIM_2026-10-13: "do we have the Bartuer Zhou and bazhou@microsoft.com as global git
+        configure on all box? update the provision proper part add that"
+        MEASURED before: WSL root had none on 16 boxes (c00,c14-c16,cj00-cj11); human bazhou none on c00;
+        container 31/31 ok. Provisioners (=fleet-wsl-init.sh= §3d, =provision-wsl.sh= §3) set root only ->
+        now also set the human tier (=runuser -u bazhou=). =container-up.sh= already sets the container.
+        Fan-out: one =git config --global= set on =-b all= for root + bazhou -> 31/31 set.
+        :test_tool: =fleet-ssh.sh -b each root='git config --global user.email'= = bazhou@microsoft.com on 62/62,
+        plus =sudo -u bazhou -H git config --global user.email= on 31/31 WSL rows. MEASURED 62/62 + 31/31.
+
+* Phase H -- M365 shared computer activation: no 10-device seat limit, licence renews itself [0/5]
+  :after: B
+  :USER_VERBATIM_2026-10-13: "/org_plan add WI shared actication in @.github/REPL/96.bench.ready.org.txt and
+  /exec_plan the 10 seat limitation remove forever and keep liscensing automatically"
+  WHY: "You've reached your sign-in limit" -- every box held a per-device seat (=Office/Licenses/5=,
+  30/31, /tmp/fleet_m365.txt); 31 boxes > 10 seats. SCA licences (=Office/16.0/Licensing=) are not seats.
+  MEASURED c05 pilot 07:47Z: SCA set, seat file removed -> SCA licence issued on Excel launch, bench PASS
+  07:52 (soc-25-4031.00). All 31 WSL run High integrity (/tmp/fleet_elev.txt) -> HKLM writable from WSL.
+  - [ ] H.1 =bin/m365-sca.sh= status|apply|renew|--install: SCA in both HKLM keys (C2R Configuration REG_SZ,
+        Policies 16.0\Common\Licensing DWORD), seat files backed up to =/workspace/m365-backup.<ts>= then removed,
+        Excel warmed only when idle (never kills a bench's Excel). helix (no Office) -> =M365=n/a=.
+        :test_tool: =bin/m365-sca.sh status= on c05 = =SCA=1 LIC_AGE=0 SEATS=0=.
+  - [ ] H.2 fan =apply= to =-b all=.
+        :test_tool: =fleet-ssh.sh -b all m365='bash /workspace/cluster/bin/m365-sca.sh status'= -> SCA=1 SEATS=0 on 30/30, helix n/a.
+  - [ ] H.3 keep it automatic: daily =m365-sca.timer= runs =renew= (re-assert SCA; Excel launch when licence >=25 d,
+        Office itself renews inside the last 5 of 30 d); =provision-wsl.sh= §5e runs apply + --install on new boxes.
+        :test_tool: =systemctl is-active m365-sca.timer= = active on 30/30.
+  - [ ] H.4 gate: =bench-ready.sh= provision layer fails on SCA!=1, LIC_AGE>=25 or SEATS>0; md report gains an M365 table.
+        :test_tool: =bin/bench-ready.sh -b all= M365 table, no =m365:= in WHY.
+  - [ ] H.5 HUMAN: remove the old device seats at https://myaccount.microsoft.com/device-list (SCA stops new
+        seats; seats already taken stay counted until removed).
+
+* Phase I -- R-NOCAP: no silent, unmeasured throttle on any box [0/5]
+  :after: G
+  :USER_VERBATIM_2026-10-13:
+  "why set ghe-rpm=2? when and which task set that? that make our bench became pretty slow in pass
+  3 days, waste lots of time!"
+  "I strongly against such nonsense no reason silent forbidden settings which really disruptive and
+  now constructive ... add rule and WI clean such stupid setting all over, we have lserver support ghe now!"
+  - MEASURED 2026-10-13T08:1xZ:
+    - =/workspace/L-server/ghe-rpm= = 2 on 24 boxes, 15 on c00-c02,c05,cj04, absent on
+      c11,c13,c16,cj02,cj03,cj05.  It was set by hand at 2026-10-12T20:37Z by session 3cf046fb
+      (plan 17, lserverghe) to make "fleet ~ 60 rpm" (2 x 31).  The only source was a guess in
+      plan 17's Goal; no 429 ever backed it.  Plan 17 0.3 measured luna at 599/600 x 200 in 60 s
+      from ONE box, and sol at 600/600; it chose 15/box as the start value.
+    - Cost: h4.28 luna run 11l (plan 11 E.3): L-server refused 60/65/71/35 requests in its own window
+      on c00/c01/c02/c05 (out of 180/179/195/56).  The agent waited about 50 s between replies of
+      about 4 s each.  8 cases hit the 600 s poll TIMEOUT.  One ask step took 190 s under luna
+      against 31 s under sol.
+    - =rpm-limit= (Substrate) = 2 on 28 boxes. It is written by =bin/rpm-alloc.py= (plan 66 B). Its
+      L=44 is a measured 429 fit (66 C2), and shares are water-filled by live traffic, so it IS
+      measured.  Check here that the allocator is live (c03=7 and c05=19 suggest it is); do not remove it.
+  - HARD RULE R-NOCAP (goes into copilot-instructions.md + CLAUDE.md, I.1):
+    a local cap that makes a box wait or refuse (L-server =ghe-rpm=/=rpm-limit=, a semaphore, a
+    poll budget, a concurrency knob) must:
+    (a) cite a MEASURED upstream 429 / error rate,
+    (b) live in the manifest or a plan item, not be typed by hand on boxes, and
+    (c) be shown by the gate.
+    An upstream that returns 429 + retry-after is the limiter; L-server already honours it
+    (=noteGhe429= closes the GHE gate).  Never add a tighter guess in front of it.
+    Lowering a cap on a box is a room =finding= post with the measurement, never a side effect of a
+    status reply.
+  - [ ] I.1 Add R-NOCAP (text above + "Why: 2026-10-13 ghe-rpm=2 ...") to =.github/copilot-instructions.md=
+        and =CLAUDE.md= (and the rule/check table row: =bench-ready.sh= ghe column).  Mirror it in
+        =lserver/.github/copilot-instructions.md= + =CLAUDE.md= next to the ghe-rpm docs, and fix
+        =lserver/L-server/L-server.quota.md= ("start at 15") to point at the manifest value.
+        :test_tool: =grep -c R-NOCAP .github/copilot-instructions.md CLAUDE.md= >= 1 each; =cmp= of the mirrors.
+  - [ ] I.2 Manifest owns the value: =bin/bench-manifest.sh= writes =ghe_rpm= (default 600, the plan 17 0.3
+        no-429 rate).  The real limit is GHE's own 429 + retry-after.  =box-pull.sh= / =bench-deploy.sh= write
+        =/workspace/L-server/ghe-rpm= from the manifest; =provision-wsl.sh= does the same on new boxes.
+        :test_tool: =bin/bench-manifest.sh && jq .ghe_rpm archive/bench-manifest.json= = 600.
+  - [ ] I.3 Fan out: =fleet-ssh.sh -b all pull='bash /workspace/cluster/bin/box-pull.sh'=.  No hand =echo N >=.
+        :test_tool: =fleet-ssh.sh -b all G='cat /workspace/L-server/ghe-rpm'= = 600 on every reachable box, and
+        =grep GHE_RPM_FILE_LIMIT /workspace/L-server/server.jsonl | tail -1= shows =limit:600=.
+  - [ ] I.4 Gate: =bench-ready.sh= 6svc layer gets =ghe= and =rpm= columns.  =ghe= fails when ghe-rpm != manifest
+        (it also catches a hand-edit made later).  =rpm= fails when =rpm-limit= is older than 10 min
+        (the rpm-alloc apply timer died, so the share is frozen).
+        :test_tool: =echo 2 > ghe-rpm= on c05 -> =bench-ready.sh -b c05= WHY names =ghe:2!=600=; restore -> READY.
+  - [ ] I.5 Prove it on the bench: one h4.28 luna shard (5 cases) on c05 at the manifest value.
+        :test_tool: in the run window, =jq= over c05 =server.jsonl=: every POST with an =OPENAI_CHAT_IN= for luna
+        has a =GHE_ACQUIRED= (0 refused); report 429 =GHE_BACKOFF= count; median case wall vs run 11l.
+        Then hand plan 11 E.3 its full rerun (room ui).
+
+* Phase J -- R-LUNAFAST: luna h4.28 at full width, <= 10 min wall, 0 ERR, >= 80% PASS [8/11]
+  :after: I
+  :USER_VERBATIM_2026-10-13:
+  "now let's use the ssg debug and prg ask why facility working on askbench-eval add the goal to
+  @../cluster/.github/REPL/96.bench.ready.org.txt make luna bench has fast finish time and above 90%
+  pass rate, after plan done /exec_plan in room dev (c05_67_idle is orch)"
+  "maybe 90 is too hight for luna, we loose the goal to 80% pass rate, 0 error with most large bandwidth"
+  "before fan out make sure the bench readiness, we have new recipe fleet_ssh bench readiness"
+  - Target (2026-10-13 ruling): PASS >= 23/28 (80%), ERR 0, width = every READY box (28 shards, 1 case each).
+  - Tools, by reference (open their SKILL.md, do not restate them):
+    - ssg-debug: =ssg_agent/.github/skills/ssg-debug/SKILL.md=, loop S1..S7 (=ssg-debug.sh collect|rca|signals|verdicts|rank|ladder|plan-run=).
+    - prg ask why: =cluster/.github/skills/prg/prg-ask-why.sh RUN_DIR...=, model-free class
+      (grader-suspect | pick-miss | join-miss | filter-miss).
+    - Data: askbench-eval =<iter>/shard.<host>/{progress,ledger}.jsonl=, =h4.debug/=, =h4.rca/=;
+      =cli eval --ls --fails= gives session_dir per non-PASS row.
+  - MEASURED 2026-10-13T09:3xZ (author c03 plan-11 orch), luna onx, lserver 0a78a46, cluster 84ff094:
+    | iter | width       | PASS  | ERR | wall                          | per-case onx |
+    |------+-------------+-------+-----+-------------------------------+--------------|
+    | 11m  | 4 boxes     | 21/28 | 0   | ~90 min (7 cases/box serial)  | 97-475 s     |
+    | 11w  | 28 (18+10 re-homed) | 23/28 (after 2 infra reruns PASS) | 0 (2 RETRY infra.pane_connect, rerun) | ~10 min + 10-box re-home  | 97-290 s     |
+    - STABLE FAIL in BOTH iters (not variance, L4): S1/soc-17-2112.01_task-16378_v1,
+      S4/p54-consulting-bench-65, S4/p54-finbench-169, S4/p54-finbench-170.
+      Flips (variance candidates): CIH-07, p54-supply-chain-123, soc-19-2041 (F->P); soc-19-2043 (P->F).
+    - 21/28 today; 80% needs +2 net: fix 2 of the 4 stable FAILs, or 1 fix + 0 infra ERR + no P->F flip.
+    - Wall killers measured in 11w (not model time):
+      - 10/28 shards failed preflight (EXIT=2) although =bench-ready.sh= said READY:
+        - c10,c13,c16,cj02,cj03: "officeagent-on api is not under the dev-loop" (needs =container-up.sh --lane on=).
+        - cj07: =ExcelAgent.CtxCore= not true in officeagent-on.
+        - c14,cj05,cj11,helix: =/workspace/.h4= absent ("--pair: no case selected").
+      - 2 cases RETRY =infra.pane_connect= ("start_session: session ssgXXXX failed to start: pane for session").
+      - askbench-eval push race: 28 writers rebasing =<iter>/meta.json=; c04 "PUSH FAILED after 5 tries".
+      - =room= binary missing on bench boxes ("room issue post failed: No such file 'room'").
+  - MEASURED 2026-10-13T09:32Z =fleet_ssh= recipe "bench readiness" (=bin/bench-ready.sh -b all=, fe03bea,
+    report =/tmp/fleet_bench_ready.md=): boxes READY 31/31, ready:false only for floor repos MIXED
+    (cluster 434b726/a1e0998/c523a7a, askbench-eval 9bf30b8/f34cd29); busy run on c01, cj07, cj08.
+    It still says READY on c14/cj05/cj11/helix, where =/workspace/.h4= is absent (measured =ls=), so it misses J.1's gaps.
+  - [ ] J.0 Before every fan-out (J.1 smoke, J.7 iters) run the recipe "bench readiness"
+        (=bin/bench-ready.sh -b all=, cat =/tmp/fleet_bench_ready.md=); launch shards only on READY, non-busy boxes.
+        :test_tool: rc=0, or a WHY row per excluded box recorded in the iter's launch log.
+        2026-10-13T09:36Z orch: 31/31 READY (busy run: cj07, cj08), top ready:false = floor MIXED only; room tree ROOT e75b10:
+        J.1 a7f421, J.2 d01e5d, J.3 2f3daa, J.4 5e1ed7, J.5 948aad (deps J.4), J.6 7ba100, J.7 56e437 (deps J.1-J.3,J.5).
+  - [X] J.1 Gate catches what preflight catches: =bench-ready.sh= gets a =bench= layer that runs the
+        ssg-sim preflight checks (officeagent-on dev-loop, CtxCore=true, h4 cases count, =room= on PATH),
+        and =bench-deploy.sh= repairs them (=container-up.sh --lane on=, h4 cases sync, room install).
+        :test_tool: =bin/bench-ready.sh -b c10,c14,cj07,helix= first names each WHY; after =bench-deploy.sh= -> READY;
+        then =server.py bench --pair ... --shard i/28= passes preflight on all 28 shard boxes (0 EXIT=2).
+        DONE a7f421 c02 b404af49 (L6 bench layer + deploy repairs). Orch check 10:45: bench-deploy.sh all -> 29/31 READY
+        (c10,c14,helix READY; cj07,cj08 NOT dist old, WHY named, busy=run so skipped). 0 EXIT=2 proven in J.7.
+  - [X] J.2 Root-cause =infra.pane_connect= (11w c11 shard 11, c15 shard 15) with ssg-debug S1/S2
+        (=ssg-debug.sh collect h4 h4.11w.onx.r1=, then =rca=); fix upstream (R-UPSTREAM), no retry-padding.
+        :test_tool: next 28-wide iter: =grep -c pane_connect= over every =<iter>/shard.*/ledger.jsonl= = 0.
+        DONE 2026-10-13: c11/c15 service had no WSL_INTEROP; default /run/WSL/{1,2}_interop map to Windows
+        SESSION 0 there (WSL booted non-interactively) -> Excel windowless, pane never connects; lifetime
+        session.ready = 0 on both (c04 403).  Fix wwwrootsdx 1d8ec71: interop probe returns SessionId|TEMP,
+        skips session 0, repicks an interactive socket, else NO_INTERACTIVE_INTEROP (no retry change).
+        Rolled: archive/wwwrootsdx.tar.gz + manifest -> 1d8ec71; c11/c15 deployed, walt-smoke SMOKE_PASS 42/42
+        on both, session.ready 0 -> 1 (pane.connected ~10 s).  fix.archive/96-J2-pane-connect-session0-interop.md.
+        The 0-pane_connect count over a live 28-wide iter is measured with J.7.
+  - [X] J.3 askbench-eval write race: per-shard files only; =meta.json= written once (first shard / launcher),
+        or merged by =ae-sync.sh= without rebase conflict.  No "PUSH FAILED" with 28 writers.
+        :test_tool: 28-wide iter log: =grep -c 'PUSH FAILED\|could not apply'= over all =z*.log= = 0, and all 28
+        =shard.<host>/ledger.jsonl= on askbench-eval main.
+        DONE 2026-10-13 (cluster): =ae-sync.sh= registers a local git merge driver =ae-meta-merge.sh= for
+        =*/meta.json= (first-wins scalars, union runs/model, max n_rows, best status), takes the ae-pull.lock
+        (concurrent ae-pull fetch caused "Cannot rebase onto multiple branches"), fetch+rebase origin/main,
+        12 tries with jittered capped backoff.  MEASURED =.github/skills/askbench/ae-sync.test.sh=
+        (28 concurrent fake shards x 2 pushes, local bare origin): old script 42 PUSH FAILED/could not apply,
+        6/56 pushes lost; new 0 PUSH FAILED, 56/56 rc=0, 28/28 ledgers, meta runs=28, 3/3 runs PASS.
+        Live 28-wide iter check stays with J.7.
+  - [X] J.4 Why the stable FAILs fail: ssg-debug S2 (=ssg-debug.sh rca h4 h4.11w.onx.r1=, =signals= L1 across
+        PASS+FAIL), and =prg-ask-why.sh= on every non-PASS prg-ask run dir of 2112, p54-consulting-65,
+        p54-finbench-169, p54-finbench-170, soc-19-2043.  One line per case: class + stage + owner repo.
+        Write =askbench-eval/h4.rca/h4.11w.onx.r1/README.md= (ranked buckets) and a fix.archive note.
+        :test_tool: =ssg-debug.sh rca ... --check= exit 0; =prg-ask-why.sh= prints one JSON line per run dir, no "unknown".
+        DONE 2026-10-13 (askbench-eval c962f50c1, fix.archive/h4.11w.rca.md): rootcausepath --check 7/7 ok.
+        F agent(luna) x4: 169 QUERY (prg no fill op; owner cluster prg + OA SKILL), 2112/65/170 WRITE
+        (re-typed Group=Nurse / PivotTable / matched-only SUM; owner OA ctxcore SKILL); E layers 170 J255
+        regex SUM( vs SUMIFS, 65 address pinning (CD gold); 2043 variance (P/P/F); 2 RETRY G pane_connect (J.2).
+        prg-ask-why.sh: exit 3 "no answer.json/grade.l2.json" on all 5 ctxcore ask dirs -> tool gap, not a case verdict.
+  - [X] J.5 Fix the top buckets (ssg-debug S3/S4) in the owner repo (OA ctxcore / prg / grader if grader-suspect),
+        one room =dev= task per fix; verify each fix at HEAD by =ssg-debug.sh ladder= (L2 "FIXED" IS A CLAIM).
+        :test_tool: ladder replay on the original 11w run files: each fixed case now grades PASS.
+        DONE 948aad c03: OA 1b5a7a91c0f (ctxcore SKILL x4 rules + caseset SUM==SUMIFS) + ssg 3d9a3b7 (ladder T5); ladder 11w.onx.r1 T1-T5 PASS 5/5 FAIL cases (was 3 T5 FAIL); fix.archive/h4.11w.j5-fixes.md. Live proof = J.7.
+  - [X] J.6 Variance check (L4): =ssg-debug.sh verdicts h4= over 11l/11m/11w and the J.7 iters; any P<->F flip
+        with no code change in its path is listed as variance, not fixed.
+        DONE 7ba100 askbench-eval 0df977f5a h4.rca/h4.11w.onx.r1/variance.md: 4 variance (CIH-07, supply-chain-123, soc-19-2041 recovered; soc-19-2043 one-iter F); re-run after J.7.
+  - [X] J.8 Live FAILs survive J.5 (96j7ra/rb at OA 1b5a7a9, ssg 3d9a3b7): con65 F/F, fin170 F/F, supply-chain-123 F/F
+        (J.6 called 123 variance; 2 more F = stable now), 2112 F/P. The J.5 ladder replayed OLD 11w files, so the
+        SKILL rules were never exercised live (L2 claim). RCA on the 96j7r run dirs (ssg-debug rca/signals), fix in owner repo.
+        :test_tool: ssg-debug.sh ladder on the 96j7rb files for those 4 cases T1-T5 PASS, then J.7 rerun.
+        DONE ea5cf4 c02: OA f87a60e29c (writer: bigtable-capped raw pick = cite, not 'answer truncated; re-ask') + ssg d5258bb (ladder T5 replays v1 answer.json/v2 commits). Orch re-ran ladder at OA f87a60e: 96j7ra 6/6 + 96j7rb 5/5 FAIL cases T5 PASS, fin170 now=fixed; T6 'no final.xlsx' = collect 2M skip. Open: live agent residuals (123 MINIFS vs SUMIF, con65 SUMIFS date window), fleet .h4 gold drift cj00/02/03/04 -> resync before J.7; manifest OA pin -> f87a60e.
+  - [X] J.9 Wall tail: c09 S2/soc-17-2061 ERROR = 605.9 s TIMEOUT, agent stream "busy:true scripts:3 answer:null"
+        for minutes (hang, not slow); soc-19-2041 443 s. 1 case per box makes the wall = the slowest case; find why the
+        leg idles busy (wserver/OA stream), fix it; do not raise the 600 s gate (user target <=10 min).
+        :test_tool: next J.7 iter: launch -> last done <= 600 s, 0 ERROR.
+        DONE efdc5d c09: not a hang -- agent blocked in 7 serial prg-ask calls (~80 s each: 15 s = 364 node spawns judging js twins,
+        ~17 s abytes forks). cluster 2a01627b: twins in-process vm (15.1 -> 0.9 s, commits identical), abytes fork-light
+        (367/367 identical); ask 82 -> 62-69 s. e2e .h4.96j9.onx.r1/r2 soc-17-2061 PASS 278 s / 317 s. fix.archive/h4.j9-wall-tail.md
+        ORCH verified (c05): askbench-eval ledger h4.96j9 r1/r2 c09 PASS 277.9/317.2 s; RCA reviewed. Note: worker self-flipped (R-ROOM: orch flips).
+  :USER_VERBATIM_2026-10-13T13:22Z: "we can stop on luna effort, it is 78-82, accept it, now let's switch to ghe gpt-6, compare with opus 5.5"
+  :USER_VERBATIM_2026-10-13T13:3xZ: "seems our try make no progress, let's revert to highest pass rate commit, like OA:1b5a79a"
+  - RULING (orch c05): luna ACCEPTED at 78-82% (96j7ra/rb/sa/sb = 22/23/22/22 of 28). J.10 and J.7 STOPPED (not failed: target relaxed).
+    Manifest OA pin reverted f87a60e -> 1b5a7a9 (cluster da9d1325): best luna iter 96j7rb 23/28 ran on 1b5a7a9; J.8 f87a60e
+    and J.10 b8b7655 gave 22/28 x2 and no gain on 96j10.  User typed 1b5a79a = typo for 1b5a7a9 (only matching OA sha; 1b5a79a unknown).
+    Best h4.28 ever, any model (askbench-eval meta): z96 27/28 (OA b782cd0, 10-10, model lserver), 95o1i opus 26/28 (OA 682f8a3).
+  - [ ] J.10 Agent-level residuals at the 22/28 floor (4 live iters 96j7ra/rb/sa/sb at OA f87a60e, prg 4bdb42cf):
+        con65 F x4, supply-chain-123 F x3, fin170 F x3, soc-17-2112 F x3, finbench-169 F x2 (new in 96j7s).
+        Ladder T1-T5 PASS on these = pipeline ok; the miss is agent/ctxcore behaviour vs gold (123 MINIFS vs SUMIF,
+        con65 SUMIFS date window -> 0). Also: 9072 RETRY 474.7 s on JCCAM (wall risk), .h4 gold drift cj00/02/03/04.
+        Fix >= 2 of the 5 repeat FAILs in the owner repo (OA ctxcore SKILL / prg), proof = ssg-sim --pair onx on the
+        case's own box r1+r2 both PASS.
+        :test_tool: per fixed case: askbench-eval ledger 2 PASS rows at the fix sha; then J.7 rerun.
+  - [ ] J.7 Prove it: two consecutive 28-wide luna h4.28 iters (one shard per READY box, =--repeat 1=) at the
+        J.1-J.5 HEADs, launched from one script (no hand re-home).
+        :test_tool: =cli eval --ls | grep <iter>= shows PASS >= 23/28, ERR 0 for both; launch->last =done=
+        RUN1 96j7r (c02, archive/h4-wide.96j7r.md, c5a6e1c5): ra 22/28 0 ERR ~700s; rb 23/28 1 ERR 672s -> gate FAIL x2. Blocked on J.8, J.9.
+        RUN2 96j7s (c01_96_56e437, archive/h4-wide.96j7s.md) at 2a01627b + OA f87a60e, gold resynced: sa 22/28 0 ERR 619s; sb 22/28 0 ERR 751s
+        (c06 9072 RETRY 475s + 230s) -> gate FAIL x2. 0 pane_connect, 0 push fail, 28/28 recorded. Blocked on J.10.
+        RUN2 96j7s (c01, OA f87a60e, prg 4bdb42cf): sa 22/28 0 ERR max 305 s; sb 22/28 0 ERR (9072 RETRY 474.7 s) -> gate FAIL x2 on PASS only; wall fixed by J.9. Blocked on J.10.
+        in =<iter>/shard.*/progress.jsonl= <= 600 s.  Then flip G6.
+
+* Phase K -- gpt-6-sol vs claude-opus-5-5 on h4.28 (OA 1b5a7a9) [3/3] DONE
+  :USER_VERBATIM_2026-10-13T13:2xZ: "we can stop on luna effort, it is 78-82, accept it, now let's switch to ghe gpt-6, compare with opus 5.5"
+  :USER_VERBATIM_2026-10-13T13:46Z: "no, use the 1b5a7a9 it has lots of recent fix" / "and near latest"
+  :USER_VERBATIM_2026-10-13T14:04Z: "now, let's finish the gpt-6 bench on all repaired healthy box, skip cj03, c05, c06, send them to repair room, we will not wait them"
+  :decision: gpt-6 = gpt-6-sol (lserver lists gpt-6-luna/gpt-6-sol/gpt-6.1-sol; ask_user unanswered;
+             plan 75 user remark "gpt-6-sol ... even more faster").  Reversible: H4W_MODEL=<key>.
+  :decision: pool = bench-ready READY && !busy minus H4W_EXCLUDE=cj03,c05,c06; c10,c11,c13,c15 UNREACH 14:1xZ.
+             All 7 sent to room repair (31cf0a a6c47c 8c8939 5b3fa3 52fb47 e6eb1c a4d7c2).  Width = pool (24), 28 cases.
+  - [X] K.1 ssg 7c461d7 MODEL_FLIGHTS gpt6sol + h4-wide.sh H4W_MODEL/H4W_EXCLUDE (cluster f71d9881); fleet deploy
+        :test_tool: bin/bench-deploy.sh all  (READY on every non-excluded reachable box)
+  - [X] K.2 gpt-6-sol 2 iters: H4W_MODEL=gpt6sol H4W_WIDTH=24 H4W_EXCLUDE=cj03,c05,c06 bin/h4-wide.sh 96k6 2
+        :test_tool: cat ~/.fleet/h4-wide/96k6.report.md
+        :result: 96k6a 27/28 535 s, 96k7a 26/28 554 s (gate PASS); steps fix.archive/h4.96k6a.gpt6sol-27of28.md
+  - [X] K.3 opus-5-5 2 iters same pool/OA: H4W_MODEL=opus ... bin/h4-wide.sh 96ko 2; compare PASS/ERR/avg-median-max latency/wall
+        :test_tool: cat ~/.fleet/h4-wide/96ko.report.md
+        :result: 96ko4a 24/28 +1 ERR, width 4 (substrate cap), 1859 s; CIH-07 rerun 96ko4ca -> 25/28.  OPEN: 2nd opus iter.
+        :USER_VERBATIM_2026-10-13T16:3xZ: "we commit OA, push to all" / "then built and reboot aserver in help each other style"
+        :decision: manifest OA pin 1b5a7a9 -> 4894d07 (= 1b5a7a9 + J.8 + J.10 + plan 11 V stage streaming + K corpus).
+                   K.2/96ko4a ran on 1b5a7a9; a 2nd opus iter on 4894d07 is NOT same-OA -- note it in the K.3 compare.
+        :USER_VERBATIM_2026-10-13T17:14Z: "close 96 K.3"
+        :closed: 1 opus iter only (no 2nd; a 2nd would be on OA 4894d07, not same-OA).  Compare:
+                 gpt-6-sol 96k6a 27/28 535 s, 96k7a 26/28 554 s (width 24) vs opus 96ko4a 24/28 +1 ERR (25/28 w/ CIH-07 rerun),
+                 1859 s (width 4).  Step avg query 34.4/31.9 vs 56.2 s, span 152/161 vs 207 s
+                 (fix.archive/h4.96k6a.gpt6sol-27of28.md "All 3 runs").  Verdict: gpt-6-sol >= opus on PASS, ~1.4x faster per case.
+
+* Phase D -- integrate: 31 bench ready, then the bench
+  :after: A,B,C,E,F,G,H,I,J
+  - [ ] D.1 Run =bin/bench-ready.sh -b <all 31>= with exit 0. Publish =fleet-bench-ready.json= to all 31 boxes.
+        Flip G1-G3, then unblock plan 95 D (G4).
+        :test_tool: =bin/bench-ready.sh -b $(jq -r '.boxes|keys|join(",")' ~/.fleet/fleet-ips.json); echo rc=$?= gives rc=0.
+  - [X] D.0 L6 appjs: bench-ready checks that api/src/app.js is live in officeagent-dev and officeagent-on (task repair 0bbed6, c02_93_orchbak).
+        Why: c07/c09 reported READY, yet offp exited 2 in 2-8s with "lane off: cannot read live flights of officeagent-dev".
+        Probe: =docker exec -u 0 <ctr> sh -c 'pgrep -f api/src/app.js'= runs per container; result goes to .bench.appjs {ctr:bool}.
+        Any false makes the box NOT, with why=bench:appjs:<ctr>. =BENCH_APPJS_CTRS= overrides the container list.
+        MEASURED: c02 and c07 READY (appjs true/true). With BENCH_APPJS_CTRS="officeagent-dev officeagent-nope", c07 is NOT with why=bench:appjs:officeagent-nope.
+  - [X] D.0b L6 devloop:off: bench-ready also checks that officeagent-dev runs its api under the dev-loop (task repair 6f8530).
+        Why: on c15/c16, officeagent-dev ran the image's BARE node app.js as jovyan, so appjs=true but there was no tmux api-server.
+        offp then exited 2 with "cannot read live flights" (root got EACCES on /proc/<jovyan pid>/environ), and j4.41 lost 23/23 shards.
+        Probe: bench.devloop_off = wserver_leg.api_dev_looped("officeagent-dev"). Not true -> NOT, why=bench:devloop:off=<v>.
+        Fix: oa-roll's dev-loop restart step in officeagent-dev (stop, kill bare app.js, dev-loop-tmux.sh start).
+        MEASURED: c15/c16 :6010 healthy t=5s; app.js runs as root; live_flights(dev)=254 chars; bench-ready -b c15,c16 READY 2/2 with devloop_off=true.
+  - [X] D.0c officeagent-dev bare api re-probe on c01,c02,c05,c06,c07,c17 (task repair 0aea19, parent b5f7f8).
+        No fix was needed. All 6 boxes were already on the dev-loop when the task was claimed.
+        MEASURED 04:58Z: bench-ready -b c01,c02,c05,c06,c07,c17 READY 6/6 with devloop_off=true and appjs dev/on true/true.
+        Direct check on each box: officeagent-dev app.js runs as root, 1 tmux api-server session, root can read /proc/<pid>/environ.
+        No box is still bad.
+  - [X] D.0d officeagent-dev bare api re-probe on c09,c13,cj01,cj02,cj03,cj04,cj05 (task repair 9ebd23, parent 3de4be).
+        No fix was needed. All 7 boxes were already on the dev-loop when the task was claimed.
+        Their api-server tmux sessions were created 04:31-04:36Z, before the task was posted at 04:55Z.
+        MEASURED 04:58Z: bench-ready -b c09,c13,cj01,cj02,cj03,cj04,cj05 gives devloop_off=true and devloop=true on 7/7, with why=[] on every box.
+        Direct check on each box: officeagent-dev app.js runs as root, 1 tmux api-server session, root can read /proc/<pid>/environ, :6010 healthy.
+        No box is still bad.
+  - [X] D.0e re-sweep (task repair 58665e, parent 20ebf2). bench-deploy.sh now fixes bench:devloop:off itself.
+        Why: c04 was NOT on 9repo/6svc (OA b23c987, ssg baa12de). bench-deploy rolled it, but the container recreate left
+        officeagent-dev on the image's BARE jovyan app.js (devloop:off=false). bench-deploy only ran container-up --lane on,
+        so a second run did not fix it.
+        Fix: a devloop-off step runs oa-roll step 4 only (tmux check, dev-loop stop, kill bare api, dev-loop start, :6010 health),
+        with no fetch or ff, so OA stays at its pin.
+        c14 was dark. wsl-wake.sh brought it up, then bench-deploy c14 ran devloop + devloop-off -> READY.
+        MEASURED 06:10Z: bench-ready -b all READY 30/31. Only c00 is NOT: 9repo:OfficeAgent:AHEAD=0d032e5, which is local work, left as is.

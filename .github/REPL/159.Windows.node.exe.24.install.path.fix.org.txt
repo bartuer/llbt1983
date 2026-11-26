@@ -1,0 +1,102 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 159 Windows node.exe install path fix -- vendor default C:\Program Files\nodejs (winget/MSI), never C:\tools; guard the silent delete
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-09 (c00_wave)
+  - "so we need install Windows node to C:\Program Files instead of C:\tools ? just like the WV2 can not in Windows C
+    find the root cause of the remove, /org_plan create 158.Windows.node.exe.24.install.path.fix.org.txt change our
+    provision also the standalone script, install the Windows Node.exe to it's default position, by default install
+    tool like winget, also need fix the lserver and tserver point to the right Windoes node.exe path, if necessary
+    also create org plan in according repo, include the workspace repo, then all 4 plan /exec_plan in room topic,
+    commit, push to all and make sure such ugly silent delete never happen."
+  - Numbered 159: 158 was already taken by 158.prg.pipeline.audit.
+  - "or send the dl recover task to repair room we focus on the under water node install path fix" -> dl = repair
+    task 20261109T085249Z-dd62fd, out of scope here.
+
+* Companion plans (the "4 plans")
+  - cluster  : this doc (provision + standalone win-node.ps1 + tserver + guard + rollout)
+  - lserver  : wam repo .github/REPL/19.windows.node.program.files.org.txt  (L_WINDOWS_NODE consumer)
+  - workspace: c02:/workspace/workspace .github/REPL/26.windows.node.program.files.org.txt  (bootstrap.ps1/install.sh)
+  - tserver  : lives in this repo (bin/ado-token.mjs) -> Phase T here, not a separate repo.
+
+* Root cause (MEASURED, see fix.archive)
+  - (link "fix.archive/windows.node.intune.seek-delete.md" 0).  Intune PR "Node.js seek-delete v0.10.3" deletes
+    UNMANAGED node.exe (C:\tools\node-v24.14.0-win-x64: cj04 log deleted=6) and PRESERVES MSI/winget node in
+    C:\Program Files\nodejs (c00/c02/c07 logs: deleted=0 preserved=2).  Nobody of ours deleted it.
+  - 58 G.471 HITL options (a) managed node / (b) node-free broker: this plan takes (a) via winget -- no exemption
+    needed because the managed install is already what the policy preserves.
+
+* DONE Goal [7/7]
+  - [X] A root cause + fix.archive
+  - [X] B standalone win-node.ps1 -> winget/MSI, Program Files, C:\tools cleanup
+  - [X] C provision step 5b: remove overrides, lserver pane re-exec
+  - [X] D guard: heartbeat winnode cell + svc-reconcile repair task
+  - [X] T tserver/lserver consumers: verify default probe, no code needed in this repo
+  - [X] E fleet rollout (30 boxes)
+  - [X] Z sweep + close 58 G.471/G.472/G.473/G.479 HITL + repair 55de81
+
+* DONE Phase A -- root cause [1/1]
+  - [X] A.1 fix.archive/windows.node.intune.seek-delete.md (policy id, log path, preserved vs deleted, rule, gotcha)
+        :test_tool: test -s .github/REPL/fix.archive/windows.node.intune.seek-delete.md
+
+* DONE Phase B -- standalone bin/win-node.ps1 [2/2]
+  - [X] B.1 rewrite: Probe PF node + MSI Uninstall registration; winget OpenJS.NodeJS.LTS --scope machine, MSI
+        (nodejs.org, msiexec /qn) fallback; remove C:\tools\node-v* from Machine PATH, clear Machine
+        ADO_TOKEN_WINDOWS_NODE/L_WINDOWS_NODE, delete C:\tools\node-v*-win-x64; exit 1 unless major>=24 + MSI.
+  - [X] B.2 measured on cj02 (ABSENT -> winget rc=0 v26.13.0, tools-removed) and re-run idempotent (none-needed).
+        :test_tool: powershell.exe -File win-node.ps1 -> NODE=v2[4-9]. and NODE_MSI=registered on 2nd run
+
+* DONE Phase C -- bin/service-provision.sh [2/2]
+  - [X] C.1 step 5b distro half: rm drop-in 10-windows-node.conf, sed-delete .bashrc + /etc/environment lines,
+        pfnode=present|MISSING (MISSING -> rc=1); powershell stdin </dev/null.
+  - [X] C.2 lserver_env: re-exec the lserver tmux only when the pane environ still holds L_WINDOWS_NODE.
+        :test_tool: bash -n bin/service-provision.sh
+
+* DONE Phase D -- guard: a silent delete becomes a repair task [1/1]
+  - [X] D.1 heartbeat cell winnode (pf ok; absent / +override bad) + svc-reconcile HB tuple + remedy text.
+        :test_tool: python3 -m py_compile bin/svc-reconcile.py && python3 bin/svc-reconcile-dark.test.py;
+                    bash bin/heartbeat.sh --tsv -b cj02 | grep winnode   -> pf ok
+
+* DONE Phase T -- consumers (tserver + lserver) [1/1]
+  - [X] T.1 tserver bin/ado-token.mjs:102-111 and lserver acquire-token.ts:103-116 already probe
+        C:\Program Files\nodejs\node.exe when the env var is unset/stale -> no code change here; restart
+        fleet-token + re-exec lserver pane is the whole fix.  lserver message/warn = lserver plan 19.
+        :test_tool: heartbeat token rc:0 + llm 200 on a box with no override
+
+* DONE Phase E -- fleet rollout [1/1]
+  - [X] E.1 all 30 WSL boxes: win-node.ps1 + override removal + fleet-token restart + lserver re-exec.
+        :test_tool: bash bin/heartbeat.sh --tsv | grep -P '\twinnode\t' | grep -vc 'ok$'  -> 0
+
+* DONE Phase Z -- close [2/2]
+  - [X] Z.1 58 G.471/G.472/G.473/G.479: append resolution + link here; close repair 55de81 (cj04 llm).
+  - [X] Z.2 fleet sweep token/llm/winnode all ok; companion plans lserver 19 + workspace 26 DONE.
+
+* MEASURED 2026-11-09 ~09:00Z (c00_wave, execution record)
+  - B: cj02 ABSENT -> winget rc=0 v26.13.0, tools-removed; 2nd run NODE_MSI=registered NODE_ACTION=none-needed.
+  - E: 29 boxes in waves of 8: 16 newly installed (c04 c14 c15 cj00 cj01 cj03 cj05-cj11 + cj02 earlier + cj04
+    probe), 14 already PF (none-needed); every box C:\tools node dir + Machine env cleared, lserver re-exec'd.
+    c03 gotcha: Windows cannot -File a ps1 in WSL /tmp there -> provision uses /workspace/cluster/bin (fine).
+    Gotcha 2: powershell.exe in an ssh heredoc eats stdin -> `</dev/null` added to provision step 5b.
+  - Z: heartbeat fleet winnode ok=30 bad=0, token ok=30 bad=0, llm ok=28 (c07/cj05 429 = rpm gate, not node).
+  - Companions: lserver 19 (wam, vitest acquire-token 13/13), workspace 26 (c02, bootstrap note). 58 G.482 closes
+    G.471-G.481 + HITL b3edad.

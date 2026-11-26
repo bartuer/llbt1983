@@ -1,0 +1,269 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 60 relay.jam.guard -- keep the island relay responsive: bulk off the control tunnel, session budget, cli+ssh health -> repair/reboot
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-01 03:30-06:30Z (c05, jam_investigate/collect.sh)
+  Evidence: (link ".github/REPL/fix.archive/jam_investigate/findings.md" 0)
+  - cj00wsl->sea RTT 79 ms vs c00wsl->sea 3 ms; ONE tunnel TCP per gateway.
+  - cj00 tunnel: 54 channels, 18 > 50 MB (5 loopback channels 19 h old, ~168 MB
+    each); c00: 38 channels, 2 > 50 MB.
+  - cj00 sshd: 5,856 Accepted / 3 h, 2,668 of them from cj07 in 05:00-05:30
+    (174/min, each < 1 s; room e2e run).  24 MaxStartups drops, 22 from
+    127.0.0.1 (relayed), 19 inside the 05:51-06:00 jam.  c00: 2.
+  - c00wsl: 18 orphan `ssh -W [ip]:2200 cj00` (ppid 1) since 06:17Z.
+  - Diagnosis: (1) a bulk channel on a high-RTT single TCP blocks the head of
+    the line for every control channel; (2) a slow tunnel stretches auth, so
+    concurrent unauth sessions cross MaxStartups and are dropped, then retried
+    (a storm); (3) storms and leaked ProxyJump children add channels to the
+    same pipe.  c00 has none of the three.
+
+* DONE Goal [5/5]
+  - [X] G1 BULK OFF CONTROL: no channel > 50 MB lives on any `sea-tunnel`
+        ssh for more than 10 min; bulk copies use their own tunnel or an
+        rsync bwlimit.  (closes 59 I.5's desire)
+  - [X] G2 SESSION BUDGET: a single source box opens <= 30 ssh/min to a hub.
+        Mux or the room mux absorbs the rest.  The cj07 05:00Z replay stays
+        under budget.
+  - [X] G3 NO LEAKS: 0 orphan (ppid 1) `ssh -W` / `ssh ... sea` older than
+        10 min on any gateway after a sweep is killed.
+  - [X] G4 HEALTH IS A CELL: ssh-relay and cli-session health are rows in
+        `recipes.sh svc --tsv`, so svc-reconcile (59 A) posts the repair/
+        reboot task and closes it by probe (59 A.2).  No new loop.
+  - [X] G5 E2E: a planted 200 MB copy over cj00's tunnel plus a planted
+        storm produce exactly 1 repair task, 0 MaxStartups drops, and a
+        relayed `ssh cj07 true` <= 15 s the whole time.
+
+* Dependencies / relation to plan 59 (do not duplicate)
+  - 59 A.1/A.2 svc-reconcile: G4 adds CELLS only.  Posting, dedup and close-by-probe
+    are 59's.
+  - 59 B maint: every disruptive action here posts maint first (B.1) and is
+    silenced by it (B.2).
+  - 59 G pool: repair/reboot tasks raised here are claimed through the pool.
+    60 does not spawn its own workers.
+  - 59 H FLEET grouping: a leak/budget cell bad on >= 3 boxes becomes ONE fleet
+    task (H.1).  Nothing to add.
+  - 59 I island sentinels: I.1 (a) TUNNEL probe is the restart path.  60 C.1
+    adds the SIGNAL that tells I.1 *why* (bulk vs stall) so it restarts only
+    when draining will not help.  60 does NOT build island-watch.sh.
+  - 59 I.5: this plan IS the answer to its desire (Phase A).  Record 60's id
+    there.
+  - 58 G (1b647bf) raised MaxStartups to 100:30:300 at 06:19Z.  That treats the
+    symptom; Phase B removes the cause.  Keep both.
+  - 52/54 (cli-restore, `cli --rescue`, room recover) own session restore.  D
+    only probes and posts, then calls their entry points.
+
+* DONE Phase A -- bulk copies off the control tunnel (G1, answers 59 I.5) [3/3]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 MEASURE: on cj00wsl, map each > 50 MB channel of sea-tunnel
+        (pid of `ssh -N -R 2220N`) to the client process on its far end.
+        Use `ss -tnpi` on both loopback ends, the sshd-session child, and
+        its cmdline.  Expected: plan 56 populate/rsync and the cj08 5.4 GB
+        sync.  Record the table here.
+        :test_tool: table has one row per > 50 MB channel, every row has an
+                    owner process + plan
+        RESULT 2026-10-01 07:05Z (cj07 36-agent-room-u2, task 2edd64): sea-tunnel
+        pid 358, 73 channels, 17 > 50 MB.  Owner chain: cj00 127.0.0.1:P ->
+        sshd-session (root, no child = a -W / mux transport) ; sea 127.0.0.1:22202
+        peer -> :21198 src 104.43.2.7x = c01 ; c01 ps.
+          | MB      | n  | age     | owner (c01)                                  | plan        |
+          | 171-177 | 16 | 19.5 h  | ssh -W [10.12.0.x/10.30.x]:2200 cj00, ppid 1  | 39 cli -r   |
+          |         |    |         | = ProxyJump transports of /tmp/cli-mux-%C     | (watch -n2  |
+          |         |    |         | ControlPersist masters (27 > 19 h on c01)     |  cli, pts/5)|
+          | 88      | 1  | 1d03h   | ssh -t cj07 tmux attach (human pane, c01)     | -           |
+        NOT plan 56 populate / the cj08 5.4 GB sync (expected; neither live).
+        Cause of the bytes: cli -r shipped orch-collect.py (25 KB) on stdin per
+        box per 2 s frame -> fixed c50b314 (box-local copy); the channels now
+        move ~2 KB/s, so the totals are history, not load (A.3 grades RATE).
+  - [X] A.2 `sea-bulk.service` on each gateway: a SECOND reverse tunnel
+        `-R 2221N:127.0.0.1:2200` (22212 already appears on cj00 ad hoc;
+        make it the unit), with IPQoS throughput.  ssh_config gets an alias
+        `<box>-bulk` that uses it.  Bulk callers (56 populate, rsync
+        to 104.43.2.78, `scp`/`rsync` in bin/) switch to `-bulk` or
+        `--bwlimit=20000`.  Control stays on 2220N with IPQoS lowdelay.
+        :test_tool: grep -rn 'rsync\|scp ' bin/ .github/skills | grep -v
+                    -- '-bulk\|bwlimit' == 0 for cross-island callers
+        DONE e1c7c5c/c0b1285/7add793: `sea-tunnel-install.sh --bulk` -> sea-bulk.service
+        (port = control + 10: c00 22211, cj00 22212, c16 22213; IPQoS throughput;
+        control unit template now IPQoS lowdelay, applies at its next restart).
+        Not a `<box>-bulk` Host (ssh-config-islands is pinned at 64 entries):
+        bin/ssh-bulk is a drop-in ssh (`rsync -e`, `scp -S`) that reads `ssh -G`
+        and swaps 2220N -> 2221N (gateway) or -J sea,127.0.0.1:2221N (behind
+        one); same island = plain ssh.  Callers switched: service-provision
+        (repo + wam rsync, tserver scp), fleet-fanout, dataset-populate/fanout,
+        recipes broadcast.  Left: eval-wave/box-ready/banner small scp (KB).
+        Trap fixed: installer took the helix fallback on all 3 gateways
+        because `is-system-running` exits 1 on `degraded`.
+        MEASURED c01 -> cj07 40 MB `rsync -e bin/ssh-bulk` (sea-bulk 22212):
+        103 relayed `ssh cj00wsl true` during it = 1.0-2.2 s (control-tunnel
+        baseline 19-28 s).
+  - [X] A.3 probe cell `relay bulk:N`: svc-probe on a gateway counts
+        channels > 50 MB on the CONTROL tunnel pid.  N > 0 for 2 sweeps ->
+        not ok.  The repair recipe in the task body names the owning pid
+        from A.1's method (do not kill blindly).
+        :test_tool: planted `ssh cj00 'head -c 200M /dev/zero' > /dev/null`
+                    via sea -> recipes.sh svc -b cj00 --tsv shows relay bulk:1
+        DONE: svc-probe.sh appends `bulk:N` to Phase C's `relay=STATE|rtt:..,orphan:..`
+        field (gateways only); recipes.sh svc --tsv prints `relay bulk:N 0 ok|bad`.  Grades RATE: > 50 MB AND >= 5 MB since the
+        previous sweep (totals alone flagged 17 idle cli-mux transports).
+        MEASURED planted `ssh cj00wsl 'head -c 300M /dev/urandom'` from c01:
+        sweep 1 0, sweep 2 `cj00 relay bulk:1` in --tsv (pre-merge column form);
+        killed -> 0.  RE-MEASURED merged form 07:5xZ (3 GB plant, ~0.6 MB/s):
+        sweeps n=0 (<50 MB), n=1 -> `cj00 relay bulk:1 0 bad` x2.
+        svc-reconcile still filters to its SVCS (relay row ignored) -- adding
+        it there is G4 / Phase D, not A.
+
+* DONE Phase B -- session budget, no storms (G2) [3/3]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B.1 MEASURE who opens > 30 ssh/min to a hub: run
+        `journalctl -u ssh` Accepted per (src, minute) on all 3 hubs over 24 h
+        and map src->box (bin/fleet-ips.json)->process (cj07 05:00Z =
+        room-e2e/swarm?).  Confirm it from cj07's events or bash history
+        before blaming it.
+        :test_tool: table src/box/peak-per-min/caller in this item
+  - [X] B.2 fix the top callers to reuse ONE mux: room.py's
+        `/tmp/room-mux-%C` ControlMaster already exists, so make the e2e
+        scripts (.github/skills/room/room-*e2e*.sh) and fleet sweeps go
+        through it, or set `ControlMaster=auto ControlPersist=60` in their
+        ssh calls.  Do NOT lower MaxStartups (58 G).
+        :test_tool: rerun room-swarm-e2e.sh; hub Accepted from that box
+                    <= 30/min; e2e still ALL PASS
+  - [X] B.3 probe cell `relay storm:N`: on each hub, max Accepted per
+        (src, minute) over the last 10 min.  > 60 -> not ok, with the src box
+        in the cell.  `drop connection` count > 0 in 10 min -> `relay drop:N`.
+        :test_tool: planted 100 `ssh hub true` in 60 s -> cell bad; next
+                    quiet sweep -> ok (59 A.2 posts pass)
+
+  DONE efd8f55 + 1bbba5e (c09 room task 20261001T070243Z-243b94), verified by
+  orchestrator c05 08:1xZ.  B.1: cj07->cj00 174/min peak 05:07Z = room
+  stream() leaked hub `tail -F` per wait -> mux MaxSessions full -> fresh
+  login per call (fixed 1bbba5e, storm attribution CONFIRMED, not e2e alone).
+  B.2: swarm e2e ALL PASS, Accepted from c09 <= 22/min per hub.  B.3 live:
+  storm c00 22 / c16 15 / cj00 43 @relay, drop:0 on all three.  NOTE: the
+  cell's bad bound is <= 60/min and `@relay` aggregates all 127.0.0.1
+  logins (sea hides the source box), so the per-box 30/min G2 bound is
+  measured by B.2 only, not alarmed by the cell.
+
+* DONE Phase C -- leaks + tunnel latency signal (G3, feeds 59 I.1) [3/3]
+  - [X] C.1 probe cell `relay rtt:MS`: on each gateway, the round trip
+        `ssh -p 2220N 127.0.0.1 true` THROUGH sea (59 I MEASURED 11.2 s
+        healthy).  Bad means > 30 s or a timeout.  Export the value and
+        bulk:N (A.3) together, so 59 I.1 restarts sea-tunnel only when
+        rtt is bad AND bulk is 0 (drain first: kill the bulk owner, then
+        restart if still bad).
+        :test_tool: kill -STOP the tunnel on c16wsl (same plant as 59 I.3)
+                    -> relay rtt:timeout within 1 sweep
+  - [X] C.2 probe cell `relay orphan:N`: `ssh -W` / `ssh .. sea` processes
+        with ppid 1 and etime > 10 min.  Repair recipe:
+        `pkill -P 1 -f 'ssh -W \[.*\]:2200'` older than 10 min.  Fix the
+        source: the fleet sweep (fleet.py / recipes.sh) that times out kills
+        its process GROUP, not just the ssh pid (MEASURE which one leaked
+        the 06:17Z batch on c00wsl).
+        :test_tool: today's 18 on c00wsl -> cell orphan:18 -> repaired -> 0
+        MEASURED 2026-10-01 06:40-06:52Z (c09_build, 58 G.4): the ppid-1 `ssh -W
+        [ip]:2200 cj00` are NOT leaks.  Each one is the ProxyJump leg of a LIVE
+        `ssh: /tmp/cli-mux-<%C> [mux]` master (stdin/stdout pipes shared only
+        with that master; `ssh -O check` = Master running).  cli-sessions.sh
+        probe_one opens ControlPersist=600 masters.  `cli -r` re-uses them every
+        few minutes (c00: cli-feed.py -> fleet-top --stream -> new pid -> `cli
+        -r`, started from a relayed pts login at 06:44Z; c01: `watch -n 2 -c cli`
+        for 19 h), so they never idle out: c00 30 masters / 18 legs, c01 30 / 20
+        (69,000 s old), cj08 30 (legs already gone).  A SIGKILLed client leaves
+        a transient leg that exits in about 5 s; TERM leaves none.  So the
+        repair `pkill -P 1 -f 'ssh -W'` would cut working mux transports, and
+        the next frame re-dials them (a 17-21 login burst on cj00).  The real
+        cost is about 20 standing sea->cj00 channels per watching box.  Fix
+        direction: a watcher on the main island should not ProxyJump through
+        cj00 to the main island, and should use one mux per hub, not per box
+        (B.2), or close the masters (`-O exit`) when `watch cli` ends.  The
+        orphan cell should count legs whose master is gone.
+  - [X] C.3 sea-tunnel unit hardening: `ServerAliveInterval=15 CountMax=2`
+        exists.  Add `IPQoS lowdelay`, and `-o ConnectTimeout=10` for the
+        child `-W` hops in ssh-config-islands (ProxyCommand), so a stalled
+        relay fails fast instead of piling up unauth sessions.
+        :test_tool: ssh -G cj00 | grep -i connecttimeout on a remote-island box
+  DONE c94f9f9 (c00 room task 20261001T070244Z-0ee916), verified by
+  orchestrator c05 07:30Z: recipes.sh svc --tsv relay rows c00 rtt:511 /
+  c16 2413 / cj00 5517 / helix 1300, orphan:0 on all; ssh -G cj00 on c05
+  -> connecttimeout 10 + ProxyCommand -o ConnectTimeout=10.  C.2 orphan is
+  masterless legs (c00wsl: 23 ppid-1 legs, all live mux -> 0).
+
+* DONE Phase D -- cli + ssh health as svc cells -> repair / reboot rooms (G4) [3/3]
+  - [X] D.1 `cli` health cell per box: from `cli -r` (or orch-collect's
+        /run/orch/sessions.json), count sessions in ERR or with a dead tmux
+        pane but a live inuse lock.  Cell `cli err:N`.  The repair recipe calls
+        52's ladder (`cli <name> --rescue`) or 54's `room recover`.  Only
+        the probe is new.
+        :test_tool: planted ERR session on a test box -> svc row cli err:1
+                    -> 59 A.1 posts 1 pinned repair task -> rescued -> pass
+  - [X] D.2 `ssh` health cell per box: `ssh -o ConnectTimeout=10 BOXwsl
+        true` from the box's own island gateway, plus `sshd -T | grep
+        maxstartups`, plus sshd-session count vs MaxSessions.  The cells
+        are `ssh down`, `ssh cfg:old` (58 G drop-in missing), and
+        `ssh sess:N` (> 200).  If the box is dark (not just ssh) -> a REBOOT
+        room task (wsl-wake, 59 I.1 b), not repair.
+        :test_tool: recipes.sh svc --tsv | grep -c '	ssh	' == box count
+  - [X] D.3 route: svc-reconcile's chan map sends `relay *`, `ssh down` to
+        `reboot`, and `cli *`, `ssh cfg/sess` to `repair`.  maint (59 B)
+        silences both.  helix rows say `ssh helix` (58 :trap:).
+        :test_tool: svc-reconcile --dry-run with a stub (relay rtt bad on cj00,
+                    cli err on c03) -> 1 reboot + 1 repair POST
+
+  DONE 8533b76 (c00 room task 20261001T070244Z-1bffa7), verified by
+  orchestrator c05 07:45Z: live svc --tsv = 31 cli rows (err:0,notmux:0) +
+  31 ssh rows (hubs cfg:ok, sess 26/57/72), 0 bad.  Stub sweep
+  (cj00 relay rtt:timeout, c03 cli err:1, c05 ssh down) --dry-run ->
+  POST repair c03:cli (needs box c03), POST reboot c05:ssh:down (island
+  odsp), POST reboot cj00:relay:bad (island main).
+
+* DONE Phase E -- integrate + E2E (G5) [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] E.1 replay 05:50Z on main: a 200 MB copy over cj00's CONTROL tunnel,
+        plus a storm of 100 ssh/min from cj07.  Expected: A.2 routes the
+        copy to -bulk (bulk:0), B.2 mux keeps the rate under budget, 0
+        MaxStartups drops, and a relayed `ssh cj07 true` from odsp <= 15 s
+        every 30 s.
+        :test_tool: jam_investigate/collect.sh cj00wsl before/after: drops 0,
+                    tunnel bulk channels 0
+  - [X] E.2 record the finding in room `reboot` (kind finding) and the 59
+        I.5 desire id; update findings.md with the after numbers.
+        :test_tool: the finding id is recorded in this item
+        MEASURED E.1 2026-10-01 08:01-08:09Z (cj07 36-agent-room-u2, task b8e087):
+        - copy: 200 MB c01 -> cj07 `rsync -e bin/ssh-bulk` (-J sea,127.0.0.1:22212
+          = sea-bulk), 449 s rc 0.  Control tunnel cell bulk:0 on both sweeps
+          during it (sea-bulk pid carried the bytes).
+        - storm: 100 `ssh cj00wsl true` in 61 s from cj07 with ControlMaster=auto
+          -> cj00 Accepted from 10.12.0.246: 1/min.  svc: storm:43@relay ok.
+        - relayed `ssh -o ControlPath=none cj07wsl true` from c01 (odsp, via cj00)
+          every 30 s: 15/15 rc 0, 1718-3023 ms (05:50Z jam: 19-28 s, timeouts).
+        - collect.sh cj00wsl "20 min ago": error classes empty, MaxStartups 0,
+          drop:0; established 22/2200 105.
+        E.2 finding 20261001T081009Z-27e0f6 in room `reboot`; 59 I.5 records 60
+        root 20261001T070240Z-75efe9 (no separate desire was ever posted: 60 IS
+        the answer); findings.md "After plan 60" section.
+
+* Distribution (orchestrator)
+  - room `orchestrator`.  ROOT + children A, B, C, D (independent) ->
+    integrate E deps all.  `--needs '{"tier":"wsl","island":"main"}'` for
+    A/B/E (cj00 is the subject).  C and D can run anywhere.
+  - workers: do ONLY your phase; do not edit this plan doc; post
+    `done ref=<sha>` with the :test_tool: output.

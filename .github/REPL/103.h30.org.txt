@@ -1,0 +1,199 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 103 h30 -- 30 hard cases across 5 scenarios: offp <= 15 %, onx >= 90 % after hill climb; shipped through CopilotDatasets (CD)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* DONE Goal [4/4]
+  :retro: cj04 2026-10-31 (zero bench, from ledgers): h30.h30f offp 1/31, onx 30/31, cd_sha 919f96a9c5; fix.archive/103.h30.md 04a5a56b
+  :USER_VERBATIM_2026-10-16: "j4.41 if rerun the 2 error one could above 90, let's pick the onx success, offp fail
+    ones + h4.s8.s4, about 40? we just call it h40 and it have 5 scenario, let's build the new hard cases and check in
+    to CD, can we just use the CD repo (include the lfs artifacfs) as the case transfer platform?"
+  :USER_VERBATIM_2026-10-16b: "rename the 103.h40.org.txt to 103.h30.org.txt, 30 really hard and challenge case which
+    offp can not has pass rate more than 15 but onx after hc can reach 90 is goal"
+  - [X] G1 h30 = about 30 (29..34) of the 45 candidates, chosen by 3 pairwise rounds (Phase B): drop every case that
+        offp wins (passes) in any round.  S1..S5 kept where they survive (no per-scenario floor; see C.1).
+  - [X] G2 offp pass rate <= 15 % (<= 4/30; n = h30 size) on the final pairwise run.
+  - [X] G3 onx pass rate >= 90 % (>= 27/30) after hill climb (hc), on the same run and CD sha as G2.
+  - [X] G4 h30 lives in CD (branch users/cih/h30, binaries in LFS).  The boxes get the cases by git fetch + lfs pull,
+        not rsync.  Every ledger meta carries cd_sha.
+  - :test_tool: the Z.2 table: h30.offp <= 4/30 AND h30.onx >= 27/30, both ledgers 30 rows, one cd_sha.
+
+* MEASURED 2026-10-16T07:58Z (c00_cli_fix)
+  - cli header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 54 IDLE 14 DEAD 0 GONE 0|97 live/35 box".  103 sessions: c00_cli_fix
+    (orch), c01_103_0597f8 (B worker, core, IDLE on HOLD).  Room core; no new room.
+
+* MEASURED 2026-10-16T05:35Z (c00_cli_fix)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 54 IDLE 13 DEAD 0 GONE 0|96 live/35 box".  No live session WORK names
+    plan 103, h30 or CD branch users/cih/h30.  Rooms: core (hub c00wsl; plan 101 j4.41 root 83fb44 is there), repair.
+    Join core.  Do not create a room.
+  - j4.41 pairwise run (CD 16f94f4048, gpt-6-sol, 28 boxes c01-c17 + cj01-cj11, Excel closed per case):
+    | arm  | PASS  | FAIL | RETRY |
+    |------+-------+------+-------|
+    | offp | 14/41 | 27   | 0     |
+    | onx  | 35/41 | 4    | 2     |
+    Pairs (offp,onx): FP 22, PP 13, FF 3, F-RETRY 2, PF 1.  Both RETRY rows (mc29_task-5416, mc32_task-16357) are
+    infra.pane_hung x2 then "no visible target; error cells only".  Both are EXCLUDED from h30 (user 2026-10-16T05:47Z).
+  :USER_VERBATIM_2026-10-16c: "remove the 2 50min timeout case"
+    Ledgers: askbench-eval/j4.41.j441.{offp,onx}.r1.  The offp dir still has 12 stale rows from the aborted 04:15Z
+    launch.  Count only runs >= 2026-10-16T0438.
+  - "h4.s8.s4" is read as the h4.s{1..4}.pairwise iters (plan 101; 28 cases S1..S4).  FP there: S1 5, S2 4, S3 5,
+    S4 8 = 22.  (off 5/28, onx 26/28.)
+  - CANDIDATES TOTAL = 44 = 22 J FP (S5) + 22 h4 FP (S1 5, S2 4, S3 5, S4 8); mc29/mc32 removed.  Pick 30 of 44.  J FP by class: J2 7, J3 5, J4 1, J5 9.
+  - Scenario code: cihc-bench.py:45 and ssg-sim pair_bench.py:34 have SCENS = S1..S4, and cihc-bench.py:107 globs
+    S[1-4].  So the J cases sit under S4/ today (101 K.1 trap).  S5 needs a code change (Phase A).
+  - CD: /workspace/datasets/CopilotDatasets is at 16f94f4048 (= users/cih/h4-28) here and on c03 and cj05.  git-lfs
+    3.7.1 is installed.  LFS endpoint ISS/_git/CopilotDatasets.git/info/lfs.  .gitattributes sends *.xlsx/*.docx to
+    LFS.  Precedent: h4-28 = evaluation/excel-copilot/suites/shared-tests/test/h4-28 (60 MB), written by
+    `cihc-bench.py --cd-export` and read by `--cases-from`.  The export hardcodes the suite name cihc-24.json
+    (cihc-bench.py ~768).  CD_MAP knows microcosmo + CIH only, not /workspace/.h4/j24 (58 MB).
+  - h4-wide.sh takes H4W_CASE_ROOT (-> --cases DIR).  It has no --cases-from (CD "./" path resolution).
+
+* Dependencies
+  - Repos: OfficeAgent (cihc-bench.py), ssg_agent (ssg-sim pair_bench.py, server.py), cluster (bin/h4-wide.sh,
+    bin/bench-ready.sh), CopilotDatasets (the transfer platform), askbench-eval (ledgers).
+  - Boxes: the 28-box pool from j4.41 (dev-loop in both containers; repair 639aa9 done 04:36Z).  Rule: one shard per
+    box.
+
+* Context
+  - Grader / case loader: (link "/workspace/OfficeAgent/agents/excel-agent/eval/cihc/cihc-bench.py" 1800)
+  - Pairwise runner: (link "/workspace/ssg_agent/.github/skills/ssg-sim/pair_bench.py" 1200)
+  - Fleet launcher: (link "/workspace/cluster/bin/h4-wide.sh" 1500)
+  - Hill-climb recipe: (link "/workspace/cluster/.github/REPL/99.hillclimb.next.wave.org.txt" 0)
+  - Prior sets: plan 101 (h4 pairwise, j4.41 K.2), plan 98 (h4.28 case review).
+  - Launch env (reused in every bench phase):
+    unset WSERVER_KEEP_OPEN; H4W_BOXES=c01,...,c17,cj01,...,cj11 H4W_MODEL=gpt6sol H4W_MIN_PASS=0 H4W_WALL=3600
+    H4W_TIMEOUT=3600 bin/h4-wide.sh <tag>
+
+* DONE Phase A -- S5 scenario + CD transfer wiring (code) [4/4]
+  - [X] A.1 Add S5 to SCENS and the S[1-5] glob in cihc-bench.py and pair_bench.py.  S5 load() = the S4 J loader
+        (query + files + sql gold).  Do not change S1..S4 behaviour.
+  - [X] A.2 `--cd-export DIR --suite NAME`: suite json = <NAME>.json, not cihc-24.json.  Add the CD_MAP entry
+        /workspace/.h4/j24/ -> ./files/j/.  Add `--only LIST` so that only the selected case ids are exported.
+  - [X] A.3 h4-wide.sh: H4W_CASES_FROM=<CD suite dir> -> passes `--cases-from` through server.py to the grader.
+        bench-ready.sh reads the expected case count from the suite json.
+  - [X] A.4 pane_hung bounds: in j4.41 onx, mc29 (c09) and mc32 (c10) logged "execute_script ... did not settle
+        within 60000 ms" over and over.  leg-retry1/2 repeated for about 50 min (the other shards took about 8 min).
+        Cap the total legs per case (LEG_RETRIES x RETRY_PASSES) and the wall time per case at H4W_WALL.  After the
+        cap, write a RETRY row and move on.  (link "/workspace/ssg_agent/.github/skills/ssg-sim/pair_bench.py" 7000)
+  - :DONE: c01_103_43f865 done a1060d; OA 4d9dd5b117, ssg a9bcf17, cluster 3eab19ef.  Orch re-verified on c00
+    05:52Z: h4-28 --list 28; a temp S5 export of 2 (CIHC_CASES=src) -> --list 2, the workbook exists.
+  - :test_tool: `cihc-bench.py --cases-from <CD>/.../h4-28 --list` still = 28.  On a temp export of 2 S5 cases,
+    `--list` = 2 and `--case-json S5/<id>` resolves the workbook.  `H4W_DRY=1 H4W_CASES_FROM=<tmp> bin/h4-wide.sh x 1`
+    lists 2.
+
+* DONE Phase B -- candidate pool h30c (44) and the repeated pairwise screen [4/4]
+  :after: A
+  - [X] B.0 Fleet roll (R-ALLBOX; Phase A rolled code only): pull OA >= 4d9dd5b117, ssg_agent >= a9bcf17, and
+        cluster >= 3eab19ef on the 28 boxes.  Then bench-ready.  The shards fail without S5 support.
+        :DONE: 2026-10-16T06:3xZ 29/29 boxes: OA 0d032e553c, AL 9d5410e7e (grader: 3e9ef07d5 S5 in SCENS +
+        9d5410e7e "./" CD path in grade.py load()), CD users/cih/h30c 4b4b829d8e (c16 fixed 07:59Z), cluster pulled.
+  - [X] B.1 Pool in CD, not /workspace/.h4 (:USER_VERBATIM_2026-10-16e: "should not use /workspace/.h4 anymore, because it
+        waste space").  CD branch users/cih/h30c @d11d77e813, suite evaluation/excel-copilot/suites/shared-tests/test/h30c
+        (h30c.json 44 tests: S1 5, S2 4, S3 5, S4 8, S5 22; 268 LFS).  mc29_task-5416 / mc32_task-16357 excluded.
+        Fleet-pulled 29/29 (c01-c17, cj01-cj11, helix): HEAD d11d77e813, --list 44, 0 LFS pointers (06:08Z, c00).
+        users/cih/h30 stays reserved for the final 30 (Phase D).
+  - [X] B.2 Repeat screen, R = 3 rounds (r1 done; run r2, r3).
+        :CLOSED_2026-10-16T10:08Z: r3 SKIPPED. :USER_VERBATIM: "skip r3" / "because we already begin hc"
+          (hc = plan 105).  Screen = h30r2 only (user 09:50Z "only look h30r2 is okay").
+          h30r2 on 34: offp 3/34 (S3-19573-fl-hotel, p54-finbench-170, cd23_biz-ops-bench_110), onx 31/34.  Each round = offp then onx, sequential, same 28 boxes,
+        H4W_CASES_FROM=<CD>/evaluation/excel-copilot/suites/shared-tests/test/h30c, H4W_NAME=h30r<k> (k = 2,3)
+        -> h30c.h30r<k>.{offp,onx}.r1.  Base = h30d, 34 cases (askbench-eval sets/h30d.34.ids, 6a33a96e1), now the CD suite itself:
+        h30c cut 45 -> 34 at CD b6508358ea (cases + json + 10 orphan mc inputs removed; no H4W_ONLY), PIN_DS b650835.  Pre-dropped NOW (user 08:05Z, no tokens wasted
+        on r2/r3): S2 all 4, S3 the 4 offp r1 passes, S1 all but CIH-04/CIH-07 (3).  h30d = S1 2, S3 1, S4 9, S5 22.
+        S4/p54-consulting-bench-65 has n = 2 per arm (r2, r3).  bench-manifest PIN_AL 9d5410e, PIN_OA 0d032e5.
+        34 cases / 28 boxes, about 8 min per arm, so about 35 min for r2+r3.
+        :USER_VERBATIM_2026-10-16g: "remove those S2 and S3, offp do well on S2 and S3, plus 45" / "if mixed S2 + S3
+          (which offp do well) the 3 round of iter just waste token, we should remove them immediately now and begin
+          the iter on new case base" / "and S1 only keep CIH04 and CIH07" / "modify the case define, commit and push all
+          CD, AL, OA, then do one more round of 35 offp vs onx" (AL 9d5410e, OA 0d032e5 already pushed, no change)
+        :USER_VERBATIM_2026-10-16f: "now let's do more 2 iter for offp and onx on 44, based on 3 iter, remove 10 ~ 15
+          case offp always win reduce the case number to about 30"
+        :r1_DONE: h30c.h30r1.{offp,onx}.r1 (askbench-eval 876fabf95, S5 regraded with AL 9d5410e7e, ERROR 0):
+          offp 12/44 (S1-4 12/22, S5 0/22); onx 42/44 (FAIL: S4/soc-19-2041 task-1520 0.5, S5/cd27_finance_103 .647).
+          Pairs: PP 12 (S1 3, S2 4, S3 4, S4 1), FP 30, FF 2.
+        Alternate the arms so that box or lserver drift hits both arms equally.  Do not stack rounds on a box: one
+        shard per box.
+        :USER_VERBATIM_2026-10-16d: "update the candidates total 44 in 103, add WI we need run repeatly to pick 30
+          outof 44 benefit onx and block offp most"
+  - [X] B.3 DONE askbench-eval 319d4563c sets/h30c.tally.tsv (34 rows, h30r2 n=1 per arm + r1 verdict cols).
+        Tally: askbench-eval/sets/h30c.tally.tsv, one row per case: scen, class, offp k/n, onx k/n, med wall_s
+        per arm, and infra/RETRY count.  n = the 3 h30r rounds.  A RETRY or infra row is not a verdict: rerun that
+        case (H4W_ONLY) under the same H4W_NAME, or n drops.
+  - :test_tool: 6 ledgers (h30r1 x 44 rows, h30r2..3 x 34 rows), ERROR 0; tally.tsv = 34 rows, n = 3 per arm
+    (consulting-65: n = 2).
+
+* DONE Phase C -- select the 30 [3/3]
+  :after: B
+  - [X] C.1 DONE (h30r2, n=1): drop the 3 h30r2 offp passes -> 31 kept; offp 0/31, onx 28/31 (90 %;
+        FAIL: S1/CIH-04, S5/cd05_office-retail-bench_78, S5/cd27_finance_103).
+        Drop rule (USER_VERBATIM_2026-10-16f, B.2): remove every case with offp k >= 1 of 3 (offp wins at
+        least once), applied to the h30d 34; 11 of r1's 12 offp wins are already gone (only p54-finbench-170 left).
+        Expect 0..5 more removed -> about 30 kept.
+        If more than 34 survive, also drop the lowest onx_rate (then highest onx med wall_s).  If fewer than 29
+        survive, add back the offp 1/3 cases with the highest onx_rate.  No per-scenario floor: S2 may empty out
+        (the 4-per-scenario rule is superseded by the user's drop rule).
+        Projected rates of the kept set (mean over cases): offp <= 0.15 AND onx >= 0.80 (hc lifts onx to 0.90).
+  - [X] C.2 not triggered (31 in 29..34, offp 0.00, onx 0.90).
+        :interrupt: if the kept set misses C.1 (size outside 29..34, offp > 0.15 or onx < 0.80), stop and show
+        the user the tally.  Ask: accept, or mine more J cases from J3.cd.tsv / J3.mc.tsv (plan 101 K spares)?
+  - [X] C.3 DONE askbench-eval 319d4563c sets/h30.jsonl = 31 rows.
+        Write askbench-eval/sets/h30.jsonl (case, scen, class, offp k/n, onx k/n, gap, why-hard: one line each).
+  - :test_tool: h30.jsonl = 29..34 rows, every row offp k = 0/3 (unless add-back), mean onx_rate >= 0.80.
+
+* DONE Phase D -- check h30 into CD (the transfer platform) [3/3]
+  :retro: DONE CD 919f96a9c5 (branch users/cih/h30, suites/shared-tests/test/h30)
+  :after: C
+  - [X] D.1 `cihc-bench.py --cd-export <CD>/evaluation/excel-copilot/suites/shared-tests/test/h30 --suite h30
+        --only askbench-eval/sets/h30.jsonl`.  Copy the h4-28 .gitattributes (xlsx/docx -> LFS, -text under files/).
+  - [X] D.2 In CD, branch users/cih/h30 off users/cih/h4-28.  Commit and push, LFS objects included.
+        No file over 128 MB.  `git lfs ls-files` covers every binary.
+  - [X] D.3 Fleet pull: per box (sequential ssh), `git fetch origin users/cih/h30 && git checkout users/cih/h30 &&
+        git lfs pull`.  Record the CD sha.
+  - :test_tool: on 28/28 boxes, `cihc-bench.py --cases-from <CD>/.../h30 --list` = 30 and the CD HEAD is the same
+    sha.  No LFS pointer files left (`git lfs fsck --pointers` clean).
+
+* DONE Phase E -- h30 baseline pairwise from CD [2/2]
+  :retro: DONE h30.h30b offp 2/31, onx 25/31, cd 919f96a9c5
+  :after: D
+  - [X] E.1 offp then onx, sequential, same 28 boxes, H4W_CASES_FROM=<CD>/.../h30 H4W_NAME=h30b
+        -> h30.h30b.{offp,onx}.r1.
+  - [X] E.2 Table per scenario: FP/PP/FF/PF.  Post it in room core as a finding.
+  - :test_tool: both ledgers have 30 rows, cd_sha in meta, offp <= 4/30.  If offp > 4: go back to C and swap out
+    the passing cases.
+
+* DONE Phase F -- Main Loop: hill climb onx to >= 27/30 [1/1]
+  :retro: DONE h30.h30f1 onx 29/31 (OA 9118f96cd9 keep-evidence rule)
+  :after: E
+  - (R) read each onx FAIL/RETRY in h30.h30b.onx (debug dir, trajectory) and classify it: infra / skill / grader.
+  - (E) fix in OA / ssg_agent / ctxcore (plan 99 recipe).  A fix must not touch the case or gold.
+        Infra fixes (pane_hung) go to the repair room.
+  - (P) rerun the onx arm only (H4W_ONLY=<failing ids> for a fast check, then a full 30).
+  - (L) until a full onx run is >= 27/30.
+  - :test_tool: full onx run on the CD sha >= 27/30.
+
+* DONE Phase Z -- integrate / E2E [2/2]
+  :retro: DONE h30.h30f offp 1/31 onx 30/31; fix.archive/103.h30.md 04a5a56b
+  :after: A,B,C,D,E,F
+  - [X] Z.1 Final pairwise: offp + onx on the hc build, same CD sha, 28 boxes -> h30.h30f.{offp,onx}.r1.
+  - [X] Z.2 Table + fix.archive/103.h30.md (case list, why each is hard, offp/onx rates, CD sha and branch).  Push.
+        Post a finding in room core.  Flip the Goal.
+  - :test_tool: offp <= 4/30 AND onx >= 27/30 on h30.h30f, one cd_sha.

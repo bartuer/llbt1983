@@ -1,0 +1,598 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 126 h3b.af03.h19.h105 -- EVN offp parity check, then merge hc3b + af03 + h19 into h105, then hill climb onx > offp
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Context -- why
+  :USER_VERBATIM_2026-10-25: "@.github/REPL/125.hc3b.climb.2.org.txt @../datasets/EAEval_Codebase/report/hc3b.c125b.causes.tsv
+    (need push to all) with collected evidence /org_plan 126.h3b.af03.h19.h105.org.txt also collect G2, G3, G4 progress,
+    combine the 4 sub eval case, first query in EVN running get the offp score (latest week) compare with our askbench
+    score make sure the agentic rubrik model free hold the score (almost same) than create the new benchmark h105, and
+    plan to hill climb"
+  - Names, as resolved (orch):
+    | name | suite (CopilotDatasets users/cih/h30) | n  | grader (model-free?)                                   | owner group     |
+    |------+---------------------------------------+----+--------------------------------------------------------+-----------------|
+    | hc3b | shared-tests/test/hc3b                | 44 | src/hc3b_judge.py: CD rubric, gpt-6.1-sol x3 (NOT free) | w3g1 (118/123/125) |
+    | af03 | shared-tests/test/af03                | 42 | src/rule03.py rules.json (model-free, R03-RULE)         | w3g2 (121/124)  |
+    | h19  | shared-tests/test/h20 (h20.json)      | 19 | AF gold.af.json (model-free, 109/112)                    | w6/w4 (112-117) |
+    | h105 | NEW shared-tests/test/h105            | 105 = 44 + 42 + 19                                         | this plan       |
+    "h19" = the 19-test h20 suite (112 C.2).  The "4 sub evals" = the 4 groups' sets: G1 hc3b, G2 af03, G4 aug-7
+    (h20a7 = 7 S5 cases, all inside h19), G3 wide (S5/wide100k, wide1m: a wall-time set, not a pass-rate set, kept
+    out of h105 and reported as a G3 row only).  Overlap: finbench:185 and finbench:94 sit in hc3b AND af03 with
+    different graders/workbooks; both stay (2 distinct tests each), noted in the manifest.
+  - "EVN offp" = the EVN pipeline (ADO office/ISS def 35198 `pr-eval-vnext-pipeline`) per-case verdicts for
+    gpt-6.1-sol, product arcadia (the EVN builds run `evaluate --product arcadia --benchmark <id>`), last 7 days.
+    Our "offp" = askbench arm offp (ctxcore off).  Store: EAEval data/rows.parquet (duckdb, EAEval 01 C3b).
+  - "agentic rubric model free" = the model-free grader compiled from the CD agentic rubric (EAEval 03 R03-RULE,
+    rule03.py; 109 AF gold).  Holding the score = it agrees with the EVN rubric verdict on the same finals.
+
+* MEASURED 2026-10-25T01:50Z (orch cj01_w3g1_orch, 122 W.1 group 1)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 93 IDLE 0 DEAD 0 GONE 0|205 live/34 box|feed 0s".  Group orchs
+    cj01..cj10 w3g1..w3g9 (+ c00_wave backup) WAIT/BUSY; no live session names 126, h105 or h19.  STALL rows are
+    finished 121/03 workers.  Join room candidate (no new group).  Free odsp bench boxes c00-c08, c17 = 10.
+  - EAEval_Codebase pushed to all (R-ALLBOX, 01:5xZ): 833b7718df (has report/hc3b.c125b.causes.tsv and the
+    af03.c3 report) on 30/31.  c03: `.git/FETCH_HEAD: Read-only file system` (stays 86bda28c40) -> repair room;
+    c11 unreachable.
+  - EVN store is stale: data/rows.parquet max ts 2026-10-22T06:49Z (65,902 rows, 1,186 builds).  On it, gpt-6.1-sol
+    from 10-15: hc3b arcadia .256 (161 runs/22 cases), omni .63 (81/35); af03 arcadia .687 (212/30), omni .414 (58/31).
+    Our askbench offp: hc3b r0g 14/44 (.32, LLM judge); af03 r0 34/41 (.83, rule03 fixed).  Case coverage is partial,
+    so a case-matched compare is needed (Phase A).
+  - Last scores: hc3b c125b onx 18/44 (c125 20) vs offp 14; af03 c3/c3r2 onx 37,38/41 vs offp 34/41 (124 Z);
+    h19 h112e1 offp 10/19, onx 14/19 (n=1; later h113e* runs onx only); aug-7 onx(spec) 14/14 vs offp 54/58 (117 Y).
+  - Causes on hand: EAEval report/hc3b.c125b.causes.tsv (spec miss 10, join f205 f208 f216, nothing built cc11 cc34
+    cc71 f139 f213, SQL f181 f198 f218 mb103, grader f57 ad415, infra cc55); report/af03.c3.causes.tsv (gold 155/113,
+    header sc2_190, ctxcore flip 132).
+  - Infra (user: "infra issue ... lots of all fail bench"): 125 I fixed the raw-ledger 0/N display; still open:
+    cc55 pane_connect RETRY/ERROR each hc3b run, c08 pane_connect (drop from pool if it recurs).
+
+* MEASURED 2026-10-27T00:4xZ (orch cj01_w3g1_orch, for Phase E5; 0 model calls)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|216 live/36 box|feed 0s".
+  - Wave orchs: WAIT (idle) cj03_w3g3_orch (did E1, E4b), cj06_w3g6_orch (did E3), cj05_w3g5_orch, cj10_w3g9_orch;
+    BUSY cj08_w3g7_orch (05/A), cj09_w3g8_orch; cj02_w3g2_orch holds 130/04/16; cj04_w3g4_orch gone (user 00:0xZ).
+    c00_126_orchbak = 126 backup (WAIT).  No other live session names the writer (OA ctxcore-officejs.js).
+  - Free = 4 idle orchs -> E5 wave = 2 items (E5a, E5b), each on its own box.  Join room candidate (no new group).
+  - Tick: DRIFT cluster 386a7bf:19 / d8491b0:11, bin2md 3eefb04:25 (converged in F.1); HITL 34cac6 is cj02's (c04 EAEval).
+
+* Wave status (collected for the user, 122 G2/G3/G4; read-only, owners' plans untouched)
+  | 122 goal | group | latest (wave room)                                                                    | state |
+  |----------+-------+---------------------------------------------------------------------------------------+-------|
+  | G2 af03  | w3g2  | 124 Goal 4/4 38da255b, 121 3/3 fe2f806d: onx 37,38/41 > offp 34/41, 0 lost              | MET   |
+  | G2 aug-7 | w3g4  | 117 Y a0d0d334: onx(spec) 14/14 > offp 54/58 > no-spec 11/14                           | MET   |
+  | G3 wide  | w3g3  | bin2md 15 Goal [4/5] 3eefb04 (A-F,Z,Y DONE); G4 open: spec 2/4, 234 s vs >=3/4, <=226 s (w3g3 05:22Z) | OPEN  |
+  | G4 wide  | w3g3  | 122 G4 [X] 9b97a0b6: 1M wide ask TERMS=1 380 s -> 79 s                                  | MET   |
+  | G1 hc3b  | w3g1  | 125 Goal 3/5: c125b onx 18/44 > offp 14, gate 4/8; cc11 FAIL                           | PART  |
+  Phase Z refreshes this table from the wave room.
+
+* Lessons absorbed from G2 / G3 / G4 (read-only sources; each one is wired into a phase below)
+  - G2 af03 (fix.archive/124.af03.grader.ask.ctxcore.md, 121.af03.climb.md, 124.ask-shape.md):
+    - L1 grader before climb: the af03 r0 -> c3 jump started with 124 G (rule03 fair to the rubric), not with the agent.
+      Compile rules: alternatives ("X or Y", "e.g.", "such as") = any-of; optional guidance is not a required header;
+      dedupe identical rules; RANK.EQ/RANK.AVG count as RANK; no rule passes on a label/text proxy alone.  Bad or
+      ambiguous gold goes to gold/QUARANTINE.tsv (201 quarantined, 113 ambiguous) and is reported, not climbed. -> B.1, B.2
+    - L2 the raw bench verdict is FAIL for every af03/hc3b case; only the regraded `<tag>g` sibling counts (125 I). -> C.1, D.1
+    - L3 n=1 lies: 121 c1 -> c2 gave -4 on the same build; partial runs (c2 35/42, MISSING != FAIL) cannot be compared to
+      full runs.  Only 2 full runs that agree count. -> D.1, F.1 (already 2 runs)
+    - L4 fix the CONTRACT, not the case: ask-shape.js output-task kinds (contribution / chart / forecast / drivers / abc)
+      + "staging is not completion" handoff; case-specific solvers or gold-copied answers are :rejected:.  ctxcore fo
+      cells commit as values (77dee076) removed the 132/112 flips. -> E1 extends ask-shape kinds, no per-case code
+    - L5 wserver pane_connect broke on c04/c08 during c3; shards were moved, not dropped. -> D.1 ERROR gate
+  - G4 aug-7 (fix.archive/117.aug7-onx-beats-offp.md, 117.unbiased-case-design.md, 117.onx-vs-offp-latency.md):
+    - L6 RCA with per-case gates (117 Q h30.debug/117.Q/{run.sh,gate.py}); a gate replays the newest saved ask dir, so a fix
+      shows PASS only after a prg-ask re-run. -> E* :test_tool:
+    - L7 control totals at ASK (plan-on-agg.jq, 6edbc18a) fixed cd12/cd25: a missing join shows as a wrong total first. -> E2
+    - L8 prg tests flake on a busy box (300 s timeout); re-run a failure standalone before calling it a regression. -> Main Loop
+    - L9 small clean cases measure spec overhead, not value; onx wins on S5 (sqlite does the join), is equal or slower on
+      S1/S4.  Report h105 per sub-eval AND per S-set, so a total win cannot hide an S1/S4 loss. -> D.1, F.1
+    - L10 117 Y ran on c07, not odsp, and G3/G4 metrics are not in the ledger: run D/F on odsp only.
+  - G3 wide (bin2md .github/REPL/15.wide.spec.query.fix.org.txt Goal [4/5]):
+    - L11 gate the PLAN, not just the db: emitted SQL must use the `__key` / `__dt` twin when the column has one
+      (15 gate (p)); a correct fast db was unused by the planner (117 Z.1 0/3). -> E3
+    - L12 a long SQL ends with a typed `query timeout <ms>` and the agent re-plans (15 G2); never widen WSERVER_POLLS.
+      -> D.1 counts `query timeout` rows as cause sql, not infra
+    - L13 cold spec prep differs by box (c00 165 s vs c04 93 s): warm the per-folder spec once before timing. -> D.1
+
+* Wave 4 goal: calibrate first, then taxonomy + improve
+  :USER_VERBATIM_2026-10-25T05:44Z: "our unblock wave4 hill climb goal is to calibrate h105 case, grader and baseline bench pass rate, then we can begin taxtonmy and improve"
+  - Stage 1 CALIBRATE (A, B, C, U, D) = the unblock.  Cases: C (h105 = 105 tests, one sub-eval tag each).  Grader: B + U
+    (one model-free grader per case, agrees with EVN on EVN finals, G2).  Baseline: D (b0 offp + onx, 2 runs, unified table).
+  - GATE M1 CALIBRATED: G2 [X], G3 [X] and D [2/2] DONE.  No E phase is posted to the room before M1.
+  - Stage 2 TAXONOMY + IMPROVE (E1..E4, F): the cause taxonomy comes from D's h105.b0.causes.tsv on the calibrated grader
+    (spec / join / built / sql / grader / infra / variance).  The E phases' case lists (from c125b) are re-checked against it,
+    and new buckets become new E items.
+  - Baseline before calibration (user 05:35Z, "trend is right"): EVN rubric on EVN finals has hc3b .21 < af03 .60 (gap .39);
+    our 2 separate graders on our finals have hc3b .10 < af03 .83 (gap .73).  Same ranking but a wider gap: hc3b is pushed
+    down by LLM judge noise (f125/f205/f213) + impl (f139/f216); af03 up is grader or impl, unknown until B.2.  U/D must
+    shrink the grader part; what is left is impl gap.
+
+* Goal [3/6]
+  :USER_2026-10-25T13:35Z: h105 = 99 cases (6 hc3b with no EVN PASS final dropped), every case model-free (Phase V); G0 reads on 99.
+  :USER_VERBATIM_2026-10-25T05:12Z: "the goal of @.github/REPL/126.h3b.af03.h19.h105.org.txt is to unify the case"
+  - [ ] G0 UNIFY (headline; G1-G5 serve it): every h105 case (99 = hc3b 38 + af03 42 + h19 19, Phase V; was 105) has ONE model-free grader
+        (hc3b CER v2 (130), af03 rule03, h19 af-gold; version string per row) and every finals set is scored by it:
+        our offp, our onx, and EVN finals where EVN has the case.  One table, report/h105.unified.{md,tsv}
+        (Phase U); every pass rate in this plan (G1 parity, G2 agreement, G4 climb) is read from that table, not from
+        per-suite ledgers with different graders.
+        :130_D_2026-10-26: check-in owned by 130 Phase D (user 09:2xZ "case in CD and gradder in AL"): the 99 cases
+        + hc3b CER v2 rules land in CD h105 (new PIN_DS), the one grader lands in AL excel-cihc-grader (AL_GRADER,
+        0 diffs vs h105_grade.py); G0 :verified: cites that CD sha + al_sha.
+        :130_D_DONE_2026-10-26T16:3xZ (cj02): CD c1a8470637 (h105 = 99, 38 hc3b CER v2 rules), PIN_DS c1a8470, AL
+         excel-cihc-grader dki_research/cihc-grader al_sha 44f3547bb (h19 | af03 rule03 | hc3b CER v2), b0 r1+r2 0/198
+         DIFF vs EAEval h105_grade.py (6eff848f2d).  G0 still needs Phase U table on it + F/Z; check-in part met.
+        :b0_2026-10-26T10:3xZ (V DONE): b0 unified on 99 with one model-free grader, report/h105.b0{,.r2}.unified.{md,tsv}
+          (EAEval c70da34284); G0 still waits for 130 D (CD sha + al_sha).
+  - [X] G1 EVN parity (read from the unified table): for each of hc3b, af03, h19(S5 cd only; S1/S4 have no EVN id), on the cases with >= 2 EVN
+        gpt-6.1-sol arcadia runs in the latest 7 days: |EVN pass rate - our askbench offp pass rate| <= 0.10, and
+        every case where the two disagree in majority verdict is listed with a cause (grader / run variance / env).
+        :USER_VERBATIM_2026-10-25T14:25Z: "accept G1 send out task on hc3b model free gradder rubric built from pass final xlsx task"
+        :ACCEPTED_BY_USER (recorded cj05_w3g5_orch): read on D.2 unified (EAEval ea4210b262) EVN overlap 50 -- offp vs EVN-stored
+        hc3b .188/.206 (d .018), af03 .552/.598 (d .046), h19 n/a (no EVN); causes per case in B.3 cause2 (d87d002a).
+        hc3b rubric follow-up = Phase V (V-a..V-e, dispatched 14:22Z).
+  - [X] G2 model-free grader holds the EVN score: on the EVN latest-week finals of those cases, the model-free
+        grader (rule03 / AF gold, + new rules for hc3b) agrees with the EVN rubric verdict on >= 85% of finals per
+        sub-eval, and its pass rate is within 0.05 of EVN's.  hc3b_judge (LLM) stays only as a reference column.
+        :DONE_2026-10-25T06:2xZ: B.2 (19f415, EAEval 9f4795e9fb): af03 21/29 kept, 177 finals, agree 99.44%, EVN .6738 vs
+        rule .6778 (d .004) PASS; hc3b 2/44 kept (f94, f56; 8 finals, 100%, both 0) -- passes as written but covers 2 cases.
+        :decision_2026-10-25 [SUPERSEDED 2026-10-26 by 130 C.0: hc3b grader = CER v2 hc3b_cer@866587b553 (EAEval bin/cer,
+           engine excel-com, knobs pass_at .9 / num_share .75 / disc off; 7 LISTED); hc3b_judge = reference column only]
+        (orch, reversible, superseded): hc3b grader = B.1 rules where RULES, else hc3b_judge 3 votes (D.2 text);
+        the row's grader column says which.  More hc3b rule kinds -> desire to w3g2 (not a gate for M1).
+  - [X] G3 h105 runnable: suite shared-tests/test/h105 has 105 tests (44 + 42 + 19) with a per-test sub-eval tag and
+        model-free grader; DS pushed, PIN_DS bumped, on all boxes; `H4W_DRY=1 ... h4-wide.sh` says "cases 105";
+        one smoke case per sub-eval grades end to end.
+        :DONE: C (bc012a cj02): DS 0766f20 105 tests, PIN_DS 0766f20, cases 105, smoke af03 f94 PASS / hc3b f94 FAIL .75 /
+        cd21 PASS; orch c04 `h105_suite.py --check` 105/105 bad 0.  bench-ready 25/31; the 6 not-ready (c03,c09 devloop,
+        c07,c15 lserver AHEAD, helix) were not-ready before h105 -- D picks ready odsp boxes.
+        NOTE 2026-10-26: 130 D.1 re-pushes h105 as 99 cases with CER v2 rules and bumps PIN_DS (G3 stays [X]; F runs on it).
+        :verified: 2026-10-26 130 D.1 cj06: CD c1a8470637 h105 99/99 bad 0, PIN_DS c1a8470 on 30/31 (helix no CD tree).
+  - [ ] G4 hill climb (user 2026-10-24 "push hard to onx > offp as goal"): h105 onx c126 > offp b0 in 2 runs that
+        agree, onx >= offp in each sub-eval, and <= 1 b0-onx PASS lost (noise allowance, named in the report).
+        :b0_BASELINE_2026-10-26T10:1xZ (130 C regrade, cj04 EAEval e4e22ab5e6, one model-free grader: hc3b_cer@866587b553
+         + rule03 + af gold, 99 cases, 0 model calls; data/h105.b0{,.r2}.grade.jsonl; unify/publish done c70da34284, V.5):
+         | run | offp | onx | af03 off/onx | h19 off/onx | hc3b off/onx | offp PASS lost in onx |
+         | r1  | 65   | 69  | 24/30        | 15/16       | 26/23        | 4                     |
+         | r2  | 63   | 74  | 26/32        | 11/16       | 26/26        | 3                     |
+         b0 onx already > offp total in both runs (+4, +11) and on af03/h19; the G4 gap is hc3b (r1 23 < 26) and lost
+         3-4 > 1.  So the c126 climb (F) targets hc3b onx (>= offp both runs) and the offp-PASS->onx-FAIL cases.
+  - [ ] G5 the Wave status table above is refreshed at Z and posted to room wave.
+
+* Dependencies
+  - EAEval_Codebase (c04 has gold + finals): bin/evn-builds.sh, bin/evn-fetch.sh, src/rows_build.py (EVN delta),
+    src/rule03.py + src/af03_grade.py (af03), src/hc3b_judge.py + report/hc3b.rubric/ (hc3b CD rubric source),
+    src/af03_suite.py + src/hc3b_suite.py (suite writers, the template for h105).
+  - hc3b grader (130 C.0, 2026-10-26): EAEval bin/cer (src/cer/), src/hc3b_cer.py shim, src/hc3b_gold_verify.py,
+    gold/hc3b/*/rules.json v2 + gold/hc3b/knobs.json -- version hc3b_cer@866587b553.
+  - Check-in (130 Phase D, 2026-10-26): CASE = CopilotDatasets users/cih/h30 shared-tests/test/h105 (99, CER v2 rules,
+    PIN_DS after 130 D.1); GRADER = augloop-workflows dki_research/cihc-grader excel-cihc-grader/grade.py (h19 + af03
+    rule03 + hc3b CER v2, AL_GRADER, al_sha from 130 D.2).  F/Z grade through it.
+  - CopilotDatasets users/cih/h30 (PIN_DS a7c1f0b), cluster bin/bench-manifest.sh, bin/h4-wide.sh (H4W_CASES_FROM),
+    askbench-eval ledgers hc3b.r0g/c125bg, af03.r0g/c3g/c3r2g, h20.h112e1.*.
+  - Read-only: plans 112-117, 121, 124 and their graders' semantics.  Fixes this plan needs in another group's file
+    (rule03.py, AF gold, bin2md) go to that group's orch as a room desire, not an edit.
+
+* Distribution (room candidate, 122 W.1 group 1; orch cj01_w3g1_orch, backup c00_wave)
+  - A on c04/c15 (EVN fetch + duckdb, 0 model calls), B on c04 (graders, 0 model calls), C on wsl main.
+  - D and F on odsp c00-c08, c17 (one shard per box, R-BENCHPLACE; drop c08 if pane_connect recurs).
+  - E1-E4 independent (wsl main, 0 model calls).  Chain: A -> B -> C -> U -> D -> V -> E1..E4 -> F -> Z.
+  - Workers never edit this plan; done post carries the :test_tool: output and `--ref <sha>`.
+
+* Wave 4 distribution (user 2026-10-25: w3g1-w3g7 move to wave 4 on this plan; fix.archive/wave-orch.md "Wave 4")
+  - All tasks in room candidate; each orch owns its phases (post / repost / close / flip [X]); w3g1 = lead + tick.
+  - w3g1 cj01: U, Z.  w3g2 cj02: B.2, B.3.  w3g5 cj05: B.1.  w3g6 cj06: C, D, F (bench).
+    w3g4 cj04: E1, E4 (ask/spec).  w3g3 cj03: E2, E3 (schema/SQL, bin2md).  w3g7 cj08: audit every done + Kiss before F.
+  - The chain A -> B -> C -> U -> D -> E1..E4 -> F -> Z is unchanged; an orch posts its phase only when its :after: is DONE.
+
+* Main Loop
+  - (R) the phase :test_tool:; per-case table vs the previous tag
+  - (E) fix the named file only (0 model calls in A/B/C/E)
+  - (P) re-run the :test_tool:, plus ask-plan-shape.test.sh 17/0 and ask-hc3b-123.test.sh for prg edits
+  - (L) a red prg test: re-run it standalone first (L8); until green; orch verifies, flips [X], commits, `room -c candidate post progress "126 <wi> [X] ..."`
+
+* DONE Phase A -- EVN latest-week offp score vs askbench offp (0 model calls) [2/2]
+  :needs: {"tier":"wsl","box":"c04"}
+  - [X] A.1 Refresh the EVN store for the last 7 days: `bin/evn-builds.sh` (def 35198 -> manifest/builds.tsv),
+        `bin/evn-builds.sh --plan 8`, `bin/evn-fetch.sh SHARD` per shard box (.done skips old bids), rows_build
+        delta -> data/rows.parquet; purge raw after (01 C4).  rows max ts >= today - 1 day.
+  - [X] A.2 `src/evn_week.py` (new, ~80 lines): case-match each sub-eval (hc3b subset/hc3b.jsonl src_ids, af03
+        data/af03.r0.grade.jsonl case_id, h19 S5 cd ids via subset/evn_id_map.tsv) -> per case: EVN gpt-6.1-sol arcadia
+        n, pass rate, majority verdict; our offp verdict (hc3b r0g, af03 r0g, h19 h112e1 offp).  Writes
+        report/evn.week.<date>.md + .tsv: per sub-eval EVN rate, ours, delta, disagreeing cases.
+  - :test_tool: `python3 src/evn_week.py --check` prints, per sub-eval, n_cases (>= 2 EVN runs), EVN rate, ours,
+                |delta|, and the disagree list with a cause column filled (G1).
+  - DONE 2026-10-25T04:51Z c04_126_00b9e4, EAEval 227d2db3: 124 builds, 8231 rows, max ts 10-24T22:15Z, 10 tests PASS.
+        --check: hc3b 21/44 EVN 0.2056 vs ours 0.0952 (|d| 0.110) FAIL; af03 29/42 0.5983 vs 0.8276 (0.229) FAIL;
+        h19 0/14 FAIL.  G1 FAIL is a measured result for Phase B.  Product label arcadia-uiless (49) -> arcadia.
+        EVN overlap is finbench only: hc3b finbench 21/22 (other 22 cases 0 EVN runs), af03 finbench 30/30
+        (12 non-finbench 0), h19 0/19.  So G1/G2 speak for 51 finbench cases of h105, not the rest.
+
+* DONE Phase B -- model-free grader holds the EVN score (0 model calls except B.3 judge leg) [3/3]
+  :needs: {"tier":"wsl","box":"c04"}
+  :after: A
+  - [X] B.1 hc3b gets a model-free grader the R03-RULE way: compile rules.json per case from report/hc3b.rubric/
+        (CD grading_plan / ContainsAnswer / officejs_check -> rule03 rule kinds) into gold/<bench>/<id>/rules.json
+        (measured 01:5xZ: 0/44 hc3b cases have one);
+        an open-ended text check with no computable value becomes a format-only rule (109 H precedent).  Apply the
+        124 G compile rules (L1); gold that does not match its input -> gold/QUARANTINE.tsv.  rule03.py
+        itself is w3g2's: missing rule kinds go to cj02_w3g2_orch as a desire, not an edit.
+  - [X] B.2 Take the EVN latest-week finals of A.2's cases (A.1 fetch, manifest/files.<box>.tsv) and grade
+        them with the model-free grader of their sub-eval; agreement table vs the EVN verdict -> report/evn.week.<date>.md
+        "## model-free".  A case under 85% agreement: fix its rules once, else mark DROP_NORULE (kept out of G2's rate).
+  - [X] B.3 Every A.2 disagreeing case gets ONE cause: grader or implementation (user 2026-10-25 "EVN grader and
+        our grader disagree because of the grader or implement (offp and EVN run with flight, OA, AL version)").
+        Measured 04:2xZ (orch, report/evn.week.2026-10-25.tsv): hc3b 22/44 EVN-covered, EVN offp 0.196 vs our offp
+        r0g 0.091 / onx c125g 0.136 on the same 22; EVN-PASS/ours-FAIL f213 12/12, f139 10/10, f205 10/12, f125 9/10,
+        f216 7/12; EVN-FAIL/ours-PASS f174 0/10, f32 0/6.  af03 30/42 covered, EVN 0.578 vs our offp 0.800 (+0.22).
+        - (a) grader leg, same finals: EVN finals of each case (A.1 builds, re-fetch only
+          `<query>/final_state.xlsx` + `prose_evaluation/query_result[*].json` + `grading_plan*.json`; raw was purged)
+          -> `askbench-eval/hc3b.debug/evn.offp.r1/S5__<cid>/{final.xlsx,evn.response.json}` -> `hc3b_judge.py judge
+          ... --tag evn` (votes 3; af03 via rule03 / af03_grade.py, h19 via af-gold.py, both model-free).  Also diff the
+          EVN grading_plan.json checks vs our report/hc3b.rubric/<cid>.json checks (missing / extra / reworded).
+          Ours on EVN finals == EVN verdict on >= 80% of that case's runs -> the graders agree; else cause = grader
+          (name the check that flips).
+        - (b) implementation leg, only when (a) says the graders agree (so the finals differ): side-by-side provenance
+          EVN vs our offp run: model + flights (worker_*/config.json, resolved-run-info.json, evn-provenance.json),
+          OA / agent build, AL (augloop-workflows) build, harness (arcadia-uiless vs our pair_bench offp), input
+          workbook sha (EVN initial_state.xlsx vs our case input), utterance text (query_result vs subset/hc3b.jsonl).
+          Ours = bench-manifest pins at the r0 bench time (PIN_OA, PIN_AL, PIN_SSG MODEL_FLIGHTS) + askbench-eval
+          ledger meta.  The first differing field that explains the final diff is the cause: impl:flight / impl:OA /
+          impl:AL / impl:input / impl:utterance / impl:harness; none differs -> variance.
+        - Grader-design probes (user 2026-10-25 "do all of 3 task in room"; orch reading 04:3xZ: our judge = 1 prompt x 3
+          votes over a text render + REFERENCE NOTES; EVN judge = agentic per check, runs code on the real xlsx, no notes):
+          - (c) notes ablation: re-judge our finals of f213/f139/f205 (r0 offp if present, else c125 onx) with
+            hc3b_judge.py REFERENCE NOTES removed (env/flag, default unchanged); verdict flip FAIL->PASS = notes bias.
+          - (d) rigor check: re-fetch EVN grader `agentic_logs/<check>/{conversation_log.json,code_exe_output.txt}` for
+            f174/f32 (EVN 0/10, 0/6; ours PASS); name the number/cell EVN caught and whether our render shows it
+            (JUDGE_MAX_CELLS cap, hidden sheet, formula vs value).
+          - (e) tie-break, after (c)+(d): per disagreeing case a code check (openpyxl/officejs recompute) or a human
+            verdict; count which grader agrees more, per case kind -> "## grader verdict" with a keep/drop/add list for
+            our judge (notes, code-exec for numeric checks).
+        - B.3c DONE a0aa8de3: f213 c125onx PASS .800 -> FAIL .743 no-notes; f139 FAIL .207 -> .138; f205 r0offp FAIL .750 -> PASS .800.
+          Opposite 2-of-3 flips at the 0.8 line: judge noise, no general notes bias.  f213/f139 used c125 onx (r0 offp absent).
+        - B.3d DONE f5b368a3: f174 / f32 both judges fail the same check (company/industry; expense signs); ours PASSes
+          only via weighted >= 0.8.  Cause = our aggregation, not render rigor.  EVN f32 spot-check conflicts with Actual-Budget.
+        - B.3e DONE 64180852 (0 model calls): openpyxl reference on each grader's OWN final, 7 cases.  EVN stored agrees 5/7,
+          ours 4/7 (excl. f174 identity-unassessable: 5/6 vs 3/6).  Ours wrong on f213, f205, f125 (functional PASS, we FAIL)
+          and f174/f32 are PASS on numbers with EVN failing on identity (no input) and f32 contradictory sign literals.
+          Real FAILs of ours: f139 incomplete statement, f216 volume effect mislabelled.  Keep: rubric checks, bridge
+          attribution, notes as context.  Drop: render-absent penalties, f32 sign literals, mandatory identity w/o input.
+          Add: read-only xlsx code checks (recompute, joins, denominators, chart/print meta), per-check evidence.
+        - B.3f DONE 00774db8 (27 votes, 0 ERROR): our judge on EVN's OWN finals agrees with EVN stored 4/7 --
+          f213 PASS 1.00, f139 PASS .897, f205 PASS 1.00, f125 PASS .947 (agree); f216 FAIL .765 (EVN PASS, ref PASS:
+          ours too strict on volume/GMVA); f174 PASS .826, f32 PASS .939 (EVN FAIL: identity w/o input; contradictory
+          sign literals).  Re-votes on ours: f125 r0 offp PASS .905 (was FAIL = judge noise at the 0.8 line);
+          f216 c125 onx FAIL .588 (ref FAIL = real impl).
+        - B.3 per-case cause (hc3b, one each):  grader:EVN-rubric f174, f32 | grader:our-judge-noise (0.8 line) f125,
+          f205, f213 | impl f139 (our final incomplete), f216 (our method wrong; our judge also too strict on EVN's).
+          So 5/7 grader, 2/7 impl.  Caveat: f213/f139 ours = c125 onx finals (r0 offp absent); U.1 regrades offp.
+        - af03 disagreements (f1, f107, f176, f185 grader; f155, f234, f59, f78 variance) not yet probed: via B.2 rule03.
+        - Finding 05:2xZ (user: "seems our offp and EVN has no so much diff (implement) so the diff only in gradder"):
+          hc3b 7 disagreements = 5 grader (f213 f205 f125 ours too strict; f174 f32 EVN's rubric/identity) + 2 impl
+          (f139 incomplete, f216 method; f216 EVN itself 7/12).  Re-scoring the 3 by the reference: ours 2/21 -> 5/21
+          (.238) vs EVN .206, |d| .03 <= .10.  af03 (8) unprobed; 4 of them EVN 0/N while we PASS = grader-shaped.
+          Open: confirm by B.3f (our judge on EVN finals) and U.1 grader gap vs run gap; non-finbench 54 cases have no EVN.
+        - Output: report/evn.week.<date>.md "## disagree cause" + .tsv columns cause2, evidence (file path + field).
+          A grader cause on hc3b feeds B.1 (fix our rubric); an impl cause on offp means EVN offp is not our offp:
+          record it and keep G1 measured, never edit EVN data or widen the window.
+        :test_tool: every A.2 disagreeing case has cause2 in {grader, impl:*, variance} with an evidence path; the
+                    provenance table EVN vs ours (model, flights, OA, AL, harness, input sha) is printed per sub-eval.
+        - B.3 DONE EAEval a06529a136 (cj11_126_3f3ac7, orch re-ran check on cj11 07:0xZ PASS): 15/15 disagreeing cases
+          have cause2+evidence -- hc3b 5 grader + 2 impl:flight; af03 5 grader + 2 impl:flight + 1 variance.  Provenance
+          (report/evn.week.2026-10-25.md): input sha + utterance match 15/15; model slot/effort, flights, OA, AL, harness differ.
+          Check data is local to cj11 (datasets/evn/prov.126b3, 5.3M) -- run src/evn_cause2.py check there.
+          Task 20261025T061735Z-3f3ac7 done (claimant cj11_126_3f3ac7 dark after push; closed by orch c00 via room clean).
+  - :test_tool: per sub-eval: finals graded, agreement >= 85%, |model-free rate - EVN rate| <= 0.05 (G2).
+
+* DONE Phase C -- build h105 (0 model calls) [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: B
+  - [X] C.1 EAEval src/h105_suite.py: union of the 3 suites -> CopilotDatasets shared-tests/test/h105/h105.json
+        (105 tests, test id prefixed by sub-eval: hc3b/, af03/, h19/; workbooks copied, adds files only) + EAEval
+        subset/h105.jsonl (sub-eval, case id, EVN id, grader, B.2 agreement, last offp/onx, S-set).  Raw bench verdicts are ignored; only `<tag>g` ledgers count (L2).  Graders: af03 rule03,
+        h19 AF gold, hc3b B.1 rules; hc3b_judge stays as a reference column.  One grade driver: src/h105_grade.py
+        (collect/grade/publish/check on the af03_grade.py pattern, dispatches per sub-eval).
+        :w3g4_ack_2026-10-25T02:50Z: (room a35ceb) h19 = CopilotDatasets users/cih/h30 shared-tests/test/h20/h20.json,
+        19 tests = S1 CIH-04,CIH-07 + S4 p54 x3 + S5 cd x14.  Grader = cihc af_grade (.github/skills/askbench/cihc/
+        af-gold.py, model-free, answer VALUES + OUTPUT-tab format).  gold.af.json only for the 14 S5 (cases/S5/<c>/);
+        the 5 S1/S4 use the AL built-in gold.  Baseline h112e1 offp 10/19, onx 14/19 (n=1).
+  - [X] C.2 Push DS, bump PIN_DS in bin/bench-manifest.sh, `bench-manifest.sh --check`, roll all boxes (box-pull),
+        `bench-ready.sh -b all`.
+  - :test_tool: `jq '.tests|length' .../h105/h105.json` = 105; `H4W_DRY=1 H4W_CASES_FROM=.../h105 bin/h4-wide.sh h126`
+                prints "cases 105"; bench-ready 0 not-ready odsp boxes; 3 smoke cases (1 per sub-eval) graded (G3).
+
+* DONE Phase U -- unify: one grader per case, all finals sets regraded (G0) [1/1]
+  :needs: {"tier":"wsl","box":"c04"}
+  :after: C
+  - [X] U.1 `src/h105_grade.py unify`: for each of the 105 h105 cases, grade with the case's ONE grader (subset/h105.jsonl)
+        the finals already on hand -- our offp (hc3b r0, af03 r0, h19 h112e1 offp), our onx (hc3b c125b, af03 c3,
+        h19 h112e1 onx) and EVN finals (evn_week EVN ids, refetched; finbench overlap ~51) -- and write
+        report/h105.unified.{md,tsv}: case, sub-eval, grader+version, offp, onx, EVN-final (ours), EVN stored.
+        On the EVN overlap split |EVN stored - our offp| into grader gap (EVN stored vs our grader on EVN finals) and
+        run gap (our grader on EVN finals vs on our offp finals).  h19 has no EVN runs: n/a, not a blocker.
+        D.2 re-runs this on the fresh b0 finals.
+  - :test_tool: `h105_grade.py check --unified`: 105 rows, one grader version per sub-eval on every row, EVN columns
+                filled on every overlap case, grader gap + run gap = total gap per overlap case; prints per sub-eval
+                offp / onx / EVN-final / EVN-stored rates (G0; feeds G1, G2).
+  :done_2026-10-25T09:3xZ (orch, cj11, EAEval bdeee0706b5): check --unified all ok, 105 rows; graders hc3b_judge@cc960244+550b0b3a/
+        gpt-6.1-sol/v3 (42) + hc3b_rules (2), rule03 (42), cihc_af (19).  offp/onx: hc3b 17/39 18/39, af03 25/38 29/38,
+        h19 10/19 14/19, all 52/96 61/96.  EVN overlap 50 (hc3b 21, af03 29): offp / EVN-final(ours) / EVN-stored, grader+run=total:
+        hc3b .211/.358/.206 -0.116+0.133=+0.017; af03 .731/.672/.598 -0.094-0.078=-0.172; all .511/.540/.433 -0.103+0.011=-0.092.
+        Read: our graders are ~0.10 more lenient than EVN's on the same finals (both sub-evals); the run gap has opposite sign
+        per sub-eval (hc3b EVN finals better, af03 ours better) -> different case mixes, as seen in A/B.  9 offp ERROR/n-a rows.
+
+* DONE Phase D -- h105 baseline b0, offp + onx, 2 runs; unified regrade vs EVN [2/2]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: U
+  :ready_2026-10-25T07:08Z (orch): BENCH_CASES_FROM=.../shared-tests/test/h105 bench-ready.sh -b c00-c08,c17 -> 10/10 READY,
+        mixed [], h4=28, cases 105; H4W_DRY=1 h4-wide.sh h126 -> "cases 105".  Repairs 06:3xZ: c03/c09 devloop redeployed, c07/c15
+        lserver back to pin 3c8c354 (aca2890 not shipped), cj09 wwwrootsdx -> 5415bfe; helix out of cohort (not a bench box).
+        Fleet-wide only cj10 (provision service-ready GAP) + helix not ready; neither is a D box.  Run D with
+        H4W_BOXES=c00,c01,c02,c03,c04,c05,c06,c07,c08,c17.  U.1 DONE 09:3xZ; lserver aca2890 (400 fix) rolled to all 31 boxes 09:0xZ (ecc0705c).
+  - [X] D.1 h4-wide tag b0, arms offp,onx, gpt-6.1-sol, 2 runs, 10 odsp shards; `h105_grade.py grade+publish --tag b0`
+        -> askbench-eval h105.b0g.{offp,onx}.r{1,2}; EAEval report/h105.b0.md + h105.b0.causes.tsv (125 cause
+        columns: spec / join / built / sql / grader / infra / variance; `query timeout` = sql, L12).  Stack = current pins
+        (ask-shape kinds + 77dee076 live, L4).  odsp only (L10); spec folders warmed once first (L13); a pane_connect
+        box gets its shards moved, not dropped (L5).  Tables per sub-eval and per S-set (L9).
+  :done_2026-10-25T12:0xZ (cj02_w3g2_orch, took over from c04_126_ccc8be out of credits; EAEval 22bbc6ddcd, askbench-eval h105.b0g.*):
+  - orch note 2026-10-26 (c00_wave): task 20261025T091750Z-ccc8be closed -- Phase D DONE by cj02; claimant c04_126_ccc8be STALL out of credits.
+        check --tag b0 r1/r2 missing 0.  PASS offp/onx r1 36/44, r2 34/45 (/105); af03 21/27, 23/29; h19 15/16, 11/16;
+        hc3b 0/1, 0/0 model-free (42 NORULE -> judged in D.2).  ERROR 0/run, QUARANTINE 1 (collection-coverage_55 pane_connect).
+        No-final rows: af03/hc3b -> FAIL "nothing built" (6/arm/run, E1 input); h19 S1/S4 keep AL built-in verdict.
+        report/h105.b0.md + h105.b0.causes.tsv (auto first-pass causes; spec/join split still manual).
+  - :test_tool: `h105_grade.py check --tag b0`: 105 graded per arm per run, per-sub-eval table offp vs onx, infra ERROR rows <= 2 per run (else re-run those shards).
+  - [X] D.2 (U.1 on fresh b0 finals) unified regrade: ONE grader per sub-eval (hc3b = B.1 model-free grader, else our judge 3 votes; af03 = rule03;
+        h19 = af-gold) grades all three finals sets: our offp b0, our onx b0, EVN finals (evn_week EVN ids, refetched).
+        Output EAEval report/h105.b0.unified.{md,tsv}: per case offp/onx/EVN-final verdict under the same grader + EVN stored.
+        On the EVN overlap (~51 finbench: hc3b 21, af03 30, h19 0) split |EVN stored - our offp| into
+          grader gap = EVN stored vs our grader on EVN finals;  run gap = our grader on EVN finals vs on our offp finals.
+        offp vs onx table on all 105.  h19 has no EVN runs: report n/a, do not block.
+        :USER_VERBATIM_2026-10-25: "yes" (to: h105 unified regrade on offp, onx and compare overlap part with EVN)
+  - :test_tool: unified.tsv has 105 rows x 3 graded sets (EVN cols only on overlap); grader gap + run gap columns sum to the
+                total gap per overlap case; same grader version string on every row.
+  :done_2026-10-25T13:4xZ (cj02_w3g2_orch, EAEval ea4210b262): check --unified --tag b0 all ok, 105 rows; run r1.
+        offp/onx: hc3b 14/34 17/34, af03 21/41 27/41, h19 12/16 13/16, all 47/91 57/91 (onx +10).
+        EVN overlap 50: offp / EVN-final(ours) / EVN-stored: hc3b .188/.358/.206 grader -0.200 + run +0.283 = +0.082;
+        af03 .552/.672/.598 -0.074+0.120=+0.047; all .422/.540/.433 -0.119+0.178=+0.059.  Graders stay ~0.1 lenient vs EVN;
+        b0 offp now trails EVN finals under one grader (run gap +0.18) -> E/F climb room.  14 non-graded rows (10 hc3b no-final/infra).
+
+* DONE Phase V -- unified model-free benchmark h105 = 99 (case + grader + rigor rubric): hc3b gold from EVN PASS finals + Excel COM recalc = "calculation engine recalibration" (0 model calls) [5/5] DONE
+  - NOTE 2026-10-25: V.2-V.5 continue in plan 130 (130.cacl.engine.recalibration.model.free.rubric.org.txt), orch G2 cj02_w3g2_orch; cj01 flips V when 130/C is done.
+  - NOTE 2026-10-26 (cj01, answer to G2 core 20261026T005356Z-076924): the hc3b grader for every 126 regrade (b0 via 130 C, c126 in F/Z) is EAEval `bin/cer grade|verify` (src/cer/, plan 04 DONE Goal [7/7] at eb8e7bdc25; rules byte-identical to the POC 38/38). Never re-recalc volatile gold finals (RANDBETWEEN: cc2 cc8 cc34 fb57 fb186 mb103); CER_JOBS<=6. 126 regrade waits for 130 B (pooled HOLD agreement >= 0.85; A.3 baseline EVN .551 vs v2 .791 pass, 160 lenient / 20 harsh of n 584).
+  - NOTE 2026-10-26 (cj01, :USER_VERBATIM_2026-10-26: "wait G2"): 130 G.2 HOLD .682 < .85 after B2; 126 regrade/climb WAITS for G2 to meet 130 G.2 at .85 (no target lowering, no af03/h19-only climb). Resume when 130 C posts done.
+  :WI_NAME: calculation engine recalibration (CER).  Method: (link "/workspace/cluster/.github/REPL/fix.archive/calculation-engine-recalibration.md" 0)
+  :USER_VERBATIM_2026-10-25T15:0xZ: "let's name the model free unified gradder WI as cacluation engine recalibration"
+  :USER_VERBATIM_2026-10-25T14:5xZ: "acutally we have Excel on each box 's Windows host" / "and we can check the calc result with LibreOffice too"
+     / "if diagree, Excel is right" / "so hc3b_cer.py (renamed from hc3b_gold_lo.py 15:0xZ, "remove the lo in name") should remove LibreOffice at all, stick us the Windows Host Excel by COM, run formula"
+  :MEASURED_2026-10-25T14:5xZ (cj02): finbench_216/pass/56032892, 218 formula cells: Excel recalc == saved cache 218/218;
+     LibreOffice == cache 98/218 (LO returns 0, no #NAME?, on cross-sheet SUMIF + dependents) -> LO removed, Excel the only engine.
+     Excel COM batch: 121 finals (8 V-a cases) in ~70-100 s on one Excel; cc55/56344422 RPC_E_CALL_REJECTED in batch, ok alone
+     -> per-file fresh-Excel retry.  No Excel on the host -> the tool stops (no fallback).  wserver: no headless mode -> not used.
+  SUPERSEDES the LibreOffice wording below (V.3 bullets kept as history, marked).  V-a 58458310bb numbers were LO-based -> rebuilt.
+  :MEASURED_2026-10-25T15:0xZ: Excel-only rebuild, 8 V-a cases (hc3b_cer@58458310bb, build 44 s): check 8/8 ok; agree cc2 1.0,
+     fb216 .846, fb218 .818, cc55 .667, fb227 .40, cc71 .375, ad42 .375, fb213 .083 (7 listed).  Audit hc3b_gold_verify T1-T7:
+     T1 leak ok 8/8, T2 determinism ok 8/8; T3 neg controls FAIL on cc71+ad42 (0 num rules: initial/empty finals pass rigor
+     -> those 2 must stay listed, never gate alone); T5 shuffled-label FAIL on fb227+fb213 (no signal beyond chance -> listed);
+     pooled 121 finals: EVN pass .529 vs v2 .744, 34 disagree = 30 lenient + 4 harsh -> v2 is lenient; report/hc3b.gold.v2/verify.tsv.
+  :USER_VERBATIM_2026-10-25T13:35Z: "okay throw away the 6 has no final xlsx, and all our 99 (still call h105) case will have model free rubric"
+  :USER_VERBATIM_2026-10-25T13:31Z: "if we find in all EVN result, not only last week, can we find those 42 case final workbook, and from the workbook cell value setup the model free number check?"
+  :USER_VERBATIM_2026-10-25T13:33Z: "we have the open source xlsx formula calculation engine like libre office in container (azlinux already install) to help find the gold (cell and value)"
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  Why: B.1 rules kept only format/any-formula checks (prose rubric, no expected value) -> PASS 1.0 on EVN FAIL finals
+  (f77 0/4, f181 0/10, f32 0/6, f208 1/12 agreement) -> 42/44 NORULE -> judge.  EVN rows.parquet (2026-08-23..10-22, 1186 builds)
+  holds PASS finals for 38/44 hc3b cases (19-122 for 24 cases, 1-13 for 14); 6 never passed: finbench_77, 198, 61, 111, 94,
+  moonshot-basic_34 -> dropped.  soffice 26.2 headless recalc measured 1.1 s/workbook on cj01.
+  :USER_VERBATIM_2026-10-25T13:5xZ: "we do not need rerun, because all our success run have a final xlsx to grade by our derived model free but final pass xlsx based rubric"
+  -> V runs 0 bench runs and 0 model calls: the rubric is derived from EVN PASS finals; our 4 b0 runs (offp/onx x r1/r2)
+     already have final.xlsx under /workspace/h105.finals/b0/ and are only regraded.  No DS push, no PIN_DS bump, no roll.
+     [SUPERSEDED 2026-10-26 for check-in: the regrade itself still needs no push; the DS push + PIN_DS + roll of the 99
+      cases and the AL grader port are 130 Phase D (user 09:2xZ "case in CD and gradder in AL").]
+  :MEASURED_2026-10-25T13:5xZ (cj01, cli -r): 217 live / 36 box, 98 STALL, 0 ASK/HITL; no live session WORKs Phase V or
+     src/hc3b_*; group = room candidate (join it, no new room).  EVN raw store on c04 + cj11 (/workspace/datasets/evn).
+  The unified model-free benchmark = CASE (h105, 99) + GRADER (one model-free grader per sub-eval, version per row) +
+  RIGOR RUBRIC (per-case number checks from EVN PASS finals + B.3e read-only xlsx code checks).
+  :USER_VERBATIM_2026-10-25T14:2xZ: "we have lot's idel session in other orch, send task to G2...G7"
+  DISPATCH (supersedes single task b54665, closed): 5 shards pinned to the idle wave-3 group orchs (cj08 w3g7 STALL 5h -> not used).
+  V-a builds the shared tools first; V-b..V-e depend on it.  V.4 gate + V.5 regrade stay with cj01 (lead orch).
+  Each shard: V.2 fetch + V.3 rules v2 + per-case HOLD agreement for ITS cases, commit gold/hc3b/<case>/ + report/hc3b.gold.v2/<case>.tsv.
+  - V-a @cj02_w3g2_orch: V.1 + src/hc3b_cer.py (renamed from hc3b_gold_lo.py 15:0xZ, "remove the lo in name") (fetch/split/Excel COM recalc/num_near_label/--check --cases) + hc3b_rules.py v2; cases finbench_216,finbench_218,finbench_227,collection-coverage_55,collection-coverage_2,finbench_213,collection-coverage_71,analyze-data_42
+  - V-b @cj03_w3g3_orch (after V-a): cases finbench_57,finbench_208,finbench_56,analyze-data_86,collection-coverage_6,collection-coverage_8,finbench_125,moonshot-basic_103
+  - V-c @cj04_w3g4_orch (after V-a): cases finbench_181,finbench_32,finbench_93,analyze-data_13,collection-coverage_34,collection-coverage_62,analyze-data_242,finbench_139
+  - V-d @cj05_w3g5_orch (after V-a): cases finbench_174,finbench_186,moonshot-basic_92,analyze-data_70,collection-coverage_19,formula-sof_3,moonshot-basic_138
+  - V-e @cj06_w3g6_orch (after V-a): cases finbench_127,hc3b_finbench_185,analyze-data_415,collection-coverage_50,collection-coverage_11,analyze-data_385,finbench_205
+  - [X] V.1 CASE: h105 = 99.  subset/h105.jsonl gets `in_h105: false, drop_why: "no EVN PASS final"` on the 6
+        (finbench_77, 198, 61, 111, 94, moonshot-basic_34); h105_grade.py skips them in grade/unify/check (99 rows).
+        DS h105.json is NOT re-pushed (no rerun); F, if it benches, filters by subset.  report/h105.dropped.tsv (id, EVN
+        runs, EVN PASS 0, why).
+        :verified: 2026-10-26T10:3xZ cj04_w3g4_orch (130 C, EAEval c70da34284): subset/h105.jsonl hc3b 31 GATED + 7 LISTED
+          + 6 DROPPED (in_h105 false), 0 DROP_NORULE; report/h105.dropped.tsv 6 rows; check --unified r1/r2 = 99 rows, 99 cases.
+  - [X] V.2 GOLD SOURCE: from ALL EVN history (data/rows.parquet 1186 builds, not only last week), per hc3b case (38):
+        <= 10 PASS finals (distinct models first, newest first) + <= 10 FAIL finals, each with its initial_state.xlsx and
+        the stored EVN verdict; bin/evn-fetch.sh by build id -> /workspace/datasets/evn/gold.126v/<case>/{pass,fail}/<bid>/.
+        Split per case: BUILD (2/3 of PASS, used for gold) / HOLD (rest of PASS + all FAIL, never read by V.3).
+        Cases with 1-2 PASS finals: BUILD = all PASS, HOLD = FAIL only (noted).
+        :verified: 2026-10-26 via plan 130 A/B (G2 cj02, shards V-a..V-e): gold/hc3b/<case> v2 for 38/38 h105 hc3b cases
+          (hc3b_cer@866587b553); HOLD n 233.
+  - [X] V.3 RIGOR RUBRIC: src/hc3b_cer.py (renamed from hc3b_gold_lo.py 15:0xZ, "remove the lo in name") -> gold/hc3b/<case>/rules.json v2 (version [superseded: "hc3b_gold_lo@<sha>"] "hc3b_cer@866587b553"):
+        130 RESULT (V.2-V.4 -> plan 130 A/B, accepted by user 2026-10-26T09:14Z at HOLD ~.70): HOLD n 233 agree .6867,
+        EVN .412 vs v2 .511, gap +.099; LISTED (T5) cc11, fb139, fb205, fb208, fb213, fb218, fb32.
+        - [superseded 14:5xZ] LibreOffice recalc (soffice headless) -> REPLACED by Excel COM recalc on the Windows host
+          (hidden, read-only, macros off, CalculateFullRebuild, SaveAs <final>.xl.xlsx); values read from the Excel recalc;
+          a formula whose saved cache != Excel recalc is "stale" (recompute miss, logged per final, never excluded).
+        - num_near_label: a formula/value cell absent from initial_state whose value agrees (rel 1%, or abs 0.5 for
+          integers) across >= max(2, 60%) of BUILD PASS finals; matched by value + nearest row/col label tokens, not address.
+        - rigor checks kept from B.3e (read-only xlsx code checks): recompute (formula result == Excel recalc), output
+          sheet/table present, no #REF!/#VALUE!/#DIV/0! in output cells; dropped per B.3e: render-absent penalties,
+          sign literals, mandatory identity without input.
+        - weights: number checks carry >= 70% of the case weight; pass_at 0.8 as before.
+        - cases with 1-3 PASS finals: each gold value cross-checked against report/hc3b.rubric/<case>.json text, noted.
+        hc3b_rules.py grades v2 on the Excel-recalced final (one function used for EVN finals and ours).
+        - audit src/hc3b_gold_verify.py T1-T7 (leakage, determinism, negative controls, in-sample, shuffled labels,
+          5 re-splits, per-model/pooled bias) -> report/hc3b.gold.v2/verify.{tsv,json}; every shard runs it on its cases.
+        :verified: 2026-10-26 via 130 A/B: rules v2 hc3b_cer@866587b553 on 38/38; T5-failing 7 kept LISTED (not gating alone).
+  - [X] V.4 GATE (grader holds EVN, G2 on 99): on HOLD finals per case, agreement with EVN stored verdict >= 85% and
+        >= 1 HOLD PASS passes when one exists; hc3b sub-eval pass rate within 0.05 of EVN.  A case under gate: fix its
+        rules once; still under -> listed for the user with the disagreeing finals (not silently dropped).
+        af03 is OUT of V (user 2026-10-25T14:32Z "ok" to: af03 already has a model-free rubric): rule03 stays the af03
+        grader on all 42; the B.2 rule03-vs-EVN disagreements (1, 107, 176, 185 grader; rest variance) are a later item.
+        report/hc3b.gold.v2.md: case, n BUILD/HOLD, gold cells, agreement, status.
+        :verified: CLOSED BY USER at HOLD ~.70, not .85 (:USER_VERBATIM_2026-10-26T09:14Z in plan 130: "let's accept ...
+          agreement is 0.7 ... new gradder ... has better distinguish capability"): HOLD n 233 agree .6867, EVN .412 vs v2 .511.
+  - [X] V.5 BASELINE (no rerun) -- starts only after V.4 says the grader roughly agrees with EVN all-history grades:
+        :USER_VERBATIM_2026-10-25T13:39Z: "after the gradder has done and roughly agree with hc3b on all time history EVN grade, regrade the bench"
+        roughly agree = on the all-history HOLD finals, hc3b overall agreement >= 85% and |rule pass rate - EVN pass rate|
+        <= 0.05 (V.4 numbers, posted as a room progress line before V.5 starts); else stop and post the V.4 table for the user.
+        Then regrade: grade + publish + unify --tag b0 for r1 AND r2 on the existing b0 finals, 99 cases,
+        every row model-free (hc3b rules v2, af03 rule03, h19 cihc_af); hc3b_judge only as reference column.
+        report/h105.b0.md + report/h105.b0.unified.{md,tsv} refreshed; D.1/D.2 numbers in this plan restated on 99.
+        Infra ERROR/MISSING rows (e.g. collection-coverage_55 pane_connect) stay ERROR, counted, not rerun here.
+        :verified: 2026-10-26T10:3xZ cj04_w3g4_orch, room candidate task 20261026T091820Z-a778d0 (130 C), done post
+          20261026T102913Z-df61b2: EAEval e4e22ab5e6 (grade) + c70da34284 (unify, 436/436 EVN finals regraded), askbench-eval
+          3c2c6d70c h105.b0g.{offp,onx}.{r1,r2} (set h105.99, grade c70da3428).  check --unified r1/r2: ok 99 rows, 0 hc3b_judge,
+          one version per sub-eval (hc3b_cer@866587b553 233, rule03@d821376a 327, cihc_af@2872cc46 38); 0 judge/llm hits in logs.
+          PASS/99 r1 offp 65 onx 69, r2 offp 63 onx 74.  EVN overlap 45: EVN stored .481, our grader on EVN finals .650,
+          offp .622 (r1) / .667 (r2); hc3b grader gap -.342 (CER more lenient on EVN FAIL finals), af03 -.074.
+  - :test_tool: `hc3b_cer.py (renamed from hc3b_gold_lo.py 15:0xZ, "remove the lo in name") --check`: 38/38 hc3b cases have rules v2 with >= 1 num_near_label, HOLD agreement
+                >= 85% (or listed); `h105_grade.py check --unified --tag b0 --run r1` and `--run r2`: 99 rows each,
+                0 hc3b_judge grader rows, one grader version per sub-eval; 0 model calls and 0 bench runs in the V logs.
+
+* DONE Phase E1 -- nothing built / format (0 model calls) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  :dispatch_2026-10-26T15:5xZ (user "post E1 and E4 to G3, G4, G5"): E1 -> @cj03_w3g3_orch.  Targets from the b0 regrade
+        (report/h105.b0{,.r2}.unified.tsv, EAEval c70da34284): hc3b onx 23/26 r1, 26/26 r2; offp-PASS lost in onx
+        r1 f208 f56 analyze-data_13 cd25_229, r2 f56 analyze-data_13 cd24_174.  Grade with hc3b_cer@866587b553 (no grader edit).
+  - [X] E1.1 cc11 (holiday multicolor formatting), cc34, cc71, f139, f213 + any b0 "built" rows: officejs route must
+        build the artifact, not reply from values (125 D/E follow-up).  Fix = a new/extended ask-shape.js kind
+        (e.g. conditional-format), never per-case code (L4).  Legs in af03-out-spec.test.sh style.
+  - :test_tool: new legs pass; af03-out-spec.test.sh 101/0 (G2 must not regress); ask-plan-shape 17/0; ask-hc3b-123 green;
+                117 Q-style gate.py on the named cases after a prg-ask re-run (L6).
+
+  :done_2026-10-26T16:2xZ (cj03_w3g3_orch task 85ea09, b79dfdbb; verified cj01 16:4xZ on cj01 @HEAD): ask-built-126e1 23/0
+        (S2 cc11/cc34/cc71, S3 f139/f213 prg-ask re-run, S4 af03 173/197/240 unchanged), af03-out-spec 101/0, ask-plan-shape 17/0,
+        ask-hc3b-123 63/0 (+ hc3b-125 176/0 by worker).  ask-shape objects/review kinds (N tables, theme fills, named range,
+        trendline, cond fmt, formatted block; review -> findings sheet) + officejs-route BUILD line.  117 gate.py has legs
+        only for cd06/12/18/24/25, so the per-case gates live in ask-built-126e1 S2-S4.  hc3b_cer effect is measured in F.
+
+* Phase E2 -- joins (0 model calls) [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  - [X] E2.1 f205 (FX join with no currency key), f208, f216 + b0 join rows: key pick must use the currency/period key; a missing join must
+        fail the ASK control total (plan-on-agg.jq, L7);
+        116 assert-no-fanout.sh guards fan-out (116 is read-only; extend via a new test here).
+  - :test_tool: new test passes; 116 assert-no-fanout.sh green; ask-plan-shape 17/0.
+  :done_2026-10-25T13:24Z (cj02_w3g2_orch, 70e72a13; verified cj03_w3g3_orch 13:3xZ cj03): assert-join-key-126 4/4 PASS
+        (f205/f208 key [period+currency] n=499=left; f208_miss ok=False unmatched=308; f216 ok), assert-no-fanout replayed=5 PASS,
+        ask-plan-shape 17/0.  plan-on-agg composite edge keys c1+c2 + ASK meta.control_total (stderr control total FAIL on lossy join).
+
+* Phase E3 -- SQL shape (0 model calls) [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  - [X] E3.1 f181, f198, f218, mb103 (top-N) + b0 sql rows: fix the plan/SQL shape in prg ask; the emitted SQL uses the
+        `__key`/`__dt` twin where one exists (L11, reuse bin2md 15 gate (p), do not copy it).
+  - :test_tool: new test passes; ask-plan-shape 17/0.
+  :done_2026-10-25T13:17Z (cj06_w3g6_orch, ded634b8; verified cj03_w3g3_orch 13:3xZ cj03): ask-sql-shape-126e3 9/0, ask-plan-shape 17/0.
+        ask-rank groups on <key>__key twin / __num (mb103 top-3 = 3 rows); prg-ask:rules shape contract for f181/f198/f218 (no per-case code).
+
+* DONE Phase E4 -- spec misses: the ask handoff carries every asked requirement (0 model calls) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  :dispatch_2026-10-26T15:5xZ: E4 split by case -- E4a f61 f93 f94 f111 f127 -> @cj04_w3g4_orch (ask-stage fix only; writer-side
+        misses stay a desire per E4.1); E4b f185 f186 f227 f56 f77 + lost analyze-data_13 -> @cj05_w3g5_orch (0d5f27, slots 5/5) -> re-pinned @cj03_w3g3_orch (user 16:38Z).
+  - [X] E4.1 f61, f93, f94, f111, f127, f185, f186, f227, f56, f77 (c125b "spec miss", largest bucket) + b0 spec rows:
+        diff each case's rubric (report/hc3b.rubric/<case>.json) against the ask out-spec/handoff it got; a requirement
+        the handoff drops is fixed in ask-stage code only (prg ask / ask-shape.js kinds, L4).  The clean-spec writer
+        (117, w3g4) and OA are not edited: a writer-side miss goes to cj04_w3g4_orch as a desire with the case list.
+  - :test_tool: new legs pass; af03-out-spec.test.sh 101/0; ask-plan-shape 17/0; ask-hc3b-123 green; for each of the
+                10 cases the rubric-vs-handoff diff is empty after a prg-ask re-run (L6), or the case is named in the desire.
+  :done_2026-10-27T00:1xZ: cj01 verified.  E4a f2b3329f (cj04, keyword row-label pick; f93/f94 reach LRP) + E4b 2e403865
+        (cj03, ask kinds actual_vs/scenario/extrapolation/leverage/interest + year-range + sectioned-sheet rules).  E4a broke
+        ad13 (126e4b 14/1): jq `.` rebinding made every >= 4-char term a label hit on every labelled table -> fixed by cj01
+        cae5b7dd (cj04 gone; label terms also count only when rare, <= 2 tables, so finbench_23 keeps Comps).  At cae5b7dd:
+        ask-spec-126e4b 15/0, ask-built-126e1 23/0, af03-out-spec 101/0, ask-plan-shape 17/0, ask-hc3b-123 70/0.
+        Writer-side misses -> desires 174c65 (f61 f111 f127 f93) and 1d13e6 (f56 f227 f185 f186 f77, ad13 reply names FF);
+        no writer owner yet (cj04 ack af0f42: outside 117/12) -> Phase E5 (user 00:4xZ).
+
+* DONE Phase E5 -- writer-side: the write builds every requirement the ask hands off (0 model calls) [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: E4
+  - NOTE split (cj02 relay, user 00:21Z): E5a cj06 (f61 f111) + cj04 (f127 f93); E5b cj03 (f56 f227 ad13 + sectioned format)
+        + cj05 (f185 f186 f77).  Owners merge + post done; cj01 verifies and flips.  prg-ask re-runs (model calls) run on odsp.
+  :USER_2026-10-27T00:4xZ: "/org_plan add WI writer-side fixes in plan 126 and pick up session idle work onit"
+  - NOTE the writer = OfficeAgent agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js (buildAnswerChunks /
+    buildAddressedOfficeJs, mainApply readback); E4 made the ask carry these requirements (out-spec kinds actual_vs,
+    scenario, extrapolation, leverage, interest, sectioned-sheet; desires 174c65, 1d13e6).  Fix = generic writer
+    behaviour driven by the handoff kind, never per-case code (L4).  117's clean-spec code is read-only here.
+  - [X] E5a (desire 174c65) f61 (intrinsic value / DCF block built on the answer sheet, not only in Query1Output),
+        f111 (DCF + constant-dollar after-tax CF schedule), f127 (the asked 'Calcs 3 | Forecast' tab gets formulas, not
+        output-only values), f93 (the 'Rent' block + label built when the input lacks it): when the handoff names a
+        block/sheet the input does not have, the writer builds it (formulas over the source ranges).
+  - [X] E5b (desire 1d13e6) f56 (Var$/Var% columns, margins block, top-driver cf highlight), f227 (assumptions block,
+        baseline | scenario side by side, impact cells), f185 (base-period block, rate cell, 2007-2018 rows, labelled
+        checkpoint cells, dynamic total), f186 (one row per year 2007-2021, DATEDIF months, 50% cap + flag, totals),
+        f77 (per-company YoY, DOL 0.00x, median, interpretation), analyze-data_13 (the reply names FF).  For all
+        sectioned asks: own sheet, section headers, a number format on every value cell, column widths, contrast.
+  - :test_tool: new ask-write-126e5.test.sh (af03-out-spec S7 mock-/excelRunJs style; per case: prg-ask re-run, then the
+                written block holds each handed-off requirement -- sheet, rows, formulas, numFmt, cf) passes for the
+                item's cases; af03-out-spec 101/0; ask-built-126e1 23/0; ask-spec-126e4b 15/0; ask-plan-shape 17/0;
+                ask-hc3b-123 70/0.  OA commit is rolled to all boxes in F.1 (R-ALLBOX).
+    :verified: 2026-10-27T02:2xZ cj01 (cj01, OA ec0a9fedbaf = d7afc65 E5a + cj05 9bbc6aa + cj03 E5b; room e317bd, 9bfe68 done):
+                ask-write-126e5 20/0, -src 23/0, 126e5b 9/0, 126e5b-cj05 35/0; af03-out-spec 101/0; ask-built-126e1 23/0;
+                ask-spec-126e4b 15/0; ask-plan-shape 17/0; ask-hc3b-123 70/0.  Pinned PIN_OA ec0a9fe (e0291a24, cj02), odsp 10/10 READY.
+                Open: f127 'Calcs 3 | Forecast' ask-side gap (cj06) -> counted in F lost list if it fails.
+
+* Phase F -- measure c126 on h105, onx 2 runs [0/1]
+  :verdict: G4 FAIL (report/h105.c126.md: -4/run, hc3b r2 25<26) [146 A.3]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: E1,E2,E3,E4,E5
+  :USER_VERBATIM_2026-10-27T00:2xZ: "F do not need E5? then start" + cj02 relay of user 00:21Z ("pre-stage Phase F on odsp so it fires
+        when E5 is done"): F waits for E5; pre-staged as a room task --deps E5a e317bd, E5b 9bfe68 (bench on odsp).
+  - NOTE 130 D (cross-plan dep, not a room --deps): F.1 starts after 130 D.3 posts the CD sha / PIN_DS / al_sha; c126 runs
+    on the 99-case PIN_DS and grades with AL_GRADER=<excel-cihc-grader at al_sha> (`h105_grade.py ... --al`).
+        :130_D3_2026-10-26T16:3xZ: posted -- PIN_DS c1a8470 (CD c1a8470637), AL_GRADER = excel-cihc-grader @ al_sha 44f3547bb; F.1 unblocked.
+  - NOTE 130 C.0: c126 grading uses the same CER v2 hc3b_cer@866587b553 as the b0 regrade (one grader for base and
+    climb), so onx > offp is never a grader change.
+  - [ ] F.1 Pin/roll the E commits to all boxes, then h4-wide tag c126, arm onx, 2 runs, 10 odsp shards; grade+publish;
+        report/h105.c126.md (header: CD sha, PIN_DS, al_sha) with b0 offp, b0 onx, c126 onx r1/r2, per-sub-eval, lost list, `prg-ask 126 <wi>` lines, per S-set table (L9).
+  - :test_tool: `h105_grade.py check --tag c126 --base b0`: G4 rows (onx > offp both runs, per sub-eval >=, lost <= 1).
+
+* ABORT Phase Z -- integrate / E2E [0/1]
+  :verdict: G4 FAIL (report/h105.c126.md: -4/run, hc3b r2 25<26) [146 A.3]
+  :after: A,B,C,U,D,V,E1,E2,E3,E4,F
+  - [ ] Z.1 Re-run every Goal check (A/B/C/F :test_tool:), refresh the Wave status table from room wave, archive
+        fix.archive/126.h105.md (EVN parity, grader agreement, b0 -> c126 table, remaining causes), post progress to
+        candidate and wave.
+  - :test_tool: G0-G5 each with a :verified: line (who, when, box, sha, numbers).
+
+* Kiss review (2026-10-25, pre-execution)
+  - Added U + G0 (user 05:12Z "goal ... is to unify the case"): unification is the headline; U regrades finals already
+    on hand (0 new bench runs) so the grader/run gap is known before b0 spends odsp time.  D.2 = U on b0 finals.
+  - Cut: a separate "infra" phase -- 125 I closed the 0/N display; cc55/c08 are handled inside D's ERROR gate.
+  - Cut: a new LLM judge for h105 -- the point of G2 is model-free; hc3b_judge stays a reference column only.
+  - Cut: wide (G3) inside h105 -- wall-time set, not pass rate; tracked in the Wave table.
+  - Added E4 (orch 2026-10-25): spec miss is the largest c125b bucket (10/25 FAIL); ask-stage only.
+  - Kept split: E1/E2/E3/E4 are independent files and cause buckets -> parallel room tasks.
+  - Added B.3 (user 2026-10-25): grader-vs-implementation split of A.2 disagreements; (b) runs only after (a)
+    clears the grader, so no provenance dig on grader-caused cases.  The judge leg reuses hc3b_judge, no new grader.
+  - Added V (user 13:35Z, 13:5xZ): unified model-free h105 = 99; gold from EVN PASS finals, no rerun (regrade b0 only).
+    Cut from V: DS re-push / PIN_DS / roll (subset flag is enough), new LLM judge, FAIL-final mining for negative rules.
+    Re-added 2026-10-26 outside 126: DS re-push + PIN_DS + AL grader port = 130 Phase D (user "case in CD and gradder in AL").
+  - Risk: B.1 is the biggest item (44 hc3b rule sets).  If agreement < 85% on > 10 hc3b cases, stop at B and ask
+    the user (keep hc3b on hc3b_judge inside h105, or drop those cases) before C.

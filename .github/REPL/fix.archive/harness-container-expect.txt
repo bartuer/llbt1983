@@ -1,0 +1,32 @@
+# harness-container-expect.txt -- boxes EXEMPT from carrying a container.
+#
+# Read by bin/harness-ready.sh (plan 07 item 0.3).  One box per line;
+# `#` comments and blank lines ignored.  A box listed here reports `n/a`
+# for H1/H2 instead of RED.
+#
+# :*** THE DEFAULT IS "EXPECTED", AND THAT IS DELIBERATE. ***
+# MEASURED 2026-09-17: **0 of 5** boxes run a container -- :2222 off
+# fleet-wide, `docker ps` empty, and only c02 even has an officeagent
+# image.  A month earlier the note in plan 07 read "c03 and c04 run none",
+# so the drift went the OTHER way from what anyone assumed.
+#
+# If this file listed every box (or if the script defaulted to `n/a`),
+# harness-ready.sh would print five green rows that prove nothing -- the
+# vacuous-green failure plan 07 item 0.3 explicitly warns about.  So
+# silence here means RED, never n/a: a box drops out of the harness only
+# when a human writes it down.
+#
+# :FRONTIER_STILL_OPEN — "is the container tier still wanted fleet-wide?"
+# is a HUMAN call and is NOT answered by this file.  What is recorded is
+# only the CURRENT expectation, so the gate has a defensible default while
+# that question is open.  The honest reading of 0/5 plus a green chain
+# head and tail is that the tier is currently *unused*, not *unwanted* --
+# those are different, and only one of them justifies exempting a box.
+#
+# To exempt a box, add its name AND the reason on the same line, so the
+# next reader can tell a decision from an accident:
+#
+#     c04   # no container by design -- <who ruled, when, why>
+#
+# (Empty below: as of 2026-09-17 no box has been ruled exempt, so every
+# box is expected to carry a container and a missing one is a real GAP.)

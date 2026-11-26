@@ -1,0 +1,285 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 133 wserver.connect.infra.fix.w5 -- wserver pane-connect failures: per-box cause, human action, and a driver that never scores them (owner cj03_w3g3)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 5 context (shared by 131-136)
+  :USER_VERBATIM_2026-10-28T02:4xZ: "it is clear, we can learn from cloud 6.1, we already have 3 infra issue
+    investigate, let's depend on the investgate /org_plan create 131.officejs.wrong.infra.fix.w5.org.txt
+    132.no.gradder.infra.fix.w5.org.txt 133.wserver.connect.infro.txt.w5.org.txt in cluster repo, and distribute to
+    G1 - G3 orch to run, then /org_plan 134.rule.assert.w5.cbrb.hc.org.txt 135.office.js.w5.cbrb.hc.org.txt
+    136.llm.judge.w5.cbrb.hc.org.txt and distribute to G4 - G6 to exec, we have total 6 plan to auth and they have
+    dependency, we can distribute the plan and exec to correct orch group, and begin wave 5 hill climb, G7 - G9 keep
+    to data, kiler app and installer"
+  :USER_VERBATIM_2026-10-28T02:5xZ: "that means each orch group only have specific infra and dedicate type of case to
+    focus" + "G7 will send out wave 5 6 plan task out, keep an eye on it"
+  - One orch, one focus.  Each plan touches ONLY its own infra item or its own case kind; no group edits another
+    group's rows, code path or plan.  cj08_w3g7 (audit) posts the 6 trees and watches them; backup c00_wave.
+    | plan | orch      | focus                                        | needs before measuring |
+    |------+-----------+----------------------------------------------+------------------------|
+    | 131  | cj01_w3g1 | infra: OfficeJSEvaluator ERR (3 cases)       | -                      |
+    | 132  | cj02_w3g2 | infra: no grader / `universal` (9 cases)     | -                      |
+    | 133  | cj03_w3g3 | infra: wserver pane connect (boxes)          | -                      |
+    | 134  | cj04_w3g4 | hc: assert kind (49 RBCB cases)              | 133 B (driver ERROR)   |
+    | 135  | cj05_w3g5 | hc: ojs kind (45 RBCB cases)                 | 131 Z, 133 Z           |
+    | 136  | cj06_w3g6 | hc: plan kind / LLM judge (67 RBCB cases)    | 133 B                  |
+    G7-G9 unchanged: cj08_w3g7 audit, cj09_w3g8 data (120), cj10_w3g9 c17 installer.
+  - Code + data live in EAEval (/workspace/datasets/EAEval_Codebase, `git pull` first); the plan docs live here.
+  - Investigation spec: EAEval (link ".github/REPL/fix.archive/rbcb09-d1b-14-errors.md" 0), tasks in room core:
+    I1 20261028T022552Z-592c28, I2 20261028T022554Z-6ed9cd, I3 20261028T022557Z-3acd57.  A plan that owns an I-task
+    takes its result as Phase A input; if the I-task is still open, that plan's worker does it.
+  - Baseline = EAEval 09.3 D1 rbcb09.d1b (3a2232fcbc1): c04:/workspace/askbench-eval/rbcb09.d1b.onx.r1, arm onx
+    (ask+ctxcore), gpt-6.1-sol, suite shared-tests/test/rbcb09 (src/rbcb_suite.py, 170 tests), graded EVN-local
+    VLLM off by `python src/evnlocal/base093.py <run dir> --write` -> report/09.3.base.tsv.
+  - RBCB is ONE bench (user: "we see rbcb as whole, so do not split them"): dedupe by (set, id).  Graded-only,
+    3 infra error types removed, paired with cloud 6.1 on the same case (report/09.3.base.tsv cloud61):
+    | kind   | uniq | graded | ours pass | paired n | ours | cloud61 | gap  | FAIL with 6.1>=.5 | FAIL with 6.1=0 |
+    |--------+------+--------+-----------+----------+------+---------+------+-------------------+-----------------|
+    | assert |   49 |     49 |        40 |       43 |  .79 |     .95 | -.16 |                 8 |               1 |
+    | ojs    |   45 |     40 |        29 |       38 |  .71 |     .82 | -.11 |                 8 |               3 |
+    | plan   |   67 |     67 |        26 |       60 |  .40 |     .52 | -.12 |                17 |              12 |
+    | ALL    |  161 |    156 |        95 |           |  .61 |     .73 | -.13 CI[-.21,-.05] |                |
+  - "Learn from cloud 6.1": data/rows.parquet holds 2470 passing gpt-6.1-sol rows (646 cases), each with events_path
+    `<build_id>/worker_*/trajectory-kusto/*_kusto_trajectory.json` under $EVN_DATA (default /workspace/datasets/evn;
+    not on every box -- fetch the needed bids with src/evn_fetch.py, path-filtered).  Diff OUR trajectory/final
+    against a passing 6.1 one on the same case; the fix goes into our ask/spec/tools, never into the grader or
+    the case.
+  - Judge noise (09.3 B2): plan flip .10, kappa .91 -> a plan-kind delta inside +-.10 is not a finding.
+    ojs/assert flip 0.
+
+* MEASURED 2026-10-28T02:48Z (cj08_w3g7_orch)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|214 live/35 box|feed 0s".
+  - Orchs in room wave: c00_wave, cj01_w3g1 .. cj06_w3g6, cj08_w3g7, cj09_w3g8, cj10_w3g9.  No live session names
+    131-136.  STALL rows are finished workers.  Bench boxes: odsp island c00-c08, c17 (one shard per box);
+    wserver CPC boxes failing pane connect on 10-27: JCCAM 03PFZ 6YW5D 84KJ9 O35AU U41JR 859WW (I3 table).
+  - Rooms: wave (board), core (infra 131-133), candidate (hc 134-136), audit (G7).
+
+  - File name: user typed "133.wserver.connect.infro.txt.w5.org.txt"; saved as the cleaned 133.wserver.connect.infra.fix.w5.org.txt.
+
+* MEASURED 2026-10-28T09:55Z (cj03_w3g3_orch) -- beat-6.1 ojs split, HITL 20261028T094733Z-ea2ed6
+  Ledger rbcb09.w5z134.onx.r1 (+ w5c135 r1/r2 for the ERROR pair): no case in the set is wserver connect/session.
+  Pane connect has calls > 0 in every row; the causes are in the evaluator or ojs write path, so they all go to 131 (G1).
+  | case | verdict | calls | evidence | owner |
+  | moonshot-basic_115 | ERROR x3 | 5-6 | evn=ERR err=OfficeJSEvaluator rc=0 (jsonpath_ng ExtentedJsonPathParser), no apply | 131 G1 |
+  | real-world-tests_7 | ERROR x3 | 8-9 | same OfficeJSEvaluator ERR; readback pass | 131 G1 |
+  | collection-coverage_5 | FAIL | 8 | apply incomplete: staged Analysis!A1, 0 formula(s) | 131 G1 |
+  | collection-coverage_28 | FAIL | 8 | officejs route: no answer block to write | 131 G1 |
+  | formula-hard-bench_61 | FAIL | 8 | fills Table1 in place, shifts Table2 + percent fmt (135 B) | 131 G1 |
+  | soylent-v1_502 | FAIL | 6 | officejs route: no answer block to write | 131 G1 |
+  So 133 gets no new fix round.  It reopens only if a later run shows calls=0 / pane-miss ERROR on a target.
+* MEASURED 2026-10-29T03:10Z (cj03_w3g3_orch) -- W6 case-by-case by org, user /org_plan 10-29
+  :USER_VERBATIM_2026-10-29: "I remember in previous seperate run Office.js beat cloud 6.1 and rule assert hope beat
+    cloud 6.1 lets analyse the full run case by according org, /org_plan update self plan with feasible next wave 6 improvment"
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 96 IDLE 2 DEAD 0 GONE 0|221 live/37 box".  No live session WORK names 133.
+  - Wave-level W6 plan = 137 (cj10, assert hs46 / ojs ms115 fhb61 / x2 full run).  This section adds only the INFRA
+    lever 137 does not have; hs46 logic stays 137 A/134, ojs stays 137 B/135, plan stays 136.
+  - Paired with cloud 6.1 (ledgers of every w5 run, base093 rule; /tmp/w6x.tsv on cj03):
+    | kind   | n  | cloud | final | 135 G1 | 135 G2 | 134 D1 | 134 D2 | z134 | PASS in >=1 run |
+    |--------+----+-------+-------+--------+--------+--------+--------+------+-----------------|
+    | assert | 43 | 40.7  | 39    |   --   |   --   | 37     | 40     | 38   | 40              |
+    | ojs    | 43 | 35.3  | 35    | 37 BEAT| 35     |   --   |   --   | 34   | 39              |
+    ojs DID beat cloud in the separate 135 G1 run (user memory right); assert never did (best 40 < 40.7).
+  - ROOT CAUSE (infra, G3): office-bench_1 FAIL in FINAL (c08) is NOT variance: no bench lane's rbcb09 has the
+    groundingFiles that EAEval e9aea1e733 (rbcb_suite.py L70-73) stages.  c03/c08/c17 run EAEval 83a9633a1f (pre-fix);
+    c01/c04/c05 have the fixed builder but never rebuilt -> files/office-bench_1/files = 1 file on every lane.  Only
+    c07 /workspace/rbcb09_new has it (ob1 6 files, hs46 2, pig10 2) = where 134 D2 got ob1 PASS 2/2.
+    So every FINAL assert grounding case ran ungrounded, and bench-ready (pins only) + meta.json never check the suite.
+  - Other final losses, owner: ms115 fhb61 ids34 cc28 -> 137 B/135; hs46 -> 137 A/134; pig10 ms51 dropped (user).
+
+* DONE Goal [5/5]
+  - [X] Every CPC box that failed pane connect since 10-16 has a cause (interop | session-0 | sign-in | other) and a
+    named human action; the human actions are asked once, as one HITL.
+  - [X] The bench driver scores calls=0 / pane-never-connected / at-capacity as ERROR (never FAIL) and skips a box that
+    fails a smoke case before giving it shards.
+  - [X] rb collection-coverage 44 and cb collection-coverage 55 run with calls>0 and get PASS/FAIL.
+  - [X] No pane WS 1001 drop mid-turn from naa.relay.reload: c05 pair_w5d134d1 cases 107/415/hs46 run calls>0, aborts 0/6.
+  - [X] W6: bench-ready fails a box whose rbcb09 lacks groundingFiles; after 134 E1 every bench lane passes it
+        (ob1 x2 itself is 134 E2).
+
+* DONE Phase A -- per-box cause (= I3 3acd57) [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] A1 Do I3 of the investigation spec (or take its done post): per box (U41JR 42YC9 FAOS8 JCCAM O35AU OUQ6D 6YW5D
+    03PFZ 84KJ9 859WW XKTT7 Q7NLZ + c08, c04 capacity) check `query user`, /run/WSL/1_interop age, NUIDialog /
+    sign-in windows, last Windows boot, last `wsl --shutdown`; correlate with the fail dates.  Known causes:
+    (link "/workspace/cluster/.github/REPL/fix.archive/273.abdabf-pane-connect-three-boxes.md" 0).
+    Out: EAEval report/09.3.wserver.tsv (box, cause, last_ok, human_action) + `I3:` line.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && test -s report/09.3.wserver.tsv && grep -E "^I3: " report/09.3.bench.md
+    :done: 10-28 orch cj03 (kiss: take I3's done post, no re-run): I3 done by cj09_w3g8 EAEval 83a9633a1f4 (G7 closed 3acd57);
+      test_tool rc=0.  Table: interop c04,c08 (cleared by Win reboot 10-27 06:49); session-0 c17 (HUMAN RDP logon);
+      case-persistent? c01,c03,c07,c17 (2x6 bursts same minutes = coll-cov_44/55, case-id join open -> Z); other c05,c06,c14
+      (no human: smoke first).  No sign-in (NUIDialog) on any box.
+
+* DONE Phase B -- driver: ERROR not FAIL, smoke gate [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B1 In the bench driver that wrote rbcb09.d1b (askbench-eval / ssg-sim pair runner; meta.json env=wserver):
+    a row with calls=0 or a pane/capacity error -> verdict ERROR with that why; before sharding, run one smoke case
+    per box (pane connects + 1 tool call) and drop failing boxes from the shard list, logging them.  Show it on the
+    d1b ledgers: re-derive verdicts -> the 2 pane rows become ERROR, others unchanged.
+    Line `133B: pane_rows=ERROR(<n>) smoke=<ok boxes>/<tried>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133B: pane_rows=ERROR\([0-9]+\) smoke=" report/09.3.bench.md
+    :done: 10-28 cj11_133_fe5a60, EAEval cc58624ef23 + ssg_agent 5b2f196; orch test rc=0: pane_rows=ERROR(2) smoke=6/7
+      (859WW DROP = NO_INTERACTIVE_INTEROP, session 0); 18/18 new + 10 old tests.
+
+* DONE Phase C -- human repair, once [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] C1 One HITL to human in room core with the A table's human_action column (which boxes: sign in Office /
+    log on the desktop session / restart WSL).  Announce `room maint` per box before any restart.  After the human
+    answers, re-run the B smoke on those boxes.  Line `133C: fixed=<boxes> still_bad=<boxes>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133C: fixed=" report/09.3.bench.md
+    :kiss: 10-28 from A: the only human action is c17 RDP logon (session-0); c06/c14 get the B smoke, no human; c04/c08
+      only if the B smoke fails (then room maint + wsl --shutdown).  HITL = c17 + any smoke-failed box, one message.
+      B smoke 10-28: 859WW session-0 -> joins the HITL (logon + WSL restart from the interactive session).
+    :done: 10-28 04:04Z cj11_133_38432c EAEval ad0b8dd3c0: `133C: fixed=none still_bad=c17`; smoke ok 11/12 (c00-c08 c14
+      no restart needed); c17 859WW NO_INTERACTIVE_INTEROP, HITL 4aea33 still open (maint 5e2a73).  Z runs on the 11
+      ok boxes (B smoke gate drops c17); when the human answers, re-smoke c17 and amend the 133C line.
+    :done: 10-28 09:2xZ cj03_w3g3_orch: human logged on c17 + wsl --shutdown (cj09 8f8b33); re-smoke ok start 13.1 s;
+      133C amended fixed=c17 still_bad=none (EAEval 40196a3dc1); HITL 4aea33 closed.  12/12 boxes smoke ok.
+
+* DONE Phase D -- pivot open-tab blocks pane connect [1/1] DONE
+  - [X] D1 Root-cause cc44/cc55 case-persistence (Z 128791 failed twice, c04 befc68aea7 `133Z-finding`) and fix it
+    generically in ssg_agent staging, model-free.
+    :finding: 10-28 cj03, start_session probes (0 model calls): query_24 ext-links only OK 11.5 s; query_44 FAIL 124.7 s;
+      query_37 FAIL; q44 pivot parts stripped OK 10.3 s; q44 ext links stripped FAIL; q44 activeTab=0 (pivot kept)
+      OK 10.5 s.  Cause = the workbook OPENS on a sheet holding a pivot table.  All 14 pivot cases (37-83) open on
+      their pivot sheet; the 6 plain ones (24-35) do not.
+    :decision: fix = run_leg stages the copy with activeTab on the first visible non-pivot sheet (wserver_leg
+      unpivot_active_tab; pivot + every other part byte-identical; WSERVER_KEEP_TAB=1 opts out).  Not per case.
+    :done: ssg_agent 753868b; tests/assert-unpivot-active-tab.py 20/0; live q37/44/55/56/82 fixed 5/5 OK ~10.6 s.
+      Pin f2768bd -> 753868b in archive/bench-manifest.json, rolled R-ALLBOX.
+    :test_tool: cd /workspace/ssg_agent && python3 tests/assert-unpivot-active-tab.py | tail -1
+
+* DONE Phase Z -- integrate / E2E [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A,B,C,D
+  - [X] Z1 Run rb collection-coverage_44 and cb collection-coverage_55 (onx, same shas as d1b meta.json) on smoke-ok
+    boxes; grade with base093.py.  Line `133Z: cc44=<PASS|FAIL> cc55=<PASS|FAIL> calls>0`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133Z: cc44=(PASS|FAIL) cc55=(PASS|FAIL)" report/09.3.bench.md
+    :risk: 10-28 A worker (EAEval e8fb4ae681 133A line) VERIFIED case-persistent: cc44 failed pane connect on 6YW5D+859WW,
+      cc55 on 84KJ9+03PFZ (+c01/c03/c07/c17 bursts) -- the case, not the box.  If Z on smoke-ok boxes still never connects,
+      that is the finding: post Z failed with why=case-persistent (open workbook/start_session for that case), not a box fix.
+    :note: 10-28 rerun on ssg_agent >= 753868b (Phase D); first Z 128791 failed twice pre-fix.
+    :done: 10-28 05:40Z c04_133_2bb8c6: `133Z: cc44=PASS cc55=PASS calls>0` (iter rbcb09.z133c.onx.r1 on c02 XKTT7,
+      cc44 calls=8, cc55 calls=10, base093 RB 1/1 CB 1/1).  Side: c04 O35AU pane WS drops mid-turn (ws_disconnected,
+      calls=0) -> c04 box issue, not case; out of 133 scope, reported to the room.
+
+* DONE Phase E -- mid-turn pane ws 1001 drop = naa.relay.reload [3/3] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :evidence: 10-28 cj03 (finding 20261028T121619Z-7f5c32 from cj04).  c05 service.log 12:10:01.038 naa.relay.open ->
+    .627 naa.relay.attach -> .631 naa.relay.reload -> .658 pane.disconnected (transport close) -> aserver "WebSocket
+    client disconnected (1001)" -> turn aborted user_initiated -> harness reads __oagentChat busy=false scripts=0 -> ERROR
+    calls0.  Code: wwwrootsdx 69ed179 service/src/windows-helper/naa-relay.ts ~L255-268 (3 s tick: kiss attached +
+    builtin (re)appears + PROMPT_EXPR sign-in card -> Page.reload; reloadedFor is per builtin url so it re-fires).
+    Relay runs only when WWWROOTSDX_PANE_DEBUG != 0 (runtime-deps.ts L697/L786).  Clean boxes c02/c00 run the service
+    with WWWROOTSDX_PANE_DEBUG=0 (0 naa events, 0-2 aborted legs); c04/c05/c06/c17 run without it (reloads today
+    c05 61, c06 65, c04 34, c17 43; c05 aborts ~100% since 03:41: w5c136 36/37, d134d1 7/7, y131 4/4, c136h22 5/5).
+  - [X] E1 Box config: start the wserver service with WWWROOTSDX_PANE_DEBUG=0 on c04 c05 c06 c17 (same as c02/c00),
+    post room repair maint first; or guard naa-relay.ts to never Page.reload once the pane has an active session.
+    :test_tool: for b in c04 c05 c06 c17; do ssh $b 'p=$(pgrep -f "^node .*service-main.js"|head -1); sudo -n cat /proc/$p/environ|tr "\0" "\n"|grep -c "^WWWROOTSDX_PANE_DEBUG=0$"'; done   # 1 x4
+  - [X] E2 Harness (ssg_agent wserver_leg.py run_leg): a pane.disconnected / reset __oagentChat mid-leg is tagged
+    infra (rec["infra"]="pane_reload") so pair_bench RETRYs, never ERROR calls0; keep max scripts seen across polls.
+    :test_tool: cd /workspace/ssg_agent && grep -n 'pane_reload' .github/skills/ssg-sim/wserver_leg.py | head -3
+  - [X] E3 Re-measure on c05: pair_w5d134d1 cases 107/415/hs46 r1+r2 -> calls>0 and 0/6 "short-circuited by abort".
+    Line `133E: c05 aborts=0/6 calls>0` in EAEval_Codebase report/09.3.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133E: c05 aborts=0/6 calls>0" report/09.3.bench.md
+    :done: 10-28 c04_133_d8f0b9 (verified cj03 13:19Z): E2 ssg 43250b2 (pane_reload x2 in wserver_leg.py); E3 EAEval cf3a7f8cc8
+      `133E: c05 aborts=0/6 calls>0` (w5d133e r1/r2 on c05).  E1: c05 c06 c17 =1, c04 =1 after restart 13:21Z (done cb0c19, verified cj03 13:31Z);
+      cluster 4440ced2 persists PANE_DEBUG=0 in unit/service-up/supervise.
+      E1 closed 13:21Z: c04 restarted after bench (stop+start --tcp); test_tool c04 c05 c06 c17 = 1 1 1 1, :47390 listening x4.
+
+* DONE Phase F -- bench-ready guard: a stale rbcb09 suite makes the box NOT ready [1/1] DONE
+  :needs: {"tier":"wsl"}
+  :note: 10-29 dedup: suite REBUILD + ob1 x2 belong to 134 Phase E (e8e5000e, E1 rbcb_suite --check, E2 ob1 x2).
+    133 keeps only the cluster-side guard so the next final cannot run on a stale suite again.
+  - [X] F1 bin/bench-ready.sh: per box, read the rbcb09 suite json (CopilotDatasets .../test/rbcb09/rbcb09.json) and
+        count tests[].properties.groundingFiles paths missing on disk (relative to the suite dir); >0 -> box NOT ready,
+        reason `suite_gf=<n>`, shown in bench-ready-md.  Self-contained (does not wait for 134 E1).  Generic, no case id.
+        DONE 2026-10-29 cj11_132_db8028 5522705f (+ bench-ready.test.sh case); live c02: suite_gf=7 -> NOT ready.
+    :test_tool: cd /workspace/cluster && grep -c 'suite_gf' bin/bench-ready.sh   # >= 1
+
+* DONE Phase W6Z -- integrate / E2E: fleet bench-ready after 134 E1 [1/1] DONE
+  :after: F
+  - [X] Z2 After 134 E1 rebuild: bin/bench-ready.sh over the bench lanes reports 0 `suite_gf` boxes; quote the line
+        `133W6: suite_gf=0 lanes=<n>` in EAEval report/09.3.bench.md.
+        DONE 2026-10-29 cj11_132_db8028 EAEval 9efe2a1c6d3: "133W6: suite_gf=0 lanes=8" (c00 rebuilt, CHECK PASS 161/161). Remaining NOT-ready = pin drift (OA/ssg/aserver), out of scope.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133W6: suite_gf=0 lanes=[0-9]+" report/09.3.bench.md
+
+* DONE Phase G -- port the workspace built-in Copilot opener (sign-in card) to the cluster [4/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :note: user 11-05 "wserver need click the built-in button to remove the sign-in blocker"; "the block not affect the
+    bench result, but we better remove it, reference workspace repo for solution".
+  MEASURED 2026-11-05 05:00Z (c00_wave):
+    - Cause: cluster runs wserver 69ed179 with WWWROOTSDX_PANE_DEBUG=0 (E1 above) -> NAA relay off -> Excel refuses
+      GetToken from 127.0.0.1 -> "You are almost there / Sign In" card stays.  Composer still works, so bench results
+      are fine; workspace bin/smoke-addup.sh refuses to type over the card ("pane never settled (card=True composer=True)").
+    - Workspace solution = gitlink wwwrootsdx 52a9acd (workspace install.sh ww_env: no PANE_DEBUG): 15 naa-relay commits
+      over 69ed179, key ones a614570 (hold kiss GetToken until the built-in pane attaches -> no self-heal reload,
+      the E1 reason), 6ec644c/ca15604/8245180/af54848 (open built-in Copilot: real click / TabItem / type 'open'),
+      52a9acd (pre-boot HKCU CopilotPersistentAutoOpen=1 + switch back to kiss tab via UIA).  The click lives in
+      wserver itself; the cluster ports nothing but the pin and the env.
+    - c07 proof: wserver restarted 04:51Z on 52a9acd, env without PANE_DEBUG; service.log naa.relay.open x2,
+      naa.relay.attach x5, GetToken state=builtin; unmodified smoke: `SMOKE ok ssgbaa4e53d Numbers!A11=55 in 21s`
+      (settled 18s).
+  - [X] G1 (a781155c, c02 workspace 22 D; --check ok, bundles.wserver=52a9acd) Pin: bin/bench-manifest.sh PIN_WWW 69ed179 -> 52a9acd, archive/wwwrootsdx.tar.gz rebuilt at 52a9acd
+        (same recipe as 971ba3ae), regen manifest; add the row to fix.archive/bench-manifest.pins.md.
+    :test_tool: cd /workspace/cluster && bin/bench-manifest.sh --check && jq -r .bundles.wserver archive/bench-manifest.json   # 52a9acd
+  - [X] G2 (c07 orch; test_tool: no PANE_DEBUG=0 in the 3 files; launchers use wwwrootsdx-mcp default SERVICE_CMD) Env: drop `WWWROOTSDX_PANE_DEBUG=0` from the 3 sites (keep a one-line "133 G: relay on, a614570" comment):
+        (link "/workspace/cluster/bin/wwwrootsdx-mcp.service" 700), (link "/workspace/cluster/bin/service-up.sh" 25000),
+        (link "/workspace/cluster/bin/wwwrootsdx-mcp-supervise" 1900).
+    :test_tool: cd /workspace/cluster && ! grep -n 'PANE_DEBUG=0' bin/wwwrootsdx-mcp.service bin/service-up.sh bin/wwwrootsdx-mcp-supervise
+  - [X] G3 (task 20261105T061901Z-2229bc, 06:20-06:45Z) Roll, idle boxes only (a wserver restart kills a live Excel turn): box-pull ff + pane_build, then
+        stop + service-up stage 2 so the new env applies.  Busy box -> repair task pinned to it, `maint` posted first.
+        Per box record: tree sha, service pid environ has no PANE_DEBUG, service.log naa.relay.attach >= 1.
+    :test_tool: fleet-ssh -b all 'git -C /workspace/wwwrootsdx rev-parse --short HEAD; p=$(pgrep -f "^node .*service-main.js"|head -1); tr "\0" "\n" </proc/$p/environ | grep -c PANE_DEBUG=0'   # 63bc21a (G4 fix; was 52a9acd) / 0 on every bench box
+    MEASURED 06:20-06:45Z (task 2229bc): busy probe 0 bench procs / 0 open *.start on all 31 -> no maint, no repair.
+      SERVICE_PROVISION_ONLY=5 service-provision.sh -j6 over 31: 30 rolled (52a9acd->63bc21a on 15; dist/pane refresh
+      + restart on the 15 already at 63bc21a HEAD); c09/c12/c13/cj01/cj08 PROBE_FAILED/no output in the parallel pass,
+      all rolled on a serial retry.  c17 dirty tree stashed e16c550.  helix NO_TREE (no wwwrootsdx checkout, as in 22 D).
+      done_when: 30/30 HEAD = /etc/wwwrootsdx.release = 63bc21a, PANE_DEBUG=0 count 0, :47390 up.
+      c17 SMOKE ok ssgeb389192 Numbers!A11=55 in 21s (settled 18 s, lane on); service.log naa.relay.attach 90.
+  - [X] G4 (smoke c07 ssg4f258a74 / c05 ssg3f339412 / c17 ssgeb389192 on 63bc21a; c05 pair w5g133c 6/6 aborts 0; EAEval 3f7d94a2fbf) Regression gate (the E1 reason must stay fixed): unmodified workspace smoke-addup ok on c07 + c05 + c17,
+        and one w5d133e-style pair on c05 shows 0 "short-circuited by abort" with the relay ON.  Quote
+        `133G: smoke ok=3/3 c05 aborts=0` in EAEval_Codebase report/09.3.bench.md.  If aborts > 0: revert G2 on
+        that box only and report to wwwrootsdx (a614570 did not hold).
+    MEASURED c07 05:08-05:12Z (orch chathook_07odsp, 52a9acd, relay on, unit = repo 892190f2): 3/3 SMOKE ok
+      ssg43603b87 / ssg207a00ed / ssgcaf22d3d (A11=55, 18-21 s).  naa.relay.reload kiss x2 (runs 2,3) at
+      session.ready +25 s / +14 s -> pane ws close, reconnect 0.4-0.9 s; BOTH before typing (smoke settle
+      restarts on reload).  => the one-shot self-heal reload (naa-relay.ts:384) still fires when the card shows
+      before the built-in pane attaches; a bench leg that types < 25 s after session.ready can still hit it
+      (the E1 abort).  c05 pair below is the real gate; if aborts > 0, fix in wwwrootsdx: skip the reload
+      when kiss is mid-turn (or settle-wait in the bench leg like smoke-addup), not PANE_DEBUG=0.
+    MEASURED c05 05:24-06:35Z (orch chathook_07odsp; pair = ssg wserver_leg --pair --model gpt61sol, 3 cases x r1/r2):
+      - 52a9acd smoke 3/3 ok (ssg74036022 / ssg1094e2b1 / ssgf77e1713).  Pair w5g133b: 5/6 PASS but infra.pane_reload
+        leg retries on 3 legs; service.log naa.relay.reload kiss at session.ready +7..15 s, i.e. inside the leg (the
+        first GetToken precedes the shim -> card -> reload after builtin attach).  The earlier w5g133 (lane left on
+        dev-gpt56-sol: HTTP 400, invalid) logged 1 aserver "short-circuited by abort" at 05:39:05 = reload 05:39:04.
+        => a614570 alone did NOT hold.  Not PANE_DEBUG=0: fixed in wwwrootsdx.
+      - FIX wwwrootsdx 63bc21a: TURN_EXPR (__oagentChat busy/busyAt/scripts/answer) -> skip the self-heal reload once
+        the pane started a turn (log naa.relay.reload state=skip-turn).  service npm verify 454/454.
+      - 63bc21a on c05 (dist rebuilt, wserver restarted, PANE_DEBUG=0 count 0): smoke 3/3 ok (ssg3f339412 /
+        ssg64be07de / ssg60a82739, 18-21 s); pair w5g133c 6/6 PASS (calls 9-10), 0 leg retries, aborts 0 (api-server
+        pane + traces), 4x reload skip-turn.  Pin bumped 52a9acd -> 63bc21a (workspace 0cdfecc/9c5179b bundle).
+      - c17 smoke (after G3 roll): SMOKE ok ssgeb389192 A11=55 in 21s.
+      - c07 06:20Z (orch): tree 63bc21a, wserver stop/start (unit restart is a no-op while running), PANE_DEBUG=0 count 0;
+        SMOKE ok ssg4f258a74 A11=55 21 s (settled 32 s).  /etc release still 52a9acd -> the G3 roll rewrites it.
+        G3 re-roll posted: room install_bazhou task 20261105T061901Z-2229bc (63bc21a fleet + c17 smoke).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^133G: smoke ok=3/3 c05 aborts=0" report/09.3.bench.md

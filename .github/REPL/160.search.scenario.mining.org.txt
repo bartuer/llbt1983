@@ -1,0 +1,501 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 160 search scenario mining -- a Teams ask starts with search, collects artifacts, deep-dives in Excel onx over several turns (tech scout + enterprise finance)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-10 (c00 session c00_wave)
+  - "after success garage demo prg-ask + ctxcore play book, we need another scenario focus on
+    search drived the artifacts collection and deep dive"
+  - "jev related source hackernews, github, arxiv, academic domain
+     - collect and compare the implement candidates with derived metrics
+     - ranking interesting idea and application
+     - correlate the above 2"
+  - "a real Enterprise finance complicated workflow, source inside, finance domain Microsoft One Drive
+     - involve lots of file - involve lots of format - the computation can be finish cross the xlsx files"
+  - "the final output should suitable for demo, an utterance start from search and follow with multi turn asks,
+    each with update, fix and improve toward the final result, so called playbook actually is a serious ask
+    post in Teams then reach field and running in Excel onx via wserver like garage sample"
+  - "/frontier with more idea suitable for demo purpose" ; "make the plan can have wide explore/experiment and
+    could be exec parallel"
+  - Precedent: plan 157 (link "/workspace/cluster/.github/REPL/157.prg.facts.mining.org.txt" 0) and chathook 07
+    (link "/workspace/chathook/.github/REPL/07.dogfood.workflow.org.txt" 0) -- garage case, trigger word Atlas.
+
+* MEASURED 2026-11-10T05:47Z (c00)
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 46 IDLE 1 DEAD 0 GONE 0|189 live/35 box`.  No live WORK names
+    160, search scenario or playbook.  Near: c07_main (chathook 07 garage), cj05_106_orchbak (purl 106).
+  - purl recipes (.github/skills/purl/recipes): arxiv, github (search/repositories, PURL_MIN_STARS), web (bing rss),
+    wikipedia, msdocs, youtube, ado, adorepo, onedrive, mail, teams, m365.  NO hackernews, NO scholarly-citation
+    source (arxiv gives no citation counts; github search gives stars only, no commit velocity).
+  - Finance corpus (c00 OneDrive mount `/mnt/c/Users/bazhou/OneDrive - Microsoft/mc_folder`): 49 files, 1.0 MB,
+    7 formats -- 27 xlsx, 10 docx, 4 csv, 4 txt, 2 pdf, 1 pptx, 1 md.  One real cost center (8250, hospital Food &
+    Nutrition / cafe): FY26 Budget worksheets (3 versions), P07-P10 operating plans, GL Detail 8250 MAR25.pdf,
+    PG Inpatient Dashboard pdf, Feb/March variance docx, Sysco FY25 spend, PurchaseHistory x3, WFC_TIMEDETAIL csv x4
+    (labor, Jan-Apr 2025), turnover/vacancy xlsx, cafe sales tracker FY25, FY24/FY25 fiscal calendar txt, goal
+    scorecards, closing SOP docx, kickoff pptx, texts/email txt, pm_interview_notes.md.  Second set:
+    `Velixo_Golden_WB` 9 xlsx report templates.
+  - Garage case on c07: /workspace/upload/garage_of_real_estate_research; zip verb /workspace/workspace/bin/explore-case.sh.
+    Garage: 16 sources, facts.csv 349 rows, ~181 s per Excel onx turn.  Chathook 07 Z.1 (Teams replay) is blocked on
+    no live Teams bridge on c07 -> this plan's Z reuses whatever bridge 07 Z brings up; it adds none.
+
+* USER VERBATIM 2026-11-10T05:52Z (after first draft)
+  - "we can add hacker news and scholar source, it is easy but the Finaance scenario we better search on the web for
+    more real dataset" ; "jev is a new model for make decision" ; "yes, public section is a good direction"
+  - "the dataset is better have table in document not only excel which will very suitable for our bin2md"
+
+* MEASURED 2026-11-10T05:58Z (c00, after the user's corrections)
+  - Jev = TypeSafe AI decision model (Sep 2026; choice/score/noul typed outputs, no text generation).  Coverage:
+    HN Algolia `query=jev` 64,783 story hits (top: "Introducing System One Models and Jev" 1989 pts, "Jev in 25 Lines
+    of Python" 692, "Ollaya -- Ollama for Jev-style decision models" 618, "Jeff -- Jev-compatible 0.8B models" 576);
+    GitHub search `jev decision` 3,125 repos (jarrodwatts/jev-trader 3133*, TianyuCodings/NanoJev 2586*, yibie/
+    awesome-jev 2564*, nokia-applied-research/AnyJev 1599*, feder-cr/jev 954*); OpenAlex `jev decision model` 4,761
+    works; arxiv export API `abs:jev` 0 entries (the arxiv html 2609.30216 "Jev in the Wild" exists -> arxiv index lag
+    or term; OpenAlex covers it).  => topic is rich in all sources; one topic, not four.
+  - mc_folder re-measured: 6 of 10 docx are ECMA-376 ENCRYPTED (bin2md EncryptedDocument) and the GL pdf gives 7 `p`
+    blocks, 0 table rows.  => private corpus is thinner than its file count; demoted to an optional private track.
+  - bin2md on a 248-page table-heavy PDF (UK PESA 2025): 495 blocks, ALL `t=p`, 0 `t=r` table rows; `bin2md FILE | grep
+    -c '^|'` = 0.  => PDF tables come out as layout text, not rows.  docx/pptx/md/csv tables DO give rows (--cells).
+  - Public-sector finance candidates (all no-auth, measured reachable):
+    | source | formats | size |
+    | SF Open Data (data.sf.gov SODA): Budget xdgd-c79v, Spending+Revenue bpnb-jwfb, Vendor Payments n9pm-xkyq, Employee Compensation 88g8-5mnd | csv/json/xlsx export | 411,836 / 781,107 / -- / -- rows; DPH FY2025 slice: 2,285 budget, 2,114 actual, 190,238 vouchers, 20,257 comp |
+    | gov.uk content API: PESA 2025 | 1 pdf (248 pp) + 16 xlsx, same tables both | 3.6 MB pdf |
+    | gov.uk: Main Supply Estimates 2025-26 / 2026-27 | 2 pdf + 1 sheet each | -- |
+    | gov.uk: Council Tax levels England | pdf + 10-14 xls | -- |
+    | gov.uk: Local authority revenue expenditure & financing | html + 4-8 ods/xlsx | -- |
+    | SheetJS/enron_xls (github) | 20,872 legacy .xls, no prose | 6.2 GB |
+    SF.gov Controller report pages (6-month budget status, ACFR pdf) return 202/empty to curl -> needs the web recipe
+    or a browser fetch; not measured yet.  SEC EDGAR Financial_Report.xlsx: 404/503 for recent MSFT filings.
+
+* MEASURED 2026-11-11T02:15Z (c07 chathook_07odsp, for Phase H)
+  `cli -r`: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 46 IDLE 2 DEAD 0 GONE 0|177 live/34 box".  No live session WORK names
+  plan 160 or explore-case.sh/playbook_run.py -> no collision.  Group to join: room install_bazhou (existing; 30
+  joined, dispatched c00wsl).  Bench boxes: c04 (warm cache, fixed api-server), c07 (Teams field).  Phase H is one
+  chain on c04 (H.1 -> H.2 -> H.3 -> H.4), no parallel wave.
+
+* TODO Goal [4/5]
+  :decision: (autonomous; user unavailable at /frontier, review later) TWO independent playbooks, A tech-scout and
+             B finance, each = one Teams utterance + 4-6 follow-up turns (update/fix/improve) + `@field zip`.
+             Independent so either can demo alone and they run in parallel on different boxes.
+  :rejected: one combined playbook -- couples two corpora, one failure kills both demos.
+  :decision: (user 05:52Z) topic A = Jev, the TypeSafe decision model: implementations (github: ports, wrappers,
+             Jev-compatible small models, apps) x ideas (arxiv/openalex papers, HN threads).  Parallelism comes from
+             SOURCE x FACET shards, not from 4 topics.
+  :rejected: 4 candidate topics + pick (first draft) -- user named the topic.
+  :decision: new purl recipes hackernews (Algolia HN API) + openalex (works + cited_by_count); both no-auth JSON.
+  :rejected: semantic scholar -- rate limited without a key; OpenAlex covers citations.
+  :rejected: HN/academic via the `web` recipe -- no points/citation numbers, so no derived metrics.
+  :decision: (user 05:52Z) finance corpus = PUBLIC SECTOR, found by search, chosen by a measured explore wave (D.1-D.4)
+             whose bar is "tables inside documents, not only xlsx": prose doc (pdf/docx/html) with tables that the
+             xlsx/csv side must reconcile against.  Leading candidate: SF one department (DPH FY2025) -- open-data
+             budget vs actual vs vendor vouchers vs compensation (csv/xlsx) + Controller/department budget pdf/docx.
+  :decision: (user 06:02-06:04Z) finance = COUNCIL FAILURE FORENSICS (UK s114 / bankrupt councils).  Hard by
+             reasoning, not volume: the debt story is spread over inspection reports, statements of accounts, budget
+             papers and national borrowing stats, in different units/years/definitions, mostly as tables in pdf.
+             Lead Thurrock (Best Value Inspection pdf 110 p + commissioner letters, gov.uk); twins Woking (5 commissioner
+             reports), Croydon, Birmingham, Slough.
+  :rejected: SF DPH FY2025 -- "just huge, not hard at all and boring": 4 flat tables, one join key, no story.
+  :rejected: UK PESA / Main Supply Estimates as the pick -- national aggregates, no investigation; PESA stays as the
+             Phase F pdf-table benchmark only.
+  :decision: (user 06:06Z "a real fraud, bankrupt finding by collect facts and setup Excel show the root cause from
+             real world would be very cool") finance = REAL COLLAPSE ROOT-CAUSE FORENSICS: collect facts by search, build
+             Excel that SHOWS the root cause in cells.  Candidates widen from councils to corporate fraud/failure.
+             MEASURED 06:07Z SVB (EDGAR XBRL companyfacts, no auth, 641 us-gaap concepts): FY22 HTM book 91,327 $M vs
+             fair 76,169 $M -> unrealized loss 15,158 $M = 95% of equity 16,004 $M; deposits 189,203 -> 173,109 $M.
+             That is the one-cell root cause.  Fed SVB review pdf 200; Wirecard Bundestag inquiry pdf 200 (50.8 MB);
+             FTX Kroll docket 403 (needs web recipe); Enron predates XBRL (404).
+  :decision: (user 06:07Z "more interesting cross legal and finance case study") every candidate must pair a LEGAL
+             record (SEC complaint / DOJ indictment / court ruling / parliamentary inquiry) with FINANCIAL filings, and
+             the demo's money shot is the cell where the legal allegation meets the numbers (claimed vs filed vs real).
+             MEASURED 06:09Z: EDGAR XBRL companyfacts 200 for Nikola (450 concepts), Luckin (252), Wells Fargo (937),
+             Boeing (744); SEC complaint pdfs 200 (litigation/complaints/2021/comp-pr2021-141 495 KB, 2020/comp-pr2020-319
+             1.25 MB); SEC full-text search efts 200; CourtListener API needs a token (403) -> web recipe for dockets.
+  :decision: (user 06:13Z "ok, go ahead") PICK = SVB as the E.2 main demo (only measured case: HTM loss 15,158 $M
+             = 95% of equity 16,004 $M; clean USD XBRL 2019-2022; legal side = Fed review + FDIC report + shareholder
+             class action on risk disclosure).  Luckin Coffee = fraud sequel E.2b.  Nikola, Wells Fargo, Wirecard,
+             Thurrock = intern exercises (E.3) graded by the same oracles.  D.5 still MEASURES all cases; it confirms
+             or overturns this pick with numbers.
+  :rejected: Wirecard as main -- 50 MB German inquiry, least visual in Excel; Nikola -- fraud is in words, revenue ~0;
+             Wells Fargo -- fines spread over years, slow demo.
+  :decision: (user 06:10Z) the audit cases double as an intern practice track for legal + finance (E.3).
+  :decision: PDF tables -> rows is a bin2md gap (0 `r` rows on PESA) that this scenario exposes; Phase F measures it
+             and hands it to bin2md as a plan, it does not fix bin2md here.
+  :rejected: mc_folder (microcosmo private data, user 06:00Z: "do not use it"; "it is a fake dataset and not challenge at all") -- excluded from every phase.
+  :decision: the finance pick must be real AND hard: D.5 also scores difficulty (files, formats, cross-file joins, doc-vs-data reconciliations); a corpus mc_folder-sized (49 files, 1 MB, one cost center) fails the bar.
+  :rejected: Enron xls -- 2001 legacy .xls with no prose documents; fails the "table in document" bar.
+  :rejected: synthesized finance corpus -- "real" is the ask.
+  :decision: no new service/transport: every step is purl / prg-ask / bin2md / ctxcore / wserver onx / field zip
+             that already runs (157, 07).  New code is limited to 2 recipes + metric SQL + playbook files.
+  - [X] G1 Search is a source: `purl intent "<topic>" | purl each` fills a corpus from hn+github+arxiv+openalex
+        with numeric metadata (points, stars, pushed_at, citations) kept as rows, not prose.
+  - [X] G2 Tech scout table: candidates x derived metrics, an idea ranking, and their correlation, all computed
+        in Excel from the case db (ask+ctxcore), reproducible by a test.
+        :verified: orch c07 11:57Z task 9f33bc (c04): playbook-run scout --live 6/6 post:ok,PASS,cell wall 1021 s (C.3 gap closed).
+  - [X] G3 Finance deep dive: a real legal x finance collapse case (pick SVB, 06:13Z) whose root cause is shown in
+        Excel cells from >=3 filings/data files + >=1 legal/official pdf, checked by hand-computed oracles (D.6).
+        :verified: orch c07 09:46Z: D.6 fin-check svb 4/4 + D.7 onx O1-O4 cells match (732e8bc9, ssg5783a41b).
+  - [X] G4 Playbooks: per scenario a file of the utterance + turns + expected shot, each turn measured (wall s, pass).
+        :verified: orch c07 11:57Z task 9f33bc (c04, /tmp/e160/*.out): --live all rc0 PASS,cell -- svb 6/6 1537 s
+                   (T0 899 = first bin2md corpus), luckin 6/6 1323 s, scout 6/6 1021 s.  Root cause of the earlier rc1:
+                   stale officeagent-dev api-server on flight dev-gpt56-sol (400 tools+reasoning_effort) -> restarted
+                   via aserver-dev.sh --tmux (gpt-6.1-sol).  Open: other boxes may run the same stale api-server;
+                   playbook_run.py has no subprocess timeout; bin2md case.prg.db "too many columns" -> bin2md plan 18.iXBRL (fix.archive ixbrl-htm-read-as-csv-kills-case-db.md, 9178954).
+        :verified: orch c00_wave 12:25Z independent rerun on c04: playbook_run.py scout --live 6/6 post:ok,PASS,cell,
+                   wall 609.7 s (T0 83 s, warm corpus), zip ok (/tmp/orch160.scout.live.tsv).
+  - [ ] G5 E2E (Phase Z): 3 playbooks (scout c04, svb c07, garage c01) replayed from Teams -> that box's container
+        field session -> Excel onx via wserver (review = Excel only, seen over the Windows App share; pane.html = per-turn
+        attachment, no live pane viewer -- owner 2026-11-22T02:25Z) -> `@field zip`;
+        on the warm corpus cache (Phase H).  No T0 time limit (user 2026-11-15 "remove such stupid limit!"): a long
+        turn streams progress (workspace 59849dc) instead of being failed on a clock.
+
+* DONE Phase 0 -- authoring [1/1]
+  - [X] 0.1 This plan (cluster 160) authored + committed.  Room fan-out: `room plan 160` posts A.*, B.*, D.* as
+        tasks; they share no files, so all of A, B (after A), D run at once.
+
+* DONE Phase A -- search sources with numbers [3/3]
+  :needs: {"tier":"wsl"}
+  :parallel_group: src
+  :test_tool: bash .github/skills/purl/test/purl.test.sh   (A adds hackernews + openalex cases, fixture-backed)
+  :verified: c00_wave 07:20Z task 2895c3 ref=b3d3a88f: purl.test 97 PASS 0 FAIL
+  - [X] A.1 recipes/hackernews.{json,sh}: `https://hn.algolia.com/api/v1/search?query={q}&tags=story&hitsPerPage={n}`;
+        each hit -> one md with front matter (title,url,points,num_comments,created_at,objectID) and the linked url
+        fetched through the web recipe when it is github/arxiv (so the join key is shared).
+  - [X] A.2 recipes/openalex.{json,sh}: `https://api.openalex.org/works?search={q}&per-page={n}&mailto=...`;
+        front matter: doi, title, year, cited_by_count, concepts, arxiv id when present, abstract (inverted index ->
+        text).  arxiv.json gains no change; join on arxiv id / doi.
+  - [X] A.3 github recipe: add pushed_at, forks, open_issues, license, topics and (one extra call) commits in last
+        90 d to the front matter.  Measure the extra call cost on 20 repos before keeping it.
+
+* DONE Phase B -- Jev explore wave (wide, parallel) [5/5]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  :parallel_group: jev
+  :test_tool: bin2md --corpus /workspace/upload/scout_jev/ && bin2md --query /workspace/upload/scout_jev/case.prg.db 'select count(*) from facts'
+  One shard per box (R-BENCHPLACE), each writes /workspace/upload/scout_jev/<shard>/ with purl (n=50); B.5 merges.
+  Record per shard: items, numeric fields filled %, wall s.
+  - [X] B.1 github: Jev implementations/ports/wrappers/compatible models/apps (stars, pushed_at, commits_90d, forks, lang).
+  - [X] B.2 hackernews: Jev stories + comment counts; extract the repo/paper urls they link (join keys).
+  - [X] B.3 arxiv + openalex: Jev papers (citations, year, venue); note the arxiv-index gap (measured 0 for abs:jev).
+  - [X] B.4 web: benchmark/vendor posts with Jev accuracy/latency/cost numbers (welpmagazine, thoughtworks, madewithjev)
+        -> prg-ask mining (157) turns their prose numbers into facts rows.
+  - [X] B.5 merge -> one case, join rate (items linked across >=2 sources) MEASURED here; >=15 linked candidates or
+        widen n.
+  :verified: 2026-11-10T07:36Z c00_wave re-ran test_tool on c02 for 790b69 / e6c6439c: bin2md --corpus rc=0, facts=343,
+              candidates n_sources>=2 = 28 (>=15). Shards: github 43/94.8%/122s, hackernews 40/100%/22s, openalex 50/100%/27s,
+              arxiv 50 PDFs/0 numeric/171s, web 11/0 numeric/4s.
+              B.4 stays [ ]: web shard has 0 facts rows (prg-ask mining of prose numbers not done).
+  :verified: 08:03Z c00_wave B.4 task ee62ae / d1fb51a7 on c02: facts web=634 arxiv=571 (+github 163, hn 80, openalex 100).
+
+* DONE Phase C -- tech-scout metrics, ranking, correlation [3/3]
+  :after: B
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: bash bin/scout-check.sh /workspace/upload/scout_<pick>
+  - [X] C.1 Candidate table (implementations): repo, stars, stars/month age-normalized, commits_90d, forks, issues
+        ratio, license, hn_points_sum, paper_link (y/n).  Derived = maturity score (z-score sum).  Built by ask in onx.
+  - [X] C.2 Idea table (papers/ideas): title, year, citations, citations/year, hn_points, #implementing repos.
+        Derived = interest score; rank top 10 ideas and top 10 applications.
+  - [X] C.3 Correlate: Spearman(maturity, interest) per idea<->repo link + a quadrant chart (hot idea / no impl =
+        opportunity; mature impl / cold idea = commodity).  scout-check.sh recomputes C.1-C.3 in SQL and diffs the
+        xlsx values (oracle).
+  :verified: 08:03Z c00_wave re-ran scout-check.sh on c04 for 3a5136 / 67104e8f: 8 PASS rc=0 (43 repos, 90 ideas,
+              24 links, Spearman rho=-0.302, quadrants leader 11/opportunity 53/commodity 0/niche 26).
+              Gap: xlsx recalculated by LibreOffice, not by an onx ask -> G2 stays [ ] until an onx run (E.1 --live).
+
+* DONE Phase D -- legal x finance collapse cases: search, pick, cross-file computation [10/10]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :parallel_group: fin
+  :test_tool: bash bin/fin-check.sh /workspace/upload/fin_<pick>
+  :verified: c00_wave 07:20Z task dbdc79 ref=0ecacc3b: fin-fetch fin_svb + fin-check 4/4 PASS (O1 94.7%, O2 95.5%, O3, O4 GAO 89% reconciled); D.2-D.5c, D.7 open -> follow-up task
+  D.1-D.4 run at once, one box each; each builds a case for ONE failed council and records: files by format, table
+  rows from NON-xlsx docs (bin2md `t=r` + --cells), cross-doc join edges, and >=3 doc-vs-doc / doc-vs-data
+  contradictions found (the hard part).
+  - [X] D.1 SVB 2023 (failure): EDGAR XBRL 10-K/10-Q facts 2019-2022 + 10-K pdf/htm + Fed review (Barr) pdf + FDIC
+        report + 8-K of 8 Mar 2023.  Root-cause cells: HTM unrealized loss vs equity; deposit concentration/outflow;
+        duration vs rate path.  Contradiction: management/10-K risk language vs the numbers.
+  - [X] D.2 Wirecard 2020 (fraud): Bundestag inquiry pdf (50.8 MB) + annual reports 2016-2019 pdf + KPMG special audit
+        summary + FT/Zatarra short report.  Root-cause cells: third-party-acquirer (TPA) revenue/EBITDA share vs the
+        EUR 1.9 bn escrow cash that did not exist; cash conversion gap.
+        :verified: c00_wave 09:22Z task 2b09b7 ref=388beed1: c04 corpus 10 pdf (3232 p, 70 MB); t=r 0, layout rows 3206, 82 joins,
+        5 contradictions, EUR 1.9bn = 58-63% of reported cash from 3 sources; gap Zatarra, AR2019 (fix.archive/160.D.wirecard.measured.md)
+  - [X] D.3 Thurrock (council): inspection pdf 110 p + commissioner letters + statements of accounts + LA borrowing
+        stats.  Root-cause cells: debt growth vs investment exposure (solar) vs reserves -> s114 year.
+        :verified: orch c07 09:15Z task 1f91de ref=52b69d3b (c03): 18 pdf/1246 p + MHCLG csv 35 rows; borrowing 31Mar23
+        1515.9m (csv) = 1528.3m SoA = 1.3bn BVI ex-HRA; 5 contradictions, 94 joins; t=r 0.  fix.archive/160.D.thurrock.measured.md
+  - [X] D.4 Nikola 2020 (securities fraud): SEC complaint + DOJ indictment/verdict vs 10-K/10-Q XBRL.  Money cell:
+        "in-house hydrogen / working truck" claims vs R&D, revenue (~0) and capex actually filed.
+  - [X] D.5a Luckin Coffee 2020 (fabricated sales): SEC complaint (RMB 2.1 bn fake sales) + Muddy Waters/anon short
+        report + 20-F XBRL.  Money cell: claimed items-per-store-per-day vs revenue implied vs restated.
+  - [X] D.5b Wells Fargo 2016-2020 (fake accounts): CFPB consent order + DOJ/SEC $3 bn settlement + 10-K XBRL.  Money cell:
+        fines/remediation vs cross-sell revenue and the asset cap's effect on growth.
+  - [X] D.5c search wave for more legal+finance pairs: FTX (examiner reports, SDNY trial exhibits), Carillion (Parliament
+        joint report + accounts), Theranos (SEC complaint + investor decks), Archegos (SEC + bank 10-K losses: Credit
+        Suisse $5.5 bn, Nomura), Boeing 737 MAX (DOJ DPA + 10-K charges), Greensill, Evergrande, Woking/Croydon -> per
+        case: legal docs + filings reachable by format, pdf table rows, one money cell computable from >=3 sources.
+        :verified: orch c07 09:45Z D.4 task 7534e4 ref=b158f1d8 (c06 fin_nikola 8 pdf/175 p + htm + xbrl; 6 contradictions;
+        $125M SEC penalty 3 sources) fix.archive/160.D.nikola.measured.md; D.5c task 7a6df7 ref=7661f826 (c08 9 case dirs,
+        27 files; money cells >=3 src for 7/9, Greensill gap; rank Boeing>Archegos>Evergrande>Carillion)
+        fix.archive/160.D.5c.search.measured.md.  Cross-case: pdf t=r 0 everywhere -> bin2md plan 17 (Phase F).
+  - [X] D.5 Pick (after D.1-D.5c): score = contradictions found x cross-doc joins x non-xlsx table rows, needing >=5 docs, >=2 formats,
+        >=4 fiscal years, and all D.6 oracles answerable.  Write the D.1-D.4 table here as MEASURED.
+  - [X] D.6 Oracles for the pick, hand-computed into fin-check.sh (each needs >=3 files, >=1 pdf table): (1) the
+        root-cause number (e.g. SVB loss/equity 95%) with its timeline by year; (2) the exposure that caused it, by
+        counterparty/asset; (3) the trigger: the period buffers ran out; (4) one figure an official report states vs
+        what the filings show (reconcile and explain).
+  - [X] D.7 Each oracle as one ask (ask+ctxcore) in onx; pass = cells match oracle.
+        :verified: orch c07 09:27Z task 96cc1b ref=732e8bc9: fin-check svb/luckin/wfc rc=0 each (4/4 oracles, orch rerun);
+        D.7 onx O1-O4 on fin_svb match (ssg5783a41b; one O3 stale 42B corrected in-turn).  D.5a/D.5b corpora+oracles same ref.
+        Gap: D.7 db load "too many columns" -> path fallback.  fix.archive/160.D.rest.measured.md
+
+  :decision: 2026-11-15 (user: "add fin_fetch.py source to skill purl recipe? then we do not need maintain another
+             script"): bin/fin_fetch.py RETIRED -> purl recipe `fin` (.github/skills/purl/recipes/fin.json; case tables
+             recipes/fin.cases.jsonc, 14 cases; helper recipes/fin.py items|post).  purl owns the HTTP (one curl, retry,
+             resume, manifest, skip-unchanged, bin2md --corpus); the post hook keeps the derived files: gunzip, Wayback if
+             not %PDF, %%EOF retry, EDGAR companyfacts -> <tag>_xbrl_fy*.csv, Luckin OCR twin, MHCLG ods -> Thurrock csv.
+             `purl fin "<case> wayback"` = 2nd pass for 403 hosts; bin/fin-fetch.sh CASE DEST runs both (same CLI).
+             Still not a search: no recipe indexes EDGAR/Fed/GAO/courts (purl intent = 0 urls), the case pins its files.
+             :measured: fresh via purl vs the fin_fetch corpora: SVB fin-check 4/4, Luckin 4/4 (xbrl csv + complaint pdf
+             byte-same, OCR same); Boeing/Thurrock derived csv byte-same; Carillion 2 x 403 -> Wayback pass, sizes = c08.
+             SEC htm differ only in a per-request bot-script path.  test/fin.test.sh 8/8 offline; purl.test 101/0.
+
+* DONE Phase F -- bin2md: tables inside PDFs [1/1]
+  :parallel_group: fin
+  :test_tool: bin2md --blocks Public_Expenditure_Statistical_Analyses_2025.pdf | grep -c '"t":"r"'
+  - [X] F.1 Measure on D.1-D.3 pdfs: pages with tables, `r` rows (today 0 on PESA).  If the pick's key tables are in pdf,
+        author a bin2md plan (pdftotext -layout column split, or tabula-like ruling) and link it here; D proceeds
+        with the xlsx twin meanwhile.
+        DONE 2026-11-10 task install_bazhou 1e7db6 (c02): fed_svb_review 0 t=r, gao_23_106736 0 (orch reran on c02: 0/0).
+        --cells infers 8/11 tables but --blocks emits none; Fed oracle Tables 1/14/15 missed -> fin_check pdftotext+regex stays.
+        Linked: bin2md .github/REPL/17.pdf.table.rows.org.txt@6087af0 (A --blocks t=r; B recall, >=29 Fed rows).
+
+* DONE Phase E -- playbooks [4/4]
+  :after: C, D
+  :test_tool: bash bin/playbook-run.sh <playbook> --dry-run
+  File format: .github/REPL/160.playbook.<name>.md -- utterance, turns (each: ask text, intent = update|fix|improve,
+  expected sheet/shot, pass rule), and a `@field zip` last line.  playbook-run.sh posts the turns to a case in order
+  (field notice path, no Teams) and records wall s + pass per turn.
+  - [X] E.1 scout: T0 "Atlas, scout Jev: find implementations on github/hn and ideas on arxiv/openalex, compare"
+        -> T1 add metrics (C.1) -> T2 fix (a wrong join / dup repo shown in T1) -> T3 rank ideas (C.2) -> T4 correlate
+        + quadrant chart (C.3) -> T5 exec summary sheet -> `@field zip`.
+  - [X] E.2 finance (D.5 pick, e.g. SVB): T0 "Atlas, why did SVB collapse? collect the filings and official
+        reviews" (search fills the case) -> T1 balance sheet timeline by year -> T2 fix: a report figure and the filing
+        disagree, reconcile (D.6.4) -> T3 the root-cause cell (loss vs equity) -> T4 trigger: deposit run vs buffer ->
+        T5 one-page "root cause" sheet + chart -> `@field zip`.
+  - [X] E.2b fraud sequel Luckin Coffee: T0 "Atlas, was Luckin's revenue real?" -> T1 revenue/store/day by quarter ->
+        T2 fix: short-report vs 20-F figure -> T3 fabricated RMB 2.1 bn vs restated -> T4 red flags timeline ->
+        T5 one-page memo -> `@field zip`.
+        :verified: orch c07 10:15Z task b345ef ref=6d2d567e: playbook-run 160.playbook.luckin.md --dry-run 6/6 rc0 (orch rerun).
+  - [X] E.3 intern practice track: per case (SVB, Luckin easy; Nikola, Wells Fargo medium; Wirecard, Thurrock hard):
+        facts-only starter brief (no story spoiler), blank workbook, hidden answer key = the case's fin-check.sh
+        oracles, difficulty tag, `bin/intern-score.sh <case> <xlsx>` -> per-cell pass + reconciliation note.
+        Grade cells and the T2 reconciliation, not the conclusion (the cases are public).
+        :progress: orch c07 10:15Z (b345ef/6d2d567e): svb + luckin keys ready, self-grade 13/13 each (orch rerun);
+                   wellsfargo/nikola/wirecard/thurrock keys not written (corpora landed in D: fin_wfc, fin_nikola,
+                   D.2 Wirecard, D.3 Thurrock) -> follow-up task.  Gap: fin_fetch luckin filenames != fin_check.
+        :verified: orch c07 10:30Z task e087f1 ref=46117f11 (c03): intern-score --list 6/6 ready; key self-grade 13/13 for
+                   all 6 cases, blank workbook 0/13 (orch rerun); luckin fin_fetch filenames = fin_check, fin-check 4/4.
+        :gap: --live onx: luckin 6 turns 452 s, oracle checks PASS but every onx post rc1 (document_generation_failed +
+              transport_lost, ssg77a20e86); svb --live T0 hung >23 min, killed.  G4 stays [ ] until a clean --live.
+  :verified: 08:04Z c00_wave on c02 for 29d2bc / 7a3b3c59: --dry-run scout 6/6, svb 6/6, luckin 0 pass 6 pending;
+              playbook-run.test.sh TEST ok.  (scout fails 0/6 on boxes without /workspace/upload/scout_jev -- corpus
+              lives on c02/c04 only.)  E.2b waits on D.5a Luckin, E.3 has only the SVB key -> both wait on de3b58.
+              Gap: no --live (onx) turn run yet, so G4 stays [ ].
+
+* DONE Phase H -- warm corpus cache for the Teams replay [4/4]
+  :after: E
+  :needs: {"tier":"wsl","island":"odsp","box":"c04"}
+  :test_tool: python3 bin/playbook_run.py .github/REPL/160.playbook.<svb|scout>.md --live --new-id > /tmp/e160/<n>.H.out
+              -> 6/6 PASS, rc 0; and case.prg.db of the T0 case has >= 325 (svb) / >= 1962 (scout) tables.
+              Per-turn wall s is RECORDED, not a gate.
+  :USER_VERBATIM_2026-11-15: "remove such stupid limit!" -- the T0 <= 300 s gate is dropped.  Measured why it was wrong:
+              T0 = settle + ask + staging; the cache cut staging to 2-12 s, the rest is the agent's own ask (316-356 s),
+              which this phase cannot change; the gate failed task e09cd4 twice and held a HITL (ea84d9) 7 h for nothing.
+  :USER_VERBATIM_2026-11-11: "update cluster 160 plan to leverage the search corpus cache, to speed up the demo, make
+                              first turn can finish in about 4-5 min"
+  MEASURED 2026-11-10/11 on c04 (bin2md 3e445ef f7f90a4d = core.PIN since a1167541):
+    - playbook --live with `--id fin_svb|scout_jev` (warm): svb T0 899.3 -> 235.8 s, total 1537 -> 815 s; scout T0
+      272.5 -> 248.4 s.  Fresh case.prg.db: svb 325 tables ~2 s, scout 1962 tables ~60 s; warm re-run 1.1 / 4.4 s.
+      So with a cache hit T0 is already 4-5 min; the rest is the agent turn.
+    - Teams path misses the cache: the router names the case c<sha1(msg id)[:4]> (chathook src/route.ts:38), so
+      `explore-case.sh go --id cXXXX` stages a NEW empty $UPLOAD_HOME/cXXXX and re-crawls.
+    - `purl intent "<svb T0>"` = 0 urls (scout 3): the SVB corpus came from fin_fetch (D), not search -> a plain
+      Teams SVB T0 finds no filings at all.
+    - `reuse fin_svb` in the line (explore-case.md row 7) links s0 -> /workspace/upload/fin_svb in 0.1 s (scout 0.3 s,
+      4183 files) with no re-crawl, BUT case.prg.db = 0 tables: `bin2md --corpus` does not descend a symlinked
+      subdir ("no convertible files", reproduced in /tmp).  The ask then runs without the db.
+    - Cache present: c04 fin_svb + scout_jev (sidecars rebuilt by f7f90a4d).  c07 (the Teams field box) has fin_svb
+      sources only, no scout_jev.
+    - bin2md sidecars are mtime-cached, not binary-keyed: after a bin2md upgrade old *.prg.* look fresh.
+  :decision: cache key = the documented `reuse <case>` word in the T0 line (explore-case.md row 7; no `#`, so the
+             router does not treat it as a case tag).  The demo T0 says it out loud; nothing hidden.
+  :rejected: global purl URL cache -- SVB T0 intent yields 0 urls, so it would never hit.
+  :rejected: router map "known demo utterance -> fixed case id" -- hidden magic, breaks the per-message case id.
+  :rejected: copying case.prg.db into the new case -- a second copy goes stale on the next bin2md upgrade.
+  - [X] H.1 workspace bin/explore-case.sh `new`: a source line whose ONLY source is `reuse <case>` makes the new case
+        an ALIAS: $CASE/files -> the reused $UPLOAD_HOME/<case> (not $UPLOAD_HOME/cXXXX/s0), so `bin2md --corpus
+        files` (warm, 1-5 s) reuses its sidecars + case.prg.db; manifest row still written (method reuse).  Mixed
+        sources (reuse + url/...) keep today's s<N> layout, unchanged (no db for the reused part: noted, not fixed).
+        Selftest: a reuse-only case asserts files -> the reused dir and its db has > 0 tables.
+        Owner repo = workspace (plan 23/25 code); commit there, cite the sha here.
+        :test_tool: bash bin/explore-case.sh selftest  (in /workspace/workspace; SELFTEST ok, incl. the new db assert)
+        (link "/workspace/workspace/bin/explore-case.sh" 9532)  reuse branch line 116; files symlink line 85; corpus line 157.
+  - [X] H.2 Playbooks + runner speak Teams: T0 ask of 160.playbook.svb.md / .scout.md appends ` reuse fin_svb` /
+        ` reuse scout_jev` (luckin: ` reuse fin_luckin`).  bin/playbook_run.py gains `--new-id`: T0 uses a router-like
+        id c<4 hex of the run ts> instead of the playbook case, and T1..zip use that case dir -- the exact path a Teams
+        message takes.  Default (no flag) unchanged.
+        :test_tool: bash bin/playbook-run.test.sh  (+ `--dry-run --new-id` svb 6/6)
+  - [X] H.3 Seed + check the field box (c07, Z's box) and c04: rsync SOURCES only (exclude '*.prg.*', case.prg.db,
+        schema/insert/join.prg.*) of /workspace/upload/{fin_svb,scout_jev,fin_luckin} from c04; then per box:
+        `bin2md --corpus /workspace/upload/<c>` (cold build once: ~2 s / ~60 s), bin2md sha = core.PIN f7f90a4d in WSL
+        and officeagent-dev, and the officeagent-dev api-server flight is NOT dev-gpt56-sol (9f33bc root cause; restart
+        via aserver-dev.sh --tmux).  After any later bin2md upgrade: move *.prg.* aside before the next demo.
+        :test_tool: ssh <box>wsl 'for c in fin_svb scout_jev; do sqlite3 /workspace/upload/$c/case.prg.db "select count(*) from sqlite_master where type=\"table\""; done'  -> 325, 1962
+  - [X] H.4 Measure on c04 then c07: svb + scout `--live --new-id` (H :test_tool:).  Record per-turn wall vs the
+        warm --id run above (svb T0 235.8 / 815.4 total; scout T0 248.4 / 1221.3).  Read the T0 timeline (stage vs
+        ask); fix the stage side here, the ask side is out of scope.
+        :measured: 2026-11-14 c05_160_e09cd4 (workspace 5bc9f32 + cluster 7b74951b), --live --new-id, s:
+          c04 svb cd650  T0 357.4 (settle 29 ask 326 stage 2.4)  6/6 PASS rc0 total 1248.7  DB 325
+          c07 svb c2e0e  T0 353.6 (settle 32 ask 316 stage 5.6)  6/6 PASS rc0 total 1270.7  DB 325
+          c04/c07 scout  T0 394.9 / 392.6 (ask 356, stage 11.9 / 10.6)  DB 1962; 2 live FAIL each: T2/T3 cut at 905 s
+        :measured: 2026-11-15 00:37-01:24Z c04 scout cc6c8 after workspace 59849dc (turn waits on progress, not the
+          900 s WS_BENCH_TURN_S; turn 2+ waits for the previous turn): 6/6 PASS, 0 live FAIL, rc 0, total 2780.4 s;
+          T0 375.5 T1 337.5 T2 607.8 T3 743.0 T4 392.6 T5 307.6 zip 16.3.  Cache works (stage 2-12 s); T0 is the ask.
+          Zip pane.html = this case's pane (workspace b15b659, PANE_ORIGIN_PORT).
+
+  :measured: 11-11 07:40-08:07Z c04 luckin rerun on bin2md plan 19 (0503370, EDGAR envelope sniff): corpus 2 -> 265 tables
+        (t=r rows 20-F 983, 424B4 1789, 6-K Q2 156 / Q3 158, 6-K/A 212). `--live` 6/6 PASS, wall 1595 s (T0 321, zip 466 =
+        hung pane-snap CDP, killed) vs 10-11 baseline 6/6 1323 s; fin-check 4/4; workbook 1147 cells / 9 sheets (was 1002 / 9).
+        :trap: 2 failed runs first: (1) lane auto -> lane on (officeagent-on :6030) no answer 901 s; (2) lane off api-server
+        on dev-gpt56-sol again after the 04:07Z container restart -> HTTP 400 "function tools with reasoning_effort not
+        supported" -> restarted `aserver-dev.sh --tmux` with PRG_LLM_MODEL=gpt-6.1-sol. Follow-ups: pin model across
+        container restarts; pane-snap needs a timeout; lane auto should not prefer a lane that cannot answer.
+
+* DONE Phase I -- demo-run reliability (luckin rerun 11-11 traps) [3/3]
+  :USER_VERBATIM_2026-11-11: "yez" (to: make the 3 follow-ups tasks)
+  - [X] I.1 Model pin survives a container restart.  Measured c04 11-11: officeagent-dev restarted 04:07Z (restart
+        policy unless-stopped) and came back with Gpt5Slot1ModelId:dev-gpt56-sol (OfficeAgent scripts/dev-server.sh:138-140
+        hardcodes it) -> every ask HTTP 400 "Function tools with reasoning_effort are not supported for gpt-5.6-sol".
+        Fix on the cluster side (container-up.sh / aserver-dev.sh path that runs after a restart) so the running node
+        always carries PRG_LLM_MODEL (default gpt-6.1-sol); add a fleet check row for the live model.
+        :test_tool: ssh c04wsl 'docker restart officeagent-dev; sleep 90; P=$(docker exec officeagent-dev pgrep -f app/api/src/app.js|head -1); docker exec officeagent-dev sh -c "tr \\0 \\n </proc/$P/environ" | grep -o "Gpt5Slot1ModelId:[^;]*"'  -> gpt-6.1-sol
+        :measured: 2026-11-11 c04 @39ca7e8a: docker restart 09:20:2xZ -> host cli-restore-save tick (ctr_ensure ->
+        ctr_model_pin) saw model '' on the image node, swapped to bin/aserver-dev.sh --tmux at 09:20:42 (rc=0) -> live
+        root node Gpt5Slot1ModelId:gpt-6.1-sol, /health healthy, 1 swap (5-min guard, no fight).  Also: ctr-llm.env flights
+        carry the pin (new containers + ctr-llm-env.sh).  Fleet row: svc-probe amodel=ok|MODEL -> recipes.sh svc
+        `amodel` signal -> svc-reconcile SIGNALS (bad files a repair task).  c04 probe: amodel=ok|gpt-6.1-sol.
+  - [X] I.2 pane-snap.sh timeout.  Measured: zip step 466 s, stuck in pane-snap cdp-pane.js (node.exe) until killed; the
+        caller (explore-case.sh:366) already treats failure as pane=none.  Add a hard timeout (<= 60 s) that kills the
+        Windows node child too.
+        :test_tool: time bash workspace/bin/explore-case.sh zip <case> --readme  -> < 90 s even with CDP unreachable
+        :measured: 2026-11-11 c04 @workspace b9faa11: pane-snap budget PANE_SNAP_TIMEOUT=60 (timeout -k 3 on node + the
+        PowerShell port scan; cdp-pane.js self-exits via CDP_PANE_TIMEOUT_S passed through WSLENV).  Hung CDP (accept, never
+        answer) with Windows node.exe -> rc 3 in 57.3 s, 0 cdp-pane node.exe left; live zip fin_luckin 58.9 s pane=ok.
+  - [X] I.3 lane auto must not pick a lane that cannot answer.  Measured: explore-live.py run lane auto -> check_lane(on)
+        passed (flight + dev-loop present) but officeagent-on :6030 gave statuses=[] for 901 s.  check_lane / auto must
+        probe the model path (one cheap ask or the api-server model id) and fall back to off; log the reason.
+        :test_tool: explore-case.sh run <case> (lane auto) with lane on broken -> "lane on not ready (...); using off"
+        :measured: 2026-11-11 c04 @workspace ea45313: explore-live.py lane_ready() reads the live api-server node's
+        Gpt5Slot1ModelId (want ASERVER_MODEL_WANT, default gpt-6.1-sol) + GET :port/health before auto picks on.  c04 had
+        lane on broken for real (officeagent-on node on dev-gpt56-sol) -> "explore: lane on not ready (officeagent-on model
+        dev-gpt56-sol != gpt-6.1-sol); using off" -> T0 ok in 225 s, 6 sheets.  Gap: I.1's pin covers officeagent-dev only;
+        officeagent-on still comes up on dev-gpt56-sol (task I.1c).
+        :measured: 2026-11-12 I.1c closed (83051a8c + 343ffbcc): cli-restore ctr_ensure pins every PIN_CTRS container
+        (default officeagent-dev,officeagent-on; per-ctr guard /run/cli-restore-model-pin.<ctr>.ts).  c04 `docker restart
+        officeagent-on` 06:11:15Z -> journal 06:12:19 "api-server model '' != gpt-6.1-sol -> aserver-dev --tmux rc=0 -> now
+        'gpt-6.1-sol'".  svc-probe adds amodel-on= (only where officeagent-on exists; recipes signal row): c04
+        amodel-on=ok|gpt-6.1-sol.  /usr/local/sbin/cli-restore.py md5 7c4683c5 on 30/30 reachable (c02 c08 ll dark).
+
+* TODO Phase Z -- integrate E2E from Teams: 3 playbooks, 3 boxes, 3 container field sessions [0/4]
+  :after: E, H
+  :needs: {"tier":"wsl","island":"odsp"}
+  :USER_VERBATIM_2026-11-15T04:37Z: "let's align, 3 playbook, 3 box and container field session, via teams when latest
+                                    chathook done"
+  :USER_VERBATIM_2026-11-15T04:36Z: "why we need the pane_review serve the pane.html, use wserver?"  -> no pane_review
+                                    http.server: review = Excel + wserver's live pane on the field box; pane.html stays
+                                    a snapshot inside the zip.
+  :after_external: chathook plan 09 Z (live field links + bridge, 48:notes) DONE -- the "latest chathook".
+  :USER_VERBATIM_2026-11-22T02:25Z: (owner via WeChat, translated) "the browser opened live showing pane.html is not
+                                    needed, because attendees cannot connect to wserver; we only used that server to
+                                    test the html rendering.  Remove all of that now; uploading pane.html as an
+                                    attachment when a turn ends is enough."  + 02:25:53Z "this change has to involve
+                                    cluster's plan and code".
+  :decision: the 11-15 Z.3 "Excel + Edge (W-Server pane viewer :47391)" review view is RETIRED: workspace 1f59911
+             (bin/explore-live.py) no longer opens Edge on :47391 nor posts the "RDP <host> view only" card; reviewers
+             watch Excel through the Windows App share (chathook plan 19 V); pane.html = the per-turn file card.
+  | playbook                      | box | field session                         | case corpus (warm)             |
+  |-------------------------------|-----|---------------------------------------|--------------------------------|
+  | scout (jev)  160.playbook.scout | c04 | c04 officeagent-on tmux main + link | /workspace/upload/scout_jev    |
+  | svb          160.playbook.svb   | c07 | c07 officeagent-on tmux main + link | /workspace/upload/fin_svb      |
+  | garage       160.playbook.garage| c01 | c01 officeagent-on tmux main + link | /workspace/upload/garage_...   |
+  Chat = 48:notes (ruling fa4148).  The three fields share it: CHAT_FIELDS=<c04 host>,<c07 host>,<c01 host> on all three,
+  each T0 line names its box (`@<host> Atlas ...`) so route() gives exactly one owner (chathook R-ONEVOICE).
+  :test_tool: per playbook: every turn answered by its box only (field@<host> label), Excel window open on that box
+              (no live pane browser), each turn report carries <case>-t<n>.pane.html as a file, `@<host> zip` -> <case>.zip with pane.html + case.prg.db + final.xlsx; 0 replies from the
+              other two fields.
+  - [ ] Z.0 Field links on c04, c07, c01: install workspace `bin/field-link.sh` (workspace-chat-field.service at the
+        chathook 09 sha) in WSL, drop-in CHAT_STRICT=1 CHAT_OWNER=bazhou CHAT_FIELDS=<3 hosts>; field CLI in
+        officeagent-on tmux `main` (lane on, wserver Excel).  c01: copy /workspace/upload/garage_of_real_estate_research
+        from c07 (21 MB) and `bin2md --corpus` it.  Stop the hand-made `*_pane_review` http.server on c04/c07.
+        :test_tool: for b in c04 c07 c01; do ssh ${b}wsl 'systemctl show workspace-chat-field -p Environment --value;
+                    systemctl is-active workspace-chat-field'; done -> same CHAT_FIELDS x3, active x3
+        PROGRESS 08:45Z c01: /workspace/workspace cloned (996b0ee, LFS skipped, bundle chathook 0416544); garage corpus
+        rsynced from c07 (sources only) + bin2md --corpus -> 29 tables in 5.7 s; container field CLI tmux c01_main
+        (claude-opus-5-5, lserver, Allow All); unit workspace-chat-field (CHATHOOK_ROOT=/workspace/workspace, --pane
+        c01_main, CHAT_STRICT=1 CHAT_OWNER=bazhou CHAT_ID=48:notes CHAT_FIELDS=O35AU,03PFZ,6YW5D) active, heartbeat
+        fresh.  c04/c07 links not yet installed (inactive).
+        MEASURED 09:57Z c01 garage --live --new-id (host-driven, not Teams yet): run 1 (08:45, cf243) 0/5 posted --
+        "no answer (no progress for 600s)": officeagent-on was the 10-29 devlatest image -> OA "Agent not found in
+        per-conversation registry: excel-agent" (c00_wave 11-14 root cause, 27/31 boxes).  Fix: docker rm -f
+        officeagent-on && bin/container-up.sh --lane on -> merge-73346a1, gpt-6.1-sol, 6030 200.  Run 2 (09:45,
+        c8688) 5/5 posted rc 0, 734.5 s (T0 192, T1 117, T2 117, T3 152, T4 152, zip 4.4); 12 sheets incl 城市对标
+        唐冶润府测算 数据冲突核查 建议参数核验; T4 counts 2/12/1 (stricter than Readme 8/6/1 -> T4 cell check fails);
+        c8688.zip 17.7 MB / 73 files, pane.html + case.prg.db + final.xlsx.  Pane review: c01 wserver predates
+        wwwrootsdx da6ceba (no :47391); snapshot via https://127.0.0.1:<panePort>/w-server/pane-<pid>.html.
+        11:15Z: c01 wserver rolled 6a1ba52 -> a659b6e (= pin, SERVICE_PROVISION_ONLY=5), :47391 up, service-ready READY;
+        c04 + c07 already a659b6e with :47391.  Review URL on every box: http://127.0.0.1:47391/w-server/ (pane.html =
+        newest live session).  Containers c04/c07/c01 officeagent-on + -dev all merge-73346a1, 6010/6030 200.
+        Left for Z.0: field links on c04 + c07 (inactive), field CLI session in c04 officeagent-on (none).
+  - [X] Z.1 garage playbook: .github/REPL/160.playbook.garage.md from chathook 07 Z.1 (T0 "Atlas, 这些材料能推导出哪些
+        新建住宅车位配比政策建议？ reuse garage_of_real_estate_research", a gap follow-up with a link, an improve turn,
+        `@field zip`); `playbook-run.sh 160.playbook.garage.md --dry-run` 0 fail.
+        DONE 08:45Z (helix chathook): 160.playbook.garage.md T0-T4 + zip; dry-run 5 turns, 9 cell checks (pass lines
+        from the case Readme C1-C9: 22/22 cities, C3 830/38%/18%, 1571/902=1.74, 15 params 8/6/1).
+  - [ ] Z.2 playbook_run.py --teams: post each turn to 48:notes as the owner (`@<host> <turn>`), wait for that box's
+        field reply (tagged field@<host>, re #turn), record wall s; rc 0 when every turn got exactly one reply from
+        its box.  Replaces the rc 3 "blocked" stub.
+  - [X] Z.3 Run the 3 playbooks from Teams in parallel (c04 scout, c07 svb, c01 garage); record per-turn wall s,
+        total, zip MB/files; both reviewer views (Excel + live pane on each box) checked over RDP.
+        MEASURED 2026-11-15 11:26-12:34Z (helix orch): backend posted ONE `[ws:backend->field@HOST ask] follow
+        playbook: ... playbook_run.py PB --live --new-id` per box to 48:notes; each container field session (c01_main,
+        c04_main, c07_main; link CHAT_STRICT=1 CHAT_FIELDS=O35AU,03PFZ,6YW5D) took ONLY its own line, ran it, opened
+        Excel + Edge (W-Server pane viewer :47391, workspace 0e3b4b8) and reported each turn back to 48:notes.
+        | box | playbook | case  | turns         | wall s | zip                        |
+        | c01 | garage   | cacb9 | 5 posted ok   | ~770   | 17.8 MB, 73 files          |
+        | c04 | svb      | ca47f | 6/6 PASS      | 1274.2 | 6.7 MB, 47 files           |
+        | c07 | scout    | cc1b5 | 6/6 PASS      | 3890   | 195.3 MB, 16069 files      |
+        Every zip has pane.html + case.prg.db + final.xlsx.  garage cells (field-graded): T1 22/22 + 16.7% PASS, T3 1.74
+        + 22 conflicts PASS, T4 split FAIL (agent 0/13/2 vs Readme 8/6/1; kept the original 8/6/1 in a side column).
+        scout T2 1344 s, T3 969 s (slow); scout zip 195 MB (16k files) is too big for a Teams take-away.
+        Z.2 (playbook_run --teams) not needed here: the Teams leg is the backend `follow playbook` line.
+
+* Ideas (frontier, not scheduled -- pick up only if a phase finishes early)
+  - "Diff since last week": rerun the scout search 7 days later and the turn asks "what moved?" (new repos, star jumps).
+  - Adversarial turn: user pastes a wrong number ("I think Sysco was $2M") -> answer cites the cell that refutes it.
+  - Close-the-books checklist: SOP docx steps turned into a status table checked against the xlsx evidence.
+  - Hiring signal: turnover/vacancy x WFC overtime -> "where do we need headcount".

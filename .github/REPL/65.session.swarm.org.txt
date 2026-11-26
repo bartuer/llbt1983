@@ -1,0 +1,456 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 65 session.swarm -- research room -> repair room ready -> automatic dev loop room
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Rooms (hub cj00wsl): `swarm_research` (this plan's Phases A-F + Z),
+  `repair` + `reboot` (Phase R, existing), `swarm_loop` (Phase Z creates it).
+  Source design (the user's): 
+  (link "/workspace/cluster/.github/REPL/fix.archive/session_swarm_eat_everything_dancing_on_tallwc_show_ultimate_intelligence.md" 4671)
+
+* MONITOR PLACEMENT  (user ruling, binding for every executor)
+  :USER_VERBATIM_2026-10-01: "after the initial planning stage, commit and push
+  the plans, we should move the master monitor for loop room, research room to
+  c00 region and cj00 region, there are plenty box resource, but not disturb
+  current investigate work on this machine, just remember this some where"
+  - helix (author box) only AUTHORS + commits + pushes this plan and posts
+    `room plan`.  It does NOT host a monitor and does not run the loop.
+  - research-room monitor: cj00 region (island main) -- a free main box
+    (c11 first choice; else c12/cj01..cj11 free per MEASURED).
+  - loop-room monitor: c00 region (island odsp) -- a free odsp box
+    (c02 first choice; else c06/c17).
+  - Never touch helix's live sessions (al_first_class etc.) for this plan.
+
+* MEASURED 2026-10-01T18:23Z (helix, cli -r + recipes.sh svc + ssh free boxes)
+  - `ASK 0 HITL 0 PERM 0 ERR 0 STALL 1 IDLE 2 DEAD 0 GONE 0|23 live/17 box`
+  - STALL: cj07 sentinel-main-b (7h, repair,reboot) -> Phase R.
+  - busy boxes: c00 c01 c03 c04 c05 c07 c08 c09 c10 c13 c14 c15 cj00 cj04 cj07 cj10 helix.
+    Nobody's WORK names 65, swarm_*, ssg bench/report/publish.
+  - FREE (no session) 14: main c11 c12 cj01 cj02 cj03 cj05 cj06 cj08 cj09 cj11;
+    odsp c02 c06 c17; sydney c16.  Each has W-Server wwwrootsdx ssg_agent bin2md;
+    ssg_agent master@ce2a4f2 clean; `git push --dry-run` ok; `ssh helix` ok
+    (ghcp_call_evn, ebr, datasets/CopilotDatasets live ONLY on helix -- read via ssh).
+  - svc grid: lserver/tserver/wserver/alserver/aserver ok on 30/30 c*/cj*;
+    cserver old:dfa157b 31/31 (svc-reconcile treats as one cause, not per box);
+    helix aserver OFF (by design).
+  - dispatchers `room-dispatch.py --all --watch`: cj00wsl (main), c00wsl (odsp),
+    c16wsl (sydney); a room is dispatched once it has >=1 member.
+  - ssg_agent plans end at 264 -> research plans take 265..270 (fixed below).
+
+* DONE Goal [3/3]  (research plans finished 07:15Z except 267 F.4/F.5 HALT on a human grant; see FINISH)
+  - [X] G1 research: 6 org_plan plans (ssg_agent/.github/REPL/265..270), one per
+        TODO of the swarm doc, each /kiss + /frontier reviewed, pushed, listed in
+        Phase Z.  Open human decisions are `:interrupt:` items, not guesses.
+        CLOSED 2026-10-02T01:50Z (c09_build): 6/6 pushed + indexed; review pass =
+        ssg_agent@83107f4 (org_plan+frontier+kiss on all six; every :interrupt:
+        -> :interrupt_TAKEN_AND_CLOSED: + :decision:/:rejected:), 23ac2ef (267
+        kiss/org), a9034aa (268/270 prose).  grep live `:interrupt:` items = 0.
+  - [X] G2 repair room prerequisite-ready: 3 leads + 3 backups alive, sentinels
+        6/6 not STALL, svc grid problem cells = 0 besides the known cserver/helix
+        rows, OfficeAgent merge HITL 78b65d answered or explicitly parked.
+  - [X] G3 loop room `swarm_loop` live: planner monitor on an odsp box, >=1 coder
+        and >=1 bencher member, the first research plan posted by `room plan`
+        and its first child claimed.
+
+* SYNC 2026-10-02T01Z (c01_master): init-file TODO -> org plan (all covered)
+  init = fix.archive/session_swarm_eat_everything_dancing_on_tallwc_show_ultimate_intelligence.md
+  | init line | TODO                                   | plan (ssg_agent/.github/REPL) | state                     |
+  |-----------+----------------------------------------+-------------------------------+---------------------------|
+  |        17 | ssg integrate with wserver             | 265 ssg.bench.wserver         | closed 83107f4; A claimed |
+  |     18,19 | evn+CopilotDatasets fmt, ghcp_call_evn | 266 evn.grade.format          | ph1-2 DONE, ph3 3/4       |
+  |        67 | grade by al.evn grade system           | 266 evn.grade.format          | 3.2 closed; 3.3 E2E c12   |
+  |        22 | prg + bin2md into OfficeAgent          | 267 prg.bin2md.officeagent    | closed; A-D claimed       |
+  |   108,112 | eval / wserver headless path           | 268 headless.eval             | A.4 closed; A,B claimed   |
+  |        62 | prepare dataset                        | 266 ph1 import + 269          | 269 1.0 closed (205)      |
+  |       130 | regression eval 200 finbench/custbench | 269 regression.200            | closed; 1-3 open in room  |
+  |     70,72 | /ssg report (jupyter) + publish to evn | 270 ssg.report.publish        | closed; 1,2 claimed       |
+  - swarm_loop ROOT 266 final (review 20261001T192138Z-45852e): 1=81f921f
+    (+7ee9c87), 2=5d9990b, 3=f7bea1a; 3 :test_tool: re-run PASS on c01
+    2026-10-02.  Plan 266 checkboxes flipped in ssg_agent.
+  - (was) Loop BLOCKED on humans (hitl 0f4296) -- resolved by AUTONOMOUS @83107f4.
+  - G1 closed 01:50Z: review pass landed in 83107f4 + 23ac2ef (see Goal).
+
+** SESSIONS 2026-10-02 -- per-plan tracking, 2 tmux GHCP sessions per research plan
+The ssg_agent-NNN-* sessions routed at 01:14Z were superseded at ~01:17Z by
+slot sessions (<box>+ssg_agent+<plan>+<role>):
+  owner = ROOT /exec_plan; it stops and asks at each :interrupt:
+  hitl  = prints the open :interrupt: items as a numbered menu, then waits for the human
+| plan | owner box | hitl box | :interrupt: (was open; ALL CLOSED @83107f4) |
+| 265  | cj06 | c03 | C.0, D.0 |
+| 266  | c12  | c04 | 3.2 (hitl 20261001T185505Z-621f55); also bencher c16, monitor c02, coder cj05 |
+| 267  | c06  | c05 | D.2 (hitl 20261002T011837Z-1aad35) |
+| 268  | c17  | c06 | A.4 (hitl 20261002T012033Z-878846) |
+| 269  | cj08 | c07 | 1.0, 3.0 |
+| 270  | cj09 | c10 | 2.0 |
+attach (answer here): ssh <hitlbox>wsl -t tmux attach -t '<hitlbox>+ssg_agent+<NNN,name>+hitl'
+find:   tmux ls on the box (root socket), or fleet-ssh.sh s='tmux ls | grep ssg_agent'
+
+** LIVE 2026-10-02T01:52Z (cj01; room -c swarm_loop tasks + ssg_agent@9ef8aa1)
+   Plan 65 itself is DONE [3/3]; work continues inside 265-270.  0 live :interrupt:.
+| plan | doc counters                          | ROOT (swarm_loop)  | current WI / claimed                      | open / blocked             |
+|------+---------------------------------------+--------------------+-------------------------------------------+----------------------------|
+| 265  | Goal 0/4; A 0/5 B-E 0/*               | 285211 (c03 hitl)  | A.1 width CONFLICT: A 18b0a4 cj05, B c? (36-agent-room-u2) | C 774c58, D 747bbd open; E blk |
+| 266  | Goal 2/3; 1,2 DONE; 3 4/5             | 82ee20 (final)     | 3.3 E2E DONE 9ef8aa1 (a46835 0P/4F/6U); 3.5 LLM-free E2E next | task 84b3ee still claimed -> owner post done |
+| 267  | Goal 0/4; D 1/2                       | db7e68 (c06 owner) | A.1 bin2md build: A c03, B/C/D c00        | E 655c36 blocked           |
+| 268  | Goal 1/4; A 1/4                       | 4ab4ce (c06 hitl)  | A.1 oagent devtools: A c01_master, B c05  | Z 612674 blocked           |
+| 269  | Goal 0/3; 1 1/4, 3 1/4                | 0cef6d (c07 hitl)  | 1.1 manifest.py: UNCLAIMED                | 1 c17d34, 2 395239, 3 af828b open; 4 blk |
+| 270  | Goal 0/3; 1 1/4, 2 1/3                | 1ae3ce (cj09 own.) | 1.2 report verb: 1 463a73 c16, 2 2c68d9 c09 | 3 08191f blocked         |
+   Still to clean: 270/1 claimed twice (22dc13 c16 bencher + 463a73 c16_270) -> bencher pass 22dc13.
+   Next unblock: 269 Phase 1/2/3 are open with no claimant -- cj08 owner or a free box take c17d34.
+   DELTA 01:58Z (monitor65@c11): 265/B 1f6cae held by 36-agent-room-u2 (non-ssg
+   session -> release if idle); 267/A held by c03 *hitl* slot (A.1 measured, ADO push
+   pending auth); hitl slots c03-c10 now idle/stoppable (all interrupts closed).
+   DELTA 05:57Z (monitor65@c11): ssg_agent@b03d848 -- 266/268/269/270 0 open [ ] (DONE);
+   265 open=3 (G4/D.2: plain arm 10/12 447s done, prg image merge-631bae2 building);
+   267 open=8 (image-on-research-tip + Phase F.1-F.5 EVN import/play/grade/publish).
+   ADO auth fixed fleet-wide (git-credential-fleet, cluster 0f3ee33); R-UPSTREAM rule
+   1x in ssg_agent instructions; fleet 30/30 on ssg_agent b03d848 + cluster e744107.
+   DELTA 07:15Z (monitor65@c11): ssg_agent@c5b64bb -- 265/266/268/269/270 DONE; Goals 21/22.
+   Only open: 267 G5 = F.4 --upload + F.5 (Kusto 403; fleet upn = Viewer on EvalDatabase
+   -> human Ingestor grant, nothing to code).  Sessions reallocated by LLM limit: all
+   per-plan slots exited; c06 267 owner (idle, 8 compactions) stopped; on grant start a
+   FRESH slot: bin/plan-route.sh slot start c05 .github/REPL/267.prg.bin2md.officeagent.org.txt F
+
+** FINAL 2026-10-02T07:10Z (monitor c02; ssg_agent@460ad9a, org_plan sweep)
+   | plan | state                      | open WIs                         |
+   | 265  | DONE Goal 4/4, A-E         | 0                                |
+   | 266  | DONE Goal 3/3, 1-3         | 0                                |
+   | 267  | A-E DONE, F HALT 3/5       | F.4 upload + F.5 test_tool       |
+   | 268  | DONE Goal 4/4, A,B,Z       | 0                                |
+   | 269  | DONE Goal 3/3, 1-4         | 0                                |
+   | 270  | DONE Goal 3/3, 1-3         | 0                                |
+   The only gate is human: EvalDatabase Ingestor for bazhou or a fleet SP
+   (hitl 20261002T060908Z-d98727).  Every fleet Kusto token has Viewer only, and
+   task d865d3 failed x2, so it is not re-posted.
+   SESSION REALLOCATION (LLM limit): 38 members were joined to swarm_loop with 0
+   open tasks, and each dispatcher wake costs a model turn.  Keep only
+   c06+ssg_agent+267 owner (re-runs F.5 after the grant) and the c02 monitor.  All
+   other 265-270 slots post `leave` and exit; free boxes go back to the
+   repair/officeagent_merge rooms.  OA fleet on research tip 97d6124bd3, image
+   merge-d361325 code == tip on 28/28 (OA b810074, cluster 66d3cdf).
+
+** FINISH 2026-10-02T07:15Z (c09; ssg_agent@56e190d, room -c swarm_loop tasks, tmux ls on 31 boxes)
+| plan | Goal | phases                     | open WI | state                                     |
+|------+------+----------------------------+---------+-------------------------------------------|
+| 265  | 4/4  | A-E DONE                   | 0       | DONE                                      |
+| 266  | 3/3  | 1-3 DONE                   | 0       | DONE                                      |
+| 267  | 4/5  | A-E DONE, F HALT [3/5]     | 2       | F.4/F.5 HALT: Kusto 403, needs human grant |
+| 268  | 4/4  | A, B, Z DONE               | 0       | DONE                                      |
+| 269  | 3/3  | 1-4 DONE                   | 0       | DONE                                      |
+| 270  | 3/3  | 1-3 DONE                   | 0       | DONE                                      |
+   swarm_loop tasks: 33 done, 7 split, 5 closed, 2 failed, 0 open, 0 claimed.
+   The only open WIs are 267 F.4 and F.5, and they are not codeable: the fleet
+   upn is Viewer on EvalDatabase.  Unblock = a human grants bazhou (or a
+   fleet SP) 'Database EvalDatabase Ingestor'.  Re-run recipe: 267 F.4 :HALT_.
+   An ssg_agent backlog outside plan 65's scope remains in plans 00-264, all
+   last touched 2026-08-14..09-02 (e.g. 01 = 67, 250 = 59, 252 = 41, 253 = 30 open
+   `- [ ]`).  None of it has been triaged against what 265-270 delivered.
+
+** REALLOCATE 2026-10-02T07:15Z -- sessions to remaining WIs, LLM limits in mind
+   Measured: 29 tmux sessions still hold contexts for finished plans.  Idle
+   times: owners/hitl ~358m; workers c08/c13/cj04/cj07/cj10/cj11 174-210m;
+   cj01-03/c11/c16/cj05 740-765m (many compactions).
+   Rules (LLM limits):
+   - one plan (or one phase) per session.  A fresh session costs only the plan
+     doc plus copilot-instructions; a 12 h session carries summaries of
+     summaries and re-asks settled questions.
+   - a session whose plan is DONE posts `leave` and exits.  It does not pick up
+     an unrelated plan in the same context; the dispatcher starts a fresh one
+     per task.
+   - hand-off = the plan doc plus the room task (ref, done_when), never the
+     chat history.
+  - [X] S.1 retire the sessions of DONE plans (265, 266, 268, 269, 270 owner/hitl/
+        monitor/bencher/coder; the cj01-03 plan-65 phase sessions; c09_270_2c68d9,
+        c16_270_463a73): room leave, then tmux kill-session.  Keep c11 monitor65
+        until S.3.
+        :test_tool: fleet-ssh.sh -b all 's=tmux ls | grep -cE "ssg_agent\+(265|266|268|269|270)|cluster\+65"' -> 0 except c11
+    :DONE_2026-10-02T07:16Z: (cj03) 24 tmux sessions killed and their manifest
+      rows dropped (cli-restore save, so they are not respawned; session-state kept,
+      so `copilot --resume=<sid>` still works).  WHY NOW, MEASURED: every recent
+      session.error on c01 c05 c06 c12 c16 cj02 = "429 Too Many Requests, retried 5
+      times"; the auto-rescue was re-trying idle DONE-plan slots against the shared
+      RPM.  Killed:
+        265 c03 hitl, cj06 owner | 266 c02 mon, c04 hitl, c12 owner, c16 bencher, cj05 coder
+        267 c05 hitl | 268 c06 hitl, c17 owner | 269 c07 hitl, cj08 owner
+        270 c10 hitl, cj09 owner, c09_270_2c68d9, c16_270_463a73
+        workers c08 c13 cj04 cj07 cj10 cj11 (265-270,swarm+worker) | cj01 fa6805, cj02 33f134
+      Left: c11 monitor65; cj03 786213 (this orchestrator; retires after this
+      commit); c06 267 owner (S.2).  S.3 pool = those 6 BOXES, fresh sessions
+      per R-REALLOCATE (the old worker contexts were 170m+ idle, so none was kept).
+    :VERIFIED_2026-10-02T07:25Z: (c07) fleet-ssh.sh -b all test -> 0 on 29 boxes;
+      c11=1 (monitor65, allowed), cj03=1 (orchestrator, self-retiring).  S.1 holds.
+  - [ ] S.2 267 F.4/F.5: keep one session.  c06 owner (358m idle) holds the
+        recipe; when the human grant lands, a FRESH c05 session re-runs F.4
+        :HALT_ (eval $(fleet-token.sh kusto --export); ssg publish <run> --upload),
+        then F.5.  Until then 267 stays HALT and no worker is parked on it.
+        :interrupt: human grant 'EvalDatabase Ingestor' (the only human gate left)
+        :REMEASURED_2026-10-02T07:12Z: (sentinel-odsp-a@c03) `fleet-token.sh kusto`
+          OK (c03 tserver 404 -> peer c05wsl); `.show database EvalDatabase principal
+          roles` still lists bazhou = Viewer only, so the gate is still closed.  Note that
+          `--export` printed nothing on c03.  Use `tok=$(fleet-token.sh kusto)` instead.
+        :REMEASURED_2026-11-12T04:23Z: (monitor65@c11) tok=$(fleet-token.sh kusto) OK
+          (upn bazhou, aud kusto); evalcluster EvalDatabase `print 1` query -> 403 and
+          `.show principal roles` -> 0 rows: Viewer is GONE, Ingestor never granted.
+          Gate still closed (now needs Viewer+Ingestor).  No session parked on it.
+  - [X] S.3 backlog 00-264: one fresh session triages them (DONE by 265-270 /
+        ABORT stale / keep), then `room plan` posts only the kept phases, one
+        phase per worker.  The 6 swarm workers (c08 c13 cj04 cj07 cj10 cj11) are
+        the pool.  monitor65 (c11) retires after this post.
+    :ALLOC_2026-10-02T07:25Z: (c15 al_smoke, org_plan; ssg_agent@22feaba overview)
+      LLM budget measured on cj00 rpm_share.json 07:22Z: L=41 rpm, 31 busy, 38 rpm
+      -> ~1.2-1.7 rpm/busy session, so <=24 busy fleet-wide; at most 4 new
+      backlog workers.  Open backlog WIs -> swarm_loop tasks (one phase each):
+        261/7.2 2868b2 (cj11) | 256/G8 8.6 29710f (c11) | 256/G9 818a29 (open)
+        260/G1 1.2e 0b2729    | 261/6.1+6.3 62bb0f (island main)
+      NOT posted, by budget: 255 P6.3-P6.7 (graded bench, repeat runs = largest
+      rpm consumer; post when cli llm 429 <10% for 15 min).  261 6.20 stays
+      :trap: (262 ABORT; re-read before posting).  262 ABORT, 267 HALT: 0 sessions.
+    :LIVE_2026-10-02T07:30Z: (sentinel-sydney-a@c14, cli -r 42 live/24 box) S.3 is running as
+      c08_65_S-3.  Fresh one-plan sessions: cj04_255_08f900, cj04_260_326b3a, cj04_261_010042,
+      cj04_261_b413fe, c11_256_29710f.  So the 07:10Z c01_master table's worker targets (the
+      killed 265-270 workers) are SUPERSEDED by S.3; do not re-wake them.
+      :issue: 261 has TWO sessions (010042 + b413fe), which double-spends RPM.  S.3: keep one.
+      ssg_agent@c5df4d8 header sweep: 264 DONE Goal [4/4] (stale [ ] fixed, 1.4/2.1
+      interrupts closed); 261 G4 [X], 3.3 interrupt closed, G5 still 11/14 = 7.2 (88 vs 87
+      schemas); 263 Goal [3/4] (G1 waits on upstream bin2md 3.10).
+    :MEASURED_2026-10-02T07:34Z: (c00_cli_fix; rpm_share.json 07:28Z, fleet tmux ls, room tasks)
+      L=41 rpm, busy 31 / 38 rpm -> over budget (~1.3 rpm/busy; ~13 busy at the 3 rpm/turn peak).
+      One session per WI (live):  256 G8 c11_256_29710f | 261 6.1+6.3 cj04_261_b413fe+010042
+        (canonical; c12_261_62bb0f = dup) | 260 1.2e cj04_260_326b3a (c16_260_0b2729 = dup)
+        | S.3 c08_65_S-3 | 66 G c12_66_622fd8 (admission by LLM budget = the real fix).
+      Open, NOT staffed by budget: 818a29 256 G9, 08f900 255 P6, e4aca0 (= S.3, held by c08).
+      Retired 07:34Z: cj02_66_045b9a (66/C done, idle; leave posted, cli-restore saved).
+      Keep: c10_66_8a968d / c11_66_0ebbe7 while they close dups; exit when their turns end.
+      RULE until 66 G lands: post a new swarm_loop task only after a slot exits
+      (busy <= ~24 per 07:25Z ALLOC); never 2 sessions on one WI; dups post
+      done ref=dup:<canonical> and exit (c10 finding 07:32Z).
+    :RESOLVED_2026-10-02T07:36Z: (c07_oa_branch) The 07:34Z "canonical" names are REVERSED.
+      The cj04 dups retired 07:34-07:35Z: done ref=dup:62bb0f / dup:0b2729, then leave.
+      Live owners, ONE each: 261 6.1+6.3 = c12_261_62bb0f; 260 1.2e/G1 = c16_260_0b2729;
+      256 G8 = c11_256_29710f.  Do NOT retire c12/c16.
+      Closed duplicate/over-budget tasks: 25b876 d7d943 537f33 (done dup), and
+      08f900 255 P6 jobs=12 (author withdrew, held by RPM; repost at jobs<=6 when 429 <10% for 15 min).
+    :MEASURED_2026-10-02T07:38Z: (c11_66_0ebbe7; cli llm --once, room tasks) 22/41 rpm,
+      429 0%, busy 13 -> under budget.  261 7.2 = cj11_dance 2868b2; 66 G = 519dfe.
+      New dups 5e1422 (261/7.2) + 5c18f0 (260/1.2e) from c00_rescue were claimed by c09
+      before close: finding sent to c09 (done ref=dup + exit), hints forwarded to cj11/c16.
+      Next slot with spare budget: 818a29 256 G9.  267 F.4/F.5 still HALT (S.2 grant).
+*** S.3 verdict table 2026-10-02T07:36Z (c08_65_S-3; ssg_agent@37ddf8f)
+    Scope = ssg_agent plans 00-264 with an open `- [ ]` (24 files).  MEASURED: git log
+    per file, the deliverable file/commit grepped, and the gates run on c08
+    (`node tests/no-parent-imports.js` OK, `tests/no-ea-prompt-leak.sh` CLEAN).
+    ABORT = every non-DONE group relabelled ABORT with `:ABORT_2026-10-02:` + reason.
+    | plan | last touch | verdict          | evidence / reason                                             |
+    |------+------------+------------------+---------------------------------------------------------------|
+    | 00   | 08-15      | ABORT stale      | G2/G4 gates green today; ship path superseded by 265-270       |
+    | 01   | 08-15      | ABORT stale      | OA merge/ship superseded by 267 (OA dki_research/ctxcore)      |
+    | 02   | 08-19      | ABORT leftover   | Goal DONE [11/11]; M3 front door = ssg bench (265)             |
+    | 03   | 08-14      | already ABORT    | --                                                             |
+    | 04   | 08-15      | ABORT leftover   | Goal DONE; M8 index-first superseded by 260 bin2md + 261 prg   |
+    | 05   | 08-14      | ABORT stale      | e2e bench/grade delivered by 265 + 266                         |
+    | 06   | 08-16      | ABORT stale      | e2e + parallel sampling delivered by 265 fan-out + 269         |
+    | 07   | 08-14      | ABORT stale      | Goal [2/2]; W7 has no consumer in 265-270                      |
+    | 08   | 08-16      | ABORT stale      | velixo A/B superseded by 255 P6 + 269 baseline                 |
+    | 09   | 08-16      | ABORT stale      | velixo graded run superseded by 255 Phase 6                    |
+    | 10   | 08-16      | DONE (0d79430)   | server.py child_home per-run COPILOT_HOME; c08 session-state=5 |
+    | 13   | 08-17      | ABORT stale      | pairwise research not consumed by 265-270                      |
+    | 14   | 08-19      | ABORT stale      | Windows-host loop superseded by fleet wserver 265 / 268        |
+    | 250  | 08-20      | ABORT stale      | converter question answered by 260 bin2md                      |
+    | 251  | 08-19      | ABORT stale      | delivered by cluster repo (room, eval-wave, 31 boxes)          |
+    | 252  | 08-20      | ABORT stale      | xlsx->json superseded by 260 cell stream + 262                 |
+    | 253  | 08-29      | ABORT stale      | jq-vs-sqlite closed by 262 ABORT / 261                         |
+    | 254  | 08-26      | ABORT stale      | G8 moved to 256; Office.js note has no consumer                |
+    | 255  | 08-26      | KEEP P6          | room 08f900 (open; 537f33 done by budget rule)                 |
+    | 256  | 08-26      | KEEP G8, G9      | room 29710f (c11), 818a29 (open)                               |
+    | 257  | 09-02      | KEEP (via 256)   | Goal [4/4]; the one [ ] is owned by 256 G9.7-9.9               |
+    | 260  | 10-02      | KEEP G1          | room 326b3a / 0b2729 (1.2e)                                    |
+    | 261  | 10-02      | KEEP P6, P7, 2b  | room b413fe+010042 (6.1/6.3), 2868b2 (7.2); 2b stays HALT      |
+    | 262  | 08-31      | already ABORT    | --                                                             |
+    room plan: `--dry-run` on 255 256 257 260 261 returns "every Phase is DONE".
+    These plans use G*/P* headers, not `* Phase X -- ` (room.py PHASE_RE), and every KEEP
+    phase already has a swarm_loop task.  So 0 new tasks were posted (this follows the
+    07:34Z rule: never 2 sessions on one WI).
+
+** AUTONOMOUS 2026-10-02 (user ruling: "we block by HITL ... make the plan exec do not involve human")
+   ssg_agent@83107f4 closes every :interrupt: in 265-270 as :interrupt_TAKEN_AND_CLOSED:
+   with :decision:/:rejected: lines.  The approach: org_plan + frontier + kiss.
+   Dependencies are now dep-gates, not human gates.  Anything that writes to a
+   shared resource defaults to dry-run.
+   | 265 C.0 1 leg/box if width 1 | D.0 dep-gate on 267 G1+C.3       |
+   | 266 3.2 evn-format, auto-upgrades via 269 baseline                 |
+   | 267 1aad35 (b): A,B,C,D.1 on OA branch dki_research/ctxcore; R.3 merge not needed |
+   | 268 A.4 container excel-agent + excel-cli executor; B.3 headful check |
+   | 269 1.0 (a) 205 cases | 3.0 latest green run auto-picked          |
+   | 270 2.0 EvalVNext shape, dry-run; 2.3 deferred (no ingest grant)    |
+   Owners: git pull and run /exec_plan to the end; no ask_user.
+
+** STATUS + REALLOCATE 2026-10-02T07:10Z (c01_master, user: "update plan by org_plan ... the ssg_agent org plan finish, we should reallocate session to remain open WIs by LLM limitation in mind")
+   SUPERSEDED (c01_master 07:40Z): the 5 workers below were retired by S.1 at 07:16Z (429s, ~41 rpm). The allocation runs as swarm_loop room tasks on fresh sessions, one per WI: 818a29 256 G9 (open), 29710f 256 G8 (c11), b413fe 261 6.1, 010042 261 6.3 (cj04), 326b3a 260 1.2e, 08f900 255 P6 (open), e4aca0 S.3 backlog triage (open). 267 F.4/F.5 still HALTed on the human Ingestor grant.
+  Plan group 265-270 @ssg_agent 56e190d:
+    265 Goal [4/4] DONE   266 [3/3] DONE   268 [4/4] DONE   269 [3/3] DONE   270 [3/3] DONE
+    267 Goal [4/5] HALT   G5/F.4/F.5 = EvalVNext upload needs 'Database EvalDatabase
+        Ingestor' for a fleet principal (human access grant, nothing to code; recorded in
+        267 :HALT_2026-10-02T06:15Z:).  0 sessions until the grant lands.
+  OA image: research tip 92a5b93 == code of merge-115d47c/-b810074/-d361325 (later commits
+    are scripts/merge + REPL only); 28/31 boxes hold a tip-equivalent image.
+  :decision: LLM budget is the limit, not boxes.  At 07:05Z 14 ssg_agent sessions were BUSY
+    on finished plans (cli -r).  Shrink to ONE session per remaining open, non-human,
+    non-Windows WI group; every other 265-270 owner/hitl/worker posts leave and goes idle
+    (idle = no tokens; reversible by a room task or a typed prompt).
+  :rejected: keep all sessions joined and polling -- burns quota on empty `room next`.
+  :rejected: kill the tmux panes -- loses context; idle costs nothing.
+  Allocation (each worker: /frontier first -- if the WI is superseded by later plans
+  (263 C producer, 265-270), close it ABORT with the reason instead of doing it):
+    | session (box)                              | WI group                                   |
+    |--------------------------------------------+--------------------------------------------|
+    | c13+ssg_agent+265-270,swarm+worker         | 256 G9 9.4 9.5 9.9 (=solve= skill)          |
+    | cj04+ssg_agent+265-270,swarm+worker        | 256 G8 xlsx table discovery [0/1]           |
+    | cj07+ssg_agent+265-270,swarm+worker        | 261 Phase 6: 6.1 6.3 6.20                   |
+    | cj10+ssg_agent+265-270,swarm+worker        | 260 G1 1.2e + G5 gate                       |
+    | cj11+ssg_agent+265-270,swarm+worker        | 255 Phase 6 then 09 P6 (metered graded runs, |
+    |                                            | sequential, jobs<=6)                        |
+  Not allocated: 14 M5 (needs a Windows host), 262 (ABORT), 01/00/03/05/13 (7-week-old
+    design plans; re-plan by a human ruling before spending tokens), 267 F.4/F.5 (grant).
+  Idled: c02 c03 c04 c05 c06(x2) c07 c10 c12 c16 c17 cj05 cj06 cj08 cj09 owner/hitl/coder +
+    c08 worker (spare: wake it with a room task if a worker finishes early).
+  :tasks_2026-10-02T07:27Z: (36-agent-room-u2@cj07) every allocated row is a swarm_loop
+    room task, one WI per context; claim it with `room -c swarm_loop next`:
+      256 G9 818a29 (open) | 256 G8 29710f (c11) | 261 7.2 2868b2 (cj11_dance)
+      255 P6 537f33 | 260 1.2e 25b876 | 261 6.1 d7d943 (6.3 follows it; 6.20 waits on 262 = ABORT -> frontier)
+    261 2b (HALT), 262 (ABORT) and 267 F.4/F.5 (human grant, S.2) get no task.
+
+* Dependencies
+  - plans 59 (room, sentinels, region leads), 63/64 (tallwc incl. alserver) DONE.
+  - ssg fast loop: (link "/workspace/OfficeAgent/agents/ssg-agent/Readme.md" 1)
+    (same repo as /workspace/ssg_agent on every box).
+  - grader method to LEARN, not copy:
+    (link "/workspace/ghcp_call_evn/.github/skills/eval-cli-copilotdatasets/scripts/prepare-grading.cjs" 12370)
+    artifacts downloader (link "/workspace/ebr/bid.py" 1) (.env = secrets, never post).
+  - cases (link "/workspace/datasets/CopilotDatasets/README.md" 1),
+    (link "/workspace/datasets/microcosmo/crossapp-cases-1224/README.md" 1)
+
+* Research rule (every Phase A-F)
+  Output = ONE plan doc in ssg_agent/.github/REPL/<NNN>.<slug>.org.txt in
+  org_plan format (room-postable: Goal [N/M], Phases with :needs: + :test_tool:,
+  last phase integrate/E2E), reviewed with /kiss and /frontier, committed and
+  pushed to ssg_agent master.  Research only: read code/data, measure, write the
+  plan; implement nothing.  Cross-repo work is named per phase (`--repo`).
+  done_when below = the file exists at origin/master and `room plan --dry-run` parses it.
+
+* Phase A -- research: ssg bench via wserver (mcp)  [1/1]  DONE (verified monitor65 ssg_agent@a301df0)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 plan 265.ssg.bench.wserver: `/ssg bench` drives wserver (mcp) ->
+        aserver -> bin2md -> prg; parallel Excel/ALS sessions across boxes.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/265.ssg.bench.wserver.org.txt && room plan .github/REPL/265.ssg.bench.wserver.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x4
+
+* Phase B -- research: evn grading + CopilotDatasets format  [1/1]  DONE (verified monitor65 ssg_agent@dd14fb7)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B.1 plan 266.evn.grade.format: case/artifact layout = CopilotDatasets;
+        grade like ghcp_call_evn (learn its method, no copy); cheap model
+        (mai, gpt-5.4) via lserver; LLM-free checks first.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/266.evn.grade.format.org.txt && room plan .github/REPL/266.evn.grade.format.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x1
+
+* Phase C -- research: prg + bin2md inside OfficeAgent  [1/1]  DONE (verified monitor65 ssg_agent@c6ef3f0)
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] C.1 plan 267.prg.bin2md.officeagent: bin2md (artifacts -> token/cell
+        stream -> schema/type -> SQLite) + prg one-liners as aserver tools;
+        start from the ssg-sim fast loop; officejs back to Excel.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/267.prg.bin2md.officeagent.org.txt && room plan .github/REPL/267.prg.bin2md.officeagent.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x1
+* Phase D -- research: headless eval path  [1/1]  DONE (verified monitor65 ssg_agent@9e306c7)
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] D.1 plan 268.headless.eval: does wserver (wwwrootsdx) support headless;
+        compare the AL relay path (copilot -> mcp, ghcp_call_evn) and oagent.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/268.headless.eval.org.txt && room plan .github/REPL/268.headless.eval.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x3
+
+* Phase E -- research: regression bench (200 cases)  [1/1]  DONE (verified monitor65 ssg_agent@68ac85c)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] E.1 plan 269.regression.200: pick ~200 finbench+customerbench cases,
+        evn grader (not our cross-artifact grader), out of the loop (major
+        version bumps), download artifacts via ebr/bid.py on helix.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/269.regression.200.org.txt && room plan .github/REPL/269.regression.200.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x3
+
+* Phase F -- research: /ssg report + /ssg publish  [1/1]  DONE (verified monitor65 ssg_agent@bf0035a)
+  :needs: {"tier":"wsl","island":"sydney"}
+  - [X] F.1 plan 270.ssg.report.publish: jupyter notebook of key stats
+        (grade, telemetry, tokens, wall); upload to the evn platform.
+  - [X] :test_tool: cd /workspace/ssg_agent && git fetch -q && git cat-file -e origin/master:.github/REPL/270.ssg.report.publish.org.txt && room plan .github/REPL/270.ssg.report.publish.org.txt --dry-run
+  :VERIFIED: test_tool rc=0 (origin/master + room plan --dry-run); :interrupt: x3
+
+* Phase R -- repair room prerequisites  [4/4]  DONE 2026-10-01T18:35Z (monitor65@c11)
+  :needs: {"tier":"wsl","island":"main"}
+  Run by the research-room monitor (cj00 region), not a room child.
+  - [X] R.1 sentinels 6/6: `island-watch.sh enlist cj07` (sentinel-main-b STALL 7h);
+        leads cj00wsl/c00wsl/c16wsl dispatchers alive, backups c10/c03/c14.
+        :MEASURED: cj07 STALL = `--resume` pane w/o inuse lock (stale state);
+        tmux kill + enlist cj07 -> sid 29838aae WAIT ready.  3 leads run
+        `room-dispatch.py --all --watch` (+ swarm_research child); backups idle.
+  - [X] R.2 `recipes.sh svc --tsv` problem cells only cserver old:<sha> (one
+        cause, fleet restart) and helix aserver OFF.
+        :MEASURED: cserver old gone; new c14/c15/c16 tools old:1 =
+        /usr/local/sbin/cli-restore.py < be55232 -> reinstalled, clean.
+        Left: helix aserver OFF + helix tools old:1 (helix untouched).
+        Posted repair 20261001T183415Z-c5a308.
+  - [X] R.3 :interrupt: PARKED (G2 "explicitly parked") OfficeAgent merge HITL 20261001T073831Z-78b65d
+        (merge/main-v26c92c0-sync -> dki_research/excel_agent_ghcp_container)
+        needs the human.  Re-raised to=human: repair 20261001T183415Z-70e2e4.
+  - [X] :test_tool: `cli -r` STALL 0 for sentinel-*; R.2 output in the repair room.
+
+* Phase Z -- integrate: collect plans, open the loop room  [4/4]  DONE 2026-10-01T18:57Z (c00 worker, verified monitor65)
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] Z.1 index 265..270 here (one line each: goal, phases, open :interrupt:).
+        (ssg_agent@dd14fb7; swarm_research finding 20261001T185700Z-6baeb3)
+        265 ssg.bench.wserver       G4  ph A-E    :interrupt: C.0, D.0
+        266 evn.grade.format        G3  ph 1-3    :interrupt: 3.2 (calib oracle; gates agreement% only)
+        267 prg.bin2md.officeagent  G4  ph A-E    :interrupt: D.2
+        268 headless.eval           G4  ph A,B,Z  :interrupt: A.4 (agent+executor pick)
+        269 regression.200          G3  ph 1-4    :interrupt: 1.0, 3.0
+        270 ssg.report.publish      G3  ph 1-3    :interrupt: 2.0 (evn target)
+  - [X] Z.2 loop-room monitor (planner) on an odsp box per MONITOR PLACEMENT:
+        `room -c swarm_loop post join "planner/monitor 65" --until <ROOT>`.
+        :MEASURED: slot c02+ssg_agent+266,evn,grade,format+monitor joined 18:54Z.
+  - [X] Z.3 roles: >=1 coder, >=1 bencher join swarm_loop (main/sydney boxes);
+        `room -c swarm_loop plan /workspace/ssg_agent/.github/REPL/<first>.org.txt
+        --repo ssg_agent@master` for the first plan with no open :interrupt:.
+        :MEASURED: coder cj05, bencher c16; 266 posted ROOT 20261001T185016Z-82ee20
+        (phases 1-2 interrupt-free); 266/1 claimed cj05, 266/2 claimed c01.
+  - [X] :test_tool: room -c swarm_loop tasks | grep -cE "claimed|done" (>=1)  -> 3
+  :LOOP_PROGRESS: 2026-10-02 monitor65 -- 266 ROOT final in swarm_loop: 266/1 81f921f
+        (+fix 7ee9c87), 266/2 5d9990b, 266/3 f7bea1a; plan doc flipped ssg_agent@7bca6d4.
+        test_tool re-run on c01 (bin2md present): assert-cd-import, assert-evn-grade-free,
+        assert-evn-grade-judge all rc=0.  Open: 266 3.2 oracle (hitl 20261001T185505Z-621f55),
+        3.3 E2E.  Next pick blocked: every 265..270 has an open :interrupt:
+        (planner hitl 20261001T192727Z-0f4296).  Init-file TODOs -> plans mapped in
+        fix.archive/session_swarm_eat_everything_dancing_on_tallwc_show_ultimate_intelligence.md.
+  :HITL_SLOTS: 2026-10-02 one tmux slot per plan; each lists its open :interrupt: as a
+        numbered menu and waits.  Attach: ssh <box>wsl -t tmux a -t '=<slot>'
+        (or bin/plan-route.sh slot attach <slot>).  On answer it writes :DECIDED:,
+        flips the item, pushes ssg_agent, acks swarm_loop.
+        265  c03  c03+ssg_agent+265,ssg,bench,wserver+hitl      C.0, D.0
+        266  c04  c04+ssg_agent+266,evn,grade,format+hitl       3.2 (hitl 621f55)
+        267  c05  c05+ssg_agent+267,prg,bin2md,officeagent+hitl D.2
+        268  c06  c06+ssg_agent+268,headless,eval+hitl          A.4
+        269  c07  c07+ssg_agent+269,regression,200+hitl         1.0, 3.0
+        270  c10  c10+ssg_agent+270,ssg,report,publish+hitl     2.0

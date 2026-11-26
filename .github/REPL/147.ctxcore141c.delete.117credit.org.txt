@@ -1,0 +1,86 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 147 ctxcore141c.delete.117credit
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:03Z (cj03_w3g3_orch, cluster 59ec3d7b, OA 32448c87dd4, 0 model calls)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 2 STALL 34 IDLE 5 DEAD 0 GONE 0|188 live/35 box`.
+  - Same plan/files: cj03_14_* and c03_115_f5c91c only ACK "147 belongs to cj03_w3g3_orch" (no edits).
+    149 (cj05) edits the same OA file, ctxcore-officejs.js, at l.4245/4271-4273 (MATCH_FORMAT).  This plan
+    edits l.4028-4030 and l.4176-4217 only.  Pull before editing, then rebase on push.
+  - Groups: JOIN `core` (to execute) and `wave` (progress).  Do not create a new room.
+  - CTXCORE_141C (OA 30280025605) is default off and was never set in any bench recipe:
+    `grep -rn CTXCORE_141 EAEval_Codebase/src/evnlocal` finds 0 hits, and w7.final.md l.134 says
+    "no CTXCORE_141E/141C".  `jest tests/ctxcore-apply141c.test.ts` gives 9/9 pass.
+  - 117 credit: the 117 :analysis: (l.75) already says "the speed-up is model-time (sqlite does the joins), not
+    the spec".  But fix.archive/117.aug7-onx-beats-offp.md l.18 still has "spec wall med 179.8 (offp 224.3)"
+    with no attribution.  askbench-eval h30.debug/119.Z.md l.44 shows no-spec 207.9 s, spec 199.1 s,
+    offp 224.3 s, so most of the gap is there without the spec.
+
+* DONE Goal [2/2]
+  - [X] G1 CTXCORE_141C gone: `git grep -c CTXCORE_141C` = 0 in OA src+tests.  Default reply/program
+        byte-identical (the deleted branch was the flag-on arm only).  C.2 result fallback and C.3 dispose
+        (default-on, unflagged) are kept and still tested.  Zero bench.
+  - [X] G2 117 latency credit re-attributed in the ledgers to the 115 equality joins (sqlite), with the
+        no-spec vs spec vs offp walls.  Fleet 0 DRIFT, all repos pushed.
+
+* Dependencies
+  - Backlog row 10: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 2400).
+  - 141 C audit: (link "/workspace/EAEval_Codebase/report/w7.141C.audit.md" 1) (C.1 = telemetry only,
+    "nothing downstream reads r.written").
+  - Code: (link "/workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js" 200000)
+    l.4028-4030 (C.2 vpad), l.4176-4217 (C.1 c141).  Test: agents/excel-agent/tests/ctxcore-apply141c.test.ts.
+  - Manifest: (link "/workspace/cluster/bin/bench-manifest.sh" 1500) PIN_OA l.32.
+  - 117: (link "/workspace/cluster/.github/REPL/fix.archive/117.onx-vs-offp-latency.md" 1),
+    (link "/workspace/cluster/.github/REPL/fix.archive/117.aug7-onx-beats-offp.md" 1),
+    postmortem.md section 12 l.592-593.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: touched cases x1 only.  This plan touches 0 cases,
+    because the default path does not change.
+  - :decision: delete, not fold.  Folding C.1 changes the model-visible reply JSON (written[]) on about 300
+    applies, and that would need a bench.  C.1 is telemetry that nothing reads.  The C.2 pad answers a
+    suspected race and was never benched.  Deleting it is reversible: revert one OA commit.
+  - Out of scope: CTXCORE_141E (gated in 141 Z3, not on the backlog), MATCH_FORMAT (149).
+
+* DONE Phase A -- delete CTXCORE_141C in OA (zero bench) [2/2] DONE
+  - [X] A.1 ctxcore-officejs.js: drop the vpad line (l.4028-4030), the `c141` const and its 3 flag-on
+        `else if` arms, and the written_from verify fill (l.4215-4217).  Drop `else if (o.vpad) continue;` too
+        (no pad is emitted any more).  Keep the res.result verify fallback.  tests/ctxcore-apply141c.test.ts:
+        delete the C.1 describe, the pad tests and "pad never written"; keep C.2 fallback + B.2 retry + flag-off
+        written[] + C.3.  Commit + push OA.
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && [ $(git grep -c CTXCORE_141C -- src tests | wc -l) -eq 0 ] && npx jest tests/ctxcore-apply141c.test.ts tests/ctxcore-apply113 tests/ctxcore-apply125 tests/ctxcore-apply135w6.test.ts 2>&1 | grep -E '^Tests:.*passed' | grep -v failed && echo A1-PASS
+  - [X] A.2 cluster bin/bench-manifest.sh: PIN_OA -> the A.1 OA sha, regenerate, push.
+        :test_tool: cd /workspace/cluster && bin/bench-manifest.sh --print | grep -q "$(cd /workspace/OfficeAgent && git rev-parse --short=7 HEAD)" && echo A2-PASS
+
+* DONE Phase B -- 117 latency credit -> joins (ledger text, zero bench) [1/1] DONE
+  - [X] B.1 Add one `Latency credit (147 B):` line to fix.archive/117.aug7-onx-beats-offp.md under Result.
+        It says the wall gain vs offp comes from the 115 equality joins (sqlite) and that the spec adds ~0:
+        119.Z no-spec 207.9 s / spec 199.1 s / offp 224.3 s; holdout 117.onx-vs-offp-latency.md model time.
+        In postmortem.md l.593, change "credited to 117" to "117 measured it; the spec gets no latency credit (147 B)".
+        :test_tool: cd /workspace/cluster/.github/REPL && grep -q '^Latency credit (147 B):' fix.archive/117.aug7-onx-beats-offp.md && grep -q 'no latency credit (147 B)' postmortem.md && echo B-PASS
+
+* DONE Phase Z -- integrate [1/1] DONE
+  - [X] Z.1 Push OA + cluster, box-pull all, then bench-ready.  Expect 0 DRIFT and both Goals flipped.
+        :test_tool: cd /workspace/cluster && room tick 2>/dev/null | grep -cP '\tDRIFT\t' | grep -qx 0 && echo NODRIFT
+        RESULT 2026-11-01 (orch verify): NODRIFT; OA pin 5f4ddcb on fleet. Not lagging: cj08/cj10 at 0a5149e (contains 5f4ddcb).
+        cj05 at c938e99 (149 B.1 branch, lacks 5f4ddcb): belongs to 149, finding posted in core.

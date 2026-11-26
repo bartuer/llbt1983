@@ -1,0 +1,147 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 105 h30.hc -- collect every h30 row into askbench-eval/h30.debug, then hill-climb onx on h30 the plan-99 way
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-16T08:45Z (c00_cli_fix)
+  - cli header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 54 IDLE 14 DEAD 0 GONE 0|97 live/35 box"
+  - live session naming h30: c01_103_0597f8 (IDLE 51m, core, 103 B.2 screen); no session names 104/105.
+  - group `core` exists (dispatched c00wsl, backup c03wsl), 7 joined: JOIN it, no new group.
+  - h30 ledgers in askbench-eval (iter prefix `h30c.`):
+    | iter               | rows | PASS | FAIL | run hosts | med wall_s | med calls |
+    |--------------------+------+------+------+-----------+------------+-----------|
+    | h30c.h30r1.offp.r1 | 44   | 12   | 32   | 27        | 81.9       | 4         |
+    | h30c.h30r1.onx.r1  | 44   | 42   | 2    | 27        | 115.4      | 5         |
+    | h30c.h30r2.offp.r1 | 34   | 3    | 31   | 28        | 78.5       | 4         |
+    | h30c.h30r2.onx.r1  | 34   | 31   | 3    | 28        | 112.5      | 6         |
+    r2 onx FAIL: S1/CIH-04 (no recall), S5/cd27_finance_103 (0.603), S5/cd05_office-retail-bench_78 (0.188).
+    r1 onx FAIL: S4/soc-19-2041.00_task-1520_v1 (0.5), S5/cd27_finance_103 (.647).
+  - askbench-eval/h30.debug does not exist.  c09 has an auto-collected h30c.debug/ (FAIL rows only) whose
+    MISSING says "no .../session-state/<sid>/files/prg (pruned, or other box)": prg/ is pruned after ~1 day,
+    so Phase A runs FIRST, today.
+  - offp file delivery verified OK in r2 (all 34 prompts carry "The input files for this task are at these full
+    paths", every path exists, 0 not-found tool results).  offp loses by reading 0-4 of 7-18 listed files in ~40 s
+    (plan 102 class B/C), not by missing files (class A).
+
+* Goal [4/4]
+  - [X] G1 askbench-eval/h30.debug/<iter>/<scen>__<case>/ holds every row (PASS too) of the 4 h30 iters, pushed.
+  - [X] G2 h30.debug/pairs.tsv: one row per case x round, offp vs onx side by side (verdict, recall, wall, calls,
+        files listed / files read), and h30.debug/README.md summarising it.  Input to plan 104.
+  - [X] G3 every onx FAIL of r1/r2 has an RCA class (infra / skill / grader / case) with a cited file.
+  - [X] G4 hill-climb (103 F rule): onx >= 32/34 on h30c over 2 gated runs, paired verdict LAND or NOISE vs
+        h30r2.onx (never REVERT), offp unchanged (offp arm is not touched).
+
+* Dependencies
+  - plan 103 (h30 pool, the screen ledgers, CD users/cih/h30c b6508358ea, PIN_OA 0d032e5, PIN_AL 9d5410e).
+  - plan 99: bench-gate.sh (spend gate, exit 3 = refused), bench-verdict.py (paired verdict), LLM lanes.
+  - plan 98: debug-collect.py `--all --iter` (98 A.1), ae-sync.sh push; plan 102: off FAIL classes A/B/C.
+  - tools: .github/skills/askbench/cihc/debug-collect.py, .github/skills/askbench/ae-sync.sh, bin/h4-wide.sh,
+    bin/bench-gate.sh, bin/bench-verdict.py, bin/h4-off-scan.py (offp file-read scan, 102).
+
+* Context
+  :USER_VERBATIM_2026-10-16h: "/org_plan acoording to @.github/REPL/98.h4.28.case.review.org.txt create
+  104.h30.34.case.review.org.txt, and also according to @.github/REPL/99.hillclimb.next.wave.org.txt create
+  105.h30.hc.org.txt to create the h30.debug folder at askbench-eval, 104 can benefit from 105, then /exec_plan
+  104 and 105 in room core"
+  - debug-collect.py keeps only the rows whose run host (`run` = <dir>@<host>) is the local hostname, so it runs on
+    EVERY run host (hostname -> box via fleet-ips.json .regions[].hostnames).  The <iter> dir loses the
+    --iter-prefix: h30c.h30r2.onx.r1 -> h30.debug/h30r2.onx.r1/.
+  - Run host list = the 28 boxes of /workspace/h30r2.sh: c01..c17, cj01..cj11 (r1 used 27 of them).
+  - Collected dir layout (98 Context): row.json, <stem>.response.json/.stream.jsonl, traces/aserver/<sid>/
+    events.jsonl, session.json, final.xlsx, prg/*/ask/<qid>/{intent.json,NN.sql,officejs/w-NNN.js}, MISSING.
+  - Case query + files: <CD>/evaluation/excel-copilot/suites/shared-tests/test/h30c/cases/<scen>/<case>/case.json.
+
+* LLM lanes (plan 99, user 2026-10-14)
+  | work kind                          | lane      |
+  |------------------------------------+-----------|
+  | plan / dev / orch                  | Substrate |
+  | bench (h4-wide arms) / debug / RCA | GHE       |
+  Lanes are routing, not caps (R-NOCAP).
+
+* DONE-rule for every bench launch (plan 99 A/B, no exceptions)
+  - Launch only through bin/h4-wide.sh (it calls bench-gate.sh first); the tag file
+    askbench-eval/tags/<H4W_NAME>.md carries `expected_delta:` > noise (h4 +-2 cases).
+  - A verdict is a bench-verdict.py line over >= 2 pinned runs per arm; one run is a draw, not a verdict.
+  - Bench placement R-BENCHPLACE: the 28 run hosts, one shard per box; never stack two runs on a box.
+
+* DONE Phase A -- collect every h30 row into askbench-eval/h30.debug (0 model calls)
+  :needs: {"tier":"wsl"}
+  - [X] A.1 on each of the 28 run hosts, SERIAL (98 K.1: a 31-way parallel push lost untracked dirs on 7 boxes):
+        `cd /workspace/askbench-eval && git pull -q && /workspace/cluster/.github/skills/askbench/cihc/debug-collect.py
+        --all --iter-prefix h30c. --out h30.debug --iter h30c.h30r1.offp.r1 --iter h30c.h30r1.onx.r1
+        --iter h30c.h30r2.offp.r1 --iter h30c.h30r2.onx.r1 && /workspace/cluster/.github/skills/askbench/ae-sync.sh push`
+        A dark box -> its rows MISSING (listed in A.2), not a block.
+  - [X] A.2 `debug-collect.py --index --iter-prefix h30c. --out h30.debug` -> h30.debug/index.md; list MISSING rows
+        (dark box) and dirs whose MISSING file says prg pruned.
+  - :test_tool: cd /workspace/askbench-eval && git pull -q && for i in h30r1.offp.r1 h30r1.onx.r1 h30r2.offp.r1
+    h30r2.onx.r1; do echo $i $(ls -d h30.debug/$i/*/ | wc -l); done -> r1 44 each, r2 34 each (gap = dark box, named)
+
+* DONE Phase B -- offp vs onx pair table (0 model calls)
+  :after: A
+  - [X] B.1 bin/h30-pairs.py (stdlib, one file): walk h30.debug/<round>.{offp,onx}.r1/<case>/; per case x round:
+        verdict, recall, wall_s, calls (row.json); files listed (offp prompt "full paths" line, events.jsonl
+        user.message) and files read (tool calls whose args name a listed path); #ask/#sql/#officejs (onx prg/).
+        Writes h30.debug/pairs.tsv + h30.debug/README.md (per-scen table + "offp read k of n files" histogram).
+        Reuse bin/h4-off-scan.py's events.jsonl parsing; do not fork it.
+  - :test_tool: python3 bin/h30-pairs.py && wc -l < /workspace/askbench-eval/h30.debug/pairs.tsv -> 79
+    (1 header + 44 r1 + 34 r2); grep -c '^| S' h30.debug/README.md >= 4
+
+* DONE Phase C -- RCA of every onx FAIL (debug lane = GHE)
+  :after: B
+  - [X] C.1 the 4 onx FAIL cases (CIH-04, cd05_office-retail-bench_78, cd27_finance_103, soc-19-2041 r1): read
+        h30.debug/<iter>/<case>/ (events.jsonl, prg/ask, response, final.xlsx vs gold); class = infra / skill /
+        grader / case, one line + cited file each, into h30.debug/rca.md.
+  - [X] C.2 grader class -> 0-call regrade (askbench-eval/replay/) before any code change; case class (bad gold or
+        input) -> :interrupt: ask the user (103 F: a fix must not touch the case or gold).
+  - :test_tool: grep -cE '^\| (S1|S4|S5)/' /workspace/askbench-eval/h30.debug/rca.md -> 4, each row has class + file
+
+* DONE Phase D -- fix the skill/infra classes (dev lane = Substrate, replay first)
+  :after: C
+  - [X] D.1 one fix per class in OA / ssg_agent / ctxcore / prg (plan 99 recipe); unit tests of the touched repo
+        pass; replay (bin/prg-ask-replay.sh or askbench-eval/replay/) shows the FAIL row flips with 0 bench calls.
+  - [X] D.2 tags/h30hc<k>.md with expected_delta (> +2 cases) and the fix shas.
+  - :test_tool: replay of the C.1 rows -> each skill/infra row PASS; touched repo unit tests green
+
+* DONE Phase E -- gated onx bench + paired verdict (bench lane = GHE)
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: D
+  - [X] E.1 R-ALLBOX roll the D shas to the 28 run hosts, then 2 onx runs (H4W_ARMS=onx, H4W_NAME=h30hc<k>,
+        H4W_CASES_FROM=<CD>/.../h30c, same box list as /workspace/h30r2.sh) through bench-gate.
+  - USER_VERBATIM_2026-10-16i: "only look h30r2 is okay" -> remaining analysis/verdict uses h30r2 (offp+onx, 34) only; r1 dirs stay as collected but are not read.
+  - [X] E.2 bench-verdict.py h30c.h30r2.onx.r1 h30c.h30hc<k>a.onx.r1,h30c.h30hc<k>b.onx.r1
+        -> LAND or NOISE; REVERT -> back to C with the flipped rows.
+  - :test_tool: both runs >= 32/34, ERROR 0; bench-verdict line != REVERT
+  - RESULT 14:05Z: raw hc1a 31/34, hc1b 30/34 NOISE; user 13:41Z fix cd27/cd05 gold (CD h30 147689e7a5) -> rescored 32/34 x2, ERROR 0, NOISE != REVERT. askbench-eval c768448a2 h30.debug/verdict105e.md
+
+* DONE Phase Z -- integrate / E2E
+  :after: A,B,C,D,E
+  - [X] Z.1 collect the E runs into h30.debug (Phase A command with the new iters), rerun B.1.
+  - [X] Z.2 fix.archive/105.h30.hc.md (h30r2 vs hc runs only): G1..G4 table, RCA classes, fix shas, verdict line; push cluster +
+        askbench-eval; room -c core post finding.
+  - :test_tool: ls -d /workspace/askbench-eval/h30.debug/*/ | wc -l >= 6; grep -c 'LAND\|NOISE'
+    .github/REPL/fix.archive/105.h30.hc.md >= 1
+
+* Kiss review
+  - A reuses debug-collect.py as is (98 A.1 --iter); no new collector.
+  - B is the only new tool (one stdlib file); it reuses h4-off-scan.py parsing.
+  - C/D/E are plan 99's R/E/P loop scoped to 4 failing cases; offp arm is never re-run (its 2 rounds are the
+    record), so the spend is 2 onx runs x 34 cases per climb step.

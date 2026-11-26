@@ -1,0 +1,154 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 88 h4z1fix.ranked.ssgdebug -- ranked fix plan from the ssg-debug dogfood of h4.z1fix (ssg 273 F.1)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  Produced by ssg_agent plan 273 Phase F.1 (room task 20261009T073547Z-242a4e). The ssg-debug verbs were run
+  model-free on the latest h4.28 iter, h4.z1fix.onx.r1 (20/28, 0 ERR, 8 FAIL):
+  `ssg-debug.sh verdicts|signals|heads|ladder`, then `rootcausepath h4.28 lastday --out h4.rca/z1fix --check` (rc 0, 8/8 ok).
+  Reports: askbench-eval 408f3fa9 h4.rca/z1fix/{<case>.md, aggregate.md, README.md "Dogfood 273 F"}.
+  Open/Fixed at HEAD below comes from heads/ladder output plus `git merge-base --is-ancestor <fix> <ran sha>`
+  (ran OA ece711529b2, cluster 61f37e5, bin2md 6879ad1), NOT from commit messages.
+  The plan is ranked by stage (intent -> ingest -> query -> answer -> commits -> ctxcore oj/formula), then by gain (cases).
+  Plan 87 owns the WIs that already exist; this plan only adds what the dogfood found and does not repeat 87 tasks
+  (wave2 G.1 6e2698, G.2 99151a, G.3 c03545, H 02f6a5).
+
+* Defect ranking (8 FAIL cases of h4.z1fix.onx.r1)
+  | rank | stage   | defect                                         | cases            | evidence (verb)                          | at HEAD               | owner          |
+  |------+---------+------------------------------------------------+------------------+------------------------------------------+-----------------------+----------------|
+  |    1 | ingest  | ctxcore pointer ignores symlinks (87 A.1)      | con65 fin170 sc123 | signals pointer=0 x3; ladder T5 no commits | Fixed OA 9c933a88a17 | 87 H.2 verify  |
+  |    2 | ingest  | header-only template -> c1..cN (87 A.2)        | CIH-04 (CIH-07)  | signals hdr_row0=2                       | Fixed bin2md 008a67c  | 87 H.2 verify  |
+  |    3 | intent  | template-as-shape (87 A.3) + id case (C.3)     | CIH-04           | regrade missing C001..C006               | Fixed cluster 115a5ae | 87 H.2 verify  |
+  |    4 | intent  | N1 `into <ExistingSheet>` gives no shape.sheet | CIH-07           | HEAD extractShape -> {row_key:HS}        | Open (d9234d8)        | 88 R1          |
+  |    5 | intent  | N2 `on a 'X' sheet` gives no shape.sheet       | 1032             | HEAD extractShape -> {src_sheet}; KeyError KC5_Plots | Open      | 88 R1          |
+  |    6 | answer  | blank extra per-doc row (87 C.2 edge)          | 1023             | regrade extra Ohlman row, recall 1.0     | Fixed? 115a5ae (flip) | 87 G.3 c03545  |
+  |    7 | commits | ref picks batch-merged / exprScript clear (D.1/D.2) | CIH-07      | final rows 3-4 only Commodity+HS         | Fixed b0c23e5 + OA 9c933a8 | 87 H.2    |
+  |    8 | oj      | date written ISO, no numberFormat (87 E.4)     | 6014             | regrade '2023-11-15' vs '11/15/2023'     | Open                  | 87 E.4 (R2 task) |
+  |    9 | grader  | gold pins unprompted sheet names               | con65 fin170     | fetched-final regrade 0/6 `no sheet`     | Open (gold)           | 88 R3          |
+  |   10 | agent   | free-hand XLOOKUP formula mismatch (5/6)       | sc123            | fetched-final regrade Lane Assignment!C5 | n/a until #1 verified | 88 R4 (watch)  |
+  Expected after the 87 H.2 rerun (if every Fixed row holds): CIH-04, CIH-07 (needs R1 too), and the 3 S4 cases
+  (sc123 likely, con65/fin170 gated by R3) recover, which gives 23-25/28. With R1 and E.4 also landed: 25-27/28.
+
+* Defect ranking iteration 2 (h4.z87.onx r1 21/28, r2 22/28; 6 deterministic FAIL; ssg debug c13 2026-10-09)
+  | rank | stage   | defect                                                         | cases          | evidence (h4.debug/z87.onx.r{1,2})                         | owner        |
+  |------+---------+----------------------------------------------------------------+----------------+------------------------------------------------------------+--------------|
+  |   11 | answer  | FORM label/value + docx prose dropped: prg-ask.sh:1378 merges raw.form only if PRG_ASK_PRECISE (tokens-only / wide skip it) | CIH-07 x2 | invoice-only ask tokens-only nt=0; HS-ref table drives 3 rows, Container/Carrier/Origin blank | 88 R8 |
+  |   12 | write   | ctxcore writes question text as data / dumps --answer rows at J1 into the output sheet; source marked Inaccessible though ASK returned tokens | CIH-04 r1, CIH-07 | r1 Review_Output A:F empty, J1:P7 raw claims; Source_Log "Inaccessible" | 88 R9 |
+  |   13 | skill   | per-row guideline IDs cite file-format rule G5                 | CIH-04 r2      | only Guideline IDs col wrong (+G5 on 5 rows)               | 88 R10       |
+  |   14 | grader  | sc123 C5 regex demands MINIFS; prompt says "MIN over that lane's range" | sc123 x2 | 5/6, agent MIN(lane block) correct value                    | 88 R11 (54)  |
+  |   15 | write   | fin169 classifies in place (SOURCE_DATA S:T, excluded from recall); new sheet holds only the summary, no per-GL-line Ref Document Number | fin169 x2 | recall 0.667: Location/P&L hit, 6/6 Ref Document Number miss | 88 R12 |
+  |    9 | grader  | (same) con65/fin170 unprompted sheet names                     | con65 fin170   | still 0/6 `no sheet`                                       | 88 R3 612e2b open |
+  Room dev: R8 5989cb, R9 b9880f, R10 21e6ed, R11 8c8f22, R12 dacace; rerun z88 2b0094 (--deps all + R3 612e2b).
+  - [ ] Z0 GATE (c10 RCA round 2, askbench-eval h4.rca/z87/README.md f62aabb5): z87 ran a STALE aserver.
+        node app.js on c04/c06/c17 started Oct 8 13:59Z; dev-rsync refreshed /app dist but require() was cached,
+        so OA d5e23bb..6eba2d0 (87 A.1 symlink pointer, 86 ece7115, E.2-E.5) never ran. S4 files=0 = pre-A.1.
+        Ranks measured on z87 S4 (fin169 key drop) are unproven until z88. Restart the api-server, then rerun.
+        Room dev Z0 c58264; z88 RUN b6a090 must --deps c58264.
+        :test_tool: node lstart > OA HEAD %cI on each bench box; 1-case S4 smoke logs 'ctxcore pointer files=1'
+  - [ ] Z1 DEDUPE (ORCH c05_67_idle 2026-10-09T21:15Z): two waves were posted for the same z87 RCA (c13 R8-R13/L5, c03 z88/W1-W4/RUN).
+        c05 independently confirmed Z0: the live reader returns files=1 on S4 con65 when run in the c04 container (dist 09:28Z has isFileFollow);
+        the old process logged files=0, so the cause is the stale process and not the reader or the pointer.
+        One owner per defect; the c03 duplicates are closed:
+          30173b superseded by R8 5989cb (same CIH-07 FORM/docx kv defect; raw.form already exists, prg-ask drops it)
+          56be33 superseded by R11 8c8f22 (sc123 MIN|MINIFS gold)
+          b6a60c superseded by R12 dacace (fin169 key column; the source_data2 sheet-name part goes to R11's caseset owner)
+          7589f4 superseded by R10 21e6ed (CIH-04 G5, done 691edb37fca)
+          2b0094 superseded by Z88 rerun (missing Z0 dep)
+          b6a090 superseded by Z88 rerun (missing R8/R9/R11-R13 deps)
+        Z88 rerun = room task 20261009T211342Z-b1d63e, --deps Z0 c58264 + R8 5989cb + R9 b9880f + R11 8c8f22 + R12 dacace + R13 8db35b (R3 612e2b landed OA 5cddb658d4, closed).
+  Fixed since z1fix: 1032, 6014 (#5, #8). 1023 flip = variance (#6). If R8-R12 + R3 land: up to 28/28; R8+R9+R10 alone: 23-24/28 (G2 needs 22).
+
+* Phase R -- new WIs from the dogfood [1/7]
+  - [X] R1 cluster prg ask-shape.js:35-42 sheet-name patterns: (a) `(on|in|to|into) (a|the|new)? 'X'|"X" (work)?sheet`;
+        (b) `(into|to|in) <Name>` when <Name> equals an input-workbook sheet (schema.tables[].sheet). Tests: the 1032 question gives
+        sheet KC5_Plots; the CIH-07 t1 question with the run schema gives sheet Inbound_Containers.
+        :test_tool: `bash .github/skills/prg/test/ask-shape.test.sh` (the node --test glob matches no file)
+        :posted: dev 20261009T090355Z-29d1b6 (cj10_orch_orch 2026-10-09)
+  - [ ] R2 OA E.4 is posted as a room task against plan 87 E.4 (no duplicate WI): date serial + source numberFormat; the 6014 regrade passes.
+        :posted: dev 20261009T090358Z-ad4954 (= 87 E.4; do not post E.4 again)
+  - [ ] R3 caseset owner (54): con65/fin170 gold grades values, not the reference-output sheet names (or the prompt names the sheet).
+        :posted: dev 20261009T090359Z-612e2b (OA .github/skills/ctxcore54/caseset.py gold_for)
+  - [ ] R4 sc123: after H.2, if only Lane Assignment!C5 fails, record it as agent noise (no fix).
+  - [ ] R5 ssg debug-collect: copy `<case>-<hash>-final.xlsx` from the box (/mnt/c/temp/wserver-leg) into h4.debug/<iter>/<case>/,
+        so that ladder T6 and the regrade work for S4 (today: "no final.xlsx").
+  - [ ] R6 ssg ladder `now` adds a shape gate: run HEAD extractShape on the saved question+schema and compare it to the grader's
+        sheet. Today now=pass hid N1/N2.
+  - [ ] R8 cluster prg-ask.sh:1378: merge $W/raw.form also when MODE=tokens-only or no file is SQL-covered (CIH-07 invoice-only nt=0).
+  - [ ] R9 OA ctxcore SKILL.md/officejs: never write the question/tokens-only text as a value; --answer --at only into a scratch sheet; Inaccessible only when ASK failed.
+  - [ ] R10 OA ctxcore SKILL.md: per-row rule citations exclude workbook/format-level rules (CIH-04 G5).
+  - [ ] R11 caseset (54): sc123 C5 gold accepts MIN or MINIFS over Feasibility_Table (prompt says MIN).
+  - [ ] R12 OA ctxcore SKILL.md: a transform that adds columns writes the per-row result (key col + new cols) to the new/output sheet, not only in place.
+  - [ ] R14 OA ctxcore SKILL.md: sensitivity master inputs stay at baseline (0); scenarios live on the data-table axis (sc123 B3).
+  - [ ] R15 OA ctxcore SKILL.md: never rescale source amounts (/1000) unless asked; month headers = EOMONTH(prev,1); share col = IFERROR(x/total,0) (con65).
+  - [ ] R16 OA ctxcore SKILL.md: forecast update from actuals = per-row IFERROR(VLOOKUP(..)) live formula + variance col actual-forecast, never pasted values (fin170).
+  - [ ] Z92 rerun S4 x2 after R14-R16 (tmux dev-loop, api-server restart); supersedes Z88 b1d63e. Report: fix.archive/88.h4-z91-progress.md
+  - [ ] Z2 DEDUPE (ORCH c05_67_idle 2026-10-10T03:10Z): three sessions posted two waves for the same z91 residuals
+        (cj06 W1-W4 + c10 z92 cdcd51, c13 R14-R16 + Z92 716f5e). Per the c02 reconcile in fix.archive/h4.28-ssg-debug-progress-z91.md,
+        each defect gets one owner: sc123 = W1 f5dd94 (gold fix), con65 = R15 891763, fin170 = R16 9784a4.
+        c05 verified con65 on the Input: gold C9 474.718 = raw SUM of Handling/Inbound period 2019-01-31, so the agent's /1000 and its 1st-of-month headers both miss.
+          befc7a superseded by W1 f5dd94 (sc123 B3 is a gold over-pin; the agent's F302 equals gold 105473591.54, so an R14 SKILL rule would overfit)
+          66c149 superseded by R16 9784a4 (fin170 values-not-formulas, same defect)
+          57bd02 superseded by R15 891763 (con65 date-key + /1000, same defect)
+          c508a4 superseded by Z92b rerun (soc-43-6014 E11 flake, rerun-only)
+          cdcd51 superseded by Z92b rerun (deps W2/W3 closed; one rerun only)
+          716f5e superseded by Z92b rerun (dep R14 closed; tier wsl blocked ctr runners)
+          b1d63e superseded by Z92b rerun (z91 ran in its place)
+          f6d85e superseded by Z92b rerun (aserver restart done fleet-wide, repair 275191 b5769ae + ctxcore-hotsync.sh)
+        Z92b = one rerun task, deps f5dd94 + 891763 + 9784a4, needs with no tier pin so a ctr runner (cj03) can claim it.
+  - [ ] R7 tooling: put recipes.sh on PATH (or document `bash .github/skills/fleet_ssh/recipes.sh`); 273 done_when needs `--out`;
+        ladder preflight checks /workspace/.h4, python3-openpyxl and AL_GRADER_DIR (augloop-workflows) on non-bench boxes;
+        add an `audit` verb (or say "prompt only" in SKILL.md).
+
+* Phase L -- Main Loop: ssg-debug triggers the next improvement iteration [0/5]
+  Each iteration of the loop: bench done -> debug -> rank -> post -> fix -> rerun -> bench done.
+  The same verbs run every time, with no model calls (ssg-debug.sh, ssg_agent 273). The room is the only trigger,
+  so there is no daemon or cron. The orchestrator (ORCH) flips this plan; workers only post done with --ref sha.
+  | stage | what                                                     | trigger / owner                  | z1fix iteration (now)                        |
+  |-------+----------------------------------------------------------+----------------------------------+----------------------------------------------|
+  | L0    | bench iteration finishes (progress `done`, pair_bench.py:646) | bench worker -> room task   | h4.z1fix.onx.r1 20/28 DONE                   |
+  | L1    | collect, verdicts, signals, heads, ladder, rootcausepath --check | ssg-debug worker, no model calls | 273 F DONE; h4.rca/z1fix 8/8 DONE          |
+  | L2    | rank by stage; diff against the previous ranking (new/fixed/regressed) | worker -> plan R items | 88 ranking + R1-R7 DONE                    |
+  | L3    | one room task per new R item (reuse a live duplicate)    | ORCH                             | R1 29d1b6, R2 ad4954 (=87 E.4), R3 612e2b DONE |
+  | L4    | fix + test, done --ref sha                               | room workers                     | NOW: R1 done 216bb09; R2 claimed c12; R3 OPEN; 87 G.3 c03545 claimed |
+  | L5    | all fix tasks of this iteration final -> post the next bench (--deps on them) | ORCH -> next L0 | = 87 H 02f6a5 (open, waits on G.3) |
+  Exit: r1 >= 22/28 with ERR <= 1 (87 G2), or an iteration adds no new defect -> HITL with the README link.
+  - [ ] L.1 ssg_agent pair_bench end hook: if SSG_DEBUG_LOOP=1 and the iteration has FAIL/ERROR, post the commits task
+        "88/L debug ITER" (--needs llm:false; done-when: rootcausepath --check rc 0). Default off.
+        :test_tool: python3 tests/test_pair_bench_loop_hook.py (ssg_agent; uses a fake room on PATH)
+  - [ ] L.2 ssg-debug.sh loop ITER [--prev ITER]: runs L1 and writes h4.rca/ITER/rank.tsv
+        (stage, defect key, cases, state at HEAD). With --prev, each row is labeled new/fixed/regressed/same. No model calls.
+        :test_tool: ssg-debug.sh loop h4.z1fix.onx.r1 --prev h4.z1.onx.r1 ; rank.tsv has at least 1 fixed row and at least 1 new row
+  - [ ] L.3 loop --post CHAN: posts one task per new or regressed row. A task already live for the same defect key
+        gets reused, not posted again (rootcausepath --check already dedupes by report path). Prints the ids for the ORCH.
+        :test_tool: run it twice with --dry-run on z1fix; the second run posts 0
+  - [ ] L.4 loop --rerun (L5): posts the next bench task, --deps on every fix task of the iteration, tag h4.N+1.onx.r1.
+        Its done is the next L0. Dogfood: after 87 H 02f6a5 lands, one full iteration L1-L3 runs with no human prompt.
+        :test_tool: room -c commits tasks shows "88/L debug" done for the post-87H iteration, and its rank.tsv exists
+  - [ ] L.5 Retro: count human utterances per iteration (target 0 between L0 and L5; HITL only at Exit).
+
+* Retro (273 F.2 data, vs cj03_52_cihc ~3 days / ~40 utterances)
+  1 entry utterance, 0 follow-ups. Verbs: verdicts 0.2 s, signals 0.1 s, heads 21 s, ladder 35 s (model_calls=0).
+  About 1 h of wall time, collect to ranked plan. Gaps = R5-R7.
+
+* Room tasks (post to `commits` per WI, done = sha + measured number)
+  R1 fix+test (cluster), R2 (OA, 87 E.4), R3 (caseset), R5+R6 (ssg_agent), R7 (cluster+ssg). Verify = 87 H.2 (02f6a5).

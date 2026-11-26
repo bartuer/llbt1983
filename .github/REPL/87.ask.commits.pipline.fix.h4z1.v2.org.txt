@@ -1,0 +1,201 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 87 ask.commits.pipline.fix.h4z1.v2 -- stage-ranked fix of every h4.z1/z1fix fail (intent->ingest->query->answer->commits->ctxcore oj/formula)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-09T07:17Z
+  `cli -r` header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 12 IDLE 1 DEAD 0 GONE 0|92 live/35 box"
+  - Same plan family: c05_67_Z1b_done (ORCH of 86, groups dev,commits,topic, BUSY); cj02_82_7f1d0e (82, commits, WAIT 17h);
+    c06_67_done (85 research, topic, WAIT 2h); cj03_52_cihc (this author, commits,cih).
+  - Join group `commits` (the room for this plan); do not create a new one.  Waves below are <= 4 (one per repo).
+  - Free boxes: 31 minus 35-box rows that carry a live session; dispatch picks via `room next`.
+
+* WHY
+  z1 = 14/28 (6 ERR).  Plan 86 landed A (OA ece711529b2), C (prg 61f37e5), D (ssg 7a3f91a) and E rerun
+  z1fix = 20/28, 0 ERR (askbench-eval f17528fe, h4.rca/z1fix/README.md).  A code audit of HEAD (4 explore
+  agents, 2026-10-09) shows the 5 intent/ingest defects in h4.rca/z1 README are NOT fixed, 2041 and 7371 passed
+  on the agent's own path while the prg query/twin defects remain, and 61f37e5 has 5 silent-wrong edges.
+  :USER_VERBATIM_2026-10-09: "/workspace/askbench-eval/h4.rca/z1 is total 2k lines very valuable debug and improvement
+  analyse, use /prg to study it carefully rank the fix plan: most gain, at early stage of (intent,ingest,query,answer,
+  commits,ctxcore oj/formula) at top as follow stage, downstream dependency fix, design test and fast path (like replay
+  with LLM request directy, we have such json in ssg-sim), the plan should cover all failed cases, and with carefully
+  code audit /org_plan a new 87.ask.commits.pipline.fix.h4z1.v2.org.txt, compare with current running fix plan and fix
+  commits, diff then findings, commit, push to all and join room commits, post our research result, current plan:
+  @.github/REPL/86.h4z1.fix.org.txt"
+  :USER_VERBATIM_2026-10-09b: "check the latest commits, review the conclusion none of 5  defects is fixed in current code"
+
+* Goal [0/3]
+  - [ ] G1 Every item below landed with its model-free test (Tier 1) green on its repo branch.
+  - [ ] G2 h4.28 onx on the fixed shas: >= 22/28, ERR <= 1, AND a second run (r2) >= 21/28 (variance gate).
+  - [ ] G3 Every case in the coverage table is PASS in r1 or r2, or carries a new 1-line RCA in h4.rca/z87/README.md.
+
+* Context
+  - Sources: askbench-eval h4.rca/z1/{README,index}.md + 14 case reports; h4.rca/z1fix/README.md (f17528fe);
+    debug dirs h4.debug/z1.onx.r1/<case>, h4.debug/z1fix.onx.r1/<case> (prg ask dirs: intent/sql/answer/commits).
+  - Shas audited: OA ece711529b2, prg/cluster 61f37e5 (+HEAD), augloop-workflows a1f8587b4 (al_wsl_build), ssg 7a3f91a,
+    bin2md 9b5a814.
+  - Pair plans: 82 (cluster, stream.sql.oj) and OA 54 (formula.full.oj.ctxcore) own live formulas; 87 E.3 only links.
+
+** Coverage table (every non-PASS in z1 or z1fix) -> earliest defect stage -> item
+   | case                  | z1    | z1fix | earliest stage | item(s)          | note |
+   |-----------------------+-------+-------+----------------+------------------+------|
+   | S4 consulting-65      | ERROR | FAIL  | ingest         | A.1 A.2 A.3 A.5  | pointer files=0; no gold sheet name in prompt |
+   | S4 finbench-170       | ERROR | FAIL  | ingest         | A.1 A.2 A.3 A.5  | same |
+   | S4 supply-chain-123   | ERROR | FAIL  | ingest         | A.1 A.3          | fc 5/6 |
+   | S4 finbench-169       | FAIL  | PASS  | intent         | A.4 C.1          | PASS was variance, GL key absent from shape |
+   | S1 CIH-04             | FAIL  | FAIL  | ingest         | A.2 A.3 C.3      | header-only template -> c1..c6, lowercase ids |
+   | S1 CIH-07             | FAIL  | FAIL  | intent/commits | A.3 D.1 D.2      | ref batch commit, blank rows 3-4 |
+   | S4 2041-1520          | FAIL  | PASS  | query          | B.1 B.2 B.3      | agent path passed; prg JOIN skipped |
+   | S4 2111-21880         | FAIL  | PASS  | query          | B.1 A.6          | same wide/JOIN skip; junk ctxcore 1x75 |
+   | S2 9072-21415         | ERROR | PASS  | query/answer   | B.3 C.2          | wide budget; 61f37e5 edges |
+   | S2 2061-7393          | ERROR | PASS  | ingest         | A.7 B.3          | VDD_CORE row only in .prg.md |
+   | S3 21830              | FAIL  | PASS  | answer         | C.2              | argmax NULL/comma edges |
+   | S3 7371               | FAIL  | PASS  | answer/oj      | C.1 C.4 E.1      | shape keys; t_group SUM regression; whereJs TRIM |
+   | S2 4031-1538          | FAIL  | PASS  | commits        | (86 A.2 done)    | regress test only (F.1) |
+   | S1 2081-1366          | ERROR | PASS  | harness        | F.2              | RETRY never re-run |
+   | S1 1032-203           | PASS  | FAIL  | agent          | G.3              | KC5_Plots not created (flip-flop 3/6) |
+   | S1 6014-20280         | PASS  | FAIL  | answer/oj      | E.4              | ISO vs m/d/yyyy date |
+   | S2 1023-1153          | PASS  | FAIL  | answer         | C.2 G.3          | +1 over-include row |
+
+* Diff vs plan 86 (findings)
+  1. 86 B.1 (al-grader dict gold) is DONE as al-grader d769eab27 (in a1f8587b4); local /workspace/al-grader origin
+     ref is stale (refspec only al_to_arcadia_setup) -- tick it.  B.2 (EVN evaluator) not started -> F.3.
+  2. 86 has NO intent/ingest item: all 5 z1 README defects open at HEAD (A.1-A.6).  These own 3 of 8 z1fix FAILs.
+  3. 86 C (61f37e5) fixes 9072/21830 as happened; 5 silent-wrong edges E1-E5 remain (C.2).
+  4. 86 A.3 fixed only the OA Excel twin; cluster `ask-js.js:89-99` whereJs still returns null on TRIM/UPPER/CAST (C.4),
+     and OA A.3 introduced a NEW wrong value in 7371 (t_group SUM over t_batch = 20 not 2428) (E.1).
+  5. 86 has no prg query item: 2041/2111 JOIN skip and unbounded wide budget (B.1-B.3).
+  6. 86 has no ask-commits item: ref picks still packed into one batch commit (`ask-commits.js:125-131,182`) (D.1).
+  7. 86 D retries but `pair_bench.py:152,169-171` never re-runs RETRY and counts it in n_rows (F.2).
+  8. z1fix 20/28 includes 1 variance PASS (fin169) and 3 NEW FAILs with flip-flop history -> G2 needs r2.
+
+* Phase A -- intent + ingest (earliest stage, highest gain: 3 FAIL + 2 latent)
+  :needs: {"tier":"wsl"}
+  repos: OA @ dki_research/excel_agent_ghcp_container; bin2md; cluster prg
+  - [X] A.1 (OA 9c933a88a17) ctxcore pointer ignores symlinks: `OA agents/excel-agent/src/tools/ctxcore/ctxcore-pointer.ts:34`
+    filters `e.isFile()` (false for a Dirent symlink) while `OA .github/skills/ctxcore54/caseset.py:201` makes
+    symlinks -> `excel-agent.ts:2166-2171` logs `ctxcore pointer files=0` on 65/170/123.  Fix: `fs.statSync(p).isFile()`;
+    caseset.py may copy instead.  Test: jest on a tmp dir with one symlinked xlsx -> files=1.
+  - [X] A.2 (bin2md 008a67c) bin2md header-only sheet: `bin2md/src/schema.c:888-918` headerless fallback gives hdr_row 0 and c1..cN
+    for a 1-row template (CIH-04 Review_Output/Source_Log, CIH-07 Audit_Log).  Fix: a sheet whose only row is a
+    header keeps the names, rows=0, `"template":true`.  Test: bin2md ctest with a 1-row xlsx -> column names kept.
+  - [X] A.3 (115a5ae) template-as-shape: `cluster .github/skills/prg/ask-shape.js:19-84` returns `{}` (:81) when the question
+    names no layout; build shape {sheet, header, row_key} from an A.2 template sheet the question writes to.
+    Downstream: OA buildV3Dir `planShape` fires (86 A.2).  Test: `prg/test/ask-shape.test.sh` new row CIH-04 fixture.
+  - [X] A.4 (115a5ae) transcript/doc corpus: `prg-ask.sh:82-85` tokens-only path never rejects; the fin169 shape lacks the GL
+    key "Ref Document Number" (6/18 facts).  Fix: ask-shape lifts row_key from the question's named key column;
+    tokens-only path records `meta.corpus="text"` so OA does not plan a table answer.  Test: ask-shape row for fin169.
+  - [X] A.5 (115a5ae) gold sheet name: 65/170 "no sheet" -- the prompt names no sheet; when A.3 has no template, shape.sheet =
+    the input-workbook sheet the question's nouns hit, else none (agent decides).  Test: ask-shape row on 65 intent.
+  - [X] A.6 (OA 9c933a88a17) no junk `ctxcore` sheet: defaults at `ctxcore-officejs.js:709,863,1426,1882`; `planShape :702` always
+    writes header.  Fix: 0 data rows -> nothing visible (work sheet only).  Test: jest 2111 (1x75) / 2041 (1x52).
+  - [X] A.7 (bin2md 9d7e5d1) 7393 VDD_CORE Min/Typ/Max lives only in `.prg.md:967` (prose table not extracted) -> bin2md md-table
+    pass for pdf text tables.  Test: bin2md fixture of that page -> one table.  (Lowest in A: 0 FAIL today.)
+  - :test_tool: `cd /workspace/OfficeAgent/agents/excel-agent && npx jest ctxcore` && `bash /workspace/cluster/.github/skills/prg/test/ask-shape.test.sh` && (cd /workspace/bin2md && make test)
+
+* Phase B -- query (prg-ask.sh)
+  :needs: {"tier":"wsl"}
+  repo: cluster .github/skills/prg
+  - [X] B.1 JOIN skip: `prg-ask.sh:936` drops WHERE on tables <= MINROWS (100; AWQMS 72, EDD 100) then `:1154-1158` (9b19c17)
+    treats both sides as whole and skips the JOIN.  Fix: keep the plan filter for JOIN decisions.
+  - [X] B.2 decoy copy: terms-e4h (`:875-892`) admits the 1449-row "MASTER Copy" twin; drop a `twin` file when the (9b19c17)
+    question names other files.
+  - [X] B.3 finite wide budget: `:941-944` `PRG_ASK_WIDE_BUDGET` unset = unbounded (9072 13x60 KB scripts before (9b19c17)
+    shape); default 400K (C.9 table :939); keep `.agg` on re-ask (`:943` deletes it, 7371).
+  - :test_tool: `PRG_ASK_NO_MODEL=1 PRG_ASK_PLAN=<fixture> bash .github/skills/prg/test/ask-query.test.sh` (new; 2041
+    files from /workspace/datasets/microcosmo/crossapp-cases-1224/cases/soc-19-2041.00_task-1520_v1/files):
+    answer.json has join_tbl pick, no tedit_copy pick, meta.over_budget==false
+
+* Phase C -- answer (ask-shape.js, ask-js.js)
+  :needs: {"tier":"wsl"}
+  repo: cluster .github/skills/prg
+  - [X] C.1 (115a5ae) metric keys from question wording (7371: interval_count/outage_start_ts_local vs gold
+    zero_output_intervals/outage_start_ts; fin169 GL key).
+  - [X] C.2 (115a5ae) 61f37e5 edges, each -> shape_miss instead of a wrong value:
+    E1 multi loose metric match (:250-252) ; E2 non-ASCII metric norm (:14) -> empty matches all (:249 `if(!mn)`);
+    E3 "X and Y" metric list (:60); E4 loose column fallback (:162-163) exact/suffix only;
+    E5 argmin/argmax NULL first + `CAST('99,990')`=99 (:206) -> NULLIF filter + `__num` twin; `:203` all keys.
+  - [X] C.3 (115a5ae) id case: CIH-04 lowercase ids -- keep source casing of key values (no lower() on row_key emit).
+  - [X] C.4 cluster js twin: `ask-js.js:89-99` prim() treats `TRIM(`/`UPPER(`/`CAST(` as column -> whereJs null -> (4585428)
+    template/batchTemplate js_status none.  Handle TRIM/UPPER/LOWER/CAST(e AS TEXT|REAL|INTEGER).
+  - :test_tool: `bash .github/skills/prg/test/ask-shape.test.sh` (adds E1-E5, 9072 db fixture, 7371) && `node .github/skills/prg/test/ask-js.test.js` (new)
+
+* Phase D -- commits (cluster ask-commits.js + OA expression writer)
+  :needs: {"tier":"wsl"}
+  - [X] D.1 (b0c23e5) `cluster ask-commits.js:125-131,182` packs ref picks into one `batch` commit (CIH-07; unrenderable at OA
+    `:1716`).  Fix: merge only with `PRG_ASK_COMMIT_REF_MERGE=1`; emit `answer.shape` as the final t_shape commit.
+  - [X] D.2 (OA 9c933a88a17) OA `exprScript :1999` writes the n_rows header and clears A4:O7 with no formula and no values (CIH-07
+    rows 3-4 blank).  Fix: skip; planV3 `:1893` never places a batch commit on the visible sheet.
+  - :test_tool: `node .github/skills/prg/test/ask-commits.test.js` (new; z1 CIH-07 197207822.BLAaqH answer.json -> no batch ref) && `cd /workspace/OfficeAgent/agents/excel-agent && npx jest ctxcore-z1cases`
+
+* Phase E -- ctxcore oj / formula (OA ctxcore-officejs.js; links 54/82)
+  :needs: {"tier":"wsl"}
+  repo: OA agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js
+  - [X] E.1 (OA 9c933a88a17) 7371 regression: raw input mapped to t_batch at `:1911`/`resolveName :1944`; `opIsTwinnable :1951` must
+    refuse a formula over a raw table (the producer whole-input check `ask-commits.js:175`).
+  - [ ] E.2 chunk per row bytes (`:2019` average) -- skewed tables throw at `:2042` (fatal, no scripts).
+  - [ ] E.3 v3 `f` is literal text (`coerceCell -> asLiteralText :111`): live formula for open-workbook sources is
+    OA 54 / cluster 82 scope; 87 only adds the jest that pins current behaviour and links 54 A/E.
+  - [ ] E.4 date cells: write dates as Excel serial + numberFormat from the source column (6014 m/d/yyyy).
+    :posted: dev 20261009T090358Z-ad4954 (88 R2)
+  - [ ] E.5 mocks: `excel-strict-mock.js:94`, `ctxcore-excel-mock.js:33` model PropertyNotLoaded (86 A.1 class).
+  - :test_tool: `cd /workspace/OfficeAgent/agents/excel-agent && npx jest ctxcore` (new `tests/ctxcore-z1cases.test.ts`, fixtures from h4.debug/z1.onx.r1/*/prg/*/ask/<id>/: CIH-07 FT6SKC, 2111 aTAJJJ, 2041 SBVTob, 7371, fin169)
+
+* Phase F -- grader + harness
+  :needs: {"tier":"wsl"}
+  - [X] F.1 (ORCH 2026-10-09: 86 B.1 ticked; refspec +refs/heads/dki_research/* added in augloop-workflows + al-grader here; fleet via repair 20261009T072801Z-f16ad8) tick 86 B.1 = al-grader d769eab27; fix local al-grader refspec (`git config --add remote.origin.fetch
+    +refs/heads/dki_research/al_wsl_build:refs/remotes/origin/dki_research/al_wsl_build`).
+  - [X] F.2 (ssg 8130fa2) ssg `pair_bench.py:152,169-171` re-run RETRY rows at end of pass; `mark_status :220-231` exclude RETRY from
+    n_rows; `wserver_leg.py:805` give-up must not save_final (:838) a hung pane; narrow `INFRA_RE` "failed to start".
+  - [X] F.3 (augloop-workflows 41d50f47c, repair f16ad8 done by c00) 86 B.2 EVN evaluator (`excel-cihc-grader-evaluator.ts` + on_eval_case) -- carried, owner 86; posted to repair room 20261009T072801Z-f16ad8 (AL repo, not al-grader).
+  - :test_tool: `cd /workspace/ssg_agent/.github/skills/ssg-sim && python3 tests/test_wserver_leg_retry.py && python3 tests/test_pair_bench_retry.py` (new)
+
+* Phase G -- test ladder + fast path (used by every phase)
+  :needs: {"tier":"wsl"}
+  - Tier 1 model-free (seconds): jest ctxcore; prg/test/ask-shape.test.sh; ask-commits/ask-js node tests;
+    `PRG_ASK_NO_MODEL=1 prg-ask.sh`; askbench/plan-replay.sh; regrade a saved xlsx:
+    `cd /workspace/tmp/h4-28 && python3 grade.py --case cases/S4/<id> --xlsx X --work /tmp/rg`.
+  - Tier 2 LLM-request replay (one model call, no Excel): requests are L-server captures, not ssg traffic json
+    (`wserver_leg.py:211` stem.json is a leg record).  Find: `PRG_LOG_CORPUS=/workspace/L-server prg-log.sh latest 50`;
+    replay: `jq --arg m "$(jq -r .model R.response.json)" '.+{model:$m,stream:false}' R.json | curl -s
+    localhost:11434/v1/messages -H 'content-type: application/json' -d @-`.  Use for agent-behaviour cases only
+    (1032 KC5_Plots, 2041 BC3 vs BC-3, 7371 clear-and-stop); query/answer are deterministic -> Tier 1.
+  - Tier 3 one case end to end: `server.py bench --pair --arm wserver --arms onx --cases /workspace/tmp/h4-28/cases --only <case> --tag t87x`
+  - Tier 4 full h4.28: `--shard i/3` on 3 boxes.
+  - [X] G.1 (1d55176) add `debug-collect.py` capture of the L-server request stems next to response.json (Tier 2 input).
+  - [ ] G.2 `tests/ctxcore-z1cases.test.ts` + prg fixtures committed (shared by A/C/D/E).
+  - [ ] G.3 flip-flop cases (1032, 6014, 1023): run Tier 3 x3 each before r1; record pass rate in z87 README.
+  - :test_tool: `bash /workspace/cluster/.github/skills/prg/test/ask-shape.test.sh && cd /workspace/OfficeAgent/agents/excel-agent && npx jest ctxcore`
+
+* Phase H -- integrate / E2E
+  :needs: {"tier":"wsl","island":"odsp"}  (bench on odsp per cluster.md R-BENCHPLACE; "cih" is not a room island)
+  - [ ] H.1 pull fixed shas on 3 boxes (`fleet-ssh.sh -b <3> pull='bash /workspace/cluster/bin/box-pull.sh'`).
+  - [ ] H.2 h4.28 onx r1 + r2 (`--tag h4.z87.onx.r1/r2`, `--shard i/3`), regrade, write askbench-eval h4.rca/z87/README.md
+    (per-case vs z1/z1fix, coverage-table status) via `ae-sync.sh push`.
+  - :test_tool: `recipes.sh rootcausepath h4 lastday --iter h4.z87.onx.r1` shows >= 22 PASS, <= 1 ERROR; r2 >= 21
+
+* Order / dependencies
+  Wave 1 (parallel, one per repo): A.1+A.6+D.2+E.1 (OA) | A.2+A.7 (bin2md) | B + C + A.3-A.5 + D.1 (cluster prg) | F (ssg/al).
+  Wave 2: G.2/G.3 then H.  A.3 needs A.2; D.1 final t_shape needs A.3; E.3 follows 54.
+  - (cj02 W1 posts 83b4c6/cafb8c/6fa6b0/456b9f WITHDRAWN 2026-10-09: duplicates of c05_67_idle wave1 e17226/0da96c/e0e22c/c4d4b9; c05 is 87 ORCH)
+  - ORCH wave2 posted 2026-10-09T07:35Z (commits): G.1 6e2698 (no deps, claim now) | G.2 99151a (deps OA e17226 + prg e0e22c)
+    | G.3 c03545 (odsp bench, deps all wave1) | H 02f6a5 (odsp, one shard per box, deps wave1 + G.1-G.3).

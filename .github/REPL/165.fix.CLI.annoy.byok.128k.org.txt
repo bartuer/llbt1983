@@ -1,0 +1,239 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 165 fix.CLI.annoy.byok.128k
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - (link "/workspace/cluster/.github/REPL/fix.archive/byok-128k-compaction-loop.md" 1)
+    root cause: CLI 1.0.109 has no catalog entry for the BYOK model
+    (claude-opus-5-5 via lserver) -> maxPromptTokens=128000; system prompt
+    ~52k + tools ~21k -> compaction loop.  Fix = two env exports.
+  - plan 26 P.1 (commit 577f5762): `_ws_allow` in
+    (link "/workspace/cluster/bin/bench.alias.sh" 900) reads
+    ~/.copilot/allow.list instead of `--allow-all`; reference box cj01.
+    Do NOT use /etc/github-copilot/managed-settings.json (unmatched ops
+    become prompts, plan 26 P findings).
+  - session_resume skill
+    (link "/workspace/cluster/.github/skills/session_resume/SKILL.md" 1):
+    a running CLI keeps the env it was exec'd with; only a relaunch with
+    `--resume=<sid>` picks up the new exports.
+  - User, 2026-11-12: "we can apply session_resume by make the change
+    immediately take effection".
+
+* MEASURED 2026-11-12T03:18Z (c00, repo 1dbceef7)
+  - `cli -r`: ASK 0 HITL 1 PERM 0 ERR 0 STALL 59 IDLE 18 DEAD 0 GONE 0|182 live/32 box
+  - no live session touches plan 165 or the files below; cj01 sessions:
+    cj01_03_7aa45d STALL, cj01_58_b17272 STALL, main_repair_bak IDLE,
+    cj01_w3g1_orch WAIT.  No group to join; new work.
+  - cj01 ~/.copilot/allow.list (reference, one option per line):
+    --allow-tool=shell --allow-tool=write --allow-tool=read
+    --allow-tool=memory --allow-tool=url --add-dir=/ and one
+    --allow-tool=<server> per key of ~/.copilot/mcp-config.json (cserver).
+    c00 has none.
+  - cluster `--allow-all` call sites (grep, excluding *.org.txt / fix.archive):
+    | file                              | lines        | what                         |
+    |-----------------------------------+--------------+------------------------------|
+    | bin/provision-wsl.sh              | 33 (50,57)   | GHE_ALIAS_LINE + its verify  |
+    | bin/provision-wsl.sh              | 490          | h wrapper exec               |
+    | bin/cli-restore.py                | 444, 456     | resume_cmd ghe / h           |
+    | bin/session-rescue.py             | 296, 416     | resume_cmd / rung2 fallback  |
+    | bin/session-adopt.sh              | 191          | generated exec line          |
+    | bin/ctr-shell.sh                  | 7, 29        | container h                  |
+    | bin/ghcp-ghe-auth.sh              | 75, 160      | -p auth probe                |
+    | bin/room-dispatch.py              | 35           | comment                      |
+    | .github/skills/room/SKILL.md      | 119          | doc example                  |
+    | bin/prg-ask-authcheck.sh          | 26           | --allow-all-tools/-paths     |
+    | .github/skills/askbench/eval-run.sh | 145        | --allow-all-tools/-paths     |
+    | .github/skills/askbench/learn.sh  | 80           | --allow-all-tools/-paths     |
+    | .github/skills/ssg-sim/server.py  | 1262         | --allow-all-tools/-paths     |
+    | fleet_ssh/bench/clean-bench.sh    | 76           | test fixture: LEAVE          |
+  - provision-wsl.sh step 5 writes the COPILOT_PROVIDER_* exports at
+    451-453; 571-576 copies that bashrc section to $HUMAN.
+  - workspace standalone install = MSRADKI/Excel/_git/workspace, clone
+    c17:/workspace/workspace (HEAD a64a135):
+    - bin/bench.alias.sh last synced d6f523c; it LACKS `_ws_allow`
+      (still `--allow-all` at 37, 54, 64) and has no MAX_*_TOKENS.
+    - bin/copilot-lserver.sh 7-14 sets COPILOT_PROVIDER_* defaults for
+      shells without ~/.bashrc -> needs the MAX exports too.
+    - install.sh 559 ctr_shell_rc writes /root/.bashrc.d/workspace.sh in
+      the container.
+    - ssg_agent/.github/skills/ssg-sim/server.py 1579, 1597 and
+      ssg_agent/scripts/start.ps1 428, 445 carry --allow-all(-tools).
+  - `bin/cli-env-inject.sh` (plan 156 B) can set env in a RUNNING CLI but
+    only for vars read lazily; where the CLI reads
+    COPILOT_PROVIDER_MAX_PROMPT_TOKENS was not found (bundle grep empty),
+    so it is NOT the apply path.
+
+* TODO Goal [3/5]
+  - [X] G1 a NEW BYOK session started by `h` on a fresh provision shows
+        maxPromptTokens 900000, not 128000
+        :test_tool: grep -o '"maxPromptTokens":[0-9]*' ~/.copilot/session-state/<sid>/events.jsonl | tail -1   -> 900000
+        :MEASURED_E1: fresh `h` sid 0f1963f3 -> 900000, argv has no --allow-all
+  - [X] G2 no script launches copilot with --allow-all / --allow-all-tools /
+        --allow-all-paths; permissions come from ~/.copilot/allow.list
+        :MEASURED_882248f8: 0 launch sites left; remaining hits are the strippers/detectors
+        (make-resume.sh DROP regex, session-rescue.py DROP, byok-env-check.sh regex,
+        server.py docstring, bench.alias.test.sh negative asserts) -- intentional
+        :test_tool: git grep -nE -- '--allow-all(-tools|-paths)?\b' -- bin .github/skills ':!*clean-bench.sh' | grep -v '^[^:]*:[0-9]*:\s*#'   -> empty
+  - [ ] G3 every fleet box has ~/.copilot/allow.list and the two MAX exports
+        :test_tool: fleet-ssh.sh -b all -t wsl n='test -s ~/.copilot/allow.list && grep -c COPILOT_PROVIDER_MAX_ ~/.bashrc'   -> 2 per box
+        :MEASURED_2026-11-12: 2 on all 29 reachable boxes; c02/ll/dl unreachable -> rerun when back
+  - [X] G4 workspace standalone install carries the same fix (bench.alias.sh
+        byte-equal cluster; copilot-lserver.sh MAX exports; ssg_agent sites)
+        :test_tool: cmp bin/bench.alias.sh <(ssh c17 cat /workspace/workspace/bin/bench.alias.sh)
+  - [X] G5 every live BYOK session resumed under the new env -- effect is
+        immediate, not "next time someone restarts"
+        :test_tool: fleet-ssh.sh -b all -t wsl n='bash /workspace/cluster/bin/byok-env-check.sh'   -> 0 stale rows
+        :MEASURED_2026-11-12: STALE=0 on 25 boxes; residual 5 = claude-opus --allow-all panes
+        reenv SKIPs as busy: cj02_w3g2_orch (live), cj10_67_idle (live), cj03_58_93e17c +
+        cj05_67_A (tool.execution_start age ~69300s = hung; owner decides kill), and
+        cj10_w3g9_orch (self, resumed last).  Rerun D.5 sweep when they go idle.
+        :MEASURED_2026-11-12T05:10Z: residual unchanged = c00_wave (MAX unset, no allow-all),
+        cj02_w3g2_orch, cj10_67_idle (reenv SKIP busy, live turns), cj03_58_93e17c + cj05_67_A
+        (hung); c02/ll/dl still unreachable.  Blocked on external idle/kill, not on code.
+        :MEASURED_2026-11-12T05:35Z: STALE=1 per box on c00 (c00_wave live turn), cj03 x2
+        (cj03_58_93e17c, cj03_58_e35a7a) + cj05_67_A (tool.execution_start age ~71400s = hung ~20h);
+        cj02/cj10 now 0.  G3=2 on 29 boxes; c02,c08,ll,dl unreachable.
+        :MEASURED_2026-11-12T08:00Z: STALE=0 on every answering box (c02/dl answer, no copilot;
+        ll unreachable).  cj03/cj05 "hung" rows were task_complete calls that ended; panes restarted fresh.
+
+* Dependencies
+  - room core (`room plan`), fleet_ssh, session_resume skill.
+  - lserver up on each box (h needs the catalog).
+
+* Context
+  - The two exports, next to the COPILOT_PROVIDER_* ones:
+    #+begin_src bash
+    export COPILOT_PROVIDER_MAX_PROMPT_TOKENS=900000
+    export COPILOT_PROVIDER_MAX_OUTPUT_TOKENS=64000
+    #+end_src
+  - :decision: one allow.list source of truth, ~/.copilot/allow.list; bash
+    callers use `_ws_allow` (bench.alias.sh), python callers read the same
+    file with the same rule (strip `#` comments, blank lines).
+  - :decision: fallback `--allow-all` when the file is missing stays until
+    Phase D proves every box has the file, then it is removed (G2).
+  - :rejected: managed-settings.json -- turns unmatched ops into prompts.
+  - :rejected: cli-env-inject.sh for MAX_PROMPT_TOKENS -- read site
+    unknown, likely at model init; a resume is certain.
+  - :decision: immediate apply = resume, but only panes whose CLI is IDLE
+    or STALL in `cli -r`; a busy (WORK/ASK/HITL/PERM) pane is retried on
+    the next sweep, never killed mid-turn.
+
+* DONE Phase A -- provision + allow.list default (cluster) [4/4] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 `bin/copilot-allow-init.sh`: write ~/.copilot/allow.list if
+        absent/empty: the 6 base lines of cj01 + `--allow-tool=<k>` per key
+        of ~/.copilot/mcp-config.json (jq).  Idempotent; never overwrites a
+        non-empty file.  ~10 lines.
+  - [X] A.2 provision-wsl.sh step 5 (451-453): add the two MAX exports;
+        call copilot-allow-init.sh for root and $HUMAN (571-576 copies the
+        bashrc section, check the MAX lines land there too).
+  - [X] A.3 provision-wsl.sh 33/50/57 GHE alias and 490 h wrapper: source
+        bench.alias.sh's `_ws_allow` (or inline the same 3 lines) and use
+        `"${_WS_ALLOW[@]}"`; keep the 50/57 verify greps in step.
+  - [X] A.4 :test_tool: on a scratch HOME:
+        `HOME=$(mktemp -d) bash bin/copilot-allow-init.sh && cat $HOME/.copilot/allow.list`
+        -> 6+N lines; `bash -n bin/provision-wsl.sh`;
+        `grep -c COPILOT_PROVIDER_MAX_ bin/provision-wsl.sh` -> >=2
+
+* DONE Phase B -- remove --allow-all from every call site [4/4] DONE
+  :after: A
+  - [X] B.1 resume launchers keep the resumed session's permissions from
+        allow.list: cli-restore.py 444/456, session-rescue.py 296/416
+        (also DROP --allow-all / --allow-all-tools / --allow-all-paths /
+        --yolo from the copied argv in resume_cmd and add allow.list args),
+        session-adopt.sh 191, session_resume/make-resume.sh (same argv
+        filter + allow.list args).
+  - [X] B.2 interactive / -p callers: ctr-shell.sh 7/29 (container h; the
+        container gets its own allow.list via copilot-allow-init.sh in
+        ctr_shell_rc), ghcp-ghe-auth.sh 75/160, prg-ask-authcheck.sh 26,
+        askbench eval-run.sh 145 + learn.sh 80, ssg-sim server.py 1262.
+        -p runs need tool approval without a prompt: use the allow.list
+        args; check each still completes.
+  - [X] B.3 docs: room/SKILL.md 119, room-dispatch.py 35 comment.
+  - [X] B.4 :test_tool: `bash bin/bench.alias.test.sh` green;
+        `python3 -m py_compile bin/cli-restore.py bin/session-rescue.py`;
+        `session-rescue.py rescue <idle name> --dry-run` prints a cmd with no
+        --allow-all; G2 grep returns only lines guarded by the
+        missing-file fallback (removed in D.4).
+
+* DONE Phase C -- workspace standalone install sync (c17:/workspace/workspace) [4/4] DONE
+  :after: A,B
+  :needs: {"tier":"wsl","box":"c17"}
+  - [X] C.1 bin/bench.alias.sh := cluster bin/bench.alias.sh (byte-equal,
+        brings `_ws_allow`); add bin/copilot-allow-init.sh.
+  - [X] C.2 bin/copilot-lserver.sh 10-11: export the two MAX vars with the
+        provider defaults; install.sh ctr_shell_rc: run copilot-allow-init
+        in the container.
+  - [X] C.3 ssg_agent server.py 1579/1597 and scripts/start.ps1 428/445:
+        allow.list args instead of --allow-all(-tools).
+  - [X] C.4 :test_tool: G4 cmp; `bash install.sh` stage check on c17
+        :result: cmp 4/4 SAME; officeagent-dev/-on: type -t h ghe=function function, allow.list 6 lines; ssg_agent 80f119a, workspace 188567b
+        (`type -t h ghe` in the container as install.sh asserts);
+        commit + push the workspace repo, record its sha here.
+
+* DONE Phase D -- deploy fleet-wide and apply NOW via session_resume [5/6]
+  :after: A,B
+  - [X] D.1 fleet sweep (each box, root + human user): git pull cluster;
+        append the two MAX exports after the COPILOT_PROVIDER_* block of
+        ~/.bashrc if absent; run copilot-allow-init.sh.
+        `fleet-ssh.sh -b all -t wsl COL="echo $B|base64 -d|bash"`.
+        Unreachable boxes: list here, retry; G3 counts them.
+        DONE 2026-11-11: 30/33 boxes max=2 allow=ok ghe_allowall=0; c05+cj09
+        checkouts were behind (c05 has 13 dirty files, not stashed) so allow.list
+        was written from origin/master:bin/copilot-allow-init.sh.  Unreachable:
+        c02, ll, dl -- retry when they are back.
+  - [X] D.2 `bin/byok-env-check.sh`: one row per live copilot pid on the
+        box: name sid model MAXPROMPT(/proc/PID/environ) ALLOWALL(argv).
+        A row is STALE when the provider is BYOK and MAX is unset or argv
+        has --allow-all*.  G5 checks with it.
+  - [X] D.3 resume every STALE row in its own pane, fresh env: add
+        `session-rescue.py reenv NAME|SID [--dry-run]` = rung2's
+        kill+send-keys path WITHOUT repair/rewind, typed command prefixed
+        `source ~/.bashrc &&` and built by the B.1 resume_cmd (argv minus
+        --allow-all*, + allow.list args), prompt `continue`.  Only IDLE /
+        STALL panes (Context :decision:); BUSY rows wait for the next
+        sweep.  For a session resuming ITSELF (orch panes), use
+        make-resume.sh + /exit as the skill documents.
+        Run `--dry-run` fleet-wide first, read it, then run for real
+        :done: cj10 7/7 idle panes -> maxPromptTokens 900000, argv has
+        allow-tool list, no --allow-all.  Gate = mtime>idle AND last event
+        in {turn_end,session.error,abort}; busy -> SKIP rc3 (cj10_67_idle).
+        repair.py still runs (idempotent no-op on clean sessions, rc=0).
+  - [X] D.4 remove the missing-file `--allow-all` fallback from `_ws_allow`
+        and the python readers once G3 is all-boxes; update
+        bench.alias.test.sh to pin "missing file -> no allow flag, CLI
+        prompts" and re-sync C.1.
+  - [X] D.6 reenv idle gate widened (3e43f6b0: turn_end/session.error/abort);
+        deploy via `git fetch && git show origin/master:bin/session-rescue.py`
+        (base64-in-n= silently failed); fleet converged with bin/box-pull.sh.
+  - [X] D.5 :test_tool: `byok-env-check.sh` fleet-wide -> 0 STALE; for 3
+        resumed sids, events.jsonl last maxPromptTokens -> 900000; their
+        `ps -o args` -> no --allow-all.
+
+* TODO Phase E -- integrate / E2E [1/2]
+  :after: A,B,C,D
+  - [X] E.1 fresh provision on one main box (or scratch HOME): `h` ->
+        new session -> G1 grep 900000; ps argv shows the allow.list flags.
+        :MEASURED: sid 0f1963f3 -> 900000, no --allow-all
+  - [ ] E.2 :test_tool: every Goal G1-G5 :test_tool: passes; flip G1-G5; `room post progress`
+        per flip; archive any durable finding to fix.archive/.

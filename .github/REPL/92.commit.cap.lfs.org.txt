@@ -1,0 +1,91 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 92 commit.cap.lfs -- size limits only at commit; >2 MB debug files go to git LFS (<=128 MB)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-11:
+    "in prg ask stage (5 step: intent, indgest, query, answer, commit) only
+     commit step conside limitation, 2Mb never an execuse to block indegest"
+    "make those bigger than 2MB as lfs? lfs limitation is 128M"
+    "case.prg.db should in ghcp session files, no such limitation at all"
+  :END:
+  - The only 2 MB cap in the chain is (link ".github/skills/askbench/cihc/debug-collect.py" 900)
+    =MAX = 2*1024*1024=, used by =cp()= (single files) and =copy_prg()= (rsync
+    =--max-size=).  It mirrors the askbench-eval =.gitignore= "no file >2M" comments.
+    Ingest (=prg-silo.sh corpus=, =prg-ask.sh check()=) has NO cap; the GHCP
+    session keeps every =case.prg.db=.  The cap is a commit rule placed on the collect side.
+  - Cost: 86/187 recent session dbs, and for h4.28 11/28 =case.prg.db= + 16/28 jsonl
+    sets, never reach git ((link ".github/REPL/fix.archive/h4_28_case_stats.md")
+    "Session prg collect").  The stats had to be re-collected by hand from the live sessions.
+  - MEASURED on c02 askbench-eval: there is no =.gitattributes=; git-lfs 3.7.1 is installed; 0 LFS objects;
+    SKIPPED lines 1060 = 17,251 MiB, unique (name,size) 343 = 5,629 MiB, max 300.7 MiB,
+    5 files > 128 MiB.  =.git= is 284 MB and =h4.debug= 1.1 GB.  445 GB free.  The remote is ADO
+    =ardincubation/Succinct/_git/askbench-eval=.
+
+* MEASURED 2026-10-11T05:00Z
+  - =cli -r= header: =ASK 0 HITL 0 PERM 0 ERR 0 STALL 12 IDLE 1 DEAD 0 GONE 0|89 live/33 box=
+  - Rooms: dev (last c02_67_idle), topic, commits.  Join =dev=; do not create a new group.
+  - The same files are touched only by this session (c05_67_idle, ORCH for 90/273/55).  The h4.28 bench
+    (c02) reads h4.debug but does not write debug-collect.py.
+  - Waves are sequential (A -> B -> Z), so 1 worker is enough.
+
+* Goal [0/3]
+  - [ ] A fresh h4 debug-collect commit carries =prg/*/case.prg.db= for all 4 p54 cases,
+        as LFS pointers (=git lfs ls-files= lists them).
+  - [ ] =SKIPPED= lists only files > 128 MiB, each with reason =lfs>128M=.
+  - [ ] =stream82/score.py= still regrades with no fallback hit for files <= 128 MiB.
+
+* Phase A -- debug-collect: cap moves from 2 MB copy-skip to 128 MB LFS limit
+  :needs: {"tier":"wsl"}
+  - [ ] (link ".github/skills/askbench/cihc/debug-collect.py" 900): rename =MAX= to
+        =LFS_MAX = 128*1024*1024=.  =cp()= and =copy_prg()= copy everything <= LFS_MAX.
+        SKIPPED lines become =<path> <size>B lfs>128M=.  Fix the docstring at line 21.
+  - [ ] Add =LFS_MIN = 2*1024*1024=.  After the copy, every copied file > LFS_MIN gets an
+        exact-path =git lfs track= entry in askbench-eval =.gitattributes= (path rule, not
+        extension, so small files stay plain git).  Run once per collect, deduped.
+  - [ ] askbench-eval =.gitignore=: drop the "no file >2M" comments and the size wording.
+        The whitelist dirs stay.
+  - [ ] (link ".github/skills/askbench/stream82/score.py" 11000): update the comment at
+        line 279 to "debug-collect SKIPs > 128MB".  Keep the fallback.
+  - :test_tool: =python3 .github/skills/askbench/cihc/debug-collect.py --help && grep -n LFS_MAX .github/skills/askbench/cihc/debug-collect.py=
+  - :test_tool: on c02, a dry collect of one p54 leg into a tmp clone: =git lfs ls-files | grep case.prg.db=
+
+* Phase B -- backfill: the 343 unique skipped files from live GHCP sessions
+  :after: A
+  :needs: {"tier":"wsl"}
+  - [ ] For each =h4.debug/<iter>/<leg>/SKIPPED= line <= 128 MiB, copy the file from
+        =session.json:session_dir= (rsync from the box when it is remote).  Record =gone= when
+        the session was pruned.  The script goes in debug-collect as =--backfill <dir>=.  No new file.
+  - [ ] Commit and push to ADO with LFS.  First push one leg, verify that ADO accepts the LFS
+        upload, then push the rest.
+  - :test_tool: =cd /workspace/askbench-eval && git lfs ls-files | wc -l= > 0 and =git push= ok
+  - :test_tool: =grep -h -v lfs\>128M h4.debug/*/*/SKIPPED | grep -vc gone= == 0
+
+* Phase Z -- integrate / E2E: fresh h4 iter commits the p54 dbs via LFS
+  :after: A,B
+  - [ ] Let the next h4.28 iter finish on c02 and run debug-collect plus commit as usual.
+  - [ ] Check the Goal: =git lfs ls-files | grep -c 'p54-.*case.prg.db'= >= 4 for that iter,
+        and SKIPPED holds only lfs>128M lines.
+  - [ ] Rerun the h4_28_case_stats per-case tables/cells from h4.debug (not the live session).
+        Values must equal the "Session prg collect" numbers.
+  - :test_tool: =git -C /workspace/askbench-eval lfs ls-files | grep -c 'p54-.*case.prg.db'=

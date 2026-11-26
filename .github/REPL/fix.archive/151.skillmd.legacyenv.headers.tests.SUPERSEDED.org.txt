@@ -1,0 +1,113 @@
+# SUPERSEDED (closed duplicate, archived): canonical plan 151 = ../151.skillbudget.oldswitches.slowtests.org.txt (room core 68d295); tasks e00dce/7508f2/2db489/5c6205 closed. Do not exec.
+; -*- mode: Org;-*-
+
+#+TITLE: 151 skillmd.legacyenv.headers.tests
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:19Z (cj08_w3g7_orch)
+  - Backlog row 14 (CFG, 0 bench) owned by cj08_w3g7_orch.  cj08_14_a25479 and cj08 purl say "151 belongs to
+    cj08_w3g7_orch" and do not touch it.  cj11_132_db8028 WAITs on 132 in core (132 W6 header text only here).
+  - OA HEAD 32448c87dd4: ctxcore SKILL.md 8949 B.  OA unit test tests/ctxcore-skill.test.ts l.219
+    `SKILL.md <= 8 KB` (113 C.1) is RED at HEAD.  Growth: 9ac85a4 8059 -> 8a98f34 8404 (134 B per-row) ->
+    d445b4c 8813 (134 B per-group) -> b7ffde0 8949 (135 H.1 freeze).  No dist/ copy is tracked.
+  - prg tests on cluster 7f7a83c2 (cj08, timeout 1200): ask-keyword-budget 11/0 PASS 323 s; ask-plan-shape
+    17/0 PASS 194 s (T2.bytes fixed upstream).  ask-check / ask-join-skip: run in A.2.
+  - B2M_NOSPLIT (bin2md 89fed34 src/emit.c:1472, allow-list src/bin2md.c:3230): only reader is
+    .github/skills/prg/test/regen-116-fixtures.py (fixture regen with/without split).
+  - EVN_H105/EVN_H105A1/GOLD126V (EAEval e17a8d8d5b6): c3ojs.py l.21-40 has 0 importers (only report/07.learn.md
+    names it); checks.py, cfeat.py, goldpe.py, cer/common.py read them as data-path overrides.  Default paths are
+    absent on cj08 and on most boxes.
+  - 119 Phase R already ABORT (b9b5a874).  132 l.199 `* DONE Wave 6 Goal` with W6.1 [X] but its :measured: says
+    NOT MET (assert 40.33 vs 40.7).
+  - Groups: JOIN `core` (execute), `wave` (progress).  No new room.
+
+* TODO Goal [0/4]
+  - [ ] G1 OA ctxcore SKILL.md <= 8192 B with no rule removed (wording/provenance only); OA ctxcore-skill unit
+        test green; touched cases x1 paired same-hour vs w6final, REGRESS 0.
+  - [ ] G2 Legacy env settled with a written decision: B2M_NOSPLIT kept test-only (documented) and
+        EVN_H105*/GOLD126V path overrides documented, dead c3ojs.py deleted.  Both in w7.141F.flags.md.
+  - [ ] G3 Plan text truthful: 132 W6 header NOT MET, 119 R ABORT noted; the 4 prg ask tests green within their
+        documented timeout.
+  - [ ] G4 Integrate: touched-case list handed to 144 C, backlog.144 row 14 closed with sha, fleet 0 DRIFT,
+        all repos pushed.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) row 14.
+  - Retro: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj08_w3g7_orch.md" 1).
+  - OA: /workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/skills/ctxcore/SKILL.md,
+    tests/ctxcore-skill.test.ts l.219.  Budget source: 113 C.1 (link "/workspace/cluster/.github/REPL/113.wasting.fix.org.txt" 1).
+  - bin2md: /workspace/bin2md/src/emit.c l.1388/1472, src/bin2md.c l.3230.
+  - EAEval: src/evnlocal/c3ojs.py, checks.py, cfeat.py, goldpe.py, src/cer/common.py; flags inventory
+    (link "/workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md" 1).
+  - Plans: (link "/workspace/cluster/.github/REPL/132.no.gradder.infra.fix.w5.org.txt" 1) l.199-204.
+  - Launcher/grader: EAEval src/evnlocal/w7_launch.sh (dry-run without --go), w7_z.py.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: touched cases x1 only; repeat only a flipped case; no
+    161, no x3.  Baselines w6final r1-r3 reused, never rerun.
+  - SKILL.md trim = cut bytes, not rules: drop the 4 "(cluster 134 B, ...)" / "(cluster 135 H.1)" provenance tags
+    (125 B; provenance lives in git log), shorten duplicated prose (e.g. l.25-27 vs the system prompt, the
+    two `incomplete` bullets).  Every rule keeps its trigger words and example formula.  Need >= 757 B.
+    If 8192 cannot be met without removing a rule, raise the test bar to the measured size in writing
+    (113 C.1 note) rather than drop a rule that a case needs.
+  - Because the cut is wording only, the touched cases are the cases of the rules whose text changed (134 B
+    else-qa_85/87/88, formula-hard-bench_14, analyze-data_159; 135 H.1 ms115) plus any rule whose prose was
+    shortened.  Same-hour paired: HEAD skill vs trimmed skill, split boxes, launched within 10 min.
+  - Not while a w144* tag is live on the chosen boxes (`ls /workspace/w144*.start`).
+
+* TODO Phase A -- plan text + prg tests (zero bench) [0/2]
+  - [ ] A.1 132 l.199 `* DONE Wave 6 Goal` -> `* TODO Wave 6 Goal` and W6.1 [X] -> [ ] (its :measured: says
+        NOT MET), one-line note `151 A.1: header matched to measured`.  Cross-post to cj11_132 in core.
+        Note in this plan: 119 R ABORT done at b9b5a874.
+        :test_tool: cd /workspace/cluster/.github/REPL && sed -n 199,201p 132.no.gradder.infra.fix.w5.org.txt | grep -q 'TODO Wave 6' && grep -q 'ABORT' <(grep -n 'Phase R' 119*.org.txt) && echo A1-PASS
+  - [ ] A.2 Run ask-check and ask-join-skip at HEAD with timeout 1200; record the wall.  PASS within 1200 s ->
+        the 400 s timeout was the harness budget: document the measured wall in each test's header comment and
+        the prg test runner timeout (if it has one) at >= 1.5x measured.  FAIL -> fix the assert (stale bar) or
+        open an item with the failing line.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && for t in ask-check ask-join-skip ask-keyword-budget ask-plan-shape; do timeout 1200 bash test/$t.test.sh >/tmp/151.$t.log 2>&1; echo "$t rc=$?"; done | grep -vc 'rc=0' | grep -qx 0 && echo A2-PASS
+
+* TODO Phase B -- legacy env decision (zero bench) [0/2]
+  - [ ] B.1 B2M_NOSPLIT: KEEP as test-only (its one reader regenerates the 116 fixtures; deleting it removes the
+        no-split fixture path).  Add `test-only: regen-116-fixtures.py` to the emit.c l.1388 comment, and a row
+        to w7.141F.flags.md (KEEP, test-only, reader named).
+        :test_tool: grep -q 'regen-116' /workspace/bin2md/src/emit.c && grep -q 'B2M_NOSPLIT' /workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md && echo B1-PASS
+  - [ ] B.2 EVN_H105/EVN_H105A1/GOLD126V: delete c3ojs.py (0 importers, 105-era model-free OJS check superseded by
+        the rbcb ojs grader), confirm by grep.  Keep the checks/cfeat/goldpe/common.py reads (data-path overrides,
+        not behaviour), add one row each to w7.141F.flags.md (KEEP, path override, default path).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && [ ! -f src/evnlocal/c3ojs.py ] && ! grep -rq 'c3ojs' src && grep -q 'GOLD126V' report/w7.141F.flags.md && python3 -c 'import ast,sys;[ast.parse(open(f).read()) for f in sys.argv[1:]]' src/evnlocal/checks.py src/evnlocal/cfeat.py && echo B2-PASS
+
+* TODO Phase C -- SKILL.md <= 8 KB, same rules [0/2]
+  :after: A
+  - [ ] C.1 Trim OA ctxcore SKILL.md to <= 8192 B per Context (provenance tags, duplicated prose); no rule
+        removed.  Diff reviewed rule by rule; list the rules whose text changed and their cases (= touched set T).
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && [ $(wc -c < src/prompts/1.0.0/skills/ctxcore/SKILL.md) -le 8192 ] && npx jest tests/ctxcore-skill.test.ts 2>&1 | tail -5 | grep -q 'passed' && echo C1-PASS
+  - [ ] C.2 Gate: T x1, two arms within 10 min on split free bench boxes: OA HEAD (TAG=w151base) vs trimmed
+        (TAG=w151trim), dry-run first, w7_z.py grade.  Ship if trim PASS >= base PASS and REGRESS 0 vs w6final
+        after one flip rerun.  Else restore the rule text that regressed and record it.  Write `151C: ...` to
+        report/w7.final.md.  Push OA, box-pull the aservers.
+        :test_tool: grep -E '^151C: .*(SHIP|RESTORE)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && echo C2-PASS
+
+* TODO Phase Z -- integrate [0/2]
+  :after: A,B,C
+  - [ ] Z.1 T posted as a finding in core for 144 C.1.  backlog.144 row 14 closed with sha.  Goal flipped.
+  - [ ] Z.2 kiss review (net lines removed >= added), cluster/OA/bin2md/EAEval pushed, fleet converged.
+        :test_tool: cd /workspace/cluster && git status --porcelain | wc -l | grep -qx 0 && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS

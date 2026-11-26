@@ -1,0 +1,805 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 106 purl -- curl + jq recipes that search and download a source into a local folder prg can read
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-17T16:00Z (cj08_67_D)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 27 IDLE 5 DEAD 0 GONE 0|49 live/20 box"
+  - no live session names purl / 106.  Room `topic` exists (user ruling: run 106 there).  Join it; no new room.
+  - box cj08: curl 8.18.0 (libcurl, http2, brotli, zstd), jq, GNU parallel present.  yt-dlp, gh, sqlite3, unzip absent.
+  - reachability, no auth (HTTP code):
+    | source               | probe                                                    | code | note                          |
+    |----------------------+----------------------------------------------------------+------+-------------------------------|
+    | arxiv                | export.arxiv.org/api/query?search_query=..               | 200  | Atom XML, 2 entries           |
+    | wikipedia            | en.wikipedia.org/w/api.php?action=query&list=search      | 200  | JSON; prop=extracts gives text|
+    | github               | api.github.com/search/repositories?q=bin2md              | 200  | JSON, 60 req/h unauthenticated|
+    | youtube              | www.youtube.com/watch?v=..                               | 200  | page has captionTracks baseUrl|
+    | web search (Bing)    | www.bing.com/search?q=..&format=rss                      | 200  | 10 <item>, no key             |
+    | Bing Search API v7   | api.bing.microsoft.com/v7.0/search                       | 404  | API retired; do not use       |
+    | MS Graph             | graph.microsoft.com/v1.0/me                              | 401  | needs a token (Phase B)       |
+    | MS Learn (SDK docs)  | learn.microsoft.com/..excel.range?accept=text/markdown   | 200  | content-type text/markdown    |
+  - tserver (bin/fleet-token-server.mjs :11435): SCOPES = {ado, kusto}.  `fleet-token.sh ado` -> 2462 chars.
+    No `graph` scope.  The minter (bin/ado-token.mjs) takes the scope from ADO_TOKEN_SCOPE, so Graph is one
+    more SCOPES entry, not new code.
+  - bin2md on a fetched Wikipedia .html: ok, degraded=null, but the body is the RAW HTML as text.  So a recipe
+    fetches text/markdown/json/office/pdf where the source offers it (Learn ?accept=text/markdown, MediaWiki
+    explaintext, arxiv pdf), and html is the last resort.
+  - Learn toc.json at /en-us/javascript/api/excel/toc.json -> 404 (that path is wrong; H.1 finds the real one).
+  - no unzip/bsdtar; tar and git are present -> GitHub uses tarball | tar xz, not zipball.
+  - OneDrive/SharePoint is already mounted on the Windows side: '/mnt/c/users/bazhou/OneDrive - Microsoft'
+    (ls works).  The bid.py ADO-artifact script named in fix.archive/purl.md is NOT in bin2md today
+    (git ls-files, git log --all: no match), so ADO artifacts start from the REST API.
+  - progress (16:20Z, cj08): `curl --parallel -w '%{json}\n' -K cfg` prints ONE json line per finished transfer
+    (url_effective, filename_effective, response_code, size_download, time_total, errormsg) -> done/fail counts
+    for free.  In-flight bytes = `stat -c %s` of each cfg `output` (the file grows while curl writes).  curl's
+    own bar (`-#`) is \r-redrawn, unreadable in a GHCP bash tool result -> not used.
+  - wserver already streams prg ask stages (plan 11 V, OA f332686 + wwwrootsdx 24483d1): a tool writes
+    $PRG_STAGE_DIR/stage.<n>.<name>.md (tmp + rename); OA prg-stage-watcher.ts re-sends it whenever mtime|size
+    changes as QueryStatus FileCreated prgStage_<n>_<name>.md; the pane (arms/oagent-chat.js prgStage) REPLACES
+    the fold of the same name.  So a re-written progress file = a live progress fold.  Two gaps: the watcher's
+    TRIGGER is /prg-ask|ctxcore/ (no purl), and it stops at the bash call's post-tool-use (a long purl run
+    in an async/timed-out bash call would freeze the fold).  Pane name regex is [A-Za-z0-9-] (no `_`).
+
+* MEASURED 2026-10-17T19:10Z (cj08_67_D, for Phase Q)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 51 IDLE 11 DEAD 0 GONE 0|93 live/32 box|feed 0s"
+  - no live session's WORK names 106 / purl; the prg-named ones are plans 54/75/81/84 (stale or idle, other files).
+    Q is one session, no wave; it joins room `topic` like A..Z.
+  - /tmp/jev (6 github queries, 41 repos, 2.1G): `prg-silo.sh corpus /tmp/jev` printed "collides with
+    DIR/<o>__<r>/file; refused, not linked" for every flat link and ran > 30 s with 185 KB of output.
+  - a hand-written /tmp/jev/compare.prg.md never reached prg.jsonl (bin2md skips `*.prg.*`); the same file as
+    compare.md -> 3 tables.  A fetched doc named x.prg.md (or stem x.prg + .md) had the same fate -> Q.1.
+  - after purl the user must run `bin2md --corpus DIR` by hand before `/prg ask DIR` sees anything new.
+
+* MEASURED 2026-10-18T02:20Z (cj08_67_D, for Phase R)
+  - prg-silo.sh:118 already roots its output at S=~/.copilot/session-state/$SID/files: OUT=$S/prg/<base DIR>-<cksum DIR>,
+    no SID -> /tmp/prg (WARN).  One OUT + one case.prg.db PER DIR today (R.4 makes it one per session).
+    Rebuild check = .built + `find -newer`, so a changed xlsx already triggers a rebuild.
+  - /tmp is tmpfs 16G (RAM; 2.2G used, /tmp/jev alone 2.1G); / and /workspace are /dev/sdd 1007G.
+  - cj08 = WSL distro.  Containers officeagent-dev / officeagent-on: /root/.copilot there = distro
+    /root/.officeagent/copilot (bin/container-up.sh:107,233), so container session-state != distro ~/.copilot;
+    /workspace is shared.  Container has no /mnt/c, has rsync+ssh; `ssh host` (172.17.0.1:2200) reaches
+    /mnt/c/users/bazhou/{Downloads,"OneDrive - Microsoft"}.
+  - no recipe takes a URL or path today; onedrive.sh is mount-first (find under OneDrive - Microsoft) else Graph search.
+  - mc case for the test: /workspace/datasets/microcosmo/crossapp-cases-1224/cases/soc-35-1012.00_task-2165_v2/files
+    (49 files, 27 xlsx, csv/docx/md/pdf/pptx/txt, 14M); its questions are in askbench-eval e1224 shard.3.
+
+* MEASURED 2026-10-18T08:40Z (cj08_67_D, for Phase T)
+  - prg-ask.sh SOURCE today (106 S.1): a folder, or a non-folder word the CALLER picked (recipe name / path / URL).
+    The question text itself is never read for a fetch target; `prg-ask.sh "" "..."` exits 2 (usage).
+  - 1224 askbench questions (crossapp-cases-1224/cases.jsonl .query): 0 URLs, 3 drive paths (G:\OphthGen\..,
+    P:\2024_leafoff\QC, S:\Finance\Admin.), and bare "online" x2, "Google" x2, "Bing" x2, "On the webinar" -- all
+    about the user's own data, NOT a fetch ask.  So a bare source/brand word must not trigger; a fetch needs a URL,
+    a path, or a source phrase ("arxiv paper(s)", "on youtube", "wikipedia article", "search the web").
+  - purl: recipes/<src>.json (8) + `purl.sh PATH|URL` (loc.sh: local path, OneDrive/SharePoint URL).  A plain
+    https page URL (not SharePoint) has no fetch path today (is_loc refuses it; web recipe only searches Bing).
+  - room core: hub cj00wsl, dispatched, 60 joined (mostly idle 104 workers); cli: 98 live / 34 boxes, 53 STALL.
+
+* MEASURED 2026-10-18T08:50Z (cj08_67_D, Phase T parallel ruling)
+  - user 08:46Z: "we absolutely need parallel, because when there are many entity to download, parallel is pretty
+    useful, prg already have it" -> GNU parallel is a REQUIRED purl dependency (not optional, not curl-only).
+  - already shipped, no new install: archive/amd64.core.prg_26.04.tar.gz core/install.sh TOOLS="jq rg parallel sqlite3 .."
+    (apt/tdnf on a missing tool); archive/amd64.arcadia.dev.base.azl3.0.tar.gz has usr/local/bin/parallel + usr/bin/perl;
+    bin/provision-wsl.sh PKG_FALLBACK has parallel.  cj08 WSL: GNU parallel 20240222.
+  - two levels, no overlap: curl --parallel = the files of ONE source (already, Phase A); GNU parallel = many
+    sources / targets of one question at once (`purl.sh each`, new).  /workspace/workspace/archive does not exist;
+    the archive is /workspace/cluster/archive.
+  - offline 08:45Z: `purl intent Q | purl each` with 3 URLs (1 is 404) -> 2 summaries rc 0 in 0.25 s; only the 404 -> rc 1.
+
+* MEASURED 2026-10-18T09:10Z (cj08_67_D, for Phase V -- DuckDuckGo)
+  - user 09:07Z: "duckduckgo is easy to add to recipe? add support for duckduckgo search engine".
+  - html.duckduckgo.com/html/?q= and lite.duckduckgo.com/lite/ (GET and POST, browser UA, Referer, Accept-Language):
+    HTTP 202 + "anomaly" bot page, 0 results, from every Azure egress tried: cj08 WSL 23.102.82.67, c07 104.43.2.78,
+    c03 104.43.2.72 (3/3 retries each).  The same GET from the Windows side of cj08 (/mnt/c/Windows/System32/curl.exe,
+    corp egress 128.94.14.198) -> 200, 33 KB, 10 `class="result__a"` hits, hrefs are //duckduckgo.com/l/?uddg=<urlencoded
+    target>&rut=.., 0 ads, next page = form fields s=10 + vqd.  So the block is per egress IP, not per request shape.
+  - rejected: api.duckduckgo.com Instant Answer JSON (200 but Heading "" and 0 RelatedTopics for "xlookup" and
+    "excel lambda function tutorial" -- not a web search); links.duckduckgo.com/d.js?vqd= (the flow duckduckgo_search
+    used) -> 202 + a JS challenge that builds DOM nodes (needs a browser; same rule as Phase U: no JS runtime).
+  - engine cost is small: one recipes/ddg.json + a ~25 line python3 html.parser `items` (unwrap uddg, drop ads /
+    duckduckgo.com links) beside web.sh.  The real work is the egress: search through Windows curl.exe when on WSL.
+
+* MEASURED 2026-10-19T03:40Z (cj08_67_D, for Phase W -- mail + Teams search)
+  - done BY HAND (curl, not purl) to answer "my monthly Copilot quota ran out": `T=$(bin/fleet-token.sh graph)`,
+    POST https://graph.microsoft.com/v1.0/search/query `{"requests":[{"entityTypes":["message"],"query":
+    {"queryString":"Copilot limit"},"size":10}]}` -> hits with hitId + summary; then GET /v1.0/me/messages/{hitId}
+    with `Prefer: outlook.body-content-type="text"` -> the full plain body (the 2026-10-06 "AI-Accelerated
+    Engineering @ Excel Agent Issue #29" newsletter: Oct limit $2,000 = 200,000 AI Credits).  entityTypes
+    ["chatMessage"] found the same newsletter posted in Teams.  So mail + Teams search works TODAY with the graph
+    token purl already uses (onedrive) -- no new tserver scope.
+  - graph token scp (Office client d3590ed6) includes Mail.ReadWrite, Chat.ReadWrite, ChannelMessage.Read.All.
+  - search/query: one entityType group per request (message and chatMessage cannot share a request with driveItem);
+    simple terms work, a complex `A OR B OR "C"` KQL string returned 0 for message/chatMessage -- keep the
+    query as typed.  hit.resource for chatMessage carries chatId/channelIdentity + id; summary is a snippet.
+  - gap: purl's search block is GET-only (recipe.schema search.url); like onedrive.sh, the POST lives in the
+    recipe's `items` command (stdin body ignored), so no schema change.
+
+* MEASURED 2026-10-19T04:05Z (cj08_67_D, for Phase X -- quota + spend recipe; prg session-store attribution)
+  - user 2026-10-19: "for undergoing work a recipe call token in purl, return the budget and the usgae on ghe, we have
+    exceed limit, /prg on session to understand what happen".
+  - bin/copilot-quota.sh (916c32de) rc 0, 4 s, one JSON {github, myaispend}:
+    github = GET api.github.com/copilot_internal/user with the CLI gho_ token (~/.copilot/config.json lastLoggedInUser):
+    premium_interactions used 1,000,015 / 1,000,000, remaining 0, reset 2026-11-01, one pool for the whole fleet login.
+    myaispend = aka.ms/MyAISpend Power BI report (cluster DF-MSIT-SCUS-redirect.analysis.windows.net, report
+    4a461dc0-..., POST /explore/querydata?synchronous=true, BOM + DSR R/Ø bitmasks) with `fleet-token.sh powerbi`
+    (new tserver scope, bundle c188a7f2): MTD $9,827.85 = 491% of $2,000; 7 models sum $9,827.83:
+    GPT-5.6 Sol 9619.30, GPT-6 Sol 99.50, GPT-6 Astra 65.82, GPT-5.6 Luna 21.79, GPT-6.1 Sol 17.76,
+    MAI-Code-1.1-Flash 2.73, GPT-6 Luna 0.93.  :trap: querydata Top Count must be >= 500 (a small Top dropped rows: $9,641).
+  - copilot.github.microsoft.com is NOT scriptable (403 without a browser cookie) -> MyAISpend is the spend source.
+  - live probe 2026-10-19 (CAPI /responses + /chat/completions, gho_ bearer): EVERY GPT model on the GHE login answers 429 "quota exceeded", incl. 0x ones (gpt-4.1, gpt-5-mini,
+    gpt-5.6-luna-utility); claude-opus-5-5 sessions still run (session_usage cost 0 -> another billing path).
+  - prg / session store (cloud session_usage, Oct): gpt-5.6-sol 180,575 calls in 40,545 sessions; 40,451 sessions /
+    179,699 calls (99.5%) are `/prg ask <microcosmo case>` askbench legs (~4.5 calls each) from /workspace/cluster
+    (116k), wt-iter2..5 (13-15k each), /tmp/h/{a,b,base} (~2.3k each); days 10-04..10-10 (peak 10-05 62k, 10-06 54k).
+    Quota multiplier = cost/calls: 1 for every GPT model (astra 0.92); $/call (MTD$/calls): luna ~0.004, sol ~0.053,
+    astra ~0.28 -> the same bench on gpt-5.6-luna would have cost ~$700, same GHE quota.
+
+* MEASURED 2026-11-06T09:40Z (c00_wave, for Phases Y + Y2 -- mail .eml + attachments, bin2md reads .eml)
+  - user 2026-11-06: "download email attachment and the email body also download as *.eml, bin2md can handle the *.eml".
+  - today: purl mail lands <date>_<subject>_<id6>.md only (m365.sh md from the message JSON); no attachment code in
+    mail.json / m365.sh / m365.py.
+  - live c00 (graph token, the first hasAttachments message): GET /me/messages/{id}/$value -> 200, 205 KB RFC822 MIME
+    (content-type text/plain); GET .../attachments?$select=id,name,contentType,size -> 1 #microsoft.graph.fileAttachment
+    image/png 144 KB; GET .../attachments/{aid}/$value -> 200, raw bytes.  No new scope (Mail.ReadWrite already).
+  - bin2md cfad6d1 (/usr/local/bin/bin2md): `bin2md x.eml` rc 0 but sniffs it as TEXT and prints the raw MIME --
+    boundaries, headers of every part, and the base64 of each attachment.  No eml kind (src/sniff.c, B2M_K_*).
+  - cli -r: 186 live / 35 box, all STALL/IDLE on other plans; no live WORK names 106.  Room `topic` (hub c00wsl).
+
+* Goal [10/13] (G9 HALT, G10 ABORT; G12 done, X.7 ABORT 2026-10-31 retro cj10)
+  - [X] G1 `purl SOURCE "QUERY" DIR` downloads the source's matching items into DIR, and
+        `bin2md --corpus DIR` reads them (>= 1 table or block per file) with no extra step.
+  - [X] G2 one engine, many recipes: every source is a `purl/recipes/<src>.json` that passes
+        `purl check`.  A recipe adds a shell file only when its `"from"` research says jq cannot express it.
+  - [X] G3 every recipe's parameters (endpoint, paging, auth scope, rate limit, retry) cite the SDK or
+        client they were taken from (`"from"`), so a reader can re-check them against upstream.
+  - [X] G4 prg calls purl first when the utterance asks to search or download from the web, then runs
+        the usual corpus path.  E2E: 1 utterance, 2 sources, 1 answer with cells.
+  - [X] G5 a long purl run shows its progress in both places without extra work: the GHCP CLI sees a
+        plain `purl SRC fetch k/n .. eta` line (stderr or `purl.sh status DIR`), and the wserver pane shows
+        a live purl-<src> fold, both fed by one file DIR/purl.progress.prg.json.
+  - [X] G6 purl -> prg is one smooth step: every fetched doc reaches prg (no `.prg.` name, no silo
+        collision), DIR is corpus-ready when purl exits, and `/prg ask DIR` answers with no manual step. (Phase Q, 99c061d6)
+  - [X] G7 (user 2026-10-18) purl takes a local path or a OneDrive/SharePoint URL as the source, never downloads to
+        /tmp, and every source of one GHCP session lands in SESSION/files/<short>_<hex8>/ with ONE
+        SESSION/files/prg/case.prg.db joining them all; re-running a source re-syncs the same dir and rebuilds the db.
+        (Phase R, 4cb4d2d6; live 2026-10-18 08:12Z: C:\Users\bazhou\purltest -> files/purltest_c6b6d12e, case.prg.db table purltest_c6b6d12e_s_csv)
+  - [X] G8 (user 2026-10-18) people do not know we can search or download: they just ask about an online file or
+        folder, or one a search would find.  `prg ask` reads the QUESTION, detects the fetch intent (URL, path, or a
+        source phrase), runs purl on the target into SESSION/files/<short>_<hex8>/, rebuilds SESSION/files/prg/case.prg.db
+        and answers with cells -- the user never names purl and the agent never picks a SOURCE word.  A question with no
+        fetch intent fetches nothing (askbench 1224: 0 extra fetches beyond the 3 drive paths, no answer change).
+        purl stays its own skill (/purl = fetch only); prg reaches it like /org_plan reaches /kiss and /frontier.
+        A question naming several targets (URLs, paths, sources) fetches them ALL AT ONCE with GNU parallel
+        (`purl.sh each`, PURL_JOBS=4), not one after another (user 08:46Z: a must-have).
+  - [ ] G9 HALT (Phase U, user 10-19 06:48Z: needs browser cookies) (user 2026-10-18 08:5xZ) no yt-dlp: youtube transcripts come from curl + python3 stdlib in
+        recipes/youtube.sh, learned from a throw-away clone of yt-dlp (read, port the minimum, delete the clone).
+        No yt-dlp binary, no `youtube.sh install`, nothing vendored.  (Phase U)
+  - [ ] G10 ABORT (Phase V, user 10-19 06:48Z: ddg blocked on enterprise egress) (user 2026-10-18 09:07Z) DuckDuckGo is a search engine purl can use: `purl.sh ddg "QUERY" DIR -n N`
+        lands N pages like `web` (bing) does, and a question saying "duckduckgo" / "ddg" routes there via intent.
+        On an egress DDG challenges (Azure IPs, 202 anomaly) it never hangs: one stderr line + rc 1, and
+        prg ask still answers from whatever else landed.  (Phase V)
+  - [X] G11 (user 2026-10-19 "we absolutely need recipe like search in email and teams we just done") purl searches
+        the user's own M365 mail and Teams chat: `purl.sh mail "QUERY" DIR -n N` / `purl.sh teams "QUERY" DIR -n N`
+        land one <subject|chat>.md per hit (from, to, date, subject/chat, web link, plain-text body), prg ask reads
+        them, and a question naming "email"/"mail"/"outlook"/"teams"/"chat" routes there via intent.  (Phase W)
+  - [X] G12 (user 2026-10-19 "a recipe call token in purl, return the budget and the usgae on ghe") one call returns
+        the user's Copilot budget + usage as JSON: GHE premium_interactions (entitlement/used/remaining/reset) and the
+        MyAISpend $ (7d/28d/MTD, limit, by model); purl reaches it as `purl.sh quota`; the session-store attribution of
+        what burned it (by cwd/day/prompt) is one documented query.  (Phase X)
+  - [ ] G13 (user 2026-11-06) `purl.sh mail "QUERY" DIR -n N` also lands each hit's full message as <name>.eml and its
+        file attachments in <name>.att/, and `bin2md x.eml` prints headers + the text body + an attachment list (no
+        base64), so `bin2md --corpus DIR` reads the mail AND its attachments (xlsx/pdf/.. as their own docs).  (Phases Y, Y2)
+
+* Dependencies
+  - curl (all HTTP; its own --parallel for the files of ONE source), GNU parallel (REQUIRED, user 08:46Z: many
+    targets at once -- `purl.sh each` runs one purl per intent line, PURL_JOBS=4; prg already depends on it),
+    jq, bin2md, rsync (+ ssh in a container), find, python3 stdlib (arxiv/web/youtube/ado parsers, zip), perl (`purl.sh intent`, 106 T.1), coreutils, flock.
+    All present on WSL and officeagent-dev (MEASURED 2026-10-18); parallel + perl also ship in the core.prg /
+    dev.base archives (MEASURED 08:50Z above), so they add no install step.
+    yt-dlp is being REMOVED (G9 / Phase U); until U lands it stays optional (youtube transcripts only; `youtube.sh install`; missing -> a fail row).
+    measures that curl cannot do it (then record it and use the smallest one).
+  - tserver: bin/fleet-token-server.mjs, bin/fleet-token.sh, bin/ado-token.mjs (Graph needs Phase B).
+  - bin2md --corpus (prg's reader); the bin2md artifact filter skips `*.prg.*`, so purl's manifest is
+    named `purl.prg.jsonl` and is never read back as a source.
+  - prg skill: .github/skills/prg/SKILL.md (Phase Z hooks purl in).
+
+* Context
+  - Scenario (user 2026-10-18, drives G8 / Phase T): people do not know we can search or download.  They just ask
+    a question about an online folder or file, or about something a search would find:
+      "what does the arxiv paper about spreadsheet LLM benchmarks report?"
+      "sum column B in https://contoso-my.sharepoint.com/personal/u/Documents/case"
+      "go through the workbooks in G:\OphthGen\ClinVar_submissions and list every row we submitted"
+      "what does the wikipedia article on XLOOKUP say about its default match mode?"
+    Flow, all inside `prg ask` (the agent passes the question as is; SOURCE may be omitted):
+      1. intent   `purl.sh intent "$Q"` -> 0..n `TARGET<TAB>QUERY` (URL, path, or recipe + topic).  None -> step 2
+                  is skipped and the ask is exactly what it was before.
+      2. fetch    purl TARGET [QUERY] -> SESSION/files/<short>_<hex8>/ (same dir on rerun = re-sync, never /tmp).
+      3. corpus   bin2md --corpus via prg-silo -> SESSION/files/prg/case.prg.db joins EVERY source of the session
+                  (rebuilt when any subdir is newer).
+      4. answer   the usual prg ask over SESSION/files -> answer.json with cells citing the fetched files.
+  - Skill shape: purl stays its own skill (`/purl` = fetch only, no question).  prg reaches it the way /org_plan
+    reaches /kiss and /frontier: prg-ask.sh calls purl.sh (intent + fetch); the user and the agent never name it.
+    Each recipe owns its trigger phrases (`"intent"` key), so adding a source changes purl only, never prg.
+  - Ask: (link "/workspace/cluster/.github/REPL/fix.archive/purl.md" 1)
+  - Why curl: almost every source is HTTP (REST, Graph, ADO, search, docs), and each has a one-line
+    curl example.  libcurl already does retry, resume (-C -), parallel, rate limit, http2 and
+    compression.  So purl is a thin layer: a recipe says WHICH request; curl does the HTTP.
+  - Why research first (user 2026-10-17): most sources ship an official SDK or client
+    (arxiv.py, mwclient/Wikipedia REST docs, PyGithub/octokit, msgraph-sdk, azure-devops python,
+    yt-dlp, the Learn toc.json used by ssg_agent crawl.py).  Do NOT re-discover the API by trial.
+    Read the SDK, take its endpoint, paging, scope, rate-limit and retry values, and write them into
+    the recipe JSON with `"from"` pointing at the SDK file or doc URL.  The SDK is read, not installed.
+  - Where things live (one folder, like prg):
+      .github/skills/purl/SKILL.md            usage + recipe schema in prose
+      .github/skills/purl/purl.sh             the engine (search -> items -> fetch) and `check`
+      .github/skills/purl/recipe.schema.json  THE recipe contract; `check` reads its .required/.enum with jq,
+                                              so the schema and the checker cannot drift (one source)
+      .github/skills/purl/recipes/<src>.json  one per source
+      .github/skills/purl/recipes/<src>.sh    ONLY when the items filter cannot be a jq expression
+      .github/skills/purl/test/               offline fixtures (file:// URLs) + purl.test.sh
+  - Recipe schema (keep it this small; add a key only when a source needs it):
+    #+begin_src json
+    { "name":   "arxiv",
+      "from":   ["https://github.com/lukasschwab/arxiv.py/blob/master/arxiv/__init__.py"],
+      "notes":  "values taken from the SDK: 3 s between requests, page size <= 2000",
+      "auth":   "none",                       // none | ado | kusto | graph  -> fleet-token.sh <auth>
+      "search": { "url": "https://export.arxiv.org/api/query?search_query=all:{q}&max_results={n}",
+                  "headers": [],
+                  "items": "recipes/arxiv.sh items" },   // stdin = search body, stdout = JSONL {url,name}
+                                                         // default: a jq expression
+      "fetch":  { "url": "{url}", "headers": [], "ext": "pdf" },
+      "rate":   { "parallel": 3, "retry": 5, "delay_ms": 3000 } }
+    #+end_src
+  - Output contract of every recipe: DIR/<name>.<ext> files bin2md reads, plus DIR/purl.prg.jsonl with one
+    row per item {src,query,url,file,bytes,http,sha256,t}.  Re-running is resumable: a file already in the
+    manifest with the same sha256 is skipped; a partial file resumes with `curl -C -`.
+
+  - Progress design (one writer, three readers; user 2026-10-17 "know the download progress inside GHCP CLI
+    when use prg, and easy to update in the wserver"):
+    + WRITER (engine only, recipes do nothing): while curl runs, a ticker in purl.sh every PURL_TICK s (2)
+      rebuilds ONE state object from the curl -w json lines + stat of the cfg outputs:
+      #+begin_src json
+      { "src":"arxiv", "query":"..", "dir":"/tmp/p", "state":"search|fetch|done|fail",
+        "n":10, "done":4, "fail":0, "bytes":12582912, "expect":null,   // expect = sum(items[].size) when the
+        "bps":1048576, "eta_s":40, "active":["2310.01234.pdf"],        //   search gives sizes, else null
+        "t0":"..Z", "t":"..Z", "pid":1234 }
+      #+end_src
+      and writes it (tmp + rename) to DIR/purl.progress.prg.json (the `*.prg.*` name keeps bin2md off it).
+    + READER 1, GHCP CLI: purl prints to stderr one plain line per PURL_LOG s (10) and one at the end:
+      `purl arxiv fetch 4/10 fail 0 12.0MB 1.0MB/s eta 40s`.  No \r.  Long runs: the agent starts purl in an
+      async bash and polls `purl.sh status DIR` (prints the same line from the file; exit 0 done, 1 fail,
+      4 running, 5 stale = pid gone and state not done).  prg SKILL says this in one paragraph (Z.1).
+    + READER 2, wserver pane: when $PRG_STAGE_DIR is set, the ticker also renders the state to
+      $PRG_STAGE_DIR/stage.0.purl-<src>.md (a 1-row md table + the line) -> the existing prgStage fold.
+      No new message type, no new pane code; OA only widens the watcher (P.3).
+    + READER 3, anything else (room, scripts): `jq . DIR/purl.progress.prg.json`.
+    + Rejected: curl -# parsing (\r bar), a socket/HTTP progress server (a file + rename is enough and
+      survives a crash), a per-recipe progress hook (progress is engine-level; recipes stay JSON).
+
+* Distribution
+  - Post with `room plan .github/REPL/106.purl.org.txt` (dry-run first) into room `topic`.
+  - A first; then C..I and P in parallel (one session per source, user ruling); J after A,B; Z last.
+  - Y then Y2 (added 2026-11-06): Y in the bin2md repo, Y2 in purl; one session each.
+  - Q (added 2026-10-17) after Z: one session, Q.2..Q.5 in order (Q.3 needs Q.2 so the auto-corpus is clean).
+  - R (added 2026-10-18) after Q.1: one session, R.0 first (interface), then R.1..R.4 in order; R.4 overlaps Q.3
+    (auto-corpus) -- whoever lands second rebases on the first.
+  - Every source phase starts with its research item (.1) and pastes what it took from the SDK into the
+    recipe's `from`/`notes`.  A recipe that needs engine changes posts a `finding`; Phase A's owner or Z merges
+    it, so the engine stays one file with one owner.
+
+* Main Loop
+  - (R) run the phase :test_tool: and read which item failed (http code, empty file, bin2md degraded)
+  - (E) fix the recipe JSON first, the engine only when two sources need the same fix
+  - (P) re-run :test_tool:
+  - (L) until it passes; then `done --ref <sha>` with the test output
+
+* DONE Phase A -- purl engine, schema, offline test [4/4]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 recipe.schema.json + `purl.sh check [RECIPE..]`: jq reads the schema's required keys and enums and
+        asserts them on each recipe (name, from[] non-empty, auth in the enum, fetch.url, fetch.ext).  No ajv.
+        With no args it checks all recipes and prints one line each (name, auth, from[0]) -- that is the listing.
+  - [X] A.2 `purl.sh SRC "QUERY" DIR [-n N]`: render {q} (jq @uri) and {n}; add
+        `Authorization: Bearer $(bin/fleet-token.sh <auth>)` when auth != none; curl the search;
+        pipe the body to `items` (jq expr, or a command when the value starts with `recipes/`).
+        Fetch: write ONE curl config (-K) with a url/output/header block per item and run
+        `curl --parallel --parallel-max P --retry R --retry-all-errors -C - --fail -L -K cfg`.  One mechanism for
+        all sources; curl honors Retry-After.  Write purl.prg.jsonl.
+        Exit 0 = >= 1 file, 1 = 0 files, 2 = bad usage/recipe, 3 = auth failed (token empty).
+  - [X] A.3 SKILL.md: usage, the recipe keys (point at recipe.schema.json), and the research rule:
+        "read the source's SDK/client first; copy its parameters into the recipe with `from`/`notes`".
+  - [X] A.4 test/purl.test.sh with a fixture recipe whose URLs are file:// (curl reads them): search JSON ->
+        3 items -> 3 files + 3 manifest rows; re-run fetches 0; a truncated file resumes; a bad recipe makes
+        `check` exit 2; `bin2md --corpus DIR` does not read purl.prg.jsonl.
+  - :test_tool: bash .github/skills/purl/test/purl.test.sh  (all PASS, no network)
+
+* DONE Phase B -- tserver graph scope (only Phase J needs it) [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] B.1 Research: msgraph-sdk / MSAL docs -> the scope string for delegated Graph via the WAM broker
+        (expect https://graph.microsoft.com/.default) and which permissions the token carries
+        (`fleet-token.sh graph --decode` -> scp claim).  Record them in the commit message.
+  - [X] B.2 (run on a WSL box: the minter needs Windows interop, measured "no Windows node.exe" elsewhere)
+        SCOPES.graph in bin/fleet-token-server.mjs; `graph` verb in bin/fleet-token.sh (same branch as
+        kusto, export var GRAPH_ACCESS_TOKEN).  Restart the local fleet-token service; roll per
+        cluster.md (svc grid shows no old:<sha> for fleet-token).
+  - :test_tool: `curl -s -H "Authorization: Bearer $(bin/fleet-token.sh graph)" https://graph.microsoft.com/v1.0/me | jq -r .userPrincipalName`
+    prints a UPN, and `fleet-token.sh ado` still prints ~2.4k chars.
+
+* DONE Phase C -- recipe arxiv [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] C.1 Research arxiv.py (lukasschwab) + arxiv API user manual: query syntax, paging (start,max_results),
+        the 3 s politeness delay, pdf link from <link title="pdf">.  Write them into recipes/arxiv.json "from"/"rate".
+  - [X] C.2 recipes/arxiv.json (+ arxiv.sh items: Atom -> {url,name}, since jq cannot read XML).
+  - :test_tool: `purl.sh arxiv "spreadsheet formula" /tmp/p106c -n 3` -> 3 pdf; `bin2md --corpus /tmp/p106c` ok on 3/3.
+
+* DONE Phase D -- recipe wikipedia [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] D.1 Research the MediaWiki Action API + REST docs (and mwclient/wikipedia-api client): search
+        (list=search), plain text (prop=extracts&explaintext) vs page html, User-Agent policy, maxlag.
+  - [X] D.2 recipes/wikipedia.json: search -> titles -> fetch extract as <title>.md (one `items` jq expr;
+        fetch.ext md).  Set the User-Agent the policy asks for.
+  - :test_tool: `purl.sh wikipedia "Microsoft Excel" /tmp/p106d -n 3` -> 3 .md; bin2md --corpus ok 3/3.
+
+* DONE Phase E -- recipe github [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] E.1 Research octokit / gh CLI source: search/repositories + search/code, Accept + API-version headers,
+        rate limit headers, the archive URL (/repos/{o}/{r}/tarball or zipball), unauthenticated 60/h.
+  - [X] E.2 recipes/github.json: search repos -> fetch /tarball -> github.sh unpacks with `tar xz` (no unzip on
+        the boxes; a file tree is what bin2md --corpus reads).  No git clone: it adds history nobody reads.
+  - :test_tool: `purl.sh github "bin2md" /tmp/p106e -n 1` -> 1 repo on disk; bin2md --corpus reads its .md files.
+
+* DONE Phase F -- recipe youtube (meta.json + transcript) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] F.1 Research yt-dlp's youtube extractor: where meta lives (ytInitialPlayerResponse / oembed), the
+        captionTracks baseUrl and &fmt=vtt|json3, search (results?search_query=).  Measure: can curl alone get
+        meta + transcript for 3 videos?  :recommend: curl when it works 3/3; else pip install yt-dlp and wrap
+        `yt-dlp --skip-download --write-info-json --write-auto-subs --sub-format vtt` (record the dependency).
+  - [X] F.2 recipes/youtube.json (+ youtube.sh): writes <id>.meta.json and <id>.transcript.md (vtt -> text).
+  - :test_tool: `purl.sh youtube "excel lambda function" /tmp/p106f -n 2` -> 2 meta.json + 2 transcript.md,
+    transcript non-empty; bin2md --corpus ok.
+  - ORCH 17:40Z verify cj08: 2 meta.json, 0 transcript (yt-dlp.exe absent) -> fixup task 20261017T174140Z-de62fd (c).
+  - ORCH 18:15Z re-verify cj08 @637fb6f4: PASS (web 5/5 in 2s; onedrive 2 xlsx; youtube 2 transcripts; test 42/0).
+
+* DONE Phase G -- recipe web (search engine -> pages) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] G.1 Research: Bing Search API v7 is retired (404 measured).  Options: bing.com `format=rss` (no key,
+        10 items measured), the Azure "Grounding with Bing" agent tool (needs a project), DuckDuckGo html.
+        :recommend: bing rss; record the others as rejected with the reason.
+  - [X] G.2 recipes/web.json: rss -> {url,name} (web.sh items, XML) -> fetch each page.  Measure bin2md on the
+        fetched .html; if it degrades, fetch with `Accept: text/markdown` where served, else keep .html and
+        post a `finding` for bin2md (html reader) instead of converting here.
+  - :test_tool: `purl.sh web "excel xlookup vs index match" /tmp/p106g -n 5` -> >= 4 pages; bin2md ok on >= 4.
+  - ORCH 17:40Z verify cj08: 4/5 pages then hang to timeout 300 (no per-transfer --max-time) -> fixup 20261017T174140Z-de62fd (b).
+  - ORCH 18:15Z re-verify cj08 @637fb6f4: PASS (web 5/5 in 2s; onedrive 2 xlsx; youtube 2 transcripts; test 42/0).
+
+* DONE Phase H -- recipe msdocs (SDK reference / dev docs) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] H.1 Research: ssg_agent src/collect/crawl.py + its crawl config (what it already learned),
+        `?accept=text/markdown` (200 text/markdown measured), and the Learn search API
+        (learn.microsoft.com/api/search).  Reuse crawl.py's config values; do not copy its code.
+  - [X] H.2 recipes/msdocs.json: query -> Learn search -> fetch each hit as .md (accept=text/markdown).
+  - :test_tool: `purl.sh msdocs "Excel.Range formulas" /tmp/p106h -n 5` -> 5 .md; bin2md --corpus ok 5/5.
+
+* DONE Phase I -- recipe ado (build artifacts by build id, repo files) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] I.1 Research azure-devops python SDK (build client get_artifacts / get_artifact_content_zip) and the
+        REST docs: _apis/build/builds/{id}/artifacts?api-version=7.1, the downloadUrl, $format=zip.  Find the
+        old bid.py if any session has it (session_store_sql 'bid.py'); take its params, not its code.
+  - [X] I.2 recipes/ado.json: QUERY = "<org>/<project> <buildId> [artifactName]"; auth ado.  The artifact is a
+        zip of many files and the boxes have no unzip: ado.sh unpacks with `python3 -m zipfile -e` (stdlib).
+  - :test_tool: `purl.sh ado "<an EvalVNext org/project> <a recent build id>" /tmp/p106i` -> >= 1 artifact zip;
+    bin2md --corpus reads the office/text files inside.
+
+* DONE Phase J -- recipe m365 (OneDrive / SharePoint) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A,B
+  - [X] J.1 Research msgraph-sdk: /me/drive/root/search(q='..'), /sites?search=, driveItem
+        @microsoft.graph.downloadUrl (pre-authed, no header on fetch), paging via @odata.nextLink.
+  - [X] J.2 recipes/onedrive.json: the mounted folder first (`find` the mount for QUERY, copy, no HTTP;
+        record "from" = the mount path); Graph search when the mount is absent or the item is not synced.
+  - :test_tool: `purl.sh onedrive "Vulnerability" /tmp/p106j -n 2` -> 2 xlsx; bin2md --corpus ok 2/2.
+    Run once with the mount hidden (PURL_ONEDRIVE_MOUNT=/nonexistent) -> same 2 files via Graph.
+  - ORCH 17:40Z verify cj08: rc=1 graph /me/drive 404 before mount path used -> fixup 20261017T174140Z-de62fd (a).
+  - ORCH 18:15Z re-verify cj08 @637fb6f4: PASS (web 5/5 in 2s; onedrive 2 xlsx; youtube 2 transcripts; test 42/0).
+
+* DONE Phase P -- progress infra (CLI line, status verb, wserver fold)
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] P.1 purl.sh: the ticker + DIR/purl.progress.prg.json (schema in Context "Progress design"); add
+        `-w '%{json}\n'` to the one curl call; the stderr line every PURL_LOG s; `purl.sh status DIR`
+        (exit 0/1/4/5).  Item `size` is optional in the items JSONL (github, graph give it) -> `expect`.
+  - [X] P.2 $PRG_STAGE_DIR/stage.0.purl-<src>.md when the var is set (same tmp + rename as prg-ask.sh V.1).
+  - [X] P.3 OA agents/excel-agent/src/tools/prg-stage-watcher.ts: TRIGGER += purl; keep watching after
+        post-tool-use while any stage.*.purl-*.md is not state done/fail and was written < 60 s ago (final
+        scan when it ends).  jest: a purl file re-written 3x -> 3 sends; a run that outlives its bash call
+        still sends its done row.  Push OA + bench-manifest re-pin per cluster.md (R-ALLBOX).
+  - [X] P.4 test/purl.test.sh += progress cases (file:// fixture, PURL_TICK=0.2): the progress file ends
+        state done n=done=3; `status` exits 0; kill -9 mid-run -> `status` exits 5; with PRG_STAGE_DIR set
+        the stage file exists and its last content says done.
+  - :test_tool: bash .github/skills/purl/test/purl.test.sh (progress cases PASS) and, in OA,
+    `npx jest prg-stage-watcher` PASS; one live wserver pane run of `purl.sh arxiv "spreadsheet" DIR -n 5`
+    shows a purl-arxiv fold that updates and ends `done 5/5`.
+
+* DONE Phase Q -- purl <-> prg / prg ask smoothness [5/5]
+  :needs: {"tier":"wsl"}
+  - [X] Q.1 (user 2026-10-17 "named prg.md bin2md will skip it, a bug of purl") no fetched or flat-linked name
+        contains `.prg.`: purl.sh item-name jq `gsub("\\.prg(?=\\.|$)"; "_prg")`; github.sh/ado.sh flat-link sed
+        loops `s#\.prg\.#_prg.#`.  purl.test 6d: items `notes.prg`, `a.prg.prg.b` -> notes_prg.md,
+        a_prg_prg.b.md; FAILs without the fix (42/1), PASS with it (43/0).
+  - [X] Q.2 github/ado trees vs prg-silo: the silo sees both DIR/<o>__<r>/ (unpacked tree) and the flat links
+        DIR/<o>__<r>__<path> and refuses every link as a collision.  Fix in ONE place (prefer purl: unpack to
+        DIR/.purl/<o>__<r>/ so only flat links sit in DIR; else prg-silo skips dirs that purl.prg.jsonl names).
+        Test: `prg-silo.sh corpus DIR` on a 3-repo github run prints 0 "collides" lines and ends in < 10 s.
+  - [X] Q.3 purl ends with `bin2md --corpus DIR` (opt-out PURL_NO_CORPUS=1); summary JSON gains `"corpus": rc`.
+        Test: purl.test after a fixture run has DIR/*.md.prg.jsonl with no manual bin2md call.
+  - [X] Q.4 github noise: `PURL_MIN_STARS` (default 0) in github.json items (select(.stargazers_count >= N)),
+        and repos whose tree yields 0 docs are dropped from DIR (tree + manifest row marked `fail: "0 docs"`).
+        Test: /tmp/jev re-run with PURL_MIN_STARS=5 -> fewer repos, no repo dir without >= 1 flat link.
+  - [X] Q.5 purl/SKILL.md one line: "a file you want prg to read uses a plain name; `.prg.` = machine sidecar,
+        never read"; prg SKILL "fetch first" adds the multi-query form (several purl calls into one DIR, then one
+        `/prg ask DIR`).  Restate nothing else.
+  - :test_tool: `bash .github/skills/purl/test/purl.test.sh` all PASS, then live
+    `purl.sh github "jev" /tmp/q -n 3 && prg-silo.sh corpus /tmp/q` (0 "collides", < 10 s) and
+    `/prg ask /tmp/q "which repo reports the highest accuracy?"` -> an answer.json whose cells cite /tmp/q files.
+  - MEASURED 2026-10-18T02:32Z (cj02_106_b0e48b, ref afaf00ae; verified by cj05_106_orchbak 403148): purl.test 49/0;
+    purl github jev /tmp/q -n 3 6.7s 3 repos corpus rc0; prg-silo corpus 0 collides 1.75s; /prg ask -> answer.json
+    citing /tmp/q/feder-cr__jev__wiki__*.md (0.915/0.855/0.81/0.757); 0-doc tree dropped rc 3.
+
+* DONE Phase R -- local path / share URL sources, session files dir, one case.prg.db per session [5/5]
+  :needs: {"tier":"wsl"}
+  - [X] R.0 interface, written in purl/SKILL.md (one short section): `purl.sh SRC "QUERY" [DIR]` keeps working, and
+        `purl.sh PATH|URL [DIR]` (first arg is `X:\..`, `/..`, `file://..`, or an https OneDrive/SharePoint URL) is the
+        new form.  DIR default = $PURL_HOME = ~/.copilot/session-state/$COPILOT_AGENT_SESSION_ID/files
+        (no SID -> /workspace/.purl/$USER; never /tmp).  Each call writes DIR/<short>_<hex8>/ where short =
+        sanitized last path segment or first query words ([a-z0-9_], <= 24 chars) and hex8 = sha256(SRC+QUERY or
+        canonical path/URL)[0:8], so the same source maps to the same dir on every rerun.  DIR/prg/ is prg's.
+        Test: purl.test: two calls with different sources -> two dirs; same call twice -> same dir.
+  - [X] R.1 local path source: `C:\Users\x\..` / `c:/..` -> /mnt/c/users/x/.. (drive letter lower-cased; path
+        otherwise as typed, WSL is case-insensitive under /mnt/c).  Fetch = `rsync -a --delete SRC/ DIR/<short>_<hex8>/`:
+        on WSL from the mount; in a container (/.dockerenv, no /mnt/c) from `host:/mnt/c/..` over ssh.  A rerun copies
+        only changed files (rsync), so an xlsx edited on Windows reaches the dir.
+        Test: purl.test (offline) maps 3 path spellings to one /mnt path; live: Downloads\mc_folder from the container.
+  - [X] R.2 OneDrive/SharePoint URL source: (a) a personal OneDrive URL whose path is under the synced mount
+        (/mnt/c/users/*/OneDrive - Microsoft/..) -> R.1 on that path; (b) else Graph
+        `GET /shares/u!<base64url(URL)>/driveItem` (+ `/children` for a folder, recursive) -> `@microsoft.graph.downloadUrl`
+        per file, token via fleet-token.sh graph (as onedrive.sh).  Cite the Graph "shares" doc in the recipe "from".
+        Test: the mc_folder OneDrive URL -> same file count as the folder.
+  - [X] R.3 no /tmp: purl, prg-silo (its /tmp/prg fallback) and the skills' examples use $PURL_HOME / session files.
+        Clean the old /tmp/jev, /tmp/p106*, /tmp/q (ask the user first: /tmp/jev 2.1G of RAM).
+        Test: `grep -n '/tmp' purl.sh recipes/*.sh prg-silo.sh` shows no default download/output path; `df /tmp` drops.
+  - [X] R.4 one case.prg.db per session: `prg-silo.sh corpus SESSION/files` (or any DIR under it) builds ONE
+        SESSION/files/prg/case.prg.db from every <short>_<hex8>/ subdir (skips prg/), and bin2md --corpus joins
+        the tables across sources.  A newer file in any subdir (the .built check) rebuilds it.
+        Test: 3 sources -> 1 case.prg.db whose tables cite files from all 3 dirs.
+  - :test_tool: copy soc-35-1012.00_task-2165_v2/files to '/mnt/c/users/bazhou/OneDrive - Microsoft/mc_folder' and
+    /mnt/c/users/bazhou/Downloads/mc_folder; in officeagent-dev run `purl.sh 'C:\Users\bazhou\Downloads\mc_folder'`,
+    `purl.sh '<OneDrive URL of mc_folder>'`, `purl.sh arxiv "spreadsheet question answering" -n 2` -> SESSION/files/
+    {mc_folder_<hex>, mc_folder_<hex2>, arxiv_..._<hex>, prg/case.prg.db}; `copilot -p '/prg ask <SESSION/files>
+    "<a shard.3 question for task-2165>"'` (PRG_ASK_OUT set, as the askbench-eval agent arm) -> answer.json with
+    cells; edit one xlsx cell in the Downloads copy, re-run the path call -> same hex dir, case.prg.db mtime newer,
+    the new value is queryable.  purl.test.sh all PASS.
+  - MEASURED 2026-10-18T02:50Z (cj08_67_D, officeagent-dev, COPILOT_AGENT_SESSION_ID=r106live; the container's
+    ~/.copilot is its own mount, not WSL's): purl.test 49 PASS / 0 FAIL (6 new R tests: 4 spellings -> one dir,
+    no DIR -> PURL_HOME not /tmp, path rerun fetched 0, 2 sources -> 2 dirs, corpus PURL_HOME -> one
+    prg/case.prg.db with both, changed source -> rebuilt db has the new value).
+    R.1 'C:\Users\bazhou\Downloads\mc_folder' from the container (rsync over ssh host) -> mc_folder_b148e60c 49
+    fetched, rerun 0.  R.2 OneDrive URL -> synced mount on host -> mc_folder_a0c7811b 49 files; Graph form
+    (PURL_SHARE_MOUNT=0) 49 in 47 s, rerun 0 in 3 s (skip key = the remote size+mtime ledger .purl.share.tsv; the
+    local size differs because labelled Office files download IRM-wrapped).  BLOCKER (tenant, not purl): all 37
+    xlsx/docx/pptx in the OneDrive folder are `CDFV2 Encrypted` (sensitivity label) via mount AND Graph -> manifest
+    fail "encrypted (sensitivity label / IRM)" + WARN; prg lists them in answer.json .uncovered.
+    R.4 prg-silo corpus <files> 2 s -> prg/case.prg.db -> all/case.prg.db, 133 tables (112 b148 + 20 a0c7 + _names).
+    `copilot -p '/prg ask <files> "kiosk GL 40110 in P9 missing from P10?"'` rc 0 42 s -> answer.json 37 groups incl.
+    the 7 P09 + 8 P10 tables.  Edit 'cafe summer hours options.xlsx' C7 5 -> 777123 in Downloads: path rerun ->
+    same b148e60c, fetched 1, rebuild 3 s, db mtime newer, sqlite finds 777123 (file restored after).
+    R.3 grep /tmp: only youtube's flock file; /tmp/jev, v106, r106, p106*, q deleted -> tmpfs 2.2 G -> 18 M.
+    arxiv -n 2: export.arxiv.org HTTP 429 then connect timeouts (external rate limit, both WSL and container) --
+    `where arxiv ..` -> arxiv_spreadsheet_questi_72eacf76 is covered offline; rerun when arxiv answers.
+
+* DONE Phase S -- prg ask fetches non-folder sources itself (user does not know purl) [2/2]
+  - [X] S.1 prg-ask.sh: SOURCE not a dir -> recipe name (recipes/<name>.json, query = question) or path/URL ->
+    `purl where` + purl -> ask over the session files dir.  PRG_ASK_NO_PURL=1 keeps rc 4.
+    MEASURED 2026-10-18: `prg-ask.sh /tmp/purlt/sales.csv "which region has the highest sales?"` rc 0 ->
+    purl path 1 fetched -> files/sales_csv_91dcfdc8 -> answer.json.
+  - [X] S.2 purl.sh `"$0" where` -> `bash "$0" where` (run as `bash purl.sh` gave "command not found");
+    purl.test.sh 55 PASS 0 FAIL.  prg SKILL.md documents the SOURCE words.
+
+* DONE Phase T -- prg ask detects fetch intent in the question (user never names a source) [5/5]
+  :needs: {"tier":"wsl"}
+  :decision: the detector lives in purl (`purl.sh intent`), not in prg: purl owns the recipes, so a new recipe brings
+             its own trigger phrases and prg never changes.  prg-ask only calls it.  (rejected: keyword table in
+             prg-ask.sh -- a second list to keep in sync with recipes/.)
+  :decision: deterministic, no model: regex for URLs / paths + per-recipe `"intent"` regexes.  The planner model
+             already runs later; a fetch must not depend on a model call that can fail (keyword fallback rule).
+  :decision: a fetch happens only on a URL, a path, or a source PHRASE; a bare brand word ("Google", "Bing",
+             "online") never triggers (MEASURED above: 7/1224 false hits that way).
+  :decision: explicit DIR + intent: fetch into SESSION/files, and ask over SESSION/files with DIR mirrored in by
+             purl's path form (rsync, one db joins DIR + fetched).  Only when >= 1 fetch landed; else DIR as before.
+             PRG_ASK_INTENT=0 turns the step off.
+  :decision: (user 08:46Z) many targets download in parallel: `purl.sh intent` emits EVERY target (all URLs, all
+             paths, every matching recipe), and `purl.sh each` runs them with GNU parallel, one <short>_<hex8> dir per
+             target (no shared file, no lock).  prg-ask calls `purl intent "$Q" | purl each`, never a shell loop.
+             (rejected: a sequential loop -- N sources cost N x the slowest; curl --parallel alone -- it only spans
+             the files of one recipe run, not several recipes / URLs.)
+  - [X] T.1 `purl.sh intent "QUESTION"` -> 0..n lines `TARGET<TAB>QUERY` (TARGET = URL, path, or recipe name; QUERY =
+        the question minus the matched phrase, stop words dropped, for recipes only).  Order: https URLs, then
+        drive / UNC / file:// / absolute paths (trailing punctuation stripped), then each recipe's `"intent"`
+        (array of case-insensitive Perl regexes, new optional schema key) -- EVERY matching recipe (one line each).  Exit 0 = >= 1 line,
+        1 = none.  Recipes get intent: arxiv `arxiv`, youtube `youtube|yt video`, wikipedia `wikipedia|wiki (page|article)`,
+        github `github (repo|repos|repository|project)`, msdocs `(ms|microsoft) (docs|learn)`, web `search the web|
+        (on|from) the web\b|web search|look (it|this|that)? ?up online|search online|on the internet`.
+        :test_tool: purl.test.sh: 8 cases (https URL, SharePoint URL, C:\ path with trailing '.', "arxiv papers about
+        X" -> arxiv + "X", "arxiv papers and youtube videos about X" -> 2 lines, "on youtube", "search the web for", "Google Search, PMax and Bing" -> none, "On the webinar" ->
+        none); and the 1224 askbench queries -> lines only for the 3 drive paths.
+  - [X] T.1b `purl.sh each` < intent lines: GNU parallel (--colsep TAB, -j PURL_JOBS=4, --line-buffer) one purl per
+        line; stdout = the summary lines; exit 0 if any target landed >= 1 file.
+        :test_tool: purl.test.sh: 3 URLs (2 served, 1 404) -> 2 summaries rc 0; only the 404 -> rc 1.
+  - [X] T.2 purl.sh plain page URL: an https URL that is not SharePoint/OneDrive -> curl it into <host_path>_<hex8>/
+        (one file, ext from Content-Type; html kept as html, bin2md reads it), same manifest + corpus as loc.sh.
+        :test_tool: purl.test.sh: file:// is a path, so serve the fixture with `python3 -m http.server` on 127.0.0.1
+        -> 1 file, manifest row, rerun fetched 0 (sha256 match).
+  - [X] T.3 prg-ask.sh: `prg-ask.sh "question"` (1 arg) or SOURCE "" -> SOURCE = $PURL_HOME (session files).
+        Before ingest (and after S.1), unless PRG_ASK_INTENT=0: `purl intent "$Q" | purl each` (GNU parallel, PURL_JOBS
+        runs at once, one <short>_<hex8> dir each; stderr shows `prg-ask: intent -> purl TARGET QUERY` per line); >= 1 landed -> DIR = $PURL_HOME (an explicit DIR elsewhere is
+        mirrored in first with `purl.sh DIR`).  Nothing landed -> DIR unchanged.
+        :test_tool: prg-ask.test (offline): question "what is the total in http://127.0.0.1:<port>/sales.csv ?" with
+        SOURCE "" -> answer.json cites sales.csv cells; a question with no intent over the 2165 case folder -> no
+        purl line on stderr and the same answer.json tables as PRG_ASK_INTENT=0.
+  - [X] T.4 docs + mirror: prg/SKILL.md "Fetch first" says prg ask detects it (agent passes the question as is, may
+        omit SOURCE); purl/SKILL.md documents `intent` and "called by prg ask"; prg-sync.sh mirror to ssg_agent.
+  - :test_tool: purl.test.sh all PASS; live parallel: `prg-ask.sh "" "compare what the wikipedia article and arxiv
+    papers on XLOOKUP say"` -> stderr shows 2 `intent -> purl` lines, both dirs land, wall time < sum of the two runs;
+    live: `prg-ask.sh "" "what does the wikipedia article on XLOOKUP say about
+    its default match mode?"` rc 0 -> files/wikipedia_xlookup_<hex>/ + files/prg/case.prg.db, answer cites it.
+  - MEASURED 2026-10-18T09:00Z (cj08_67_D): purl.test.sh 69 PASS 0 FAIL (commit c558bba5); prg/test/ask-intent.test.sh
+    9 PASS 0 FAIL (1-arg URL question fetched + answered, no-intent answer == PRG_ASK_INTENT=0 minus ask_dir/timing_ms,
+    explicit DIR mirrored in + both files in one corpus).  Live: `prg-ask.sh "what does the wikipedia article on XLOOKUP
+    say about its default match mode?"` rc 0 in 7 s, stderr `intent -> purl wikipedia XLOOKUP`, 6 articles landed in
+    wikipedia_xlookup_e09a39a1/ + prg/case.prg.db (en.wikipedia has no XLOOKUP article: search hits Microsoft_Office_2021,
+    Lookup_table, ..; the answer cites those -- a source-quality limit, not a pipeline one).  Live parallel
+    "arxiv papers and wikipedia articles about spreadsheet formula errors": 2 intent lines, both dirs, each 29.3 s vs
+    sequential 37.2 s (arxiv 29.2 + wikipedia 7.9) -> wall = the slowest run.  prg-ask over it rc 0 in 36 s.
+
+* HALT Phase U -- learn from yt-dlp, then drop it (youtube transcript by curl) [1/2]
+  :interrupt_TAKEN_AND_CLOSED: (user 2026-10-19 06:48Z, HITL 75ac7b) "mark HALT phase U ... because the caption
+             download need get Cookie, which will need trick like get browser (playwright) work".  HALTED: captions
+             need cookies / a BotGuard PO token -> a real browser (playwright).  U.1 kept (cf5d03c0 header note);
+             U.2 not started; youtube.sh unchanged (yt-dlp stays optional for transcripts until a browser path exists).
+  :needs: {"tier":"wsl"}
+  :after: F
+  :decision: (user 08:5xZ) "yt-dlp is kind of dependency we want to remove, and can we clone the repo, learn how to
+             from it and throw away?"  -> read its source, port only what the transcript needs into youtube.sh
+             (curl + python3 stdlib, same as arxiv/web), record the upstream commit + file paths in youtube.json
+             "from", and delete the clone.  Nothing vendored, no pip, no exe.
+             (rejected: keep yt-dlp as an optional dep -- a per-box Windows exe install that fails silently;
+             pip install yt-dlp -- still a dependency, and its egress is flagged the same way.)
+  :context: F found (youtube.sh header): from WSL egress the watch page / youtubei player return LOGIN_REQUIRED
+            ("Sign in to confirm you're not a bot", clients WEB ANDROID_VR IOS MWEB TV, 20/20 ids); captionTracks
+            carry exp=xpe (needs a PO token); get_transcript -> 400.  yt-dlp.exe on the Windows side returns signed
+            timedtext urls that fetch 200 from ANY egress.  So the question for U.1 is exactly WHAT yt-dlp sends
+            that we do not (client name/version, visitorData, cookies, signatureTimestamp, PO token source).
+  - [X] U.1 Learn (throw-away clone, nothing committed from it):
+        `D=$(mktemp -d) && git clone --depth 1 https://github.com/yt-dlp/yt-dlp "$D/ytd" && git -C "$D/ytd" rev-parse HEAD`
+        read only: yt_dlp/extractor/youtube/_video.py (player request, _extract_player_responses, subtitles /
+        captionTracks -> timedtext url + fmt), yt_dlp/extractor/youtube/_base.py (INNERTUBE_CLIENTS: client name,
+        version, user agent, REQUIRE_PO_TOKEN, visitorData), yt_dlp/extractor/youtube/pot/ (PO token providers),
+        yt_dlp/extractor/youtube/jsc/ (JS challenge: does a caption url need n/sig solving?),
+        yt_dlp/extractor/youtube/_search.py (already mirrored by youtube.sh items).  Write a <= 30 line note in
+        youtube.sh's header: the request(s) that give a signed timedtext url, which client, which headers, and
+        whether a PO token is required for captions.  Then `rm -rf "$D"`.
+        :test_tool: the header note cites the yt-dlp commit sha + file:line for each fact; `ls $D` -> gone.
+  - [ ] U.2 Port: youtube.sh `transcript` uses the U.1 request with curl (python3 stdlib for JSON / json3 -> text),
+        no yt-dlp lookup.  Delete `youtube.sh install`, ytd_dir, PURL_YTDLP*, and the yt-dlp lines in SKILL.md /
+        Dependencies.  A video with no captions, or an egress refusal, -> one fail row (as today), never a hang.
+        :recommend: try the clients yt-dlp marks REQUIRE_PO_TOKEN=False for subtitles first; measure 3 ids from WSL
+        AND from officeagent-dev.
+        :status: (orch 05:30Z) U.1 [X] cf5d03c0 verified (header cites yt-dlp 89734124 + file:line, clone gone).
+                 INTERRUPT FIRED -- HITL topic 20261019T052729Z-75ac7b: every fleet egress LOGIN_REQUIRED for all
+                 JS-less clients; captions need cookies or a BotGuard PO token.  Awaiting user ruling (a)/(b)/(c).
+        :interrupt: if U.1 shows captions need a PO token that only a JS runtime (BotGuard) can mint, STOP and ask:
+        (a) meta only, transcript = fail row, yt-dlp gone; (b) keep yt-dlp optional; (c) other.  Do not port a
+        JS runtime.
+  - :test_tool: with yt-dlp absent from PATH and %LOCALAPPDATA%\purl\ytd removed:
+    `purl.sh youtube "excel lambda function" -n 3` -> 3 meta.json + >= 2 non-empty transcript.md (or, after the
+    U.2 interrupt rules (a), 3 meta.json + 3 fail rows); `grep -rn yt-dlp .github/skills/purl` -> only the "from"
+    citation; `purl.sh check` ok; purl.test.sh all PASS.
+
+* ABORT Phase V -- recipe ddg (DuckDuckGo html search -> pages) [1/2]
+  :interrupt_TAKEN_AND_CLOSED: (user 2026-10-19 06:48Z, HITL ffe07c) "b for DDG and mark ABORT phase V ... because it
+             does not work in enterprise environment".  Ruling (b): drop ddg, bing (`web`) stays the one engine.
+             737cb01f reverted (recipes/ddg.json, ddg.sh, fixtures, purl.test ddg cases removed).
+  :needs: {"tier":"wsl"}
+  :after: G T
+  :decision: (user 09:07Z) add DuckDuckGo as an engine.  Its own recipe `ddg` beside `web` (bing), same fetch block,
+             so `purl.sh ddg` and `purl.sh web` compare side by side; `web` stays bing (measured working from Azure).
+             (rejected: d.js JSON / duckduckgo_search flow -- needs a JS runtime; Instant Answer API -- not web search;
+             silently falling back to bing inside `ddg` -- hides which engine answered.)
+  :context: MEASURED 09:10Z above: 202 anomaly from Azure IPs, 200 + 10 results from the corp egress (Windows curl.exe).
+  - [X] V.1 recipes/ddg.json + recipes/ddg.sh items.
+        search.url `https://html.duckduckgo.com/html/?q={q}&kl=us-en`, headers = web.json's (browser UA,
+        Accept-Language); fetch block = web.json's.  ddg.sh items (python3 stdlib html.parser): every
+        `a.result__a` href -> unwrap `uddg=` (urllib.parse) -> {url,name,title}; drop duckduckgo.com / ad hrefs and
+        duplicates; first n.  Body with "anomaly" / no result__a -> stderr `ddg: bot challenge from this egress
+        (<ip>)` and exit 0 with 0 items (purl's existing "0 items" rc 1 path).  intent: ["\\bduckduckgo\\b",
+        "\\bddg\\b"], topic = the rest of the question.  "from": DDG html endpoint + this MEASURED block.
+        :test_tool: offline -- purl.test.sh feeds /tmp/w.html-shaped fixture (3 result__a, 1 ad, 1 duckduckgo.com
+        link) to `ddg.sh items` -> exactly 3 JSONL with unwrapped https urls; the anomaly fixture -> 0 lines + the
+        stderr line; `purl.sh check` ok; `purl.sh intent "search duckduckgo for xlookup"` -> `ddg<TAB>xlookup`.
+  - [ ] V.2 egress: when the search body is the anomaly page AND /mnt/c/Windows/System32/curl.exe exists (WSL),
+        ddg.sh refetches the search once through curl.exe (same url + headers, -m 20) and parses that.  Page
+        fetches stay on Linux curl (target sites do not block Azure -- G.2 measured).  PURL_DDG_WINCURL=0 disables.
+        :recommend: keep this inside ddg.sh (it already owns the body); no new schema key for one recipe.
+        :status: (orch 05:30Z) V.1 [X] 737cb01f verified (purl.test 85/0, intent -> ddg<TAB>xlookup).  V.2 code in
+                 737cb01f but INTERRUPT FIRED -- HITL topic 20261019T052821Z-ffe07c: cj08 curl.exe egress 202 3/3 at
+                 05:27Z (flaps per IP; 4/5 pages landed 05:21-05:25Z).  Open: ssg_agent mirror, prg-ask E2E.  Awaiting ruling.
+        :interrupt: if the corp egress also starts returning 202, STOP and ask: (a) keep ddg, documented as
+        corp-egress only; (b) drop ddg, bing stays the one engine; (c) other.
+  - :test_tool: on cj08 WSL `purl.sh ddg "excel xlookup vs index match" /tmp/p106v -n 5` -> >= 4 pages, stderr
+    names the curl.exe refetch; same on c07 (no /mnt/c) -> rc 1 in < 30 s with the challenge line, no hang;
+    `prg-ask.sh "" "search duckduckgo for what XLOOKUP does when no match is found"` rc 0 and the answer cites a
+    landed page; purl.test.sh all PASS; ssg_agent mirror diff -rq empty.
+
+* DONE Phase W -- recipes mail + teams (M365 Graph search/query) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: J T
+  :decision: (user 2026-10-19) mail + Teams are must-have purl sources.  Two recipes, `mail` and `teams`, one shared
+             recipes/m365.sh (KISS: one POST helper, two entityTypes), same pattern as onedrive.sh: search.url is a
+             cheap GET (/me?$select=id) for the token check; `items` does the POST /search/query.
+             (rejected: one `m365` recipe mixing mail+chat+files -- search/query cannot mix those entityTypes in one
+             request, and the user names one place; onedrive stays the files recipe.)
+  :context: MEASURED 2026-10-19T03:40Z above.
+  - [X] W.1 Research msgraph-sdk-python search.query.post + docs (search-concept-messages, search-concept-chat-messages,
+        message-get with Prefer outlook.body-content-type, chatmessage-get by chat/channel): paging (from/size,
+        moreResultsAvailable), size cap (25 for message), throttling (429 Retry-After).  Record in "from"/"notes".
+  - [X] W.2 recipes/mail.json + recipes/teams.json + recipes/m365.sh items.  m365.sh: POST search/query
+        (entityTypes message | chatMessage, queryString = PURL_Q, size = n) -> per hit {url, name, ext:"prg.json"}
+        where url = /me/messages/{id}?$select=subject,from,toRecipients,receivedDateTime,webLink,body (mail;
+        fetch header Prefer outlook.body-content-type="text") or the chat/channel message url (teams); fetch.post
+        `recipes/m365.sh md` -> <yyyy-mm-dd>_<subject>.md = "# subject" + from/to/date/link + body text (html ->
+        text for chat via python3 html.parser), so bin2md reads .md and skips the .prg.json.  intent: mail
+        ["\\b(e-?mail|mail|outlook|inbox)\\b"], teams ["\\bteams\\b", "\\bchats?\\b"].
+        :test_tool: offline -- purl.test.sh: a search/query fixture (2 message hits) -> `m365.sh items` 2 JSONL with
+        /me/messages/ urls; a message fixture -> `m365.sh md` writes the .md with subject + body; `purl.sh check`
+        ok for mail + teams; `purl.sh intent "search my email for Copilot limit"` -> `mail<TAB>Copilot limit`.
+  - [X] W.3 docs: purl/SKILL.md sources line += mail, teams (one line each; auth graph; private data stays in
+        SESSION/files, never posted to a room).  ssg_agent mirror.
+  - :test_tool: on cj08 WSL `purl.sh mail "Copilot limit" -n 3` -> >= 1 .md whose body contains "AI Credits";
+    `purl.sh teams "Excel Agent Issue" -n 3` -> >= 1 .md; `prg-ask.sh "search my email: what is the October Copilot
+    limit?"` rc 0 and the answer cites the newsletter .md with "$2,000" / "200,000"; purl.test.sh all PASS.
+  - MEASURED 2026-10-19 cj08 WSL: mail "Copilot limit" -n 3 -> 3 .md, top hit (enableTopResults relevance order)
+    = the "Excel Agent Issue #29" newsletter, body has "AI Credits" + "$2,000"; teams "Excel Agent Issue" -n 3 -> 3/3
+    .md; purl.test.sh 78 PASS 0 FAIL; ssg_agent mirror in sync.  prg-ask leg :blocked: every GPT model 429 (GHE
+    quota exhausted) until the lift or 2026-11-01 -- re-run it then (same cmd).
+    Intent narrowed from the W.2 draft: a bare "mail|inbox|teams|chat" hit many askbench questions about ATTACHED
+    data ("my Teams chat with Rick"), so mail/teams need the verb "search" (search (in) (my|the) email|inbox|..,
+    search .. teams (chat|channel|messages)) -> askbench 1224: 0 false hits.
+
+* DONE Phase X -- quota recipe: GHE quota + MyAISpend budget as JSON [6/7] (X.7 ABORT)
+  :needs: {"tier":"wsl"}
+  :after: J
+  :decision: (user 2026-10-19) keep the logic in bin/copilot-quota.sh (two auths: gho_ + powerbi, neither fits the
+             recipe auth enum none|ado|kusto|graph, and the output is a JSON answer, not files); purl gets a thin
+             `quota` verb that execs it.  (rejected: a recipes/quota.json -- purl recipes fetch files into DIR.)
+  :context: MEASURED 2026-10-19T04:05Z above.
+  - [X] X.1 tserver powerbi scope: fleet-token-server.mjs + fleet-token.sh powerbi (916c32de), bundle (c188a7f2);
+        cj08 /opt/fleet-token reinstalled; copilot-quota.sh gets a powerbi token through it.
+  - [X] X.2 bin/copilot-quota.sh (--github-only | --spend-only, COPILOT_LIMIT_USD=2000, Top 500) rc 0, 4 s.
+  - [X] X.3 `purl.sh quota` -> exec bin/copilot-quota.sh; purl/SKILL.md one line; intent "quota|budget|ai spend|
+        premium requests" routes there.  :test_tool: purl.test.sh offline (stub script) + live jq check below.
+  - [X] X.4 fleet rollout: every box `git pull && sudo bash bin/fleet-token-install.sh archive/tserver.tar.gz`
+        (bundle first: bin/tserver-bundle.sh).  :test_tool: fleet loop,
+        `fleet-token.sh powerbi --decode | jq -e .aud` on 31/31.
+        MEASURED 2026-10-19 (fleet-ssh.sh -b all): `fleet-token.sh powerbi --decode | jq -e .aud` OK on 31/31 -- the
+        c188a7f2 bundle had already reached every box; no reinstall needed.
+  - [X] X.5 prg attribution recipe: the session_usage x sessions query (model, cwd, day, summary prefix) as
+        prg/SKILL.md "who burned the quota" -- reproduces the 99.5% `/prg ask` figure above.
+  - [X] X.6 cost table: `.github/skills/purl/model-cost.json` (purl.model-cost/1, $/call per model,
+        MyAISpend $ / session_usage calls; write-up fix.archive/copilot-cost.md) [JSON landed];
+        copilot-quota.sh/purl reads it to estimate spend per run.  Default model switched
+        gpt-5.6-sol ($0.0533/call) -> gpt-6.1-sol ($0.0138, ~3.9x cheaper; same 1 GHE unit/call) in
+        askbench eval-run/gold-bench, prg-ask-authcheck, bench_gate KINDS; first 6.1-sol gold/hold = new baseline.
+        (075f15e8; copilot-quota.sh `.cost` = {default_model, usd_per_call} from model-cost.json.)
+  - ABORT X.7 (user 2026-10-19) replace gpt-5.6-sol with gpt-6.1-sol everywhere a model is pinned (code: 075f15e8,
+        X.6); verify: gold + hold bench on 6.1-sol (NOT the full 3k askbench, user ruling) recorded as the NEW
+        baseline (expected_delta / BENCH_GATE_FORCE, model change is not a regression), and
+        `rg -n 'gpt-5\.6-sol' .github bin` shows only history/cost-table rows.
+        :blocked: GHE quota exhausted (1,000,015 / 1,000,000; every GPT model 429) until the user lifts the limit or
+        the 2026-11-01 reset -- cannot test before that (user 2026-10-19).
+        :ABORT_2026-10-31T21:20Z_cj10: retro 100-142.  Code half done (075f15e8: every default = gpt-6.1-sol; only
+          history/cost rows keep gpt-5.6-sol).  The gold/hold rerun is dropped: the user token rule (no new bench)
+          and rbcb 161 on 6.1-sol (w6final r1-3, w7z3) are the 6.1 baseline now.  See retro.100-142/cj10_w3g9_orch.md.
+        :test_tool: gold/hold bench rc 0 on gpt-6.1-sol; `purl.sh quota | jq -e '.cost.default_model=="gpt-6.1-sol"'`.
+  - :test_tool: `bin/copilot-quota.sh | jq -e '.github.entitlement and .myaispend.spend_mtd'`
+  - MEASURED 2026-10-19 cj08: `purl.sh quota` 4.7 s -> entitlement 1000000, used 1000015, MTD $9827.85, limit $2000;
+    jq check true.  Failed quota script -> rc 1, files 0, no error JSON left in DIR (review fix).  Intent: copilot|ghe
+    quota/budget/spend/usage, my ai/github usage, premium requests, ai credits, myaispend ("limit" left out so "search
+    my email for Copilot limit" stays mail; "AI usage policy" is not quota) -> askbench 1224: 0 false hits.
+
+* Review findings W/X -- code review of the W+X diff (issue report) [5/5]
+  :context: (link ".github/REPL/fix.archive/purl-106wx-review.md") -- repro, root cause, fix, test per finding.
+  :test_tool: `bash .github/skills/purl/test/purl.test.sh` (79 PASS, 0 FAIL) + askbench 1224 intent recheck
+              (`jq -r .query cases.jsonl | xargs -0 -P8 -n1 purl.sh intent`: only the 3 known drive paths).
+  - [X] R.1 intent multi-source blanking: dedupe at output, not on @hit (1f768c92).
+  - [X] R.2 failed `purl.sh quota DIR` -> rc 1, files 0, no error JSON left; `each` exits 1 (1f768c92).
+  - [X] R.3 quota intent too broad ("AI usage policy" -> quota); narrowed, 0/1224 false hits (1f768c92).
+  - [X] R.4 m365 mail URL `hitId|@uri` (1f768c92; offline check only, no live failing id seen).
+  - [X] R.5 (recheck) a recipe's own 2nd phrase stayed in its topic ("web  transformers on the web"): blank every
+        other matched regex, including the recipe's own (`$o == $r`, 6be4699e); test "own 2nd phrase blanked too".
+
+* Phase Y -- bin2md reads .eml (RFC822 MIME -> md)
+  :needs: {"tier":"wsl"}
+  :decision: (c00_wave 2026-11-06) the extractor lives in bin2md (C, R-NODEP), not in purl: any .eml on disk (a
+             user's saved mail, a OneDrive folder) must read the same way, and prg reaches files only through bin2md.
+             Commits go to the bin2md repo (/workspace/bin2md); post `done --ref bin2md@<sha>`.
+  - [ ] Y.1 research: RFC 5322 header unfolding, RFC 2045/2046 multipart (nested boundaries), Content-Transfer-Encoding
+        base64 / quoted-printable, RFC 2047 encoded-words in Subject (=?utf-8?B|Q?..?=), Content-Disposition filename.
+        Take the minimum from Python's email package (Lib/email/feedparser.py) -- read, not depended on.
+  - [ ] Y.2 src/eml.c + a B2M_K_EML kind: sniff = the first lines are RFC822 headers (From:/Received:/MIME-Version:/
+        Subject: before a blank line); render md = "# <Subject>" + From/To/Cc/Date lines + the text/plain body (fall
+        back to text/html with tags stripped) + "## Attachments" (name, content-type, bytes) per non-text part.  Never
+        emit base64.  The decode is for the body only; attachments are listed, not extracted (purl Y2 saves them).
+        :test_tool: make && a fixture test/eml/ (multipart/mixed: alternative text+html, 1 csv attachment, a QP body,
+        an encoded-word subject) -> `bin2md t.eml` has "# Q3 numbers", the decoded body, "t.csv", and no line of
+        base64; `bin2md --corpus` on a dir with t.eml rc 0; the existing bin2md test suite unchanged.
+  - :test_tool: bin2md tests PASS + `bin2md` on a live Graph $value .eml (c00 probe above) -> no base64 lines.
+
+* Phase Y2 -- purl mail saves <name>.eml + <name>.att/ (Graph $value)
+  :needs: {"tier":"wsl"}
+  :after: Y
+  :decision: (c00_wave 2026-11-06) one doc per mail: once bin2md reads .eml (Y), the mail post-step writes <name>.eml
+             and STOPS writing <name>.md for mail (teams keeps .md), so the corpus does not hold every body twice.
+             Reversible: one line in m365.sh.  Attachments: fileAttachment only, saved as <name>.att/<filename> via
+             .../attachments/{aid}/$value; itemAttachment / referenceAttachment are listed in the .eml anyway, not
+             fetched.  Mail content stays in DIR, never in a room post.
+  - [ ] Y2.1 m365.sh: the mail post (`md` on a message .prg.json) GETs /me/messages/{id}/$value -> <name>.eml, then
+        attachments?$select=id,name,contentType,size,@odata.type (filter fileAttachment) -> each $value into
+        <name>.att/ (curl -K - auth, same token cmd).  A re-run skips files that exist with the right size.
+        PURL_MAIL_EML=0 keeps the old .md-only behaviour (offline fixture tests).
+        :test_tool: purl.test.sh offline: a fixture server or file:// stubs for $value + attachments -> <name>.eml +
+        <name>.att/t.csv land, no <name>.md for mail, teams still .md; all prior tests PASS.
+  - [ ] Y2.2 docs: purl/SKILL.md mail line += ".eml + .att/"; ssg_agent mirror (`diff -rq` clean).
+  - :test_tool: on a graph-token box `purl.sh mail "<a query whose top hit has an attachment>" DIR -n 3` -> >= 1
+    .eml and >= 1 .att/ file; `bin2md --corpus DIR` rc 0 with a doc for the .eml AND one for the attachment;
+    purl.test.sh all PASS.
+
+* DONE Phase Z -- integrate / E2E: prg uses purl [4/4]
+  :after: A,B,C,D,E,F,G,H,I,J,P
+  - [X] Z.1 prg SKILL.md: a short "fetch first" section: when the utterance asks to search/download from a
+        named source, run `purl SRC "QUERY" DIR` for each source, then `/prg ask DIR "question"`.  Point at
+        purl/SKILL.md; restate nothing.  Long download: run purl in an async bash, poll `purl.sh status DIR`.
+  - [X] Z.2 `purl.sh check` over all recipes PASS and lists every source with its "from".
+  - [X] Z.3 E2E: one utterance that needs 2 sources (e.g. wikipedia + msdocs on XLOOKUP) -> purl x2 ->
+        prg ask -> answer.json with cells citing files from both sources.
+  - :test_tool: `bash .github/skills/purl/test/purl.test.sh && purl.sh check` PASS, and the Z.3 run's
+    answer.json cites >= 1 file per source.
+  - [X] Z.4 (2026-10-17, user: "purl saved folder suitable for prg ask?") measured: Z.3 PASSed but the answer quoted
+        raw TextExtracts JSON (wikipedia <title>.md was the API JSON) and msdocs "XLOOKUP function" hit the DAX
+        landing + DAX function reference (0 mention XLOOKUP).  Fix: wikipedia fetch.ext prg.json + fetch.post
+        recipes/wikipedia.sh text -> <title>.md = "# Title" + URL + extract (sha256 skip still holds on the
+        .prg.json); e2e SRCS msdocs:XLOOKUP (hits fabric lookup-functions 23x XLOOKUP + Office-for-Mac notes),
+        and e2e now FAILs when no cited file per source contains KEY or a cited file is raw JSON.
+        Re-run PASS: wikipedia 2/2 + msdocs 2/2 contain XLOOKUP; purl.test 42/0; check 8 ok.

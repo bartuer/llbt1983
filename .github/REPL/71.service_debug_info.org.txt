@@ -1,0 +1,147 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 71 service debug info -- fleet-service-debug.json: repo, start, log, tmux socket per box x service
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-03T04:38Z (c17, author c17_67_idle)
+  - `cli -r` header, verbatim:
+    ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 40 DEAD 0 GONE 0|76 live/34 box
+  - busy: c02c_68_probe, c11 (HITL), c16_67_idle (STALL).  free: ~40 IDLE `*_67_idle` sessions.
+  - no live session's WORK names plan 71 / service-debug.  group: room `swarm_loop`
+    (dispatched by c00wsl, 36 joined).  No island pin: every phase is box-local + cluster repo.
+  - waves: W1 = {A, B, C, D} in parallel, W2 = {Z} (deps A B C D).
+    file ownership: A = bin/svc-debug.sh (new) + recipes.sh `svc` case; B = bin/tmux-ls-all.sh (new);
+    C = augloop-workflows boot/alserver; D = bin/service-up.sh.  No two workers touch one file.
+  - cluster a73164b.  ~/.fleet/fleet-service.json = status only (`name=state|sha7`, svc-probe.sh).
+  - c17 ground truth (ps --forest, systemctl cat, ss -ltnp, ls):
+    | svc      | user   | start                                                   | console / log                                    | tmux socket (session)                                   | port  |
+    |----------+--------+---------------------------------------------------------+--------------------------------------------------+---------------------------------------------------------+-------|
+    | lserver  | bazhou | lserver-supervise.timer -> tmux new -s lserver, tsx --watch src/server.ts (/workspace/lserver/L-server) | pane only, NO console file; /workspace/L-server = 2523 per-request *.json | /tmp/tmux-1000/default (lserver)       | 11434 |
+    | tserver  | root   | fleet-token.service: node /opt/fleet-token/bin/fleet-token-server.mjs | /var/log/fleet-token.log (StandardOutput=append) | none                                                     | 11435 |
+    | wserver  | bazhou | wwwrootsdx-mcp.timer -> tmux, node service/dist/src/service-main.js | ~bazhou/.local/state/wwwrootsdx/logs/service.log (tee); /workspace/W-Server = server.jsonl + *.trajectory.json | ~bazhou/.local/state/wwwrootsdx/tmux.sock (wwwrootsdx-mcp) | 47390 |
+    | wserver! | root   | SECOND copy, tmux new -s wwwrootsdx-mcp                  | /root/.local/state/wwwrootsdx/logs/service.log (962 B, Oct 2) | /root/.local/state/wwwrootsdx/tmux.sock               | none (lost the bind) |
+    | cserver  | root   | copilot MCP stdio child: python3 bin/cserver.py          | none (stderr to the CLI); hubs: journalctl -u room-dispatch | inside the CLI's tmux session                       | -     |
+    | alserver | root   | alserver.service: augloop-workflows/boot/alserver ensure -> tmux, `augloop run -xl ...` | /var/lib/alserver/alserver.log (tee, dir 0700); TokenServer --log-folder /workspace/augloop-workflows/logs | /var/lib/alserver/tmux.sock (alserver) | 11040 |
+    | aserver  | root   | docker officeagent-dev, tmux -L default api-server       | `docker exec officeagent-dev tmux ...`; /tmp/entry.log in ctr | container /tmp/tmux-0/default (api-server)          | 6010  |
+  - root `tmux ls` shows only /tmp/tmux-0/default: 4 of the 5 service sockets are PRIVATE
+    (-S path or another uid), so no session is visible from a plain `tmux ls`.
+  - L-server/ and W-Server/ are per-request RECORD folders (request/response, trajectory),
+    not console logs.  alserver has a console log but no request-record folder.
+
+* Decisions
+  :decision: fleet-service-debug.json is a SIBLING of fleet-service.json, written by the same
+             `svc` fan-out; fleet-service.json and its consumers (svc-reconcile) do not change.
+  :decision: debug facts are READ from the running box (ps, systemctl cat, ss, ls), never
+             hard-coded paths -- the second root wserver on c17 is only visible that way.
+  :decision: alserver gets /workspace/AL-Server (Q answered "yes"): console log + TokenServer logs
+             under one world-readable folder like L-server/W-Server; /var/lib/alserver keeps the
+             socket and a compat symlink to the log.
+             :recommend: reversible -- AL_LOG_DIR env, old path symlinked.
+  :rejected: putting every console on a shared tmux socket -- the private sockets exist to survive
+             /tmp cleaners (tmux-sock-watch.sh); the fix is a lister, not a move.
+
+* DONE Goal [5/5]
+  - [X] G1 `recipes.sh svc --debug` writes ~/.fleet/fleet-service-debug.json:
+        #+begin_src json
+        { "ts": "...", "boxes": { "c17": { "lserver": {
+            "repo": "/workspace/lserver", "sha": "e8d7e30", "user": "bazhou",
+            "unit": "lserver-supervise.timer", "start": "tsx --watch=./src src/server.ts",
+            "pid": 2472929, "port": 11434,
+            "log": ["..."], "records": "/workspace/L-server",
+            "tmux": {"sock": "/tmp/tmux-1000/default", "session": "lserver"},
+            "attach": "sudo -u bazhou tmux -S /tmp/tmux-1000/default attach -t lserver",
+            "tail": "..." } } } }
+        #+end_src
+  - [X] G2 `tmux-ls-all` lists every tmux server on a box (every uid, -S sockets, the container)
+        with session names -- the 5 c17 service sessions all show.
+  - [X] G3 alserver console + token logs live in /workspace/AL-Server.
+  - [X] G4 one wserver per box (no second root copy).
+  - [X] G5 fleet E2E: fleet-service-debug.json covers every reachable box; every installed + UP
+        service has non-empty repo/start/log-or-why/attach-or-why.
+
+* Dependencies
+  - status probe: (link "/workspace/cluster/bin/svc-probe.sh" 0)
+  - fan-out + writer: (link "/workspace/cluster/.github/skills/fleet_ssh/recipes.sh" 2220) `svc|srv)`
+  - starters: (link "/workspace/cluster/bin/service-up.sh" 0),
+    (link "/workspace/augloop-workflows/boot/alserver" 0), bin/*.service, bin/tmux-sock-watch.sh
+
+* DONE Phase A -- debug probe + `svc --debug` -> fleet-service-debug.json [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] A1 bin/svc-debug.sh: box-side, stdin-able like svc-probe.sh (`ssh <box>wsl 'bash -s'`);
+        prints ONE JSON object {svc: {repo,sha,user,unit,start,pid,port,log[],records,tmux{sock,session},
+        attach,tail,why}} for the 6 services.  Facts from ps -o args / systemctl cat / ss -ltnp /
+        `tmux -S <sock> ls`; a missing fact is null + `why`.  Reports EVERY instance (array) when
+        a service runs twice.
+  - [X] A2 recipes.sh `svc --debug`: same fan-out as `svc`, merges per box into
+        ${FLEET_HOME:-$HOME/.fleet}/fleet-service-debug.json (atomic tmp+mv); `svc` unchanged.
+  - :test_tool: cd /workspace/cluster && bash bin/svc-debug.sh | jq -e '
+      (.lserver.tmux.sock|length>0) and (.alserver.log|length>0) and (.tserver.log|length>0)
+      and ([.[]|select(.pid!=null)|.start]|all(length>0))' &&
+      bash .github/skills/fleet_ssh/recipes.sh svc --debug -b c17 &&
+      jq -e '.boxes.c17|keys|length>=6' ~/.fleet/fleet-service-debug.json
+
+* DONE Phase B -- tmux-ls-all: see every tmux server on a box [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] B1 bin/tmux-ls-all.sh: find sockets (`ss -xlp` rows owned by tmux + /tmp/tmux-*/*,
+        /var/lib/*/tmux.sock, /home/*/.local/state/*/tmux.sock, /root/.local/state/*/tmux.sock),
+        run `tmux -S S ls` as the socket owner, print `sock owner session windows created`;
+        `--ctr` adds `docker exec officeagent-dev tmux ls`.  Dead sockets print `DEAD`.
+  - [X] B2 install on PATH as `tmux-ls-all` from service-provision.sh step 7 (one line).
+  - :test_tool: cd /workspace/cluster && bash bin/tmux-ls-all.sh --ctr |
+      grep -E 'lserver|wwwrootsdx-mcp|alserver|api-server' | wc -l | awk '{exit !($1>=4)}'
+
+* DONE Phase C -- alserver log folder /workspace/AL-Server [2/2]
+  :needs: {"tier":"wsl","svc":["alserver"]}
+  - [X] C1 augloop-workflows boot/alserver: AL_LOG_DIR (default /workspace/AL-Server, 0755);
+        LOG=$AL_LOG_DIR/alserver.log; on start symlink /var/lib/alserver/alserver.log -> it;
+        `alserver log` unchanged.  If `augloop run` exposes the TokenServer --log-folder, point it
+        at $AL_LOG_DIR/token/; else record why and leave it.
+  - [X] C2 restart alserver on the claiming box; health 204/200 within AL_GRACE.
+  - :test_tool: test -s /workspace/AL-Server/alserver.log &&
+      [ "$(readlink -f /var/lib/alserver/alserver.log)" = /workspace/AL-Server/alserver.log ] &&
+      curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:11040/health | grep -qE '^20[04]$'
+
+* DONE Phase D -- one wserver per box [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] D1 find who started the root wwwrootsdx-mcp copy (c17: /root/.local/state/wwwrootsdx,
+        2026-10-02T02:53Z; service-up.sh run as root?); make the starter refuse uid != owner
+        of /workspace/wwwrootsdx; kill the stray copy.  Sweep fleet: `fleet-ssh -b all` count.
+  - :test_tool: cd /workspace/cluster && bash .github/skills/fleet_ssh/recipes.sh svc &&
+      fleet-ssh -b all "pgrep -fc 'wwwrootsdx/service/dist/src/service-main.js'" 2>/dev/null |
+      awk '$NF>1{bad++} END{exit bad>0}'
+
+  - verified by author c17 2026-10-03T05:00Z: A f754c7c (c17 test_tool true), B 1ae4078 (c17 count=5),
+    C augloop-workflows@675f9dd8c (c05 symlink + /health 204), D e3ebeb9 + wwwrootsdx c91f832 (fleet bad=0).
+
+* DONE Phase Z -- integrate / E2E fleet-service-debug.json [2/2]
+  - deps: A B C D
+  :needs: {"tier":"wsl"}
+  - [X] Z1 git pull; `recipes.sh svc --debug` fleet-wide; svc-debug.sh adds `tmux-ls-all` rows
+        as `tmux_all` per box when present.
+  - [X] Z2 result table (box x svc: log? attach? why) -> fix.archive/service-debug-info.md,
+        with the 3-command "how to read any service's console" recipe.
+  - :test_tool: cd /workspace/cluster && bash .github/skills/fleet_ssh/recipes.sh svc --debug &&
+      jq -e '[.boxes[][] | (if type=="array" then .[] else . end) | select(.pid!=null)
+              | (.repo!=null) and (.start!=null) and ((.log|length>0) or (.why!=null))
+              and ((.attach!=null) or (.why!=null))] | all' ~/.fleet/fleet-service-debug.json &&
+      test -s .github/REPL/fix.archive/service-debug-info.md
+  - verified by author c17 2026-10-03T05:05Z: Z aa74d30, test_tool rc=0 from c17 (31 box rows, jq all true).

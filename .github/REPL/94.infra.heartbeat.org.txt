@@ -1,0 +1,232 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 94 infra.heartbeat -- one pre-wave gate: repos, services, tokens, bandwidth, sessions all green before a plan wave
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-12:
+    "/room reapir, make sure our key repo all keep update on all box, no more disale, no
+     more token issues is the central task of repair room, /org_plan search recent infra
+     issue/fix and /org_plan 94.infra.heartbeat.org.txt, the goal is to make the cluster,
+     network, service, repo, LLM bandwidth, GHCP session reapir all ready to server the task
+     like 90,273,55 group (success) and 93 (fail) wave, after the plan done, send to repair
+     room to finish"
+  :END:
+  - 90/273/55 succeeded: one orch, pinned shas, healthy boxes
+    (link ".github/REPL/fix.archive/triple_plan_loop.md").
+  - 93 failed on infra, not on code:
+    - h4.93z5 14/28: c09/c11/c12 had no generated pane/oagent-chat.js, so onx went to
+      :6010 (repair issue 20261012T041950Z-ecd418).  Same class as
+      (link ".github/REPL/fix.archive/273.abdabf-pane-connect-three-boxes.md").
+    - gold.93.r1 191/250: 3 box-pinned shard tasks got "no worker" and the merge task
+      waited on them silently for 2.5 h.
+  - The plan-59 reconciler watches services (svc --tsv).  It does not watch the things
+    that broke 93: key-repo drift, generated build output, real LLM completions, and
+    unclaimed wave tasks.
+
+* MEASURED 2026-10-12T04:22Z..04:31Z (c05, cli -r + room rooms + svc --tsv + /tmp/repo94.sh)
+  - cli -r header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 9 IDLE 1 DEAD 0 GONE 0|85 live/30 box"
+  - Sessions on related work: orch_maintainer@c13 (58.service.repair), cj10_orch_orch
+    (WAIT 67h), c02_93_orchbak (orch backup, IDLE), c05_67_idle (this author, plan 93 orch).
+    Join the existing repair room and its sentinels; no new group.
+  - Key repos on 16 bench boxes (origin tip in []):
+    | repo          | state                                                             |
+    |---------------+-------------------------------------------------------------------|
+    | cluster       | [aa60999] 7 boxes; c377040 on c07 c10 c13 c16 cj01 cj02 cj04 cj09; cj08 6e46bc9; c01 dirty+1 |
+    | ssg_agent     | [b48397e] 7 different shas across the fleet                       |
+    | wwwrootsdx    | bcdfcce all but c01 (54f9fd2); tracked branch tip is 1697f4e      |
+    | pane (built)  | oagent-chat.js MISSING on c01 c09 c10 c11 c12 c13 cj01 cj02 cj04 cj08 cj09 (gitignored build output of build.sh) |
+    | OfficeAgent   | [7df82a1] all; cj08 dirty+1                                       |
+    | askbench-eval | [acab940] mix of 882b9b8 / acab940 / 048437d                      |
+    | bin2md        | f6ce6444 rebuilt on c09 c11 c12; `--version` prints "bin2md/2" only (no sha) |
+  - svc --tsv (139 rows) non-ok: c11 + c15 tserver DOWN; c13 core old:48607ba;
+    c14 c17 cj05 cj11 ssh down (all cells ?); cj00 relay storm:69 (>60).
+  - Repair-room history (9309 lines): recurring c03/c15 "cli:bad" tasks that close as
+    "probe ok before claim"; "no worker for ..." on box-pinned tasks; aserver want-sha
+    rolled 5+ times a day; c17 alserver/wserver DOWN with no worker.
+
+* Goal [0/5]
+  - [ ] G1 `bin/heartbeat.sh --tsv` prints one row per bench box x check (repo, pane,
+        bin2md, svc, llm, token) and exits 0 only when every cell is ok.
+  - [ ] G2 Drift heals without a human: a box that falls behind on a key repo or loses
+        pane/oagent-chat.js is green again within one timer period (30 min).
+  - [ ] G3 No wave task waits silently: a pinned task with no worker for 10 min is
+        re-pinned to a green idle box, and the orch gets a finding.
+  - [ ] G4 E2E: heartbeat green on >= 12 bench boxes, then a 12-shard dry wave
+        (h4.28 smoke, -P 3) finishes and merges with no human touch.
+  - [ ] G5 Orch duty is code, not memory: from ANY repo cwd, one `room tick` (MCP
+        community_tick) lists unanswered hitl/issue with age, every claimant's liveness, dark
+        boxes (posts one deduped repair task) and the orch's backup; the room skill says when
+        to run it.  No worker hitl waits > 1 tick (10 min) for its orch.
+
+* Dependencies
+  - 2026-10-14: plan 99 Phase D owns harness transport retry (postmortem rank 4); G orch tick drives 99 in room orchestrator.
+  - Plan 59 (DONE): svc-reconcile.py, box-pull.sh, maint windows, sentinels
+    (link ".github/REPL/59.agentic.orchestrator.cserver.org.txt").
+  - bin/ado-repos-keepalive.sh, bin/ado-repo-alive.sh, bin/fleet-token*.sh  (ADO 401/disable,
+    (link ".github/REPL/fix.archive/origin-went-401-mid-session.md")).
+  - bin/rpm-alloc.py + rpm-share.timer (LLM rpm split).
+  - bin/room-dispatch.py ("no worker for ..." comes from here).
+  - wwwrootsdx/build.sh (generates the pane root, incl. oagent-chat.js).
+
+* Context
+  - Key repos: /workspace/{cluster,ssg_agent,wwwrootsdx,OfficeAgent,askbench-eval}; each
+    box follows its own tracked branch -- compare HEAD with @{u}, not with a fixed sha.
+  - A working /health is not proof: lserver passes /health and /v1/models while dead
+    (link ".github/REPL/fix.archive/lserver-wam-token-bridge.md").  Only a POST
+    completion counts.
+  - svc tasks need a worker ON the broken box, so a dead box never self-repairs
+    (link ".github/REPL/fix.archive/orch-never-fail.md").  Repairs run from a healthy
+    neighbour over ssh.
+  - Human-only states (Office sign-in dialog, no logon session, box powered off) go to
+    hitl once, never to a repeating task.
+
+* TODO Phase A -- heartbeat probe: one table for every box [0/2]
+  :needs: {"tier":"wsl"}
+  - [ ] A.1 bin/heartbeat.sh: from one box, ssh every bench box in parallel (timeout 20s)
+        and print `box check value want ok|bad` rows for:
+        repo:<name> (HEAD == @{u} and clean), pane (wwwrootsdx/pane/oagent-chat.js exists
+        and has __oagentWsPort), bin2md (WSL and officeagent-on container agree),
+        token (ado-repo-alive.sh rc), llm (one POST /v1/chat/completions to the box's
+        lserver, 1 token, rc 200).  Reuse /tmp/repo94.sh logic; no new framework.
+        :test_tool: bin/heartbeat.sh --tsv | awk '$5=="bad"' lists pane bad on the 11 MEASURED boxes and cluster drift on the 9
+  - [ ] A.2 Feed it to svc-reconcile as extra rows, so one cause makes one repair task
+        (plan 59 Phase H dedup) instead of a parallel system.
+        :test_tool: svc-reconcile.py --dry-run shows one task per bad heartbeat cell.
+
+* TODO Phase B -- auto-converge repos and pane [0/2]
+  :after: A
+  - [ ] B.1 Extend box-pull.sh to all key repos: fetch, fast-forward only if clean,
+        otherwise post one finding naming the dirty files (never stash, never reset).
+        After a wwwrootsdx move, or when pane/oagent-chat.js is missing, run build.sh.
+        :test_tool: scratch box: rm pane/oagent-chat.js + ssg_agent reset HEAD~1 -> after one timer tick heartbeat rows ok
+  - [ ] B.2 Run it fleet-wide once now; clear the MEASURED drift (c01 and cj08 dirty go to
+        their owners as findings).
+        :test_tool: bin/heartbeat.sh --tsv | grep -E 'repo:|pane' | grep -c bad == 0
+        (except boxes with an owner finding).
+
+* TODO Phase C -- tokens and LLM bandwidth [0/2]
+  :after: A
+  - [ ] C.1 token: ado-repos-keepalive.sh on a timer on every box; a 401 or "disabled"
+        triggers fleet-token-install.sh from a healthy box, then re-probe.
+        :test_tool: expire the token on a scratch box -> heartbeat token ok within 30 min.
+  - [ ] C.2 llm: rpm-alloc gives each running wave its share; heartbeat llm row records
+        p50 latency and 429 count for the last 10 min.  A box with 429 > 5 is marked
+        bad for new shards.
+        :test_tool: heartbeat.sh --tsv | grep llm shows latency + 429 for all boxes.
+
+* TODO Phase D -- no silent wave waits [0/1]
+  - [ ] D.1 room-dispatch.py: a task pinned to a box that posts "no worker" for 10 min is
+        re-posted pinned to the greenest idle bench box (heartbeat all ok, no running
+        eval-run), and a finding goes to the task author.  A merge task whose deps are
+        older than 2x the median shard time posts a finding to the author.
+        :test_tool: room-dispatch.test.py: task pinned to an absent box is re-pinned after stubbed 10 min, one finding posted
+
+* TODO Phase E -- standing infra issues from MEASURED [0/3]
+  - [ ] E.1 cj00 relay storm (69/min, key SHA256:tfMXq7EY): find the client that
+        reconnects in a loop and fix it.
+        :test_tool: recipes.sh svc -b cj00 --tsv | grep relay | grep -c bad == 0 for 1 h.
+  - [ ] E.2 c11 and c15 tserver DOWN, c13 core old: fix through the reconciler from a
+        neighbour box; c03/c15 cli:bad flapping: fix the probe so "ok before claim" does
+        not post a task.
+        :test_tool: svc --tsv non-ok rows == only boxes in E.3.
+  - [ ] E.3 c14 c17 cj05 cj11 ssh down: one hitl each (power/logon is human), then mark
+        those boxes maint so they post no tasks until they answer.
+        :test_tool: room -c repair tasks --open | grep -cE 'c14|c17|cj05|cj11' == 0.
+
+* TODO Phase F -- GHCP session repair [0/1]
+  - [ ] F.1 Every orch has a named backup (as c02_93_orchbak for 93); orch-watchdog wakes
+        the backup when the orch has been STALL/WAIT > 30 min during an open wave.
+        :test_tool: stub an orch STALL -> backup receives a wake within 1 timer tick.
+
+* Phase G -- orchestrator duty as a repeatable tick: backup, tick, stale [6/7]
+  :USER_VERBATIM_2026-10-12T16:1x:
+    "let's add such room orchestrator decipline: have a tick reply hitl questions and check
+     room session healthy and send to repair room fix ... have backup orch in room ... we need
+     the repeatable script in cserver, in cluster" + "not in copilot-instructions.md because it
+     only works for orch run inside cluster repo, for example, we are in lserver!" + "the
+     rules I can remember: 1. have backup orch, 2. regular tick to check 3. remove stale
+     routine. like the tick setup never reach other place" + "make the change benefit all
+     repo by ~/.copilot/skills/room back link to cluster"
+  :OWNER: Phases A..F + Z: ROOT 20261012T043233Z-55c793 by c05_67_idle (repair room), tree
+    final + review 05:55Z (Goal [4/4] in the room; the doc counters were never flipped).
+    Phase G: cj02_lserver_ghe_bandwidth (orch of lserverghe / lserver plan 17), posted to room
+    repair as its own ROOT so c05_67_idle (silent since 09:29Z) is not the single owner.
+  :MEASURED_2026-10-12 (room lserverghe, plan lserver/17, orch cwd=/workspace/lserver):
+    - worker hitl c41c51 waited 30 min, c41fe0 52 min: the orch had no tick.        -> rule 2
+    - cj03 dark 14:30Z (ssh 2200 timeout); its task stayed claimed; dispatcher re-pinned the
+      re-post 4bce9f to c10 (no session) -> "no worker" for 110 min.               -> rule 2/3
+    - my `failed` on 4bce9f was a no-op: the AUTHOR was room-dispatch (only the author's
+      failed closes) -- closed 16:22Z with ROOM_FROM=room-dispatch.                 -> rule 3
+    - no backup orch in lserverghe; F.1 watchdog wakes only a NAMED ORCH_BACKUP.     -> rule 1
+    - first live `room -c lserverghe tick` (16:20Z, from lserver cwd) found a 2-min-old worker
+      hitl (6be264, answered 16:22Z), 2 stale hitls, 1 NOWORKER, TICK never, BACKUP none.
+  :decision: the 3 rules have ONE copy: ORCH_DUTY in bin/room.py.  They reach every orch in
+    every repo through paths that do not depend on cwd:
+      - `room plan` (wave start) and `room tick` print ORCH_DUTY;   room on PATH 31/31.
+      - cserver community_tick (global ~/.copilot/mcp-config.json).
+      - room/SKILL.md "Orchestrator duty" -- ~/.copilot/skills/room -> /workspace/cluster/
+        .github/skills/room (bin/skills-link.sh, MEASURED cj02 cj04 c05 c00), so a `git pull`
+        in cluster updates the skill on every box, any cwd.
+    NOT copilot-instructions.md (loads only with cwd=cluster).  Backup WAKE stays in
+    orch-watchdog (F.1); tick only reports it.
+  - [X] G.1 bin/room.py ORCH_DUTY (rules 1 BACKUP, 2 TICK, 3 STALE) + `room -c CHAN[,..] tick
+        [--repair] [--post] [--name N]`: pure tick_lines() rows HITL (to me|all|human, no reply,
+        age), CLAIM LIVE/SILENT/DEAD/DARK, NOWORKER, STALE (my failed task not closed; my failed
+        on a task authored by someone else), TICK (age of my last tick line), BACKUP.
+        --repair: one deduped repair task per DARK box pinned to my box; --post: tick line.
+        `room plan` prints ORCH_DUTY after the split.
+        :test_tool: python3 bin/room-tick.test.py
+  - [X] G.2 bin/cserver.py community_tick {chan, repair, post}.
+        :test_tool: printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | python3 bin/cserver.py | grep -c community_tick == 1
+  - [X] G.3 room/SKILL.md "Orchestrator duty (94 G)" section: the 3 rules + the cases above;
+        GHE-direct worker recipe (env -u COPILOT_PROVIDER_*, trust the folder first); git on
+        ext4 checkouts is native; baseline-failure ruling = "same failures, none new".
+        :test_tool: cd /workspace/lserver && rg -c 'room tick' ~/.copilot/skills/room/SKILL.md
+  - [X] G.4 Live: from /workspace/lserver `room -c lserverghe tick` prints ORCH_DUTY + CLAIM
+        rows; then the orch acts on every row (answer HITL, close STALE, name a backup).
+        :test_tool: cd /workspace/lserver && room -c lserverghe tick 2>/dev/null | grep -c CLAIM >= 1
+  - [ ] G.5 Roll: cluster pulled on the orch boxes (box-pull B.1 does it fleet-wide); the skill
+        link resolves to cluster on every box.
+        :test_tool: for b in cj02 cj04 c05 c00; do ssh ${b}wsl 'readlink -f ~/.copilot/skills/room; room -c repair tick --name x 2>&1 | grep -c "ORCH DUTY"'; done
+  - [X] G.6 Reach RUNNING orchs (USER 16:28Z "it should benefit on going room orch, right?" --
+        a session loaded the skill/MCP at start; only `room` on PATH is fresh):
+        - `room tick` enrolls its pane: tmux env ORCH_SID=$COPILOT_AGENT_SESSION_ID, ORCH_CHAN=CHAN.
+        - orch-watchdog (every 3 min, every box, already sweeps ORCH_SID panes): TICK nudge --
+          pane runs the CLI, last event assistant.turn_end older than WD_TICK_AGE (600 s), and
+          ORCH_CHAN has an open|claimed task -> type one line "ORCH DUTY (94 G): room -c CHAN
+          tick --repair --post ..." ; backoff per sid.  STALL/backup wake uses ORCH_CHAN too
+          (was fleet-only: plan 17 in lserverghe was invisible to it).
+        :test_tool: bash bin/orch-watchdog-stall.test.sh   (+ nudge case: idle 15 min -> pane gets "ORCH DUTY")
+  - [X] G.7 Tell every room's orch once: one JSON WI (wi 94/G, ref <sha>, the 3 rules, do_now)
+        typed with `cli <T> -` into each LIVE author of an open|claimed task, per room
+        (dispatcher, watchdog, me excluded); log the sent list as a `finding` in repair.
+        :test_tool: each target pane shows the JSON; within 15 min `room -c CHAN last` has a
+                    "tick <orch>" progress line for >= half of them.
+        DONE 16:58Z: sent to 9 (finding 46cedb); 9/9 posted tick, 6 acks (c12 closed 88/W1-W7, cj04_oa_smoke closed fleet 49/X).
+
+* TODO Phase Z -- integrate + E2E [0/1]
+  :after: A,B,C,D,E,F,G
+  - [ ] Z.1 heartbeat green on >= 12 bench boxes; post a 12-shard h4.28 dry wave (-P 3);
+        it finishes and merges with no human touch; record the result in
+        (link ".github/REPL/fix.archive/94.infra.heartbeat.md").
+        :test_tool: bin/heartbeat.sh --tsv exits 0 and eval-run.sh <dry iter> --merge reports 28 rows

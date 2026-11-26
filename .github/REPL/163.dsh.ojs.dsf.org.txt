@@ -1,0 +1,249 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 163 dsh.ojs.dsf -- MGF4r2 office.js prompt as dsh main prompt, rerun dshc30
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - User 2026-11-12 (/org_plan): hill climb (162) aimed at fewer tool
+    calls, now ~5/case, almost all office.js; pick the best try
+    dshc.dshc30.H-MGF4r2.off.r2, extract its office.js prompt from
+    ssg-sim telemetry / L-server log, use it as the dsh main prompt,
+    rerun the 30 cases on dsh: fewer ojs calls or better ojs code.
+  - Baseline row (cli eval --ls):
+    2026-11-11T20:59:19Z dshc.dshc30.H-MGF4r2.off.r2 wserver off
+    ds-4.1-flash-dev dshc.only30 30/30 100.0 0 ok 133/30 4.4 2065
+    OA:01bb8d6 AL:f79518ff4 CD:3fa85e5a5d
+  - (link "/workspace/cluster/.github/REPL/162.dshc.climb.org.txt") A.HC:
+    v4 KEEP; lesson -- every extra prompt rule moved errors into another
+    class.  Keep prompt edits here to ONE round (Phase F).
+  - OVERLAP, cross-reference only, never edit:
+    (link "/workspace/OfficeAgent/.github/REPL/59.dshc.hill.climb.org.txt" 0)
+    Phase B "DSH arm" (G6/OA, TODO; B.1 ea_mcp not built).  163 is a
+    cluster-side shortcut: it reuses the wwwrootsdx adapter instead of
+    waiting for 59 B.1.  Tell cj06_w3g6_orch + cj09_w3g8_orch on post.
+  - lserver plan 21 D: DSF reasoning fixed on the Anthropic
+    /v1/messages wire that dsh uses.
+  - Orch: cj05_w3g5_orch, room core.  Backup: c00_wave.
+
+* MEASURED 2026-11-12T00:28Z (author, cj05)
+  - cli -r: ASK 0 HITL 1 PERM 0 ERR 0 STALL 53 IDLE 20 DEAD 0 GONE 0|172 live/31 box
+  - BUSY: cj05_w3g5_orch (author), cj06_w3g6_orch (DSF Chi runs),
+    cj09_w3g8_orch (core+wave, owns 162, ran the MGF climb).
+    WAIT: cj08_w3g7_orch.
+  - Touching plan 59 (same area, no file overlap with 163):
+    c05_59_c412e2 STALL 13h (59/16 failed); c06_59_3d7fa5 STALL 17h
+    (X.2c s3); c10_75_0e9c4d (59/A done); c14 automode_eval "LIFT 59 X.2".
+  - Bench boxes cj01..cj10 each carry container officeagent-dev with
+    /usr/bin/dsh 0.2.2-rc.1 (node v24.22.1) and see
+    /workspace/wwwrootsdx/bin/wwwrootsdx-mcp.  No group to join:
+    G8 (162) owns the climb; 163 is a G5 follow-up that consumes it.
+  - Waves: Phase E shards over cj01..cj10 = 10, only while no 162 bench
+    holds the lane (check wserver_leg lane lock / `cli -r` first).
+
+* Goal [1/2]
+  :STATUS_2026-11-12: HALT -- direction closed, see "* Direction" below.  Bar 1 not met
+    (best dsh163b 3.40 / 4.87 ojs c/case vs 4.4 bar); bar 2 done (fix.archive/163.dsh.ojs.md).
+  - [ ] dsh + extracted ojs prompt, dshc.only30 x 2 repeats, graded by
+    the same cihc-bench grader as MGF4r2:
+    - pass >= 30/30 on at least one repeat, >= 29/30 on the other
+    - ojs calls/case <= 4.4 (MGF4r2.off.r2), target < 4.0
+    - ojs quality table: failed-script rate (script error / total ojs
+      calls) per arm, dsh vs MGF4r2, with the top-3 error classes
+  - [X] result rows in fix.archive/163.dsh.ojs.md; posted to room core
+    and wave (G8 reference)
+  :test_tool: python3 .github/REPL/163.legs/compare.py --base dshc30.H-MGF4r2 --arm dsh163
+    prints `PASS r1=x/30 r2=y/30 calls/case=z fail_rate=w` and exits 0
+    iff the bars above hold
+
+* Dependencies
+  - container officeagent-dev up on cj01..cj10; `docker exec officeagent-dev dsh --version` = 0.2.2-rc.1
+  - lserver reachable from the container, model dsf (deepseek-v4.1-flash), effort high
+  - wwwrootsdx adapter (link "/workspace/wwwrootsdx/OPERATING.md") §5,
+    raw JSON-RPC lines: start_session / execute_script / close_session
+  - grader (link "/workspace/OfficeAgent/agents/excel-agent/eval/cihc/cihc-bench.py")
+    `--regrade` over Z_OUT/<leg>.jsonl + Z_OUT/final/<leg>/<id>.xlsx
+  - FG v4 already patched in the cj containers (fix.archive/fg-patch.js)
+
+* Context
+  - Extraction source (cj05):
+    /workspace/L-server/2026-11-11T21-04-38-879Z_424e0619.json
+    (one MGF4r2 request; OpenAI chat body)
+    - messages[0] system 57.5k chars
+    - messages[1] user 9.7k: per case (datetime + document_context) --
+      NOT part of the prompt; dsh gets the case query + a document
+      context block built the same way (Phase D decides how)
+    - tools[mcp__xlsx_js__excel_interact_document]: description 10.6k,
+      parameters.program 35.9k (incl. FG v4)
+    - reasoning_effort high, max_completion_tokens 128000
+  - MGF4r2 run dirs: /workspace/ssg-sim/pair_dshc30.H-MGF4r2_2026-11-11T205919Z/{r1,r2}/off/ on cj01..cj10
+  - Bench recipe (cj07 /tmp/launch_arm.sh, flights /tmp/chain_mgf.sh):
+    cases D=/workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc
+    ONLY = (link "/workspace/cluster/.github/REPL/162.legs/subset.json")
+    server.py bench --pair --arm wserver --arms off --model dsf --repeat 2 --shard N
+  - Reusable code (read-only import, do not edit while 162 benches run):
+    (link "/workspace/ssg_agent/.github/skills/ssg-sim/wserver_leg.py")
+    Mcp l.160, case_workbook l.255, start_session l.1281,
+    save_final l.794, gold_cells l.899
+  - dsh override surface: `--patch yml`; system-prompt section with
+    `complete: true` replaces the whole prompt, `interpolate: false`
+    keeps `{{...}}` literal; mcp tool name = mcp__<server>__<tool>, so
+    server `xlsx_js` reproduces the OA tool name exactly.
+    Built-in fs/shell tools must be off so ojs is the only tool.
+  :decision: executor = thin stdio MCP wrapper over the wwwrootsdx
+    adapter (exists today, same Excel the OA arm used)
+  :rejected: wait for OA 59 B.1 ea_mcp -- not built, G6 owned
+
+* DONE Phase A -- extract the MGF4r2 ojs prompt [2/2]
+  - [X] 163.legs/extract.py: read the L-server json, write
+    163.legs/ojs.system.md (messages[0].content verbatim) and
+    163.legs/xlsx_js.tool.json (the one tool: name, description,
+    input schema).  Assert the request's tools list has exactly that
+    tool name; print the three sizes.
+  - [X] confirm the source is MGF4r2: grep its datetime inside the
+    MGF4r2 run window (20:59:19Z..21:18Z) on cj05 and that the
+    flights text (MinimizeToolCalls) appears in the system prompt
+  :test_tool: python3 .github/REPL/163.legs/extract.py && wc -c .github/REPL/163.legs/ojs.system.md
+    -> 57.5k system, 10.6k description, 35.9k program schema (±1%)
+  :verified: cj05 orch 00:48Z: 57572/10602/35873, MinimizeToolCalls present, src 21:04:38Z in window; ref 5ec014f7
+
+* DONE Phase B -- xlsx_js MCP wrapper [2/2]
+  :after: A
+  - [X] 163.legs/xlsx_js_mcp.py (stdlib only, stdio MCP):
+    initialize / tools/list (from xlsx_js.tool.json) / tools/call
+    excel_interact_document(program) -> adapter execute_script on the
+    session opened at startup from env WB=<case xlsx>; return the
+    adapter's result text unchanged (errors as isError content).
+    On exit: save_final to env OUT, close_session.
+  - [X] count calls + script errors into env LOG (jsonl, one row per call:
+    ok, ms, program chars, error first line) -- source for the quality table
+  :test_tool: printf init+tools/list+one call `return 1` | WB=<blank.xlsx> python3 xlsx_js_mcp.py
+    -> tool listed, call returns 1, LOG has 1 row
+  :verified: cj05 orch 00:54Z re-ran test_tool on analyze-data_429/tables.xlsx: tools/list=[excel_interact_document], return 1 -> {success:true,result:1}, LOG 1 row ok ms=18022, OUT saved 717KB (worker ref affc690b)
+
+* DONE Phase C -- dsh profile patch [1/1]
+  :after: B
+  - [X] 163.legs/dsh-ojs.patch.yml: system-prompt complete:true,
+    interpolate:false, body = ojs.system.md; mcp server `xlsx_js` ->
+    the wrapper; built-in tools disabled; provider lserver dsf, effort high
+  :test_tool: docker exec officeagent-dev dsh headless --patch /workspace/cluster/.github/REPL/163.legs/dsh-ojs.patch.yml --dump-config | grep -c 'MinimizeToolCalls\|xlsx_js'
+    -> both present and no fs/shell tool entry left enabled
+  :verified: 2026-11-12 cj05 orch: dump-config grep count=3; tool-* (subagent, subagent-fork, goal, web) disabled:true; mcp-xlsx-js stdio present (worker ref 322c2f63)
+
+* DONE Phase D -- one-case smoke
+  :after: C
+  - [X] build the task text for case analyze-data_525 the way the OA
+    user message does (query + document_context); keep the builder in
+    163.legs/run_case.py (case -> stage wb -> dsh headless --json ->
+    final.xlsx + events.ndjson + calls.jsonl)
+  - [X] grade it with the cihc-bench grader into Z_OUT=/workspace/.cihc163
+  :test_tool: python3 .github/REPL/163.legs/run_case.py analyze-data_525 && Z_OUT=/workspace/.cihc163 python3 $G --regrade off 1
+    -> 1 row, verdict printed, calls.jsonl non-empty
+  :verified: cj05 01:2xZ rerun at d87040bc: run_case rc=0 calls=4 answer SalesRep01 31,906; regrade off 1 -> 1 row S5/analyze-data_525 FAIL (OA grader reads xlsx only; with AL_GRADER set cihc-bench KeyError id -- E must grade via AL grade.py for MGF4r2 comparability)
+
+* Phase E -- 30 x 2 on cj01..cj10 DONE [3/3]
+  :after: D
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] shard ONLY over cj01..cj10 (3 cases each), 2 repeats, tag dsh163;
+    legs off-r1/off-r2 under Z_OUT=/workspace/.cihc163, rsync back to cj05
+  - [X] row into cli eval --ls style ledger (fix.archive/163.dsh.ojs.md); real iters dshc.dshc30.dsh163.off.r{1,2} in askbench-eval d63263209
+  - [X] grade each leg with AL grade.py too (OA cihc grader reads xlsx only and
+    FAILs chat-answer cases; AL_GRADER path KeyError 'id' -- D :verified:), so
+    pass counts compare to MGF4r2 (cli eval/AL graded); report both columns
+  :test_tool: Z_OUT=/workspace/.cihc163 python3 $G --regrade off 1 && ... --regrade off 2
+    -> 30 rows each
+  :verified: 2026-11-12 orch cj05: --regrade off 1/2 -> 30 rows each (Z_OUT=/workspace/.cihc163m; OA 0/30 structural);
+    al163.jsonl r1 30/30 PASS, r2 29/30 (collection-coverage_2); ojs calls/case 6.37/6.80 > 4.4 -> F prompt round. ref c7c80b4d
+
+* HALT Phase F -- E2E compare + one prompt round
+  :after: A,B,C,D,E
+  :STATUS_2026-11-12: FAIL on the calls bar (dsh163b r2 4.87 > 4.4); room task 3443cf closed by
+    orch.  No second round: the "* Direction" ruling below ends the dsh climb.
+  - [X] 163.legs/compare.py: pass, ojs calls/case, failed-script rate and
+    top-3 error classes, dsh163 vs MGF4r2 (r1,r2)
+  - [X] if calls/case > 4.0 or fail rate higher than MGF4r2: ONE edit to
+    ojs.system.md aimed at the top error class, rerun Phase E as dsh163b;
+    keep the better arm (162 lesson: no second round without a new finding)
+  - [X] fix.archive/163.dsh.ojs.md; room post progress to core and wave
+  :test_tool: python3 .github/REPL/163.legs/compare.py --base dshc30.H-MGF4r2 --arm dsh163
+
+* Hypothesis check 2026-11-12 -- "dsh cannot beat Omni because office.js is the only tool"
+  :USER_VERBATIM_2026-11-12: "I tthink the dsh can not beat Omni harness simply because we almost only
+    use single tool: office.js which dsh never optimized and it's general tool protocol, usage does not
+    help, find evidence reject or confirm my above assumption"
+  :verdict: CONFIRMED in part (single tool, no harness lever), REJECTED in part (the gap is not the
+    generic protocol per se, it is our adapter + prompt port, and it is closable).
+  - Evidence FOR (single tool, harness features do not help):
+    - Omni H-MGF4r2 30x2 (cj01-10 aserver traces, last query only): 166 tool calls = 163
+      mcp__xlsx_js__excel_interact_document + 2 bash + 1 skill (98.2% office.js), with 97 tool
+      definitions offered.  2.72 ojs calls/case, 3.77 LLM calls/case.
+    - dsh163 / dsh163b: 100% office.js (191, 204, 102, 146 calls; every other dsh tool disabled
+      in dsh-ojs.patch.yml).  dsh's generic features (fs, bash, subagents, skills, jobs) are unused.
+    - So the bench is one-tool: whatever dsh does better as a general harness has nothing to act on.
+  - Evidence AGAINST "the protocol makes it lose":
+    - dsh163 extra calls were an adapter defect, not the MCP protocol: 67 of 74 empty results came
+      from scripts that `return` a value, which our xlsx_js_mcp.py IIFE wrapper dropped; the model
+      re-ran the read with console.log (36 were a case's first call).  Omni returns the value:
+      0/26 empty ojs results on cj01, 15/26 carry the returned JSON.
+    - One prompt edit (e9476274, "only console.log comes back ...") cut dsh163 6.58 -> 4.13
+      ojs calls/case (-37%); dsh163b r1 = 3.40, close to Omni's 2.93/2.50.  The gap shrank
+      by prompt+adapter, i.e. it is fixable on the dsh side.
+    - fail_rate is the same order in both (Omni 0.22-0.29, dsh163b 0.27-0.37): the Office.js
+      error classes (shape, load/sync, invented APIs) are the model's, not the harness's.
+  - Residual Omni advantage that IS harness-side (unmeasured, candidates):
+    - Omni's ojs tool definition and the composed system prompt (52k chars) were tuned together
+      under MinimizeToolCalls + FG v4; dsh carries a 58.8k-char port and a 46.8k-char tool schema.
+    - Omni's wall time includes in-proc tool execution; dsh pays an MCP stdio hop + Excel session
+      per call (agent wall 153s vs 80s, 163 top-5 RCA).
+  - Latency split (MEASURED 2026-11-12): office.js execution is NOT where dsh loses time.
+    dsh163 395 calls median 0.71 s, mean 2.33 s = 15.3 s/case; dsh163b 248 calls mean 4.82 s = 19.9 s/case;
+    Omni (cj01, 26 calls) median 0.25 s, mean 0.57 s = ~1.6 s/case.  So ~14-18 s of the 73 s
+    agent-wall gap (153 vs 80) is the MCP/Excel-session hop; the other ~55 s is MODEL turns:
+    dsh163 7.4-7.8 model steps/case vs Omni 3.77 LLM calls/case.
+  - Direct answer: the assumption is RIGHT that dsh has no harness lever here (one tool, generic
+    protocol buys nothing) and that dsh never optimized office.js (our port even lost `return`).
+    It is WRONG as an explanation of the loss: the loss is extra model turns caused by the port
+    (dropped return values, prompt) plus a ~15 s tool hop, both dsh-side defects, not a ceiling.
+    Ceiling = parity with Omni, never a win.
+  - Implication: dsh cannot WIN on this bench (a one-tool workload leaves no harness lever),
+    but it can reach parity: fix the adapter to return `return` values (no prompt workaround),
+    then re-run 30x2.  Not worth more climb effort unless dsh is needed for other reasons.
+
+* Direction 2026-11-12 -- why the dsh direction fails
+  :USER_VERBATIM_2026-11-12: "update about dsh direction fail because it is not Omni learn from dsh
+    how to use general tools, it is dsh learnn from Omni how to ues single office.js tools"
+  :decision: 163 is HALTed.  On this workload the knowledge flows Omni -> dsh, never dsh -> Omni.
+    dsh's value is a general multi-tool harness (fs, bash, subagents, skills, jobs); the Excel bench
+    is a single-tool workload (office.js ~98% of Omni calls, 100% of dsh), so there is nothing
+    for Omni to learn from dsh.  Everything dsh163 needed to close the gap was something Omni
+    already does with its one tool:
+      - return the script's value to the model (our adapter dropped it -> 67 empty results, re-runs);
+      - run office.js in-proc on a held Excel session (Omni 0.57 s/call mean vs dsh 2.3-4.8 s);
+      - a tool schema + system prompt tuned together under MinimizeToolCalls + FG v4.
+    With the same model (DSF, custom-substrate-dev-deepseek-v41-flash-1017-ft) the ceiling of the
+    dsh arm is parity with H-MGF4r2 (3.77 model calls, 2.72 ojs calls per case), not a win.
+  :rejected: one more dsh prompt round -- it can only re-learn what Omni already encodes; the
+    162 lesson (each extra rule moves errors to another class) applies.
+  :rejected: port Omni's ojs tool handling into dsh now -- it buys parity at best, and no plan
+    needs dsh for Excel.  Revisit only when dsh is required for a multi-tool workload that ALSO
+    drives Excel; then copy the three items above (return value, in-proc session, tuned schema).
+  - Where the climb continues: Omni + DSF, plan 166 (H-MGF4 on 57 cases) -- improve the one tool
+    inside the harness that already handles it best.

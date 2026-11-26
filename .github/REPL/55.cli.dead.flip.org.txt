@@ -1,0 +1,72 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 55 cli.dead.flip -- `watch cli` flashes DEAD, then the row flips back or vanishes
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-30T13:36Z (cj07)
+  - `cli -r` header: ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|8 live/7 box
+  - One-box, one-file fix (bin/cli-feed.py + its test in bin/39.cli.test.sh):
+    no wave, no split, no group.  No other live session names cli-feed.
+
+* Goal
+  - [X] `watch cli` never shows a DEAD row that a later frame takes back:
+        a session that exits disappears; one relaunched in its pane shows
+        the new pid's state, both with no DEAD frame in between.
+  - [X] 39.cli.test.sh h ALL PASS; pushed.
+
+* Context -- root cause (MEASURED, throwaway tmux `flipprobe` on cj07)
+  - (link "bin/cli-feed.py" 3400) `fold()` joins fleet-top's map to $REG.state
+    by PID.  If that pid is not live in the map it writes state DEAD.
+  - $REG and $REG.state are rewritten only by a sweep (`cli -r` / feed_kick's
+    background refresh every CLI_REG_TTL=10 s under watch).  A sweep lists
+    live tmux panes only, so a DEAD row is never kept: it is gone by the next sweep.
+  - So DEAD is by construction a 1-10 s window between "pid exited" (feeder,
+    event-driven) and "registry re-read" (sweep, periodic):
+    | case                          | frames seen                         |
+    |-------------------------------+-------------------------------------|
+    | tmux kill-session             | BUSY 6s -> DEAD (13:26:17) -> gone (13:26:25) |
+    | kill pid, relaunch same pane  | BUSY 7s -> DEAD (13:34:55) -> BUSY 2s new pid (13:34:57) |
+  - Side finding: `copilot --resume=<id>` after a kill never wrote
+    inuse.<pid>.lock (only .workspace-fork.lock); the row shows `-` pid
+    and is invisible to the feeder.  Out of scope (52 already handles the
+    --resume=SID fallback in PROBE).
+
+* Main Loop
+** DONE A: the feeder never publishes a transient DEAD
+   - [X] A.1 (link "bin/cli-feed.py" 3400) pid not live -> state "" (cli
+         falls back to PROBE's $REG.state), and kick ONE background
+         `cli-sessions.sh -r` per vanished pid (same path as the 41
+         new-pid kick) so the registry catches up in ~1.5 s, not 10.
+   - [X] A.2 :test_tool: bin/39.cli.test.sh h: "dead pid -> DEAD" becomes
+         "dead pid -> '' (sweep reconciles)"; ALL PASS.
+   - [X] A.3 live repro on cj07 (tmux flipprobe): kill-session and
+         kill+relaunch each show NO DEAD frame; the row goes away or moves
+         to the new pid.
+         MEASURED 13:40 (feeder restarted on new code): 26 frames BUSY across a
+         sweep -> kill+relaunch -> `-` (PROBE, new pid not joined yet) -> BUSY.
+         0 DEAD frames.
+** DONE B: second flip found in A.3 -- a sweep blanked the feeder's state
+   - [X] B.1 MEASURED 13:38:08..13:38:32: BUSY -> `-` -> BUSY every ~10 s.
+         refresh() rewrote $REG.top via toprows with f5-f7 empty, so every
+         sweep showed PROBE state until the next feed line arrived.
+         Fix (link "bin/cli-sessions.sh" 12500): toprows carries the old $REG.top
+         state|since|owes per box|session.  39.cli.test all: 98 pass, 0 fail.

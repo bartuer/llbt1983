@@ -1,0 +1,121 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 137 wave6.beat.cloud61.assert.ojs -- close the last two kinds where onx < cloud 6.1 (assert, office.js), hold plan lead (owner c00_wave)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 6 context
+  :USER_VERBATIM_2026-10-29T02:4xZ: "I remember in previous seperate run Office.js beat cloud 6.1 and rule assert hope
+    beat cloud 6.1 lets analyse the full run case by according org, /org_plan update self plan with feasible next wave
+    6 improvment"
+  - Input = wave 5 final (EAEval (link "report/w5.final.md" 0), rbcb09.w5final.onx.r1, x1, 161 cases, gpt-6.1-sol,
+    image officeagent:merge-e1946d1; shas ssg 43250b2 OA a2e0ebd560 cluster d86926ac AL eef287f8c).
+    Per-fail analysis: (link "report/w5.final.fails.tsv" 0) -- 36 FAIL rows, bucket + PASS history over all separate
+    w5 runs (sep_pass) + w6_phase.
+    | kind   | final  | paired onx | cloud61 | separate-run best                    | verdict                          |
+    |--------+--------+------------+---------+--------------------------------------+----------------------------------|
+    | assert | 45/49  | .907       | .946    | 134 D2 r2 46/49                      | lose by 3 grounding-empty cases  |
+    | ojs    | 37/45  | .814       | .822    | 135 G3 40/45 x2 .889, +.039 beat=yes | x1 drew unlucky; CI spans 0      |
+    | plan   | 43/67  | (lead)     |         |                                      | lead held; 11 "lucky" passes     |
+    | ALL    |        | .760       | .734    |                                      | beat                             |
+  - Key finding (assert): hi-sheet-v2-grounding_46, office-bench_1, pdf-image-grounding_10 (+ plan moonshot_3, _92)
+    all read back `rows 1, 0 formula(s), 0 control total(s) match at Sheet!A1` = the agent saw an EMPTY workbook;
+    the groundingFiles were not staged.  office-bench_1 passed 3/3 on z134 (ssg 753868b, OA d445b4c5cb, AL 86117d21f)
+    -> NEW regression between that stack and the final stack.  Fixing these 3 => paired ~41/43 = .953 > .946.
+  - Key finding (ojs): the "beat" memory is right (G3 x2 .889) but variance (+/-.06) > gap; one x1 run cannot show it.
+    Real ojs fails: formula-hard_61 (cloud 1, 0/9: writes new sheet "Incentive %" not the existing column),
+    moonshot_115 (cloud 1, 0/8, no apply), rwt_7 (cloud .33, 0/7, no apply), cc_28/_36 ("officejs route: no answer
+    block to write").  ids-queries_34 (5/7) and cc_87 (3/6) are noise.
+
+* MEASURED 2026-10-29T03:50Z (c00_wave)
+  - G1-G9 orchs live (BUSY) on wave 6; posted trees in core: 131 f58823, 132 41a88a (+dup 32398c), 133 5016e5,
+    135 91cb2d; 134 / 136 wave-6 trees not yet posted.  137 = gate G + integrate Z only.
+
+* MEASURED 2026-10-29T02:44Z (c00_wave)
+  - `cli -r` header verbatim: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 2 DEAD 0 GONE 0|222 live/38 box|feed 0s"
+  - All rows STALL (wave 5 done); no live session touches 137 or its files.  Free workers: the G1-G6 orchs
+    (cj01..cj06) and the odsp bench island c00-c08 (one shard per box; c17 is NOT bench fleet).
+  - Join room `wave` (orch) and post the tree in `candidate`; do not create a new room.
+  - Waves: A, B, C run in parallel (3 orchs); D, Z after.  Bench phases need the odsp island.
+
+* Goal [2/3]
+  - [ ] RBCB 161 onx x3 vs cloud61 paired: assert > .946 AND ojs > .822 (point estimate, CI reported).
+    10:35Z MEASURED (EAEval e834fce9eb): ojs .837 > .822 YES; assert .938 vs .946 NO (40.3 vs 40.7 of 43,
+    -0.36 exp-pass, CI [-.050,+.035] spans 0).  Accepted as final (HITL 9b9b18, ack a55cce); no rerun.
+    Remaining gap -> wave 7: formula-hard-bench_65 (0/3, cloud .5, d1b PASS) one stable flip = 41.3 > 40.7;
+    flaky analyze-data_107 2/3, pdf-image-grounding_10 2/3.
+  - [X] plan kind and ALL keep the lead: plan .633 vs .519 (+0.114, CI [+.025,+.203]); ALL .783 vs .734.
+  - [X] report/w6.final.md committed in EAEval (e834fce9eb) with per-kind table + w6.final.fails.tsv + cases.tsv.
+
+* Targets (report/w5.final.fails.tsv; learnable = cloud61 >= .5 or sep_pass > 0)
+  | phase | kind   | cases                                                                         | cause                     |
+  |-------+--------+-------------------------------------------------------------------------------+---------------------------|
+  | A     | assert | hi-sheet-v2-grounding_46, office-bench_1, pdf-image-grounding_10              | grounding not staged      |
+  | A     | plan   | moonshot-basic_3, moonshot-basic_92                                           | grounding not staged      |
+  | B     | ojs    | formula-hard-bench_61                                                         | new sheet, not in place   |
+  | B     | ojs    | moonshot-basic_115, real-world-tests_7                                        | no apply (chat-only)      |
+  | B     | ojs    | collection-coverage_28, collection-coverage_36 (+ plan soylent-v1_576)        | ojs route no answer block |
+  | C     | plan   | moonshot-basic_51, _8, _170, soylent-v1_741                                   | spec / missing step       |
+  | C     | plan   | moonshot-basic_173                                                            | box plot via shapes       |
+  | C     | plan   | moonshot-basic_23 (regressed vs d1b, 3/5)                                     | apply incomplete          |
+  Out of reach (skip): analyze-data_350 (cloud 0), moonshot-basic_11 (needs enterprise search), cloud=0 & 0/5 plan rows.
+
+* DONE Phase A/B/C (first draft: duplicate grounding / ojs / plan fixes) ABORT -- superseded by owner phases
+  :USER_VERBATIM_2026-10-29T03:42Z: "exec wave 6 plan in very well orchestrated way"
+  - cj10_w3g9 W6 DEDUP MAP (wave ~03:44Z): one owner per overlap, ONE integrate bench = this plan's Z.
+    | was 137 | owner phase (plan, orch)                         | gate line                                       |
+    |---------+--------------------------------------------------+-------------------------------------------------|
+    | A       | 134 E suite drift + ob1, 134 F hs46 (cj04)        | w5.assert.bench.md ^E: ob1=2/2  ^F: hs46=2/2     |
+    |         | 132 W6A ctxcore block title (cj02)               | 132W6 line (132 W6Z)                            |
+    |         | 133 F / W6Z bench-ready suite_gf=0 (cj03)        | 09.3.bench.md ^133W6: suite_gf=0                |
+    | B       | 131 E/F ojs infra (cj01), 135 H writer rules (cj05) | 09.3.bench.md ^131F: fixed=  w5.ojs ^H: flips |
+    | C       | 136 W6A/B plan climb (cj06)                      | w6.plan.triage.md ^W6B: flipped                 |
+  - The owners' own full legs (131 X, 134 Z6, 135 I, 136 W6Z) read 137 Z's run instead of a 2nd full bench;
+    until Z only <=x2 target smokes run on the lanes.
+
+* DONE Phase G -- gate: every owner fix landed, fleet suite fresh (0 model calls) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  - room: G 5e7873 failed 2x (gate not met, by design); HITL d1e3cb -> re-gated as
+    137/G2 20261029T044601Z-07281f with --deps 134/F 4f2336, 132/W6Z f584a2,
+    135/H 2089ef, 136/W6B 7f34de.  04:57Z G2 closed (134 F re-posted 2f891c, HITL e49db0)
+    -> 137/G3 20261029T045748Z-a014a8 deps 134/F 2f891c, 132/W6Z f584a2, 136/W6B 7f34de.  G3 done -> author posts done on 5e7873 -> Z dec120 unblocks.
+    05:29Z: G3 waits on 136 W6B (flipped 1/5) until 06:00Z, then re-gate without it (plan not a 137 target).
+    06:01Z: deadline passed (W6B 1/5, not done) -> 137/G4 20261029T060117Z-6d94e6 deps 134/F 2f891c, 132/W6Z f584a2, 132/W6B 68dad9 (hs46 needs bin2md GV11/GV12 tables); G3 closed 441ab2.
+    06:50Z: G4 -> 137/G5 20261029T065049Z-d14231 (deps 134/F 2f891c only; hs46 bar [12]/2: w6f134 r1 PASS, r2 write-side miss).
+  - [X] all owner lines present (pull EAEval first) -- met via G5 d14231 (EAEval 778041a0e8)
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -qE "^E: ob1=2/2 " report/w5.assert.bench.md && grep -qE "^F: hs46=2/2" report/w5.assert.bench.md && grep -qE "^132W6: " report/w5.assert.bench.md && grep -qE "^133W6: suite_gf=0 " report/09.3.bench.md && grep -qE "^131F: fixed=" report/09.3.bench.md && grep -qE "^H: flips " report/w5.ojs.bench.md && grep -qE "^W6B: flipped " report/w6.plan.triage.md && echo GATE OK
+
+* DONE Phase Z -- integrate / E2E: RBCB 161 x3 vs cloud61 [1/1]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: G
+  - [X] sync every repo to latest on c00-c08 (bench-ready suite_gf=0, 0 drift), pin shas in report,
+    LANE CHECK (cj10 05:27Z): onx api-server on c01-c08 started after OA bdb9d30 -- officeagent.log
+    shows `ctxcore pointer files>0` on a 1-case smoke, else `container-up.sh --lane on`; then run
+    rbcb09.only161 onx x3 (6 shards, odsp island c01-c08, not c17), regrade, paired bootstrap vs cloud61 per kind
+    -> report/w6.final.md + w6.final.fails.tsv; post the per-kind lines so 131 X / 134 Z6 / 135 I / 136 W6Z read them
+    07:05Z: Z unblocked -- failed G 5e7873 closed by orch (f3aac2; gate MET via G5 d14231).  07:08Z room
+    claim -> c02_137_dec120 (orch d89b27 withdrawn, 9980ce).  Recipe: /workspace/w6final-launch.sh =
+    /tmp/w5final-launch.sh with --repeat 3 tag w6final, boxes c01 c02 c03 c04 c05 c08 (c07=128, no c17).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^Z: x3 assert [.0-9]+ vs \.946 ojs [.0-9]+ vs \.822 plan [.0-9]+ ALL [.0-9]+ beat=yes" report/w6.final.md
+    10:35Z DONE (measured, beat=no): Z: x3 assert 0.938 vs .946 ojs 0.837 vs .822 plan 0.633 ALL 0.783 beat=no
+    (run 07:17-10:25Z, r1/r2/r3 all 129/130/126 of 161; 3 r3 grader ERR plan rows).  Worker posted failed
+    (measurement final, rerun would not fix); orch accepted (HITL 9b9b18 -> ack a55cce) and closed dec120 (c99d62)
+    so 131 X a5e56a / 134 Z6 e5e395 (done) / 135 I bb1903 / 136 W6Z ab39ab read the x3 rows; owners notified.

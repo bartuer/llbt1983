@@ -1,0 +1,68 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 23 remove.relay — RETIRED DUPLICATE.  The plan lives at .github/REPL/23.remove.relay.org.txt
+
+* THIS FILE IS NOT THE PLAN.  IT IS A POINTER.
+  The plan doc is:
+  (link ".github/REPL/23.remove.relay.org.txt" 1)
+
+  :***_WHY_A_STUB_AND_NOT_A_DELETION_***  plan 24's References section
+  cites THIS path (link ".github/REPL/24.sea.org.txt" 1), and a dangling
+  link is its own bug.  So the file stays and says where to go.
+
+* WHAT HAPPENED — the finding this stub exists to record
+  :MEASURED_2026-09-22.  A full copy of plan 23 was added here by commit
+  **c3c995b2** as plan 24's reference.  Three later commits then
+  EXECUTED work items against the copy rather than the original:
+
+  | commit   | item | what landed |
+  |----------+------+-------------|
+  | b6bf9633 | 7.4  | `bin/customization-audit.sh` + the dated audit — 10 boxes, 159 groups, 6 dirty on 2 |
+  | 2a99d431 | 7.1  | the delete/rebuild ORDER decided by that evidence |
+  | 385fe7e1 | 7.5  | `bin/customization-dump.sh` + the redacted per-group tree |
+
+  The canonical file meanwhile kept reading `Phase 7 [0/4]`, so an
+  operator opening the real plan could not see that two of its items
+  were DONE and its route was DECIDED.
+
+  :***_A_PLAN_DOC_IS_STATE,_AND_TWO_COPIES_OF_STATE_IS_NOT_A_BACKUP_***
+  `exec_plan`'s own tier table is explicit: plan state lives in
+  `.github/REPL/NN.*.org.txt`; `fix.archive/` is for durable FINDINGS
+  (taxonomies, postmortems, recipes).  A LIVE plan doc under
+  `fix.archive/` is a second writer for one set of `[N/M]` counters,
+  and these two diverged within a day — structurally, not by
+  carelessness.  The divergence was not limited to counters: the
+  canonical file had also grown PATH A/B, the submitted-payload rule
+  and items 2.6/2.7/7.1b that this copy never had.
+
+  :THE_RULE_IT_IMPLIES — reference a plan by PATH, never by copy.  If a
+  plan needs to be quoted from another plan, cite the link; the moment
+  it is duplicated, the duplicate becomes the file somebody edits.
+
+  Folded back into the canonical plan 2026-09-22 (item 8.1): 7.4, 7.5
+  and 7.1's order carried across verbatim, Phase 7 re-counted
+  `[0/4]` -> `[2/6]`.
+
+* SECOND SYMPTOM, MEASURED 2026-09-22 — A COLLIDING ITEM, NOT A LOST ONE
+  This stub was written after three commits executed against the copy.
+  It did not stop there: a session on **c01** kept working in this file
+  through commits `e3a60c7d`..`08c2a1f8` and added SEVEN new Phase 7
+  items plus three Phase 3 items — including two of the sharpest
+  findings in the whole plan:
+
+  | finding | where it now lives |
+  |---------+--------------------|
+  | the `nx` PASSWORD is cleartext in four submitted groups, and the scanner footer calls them clean | canonical **7.9** |
+  | the fleet key is ALSO in the DISTRO `authorized_keys`, so G2 can PASS while the key still logs in | canonical **3.7** |
+
+  :***_AND_IT_NUMBERED_ITS_7.4_AND_7.5_OVER_DIFFERENT_WORK_***  Both
+  sessions added a `7.4` and a `7.5`, for unrelated items, in two copies
+  of one document.  That is worse than the first symptom: a missing item
+  is visible, a COLLIDING one merges cleanly and silently keeps whichever
+  side the resolver happened to take.  Resolved by renumbering the
+  incoming pair to `7.9`/`7.10` and keeping both.
+
+  :SO_THE_RULE_IN_23-D5_IS_NOT_BUREAUCRACY.  Two writers on one set of
+  counters produced, within 48 hours: items done but reading `[ ]`, and
+  then two different items wearing the same number.  Reference a plan by
+  PATH; never by copy.

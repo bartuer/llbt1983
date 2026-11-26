@@ -1,0 +1,123 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 36 agent.room — unit 3: Phase B.2 dispatcher (bin/room-dispatch.py --watch)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+* Unit
+  Split out of (link ".github/REPL/36.agent.room.org.txt" 1) on
+  2026-09-26 so 3 idle boxes build plan 36 v2 in parallel
+  (u1 cj06, u2 cj07, u3 cj01; cj10 keeps cserver.py and runs B.4).
+  - The SPEC is the parent: read its "v2 design record",
+    "Dependencies" and your items there VERBATIM; do not re-decide.
+  - Edit ONLY this unit file for progress (37-F2/F5: never flip the
+    parent's checkboxes).  Stay inside your file ownership below;
+    touching another unit's files = rebase conflicts.
+  - Commit per item, explicit paths, `git pull --rebase` then push.
+  - Post progress/blocks to the room: `bin/room.sh post` (plan 36 v1).
+  - When every item is [X]: commit, push, post done, call task_complete.
+
+* DONE Phase B dispatcher [2/2]
+  :OWNS: NEW bin/room-dispatch.py + bin/room-dispatch.service.  Do NOT
+         add a `dispatch --room` subcommand to bin/fleet.py and do NOT
+         create any other file named fleet.py.  Reuse 37's helpers by
+         importing bin/fleet.py (importlib from its path), read-only.
+         :USER_VERBATIM_2026-09-26_split: "do not use the name fleet.py conflict with the one in bin"
+         Build against the task schema in the parent's design record;
+         u2 lands the room.py side in parallel -- pull before testing,
+         and read task lines straight from JSONL if u2 is not merged yet.
+  - [X] B.2 `bin/room-dispatch.py <chan> --watch` (a)-(f) — parent
+        B.2 VERBATIM except the name, incl. R-AWAIT (no sleep/timeout in new code).
+        :DONE: 4fd94fd bin/room-dispatch.py + bin/room-dispatch.service.
+        :deviations_measured:
+          - "turn ended" != assistant.turn_end: turn_end fires after EVERY
+            tool round and autopilot re-prompts a no-tool reply (cj01
+            events.jsonl).  Idle = session.task_complete, or (non-autopilot)
+            turn_end after an assistant.message with 0 toolRequests.  WAIT
+            is decided live from events.jsonl; sessions.json (30 s stale,
+            same turn_end rule) only orders by idle_s.
+          - wake = `tmux send-keys -t '=NAME:' -l`, not cli-sessions.sh: its
+            row() finds nothing for '=NAME:' and it targets a bare
+            (prefix-matching) name + sleep 0.3.
+          - fleet._watch_unit not reused: its pgrep wants --session-id/
+            --resume, which a human-started CLI lacks; WATCH_PY finds the
+            CLI from inuse.<pid>.lock under the tmux pane.
+          - a slot that declines a task is released ("unclaimed") and the
+            task is not respawned: issue to=human.
+  - [X] B.2t :test_tool: dry-run on a scratch channel: 1 task line ->
+        exactly one wake via cli-sessions.sh (or one `slot start` when no
+        WAIT session matches); restart mid-run -> 0 new placements.
+        :test_tool: .github/REPL/test/36.u3.dispatch.test.sh  -> ALL PASS 11/11
+          A 1 joined WAIT (scripted fake CLI) -> woken=1 dispatched=0, done;
+          C dispatcher killed mid-offer, restarted -> reattach, woken still
+          1, dispatched 0, done task not re-driven;
+          B no joined session, --boxes cj01 -> dispatched=1 (a REAL GHCP
+          slot on 36.u3.noop.org.txt), it claimed + posted done, released=1.
+          Scratch channel/registry/slot/fake removed by the script's trap.
+
+* TODO Phase V tmux-wrapped CLI, shared with emacs vterm [0/5]
+  Goal: ONE GHCP CLI per name that any view can reach -- a plain
+  terminal, emacs `M-x vterm`, `cli all` (the tiled grid) -- and that the
+  room dispatcher can still wake (tmux send-keys -t =NAME:).  A bare CLI
+  inside vterm has no tmux name, so it can join a room but can never be
+  woken (measured 2026-09-26: an emacsclient vterm-send-string wake works,
+  but the dispatcher has no such path; running tmux inside vterm is simpler).
+  :OWNS: the h() block in (link "bin/provision-wsl.sh" 23000), the PROBE in
+         (link "bin/cli-sessions.sh" 2300), NEW .github/REPL/36.u3.vterm.test.sh.
+         Emacs config (~/etc/el/bartuer-vterm.el) is dot-emacs, NOT this repo.
+  - [ ] V.1 `h` execs into `tmux new -A -s NAME` when not already in tmux
+        - `h [-s NAME] [model] [copilot args..]`; NAME defaults to
+          `h-<basename $PWD>` with `.`/`:` mapped to `-` (tmux target syntax).
+        - `-A`: a second `h` with the same NAME ATTACHES (second view), it
+          does not start a second CLI.  In tmux already, or `H_NOTMUX=1`:
+          old behaviour (exec copilot in place).
+        - inner call is `tmux new -A -s NAME bash -ic 'h "$@"' h ARGS..`:
+          args pass as argv, no re-quoting; the inner shell has $TMUX set,
+          so it falls through to the model picker.
+        :MEASURED_2026-09-26: uncommitted diff; fake-copilot HOME: 2 calls of
+          `h` -> sessions=1 clients=2 launches=1; args `--resume "a b"` arrive
+          intact; pane_pid = the `bash -ic h` itself (no parent shell).
+  - [ ] V.2 `cli` probe sees copilot as the pane process, not only its child
+        - PROBE did `ps --ppid PANE | grep copilot`: misses V.1's panes,
+          where copilot is a descendant of the pane's `bash -ic h`, and any
+          `tmux new -s X copilot` pane.  Now `ps -p PANE --ppid PANE`.
+        :MEASURED_2026-09-26: PROBE on cj01 lists both 36-agent-room-u3
+          (typed copilot) and h-proj-x (V.1 wrapper), model column correct.
+        - room-dispatch.py finds the sid by walking /proc PPid from the
+          inuse lock holder up to pane_pid -- already depth-agnostic, no change.
+  - [ ] V.3 existing boxes: the MARK guard makes step 5 a no-op on every
+        provisioned box, so V.1 never lands there by itself.
+        :interrupt: rewrite the `# >>> fleet provision >>>` block in place
+          (sed-delete between markers, re-append) on every box via
+          `fleet run`, or leave old boxes on the old `h` until re-provision?
+          Note the emacs bundle ships its own copy of this block
+          (fix.archive/emacs-bundle-clobbers-root-bashrc.md) -- in-place
+          rewrite must run AFTER wsl-emacs.sh or it is undone.
+  - [ ] V.t :test_tool: .github/REPL/36.u3.vterm.test.sh -> ALL PASS
+        - scratch HOME with a fake `copilot` (logs argv, sleeps) and the h()
+          block rendered from provision-wsl.sh's heredoc (not a copy):
+          a) `h MODEL --resume "a b"` under `script` -> 1 tmux session
+             h-<dir>, argv intact;
+          b) a second `h` -> clients=2, launches still 1;
+          c) `H_NOTMUX=1 h MODEL` -> no tmux session, copilot exec'd;
+          d) PROBE lists h-<dir> with the model;
+          e) emacs vterm view: `emacs -Q --daemon=NAME`, vterm with a
+             SCRIPT FILE as vterm-shell (inline bash -c kills the daemon,
+             measured) running `h`, -> clients=2 on the same session;
+             `tmux send-keys -t =h-<dir>: -l X` reaches the fake CLI.
+        - trap removes the tmux session, daemon, scratch HOME.
+        - then commit V.1+V.2+test, push, post progress to room `fleet`.
+  - [ ] V.4 once V.t is ALL PASS and pushed: tell the dot-emacs session on
+        c01 (tmux `dot-emacs-38-dot-emacs-cli-bundle`, plan 38) to REBUILD
+        the emacs bundle with the new root .bashrc -- the bundle ships
+        ./root/.bashrc incl. its own `fleet provision` block
+        (fix.archive/emacs-bundle-clobbers-root-bashrc.md), so a stale bundle
+        undoes V.1 on every box that installs emacs.
+        `bin/room.sh -c fleet post desire "<commit>: rebuild bundle ..." \
+           --to dot-emacs-38-dot-emacs-cli-bundle --plan 36 --wi V.4`
+        :USER_VERBATIM_2026-09-26: "not forget when .bashrc works send a community message to c01 dot-emacs session, we need rebuild the bundle include the .bashrc"

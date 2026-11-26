@@ -1,0 +1,354 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 54 boot.heal -- a restored session that comes back in ERR is healed, not left "live"
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-30T13:06Z (c00, c00_rescue)
+  - `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0 GONE 0|7 live/7 box`
+  - busy: c00 (c00_rescue, me), c01 (datasets), c07 (oa49_merge WAIT),
+    c09/c10 (53.datasets.microcosmo), cj07 (36-agent-room-u2, 49/E),
+    helix (al_build, AL build).  Free: 24 boxes.
+  - Nobody's WORK names plans 50/52 or cli-restore.py / session-rescue.py.
+  - Group: room_implment (dispatched=[], 7 joined).  Join it; no new group.
+  - The number 53 is taken (53.datasets.microcosmo, 30bc7dd6) -> 54.
+
+* MEASURED 2026-10-01T01:20Z (c00, c00_rescue) -- the cj00 LOST case
+  - `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|7 live/7 box`
+  - free: 24 boxes; room_implment dispatched=[c00wsl], 7 joined.
+  - cj00 booted 2026-09-29 14:22:01.  Session 03c3aa91 ("commit and push
+    opus-5.5 add", root, /workspace/cluster, claude-opus-5-5) last event
+    `session.shutdown` routine 14:20:50Z = 71 s before boot; its process log
+    ends in "Cannot invoke native session after disposal" (WSL shutdown).
+  - cli-restore was installed 2026-09-30T11:37 (after that boot); root has no
+    tmux server -> every save logs "SAVE SKIP", /root/.copilot/tmux-manifest
+    never existed.  The session had no room group/task.
+  - => restore (no manifest row) and recover (no task) are both blind to it;
+    only `cli --all` lists it as EXIT.  The 1498 "listening" restarts in
+    bazhou's wwwrootsdx-mcp are a systemd-timer node service, not copilot.
+
+* Goal
+  After a reboot, every session that cli-restore resumes reaches the model
+  again, or is reported with the fix, without a human diagnosing it.
+  al_build (helix, 2026-09-30) is the reference case:
+
+    reboot -> WSL vhd device renumbered 2112 -> 2096
+           -> ~/.copilot/.mcp-writer.binding pins the old (device,inode)
+           -> the resumed CLI fails EVERY send: "shared writer lock ... changed"
+           -> `cli -r` shows it as a live row  -> `room recover` says LIVE
+           -> nothing moves.
+
+  Why the existing pieces miss it:
+    - 50 cli-restore resumes the pane and stops.  It never checks that the
+      resumed CLI can talk to the model.
+    - 52 (recover) counts "has a cli -r row" as alive, and an ERR session
+      has a row.
+    - 52 (rescue) fixes it, but only when someone runs it: the dispatcher
+      does it for its own claimants, a human runs `cli --rescue`.
+    - helix itself has no cli-restore installed (it started by hand).
+
+  Fix = three small links, in boot order:
+    PREVENT  restore clears a writer lock that belongs to the previous boot, before any resume.
+    HEAL     restore waits for each resumed sid to leave ERR and runs the rescue ladder on those that don't.
+    DECIDE   `room recover` treats an ERR claimant as ERR, not LIVE:
+             it rescues, and reopens the task if the rescue FAILED.
+    LOST     a session killed by a reboot with NO manifest row (installed
+             later, no tmux server at save time) is found from
+             session-state + boot time and offered to restore.
+
+  - [X] G.1 (c16346c; 54.boot.heal.sh 27/27 re-run by ROOT on c01 ~03:33Z) a planted stale binding (wrong device) does not break a
+        restored session: A.2 PASS.
+  - [X] G.2 (c16346c; B.2 heal 7/7 in the same run) a restored session that comes back in ERR is rescued by
+        restore itself, or ends in ONE `issue` with `cli S --rescue`: B.2 PASS.
+  - [X] G.3 `room recover` on an ERR claimant gives RESCUED (still claimed)
+        or REOPENED (rescue FAILED), never LIVE: C.2 PASS.
+  - [X] G.4 (D.1, 2026-10-01T04:02Z) helix is covered: cli-restore is installed and its manifest has al_build.
+  - [X] G.5 (E.4 PASS 12/12 + E.5: 03c3aa91 live, in manifest, not ERR; see E.5 deviation) cj00 03c3aa91 is listed by `cli-restore.py lost` and comes back
+        in tmux via `restore --lost`, reaching the model: E.4 PASS + E.5.
+
+* Dependencies
+  - [X] 50 cli-restore save/restore + boot hook:
+        (link "/workspace/cluster/bin/cli-restore.py" 11613) restore().
+  - [X] 52 session-rescue ladder, incl. the lock+binding move (F5, 1a64f18):
+        (link "/workspace/cluster/bin/session-rescue.py" 2400) WLOCK.
+  - [X] 52 room recover: `_live_names()` / recover()
+        (link "/workspace/cluster/bin/room.py" 31000).
+  - [X] `cli <T> --rescue` runs the ladder on any box without a checkout (52 E.4).
+
+* Decisions
+  - 54-D1 PREVENT by comparing, not by always deleting: move lock+binding
+    aside only if binding.root != stat(~/.copilot) (device,inode) and no
+    copilot is alive.  A binding that still matches is left alone.  The
+    rule is the one measured on helix (F5), not a guess.
+  - 54-D2 HEAL reuses session-rescue.py and adds no ladder of its own.  The
+    wait is event-driven: await_model on the sid's events.jsonl, capped at
+    180 s per sid (the rescue timeout), all sids in parallel.
+  - 54-D3 recover rescues BEFORE it reopens.  The old session keeps its
+    context, and a rescued claimant is cheaper than a fresh claimant
+    re-reading the plan.  Only a FAILED rescue counts as dead.  This does
+    not contradict 52-D1: the session is not dead, it is stuck.
+
+* Main Loop
+** DONE A. PREVENT: stale writer lock cleared at restore
+   - [X] A.1 (shared wlock_preflight, byte-identical in session-rescue rung2) cli-restore.py restore(), first step: `wlock_preflight()` (the 54-D1 rule).
+         It logs `WLOCK stale dev=<old>-><new> -> moved` or `WLOCK ok`.
+         Share the code with session-rescue.py rung 2: one function, both
+         call it.  cli-restore is installed as a COPY in /usr/local/sbin, so
+         inline it there and import nothing new.
+   - [X] A.2 (54.boot.heal.sh wlock 9/9) :test_tool: .github/REPL/test/54.boot.heal.sh case `wlock`: a
+         scratch HOME with a binding whose device is +1 -> preflight moves
+         both; a matching binding -> untouched; a live fake copilot -> untouched.
+
+** DONE B. HEAL: restore verifies what it resumed
+   - [X] B.1 (heal: session.error or no model answer in CLI_RESTORE_HEAL_S -> session-rescue; FAILED -> one deduped issue --to human) After restore's existing "wait for every resumed sid" loop, run
+         `session-rescue.py rescue <name>` in parallel for each resumed sid
+         whose last event is session.error or that shows no new model event
+         within 180 s.
+         RESCUED -> log it.
+         FAILED -> ONE room `issue --to human` in the session's group,
+         carrying the `cli <name> --rescue` hint (the same text as cli
+         err_report, deduped the same way).
+   - [X] B.2 (54.boot.heal.sh heal 7/7; negative control on old code 3/16) :test_tool: 54.boot.heal.sh case `heal`: the FAKE copilot from
+         52.rescue.test.sh, restored from a manifest with FAKE_ERR=1 ->
+         restore log has RESCUED; FAKE_POISON that the ladder cannot fix
+         -> exactly one issue in a scratch chan `s54.$$.test`.
+
+** DONE C. DECIDE: recover knows ERR from LIVE
+   - [X] C.1 room.py `_live_names()` also returns the ERR set (STATE column
+         of `$REG.state`).  In recover(), a claimed task whose claimant is ERR
+         runs `cli <by> --rescue`:
+         RESCUED -> outcome RESCUED, task still claimed.
+         FAILED -> REOPENED, the same as a dead claimant.
+         `--dry-run` prints RESCUE? and runs nothing.  The summary finding
+         gets `rescued=N`.
+   - [X] C.2 52.recover.sh (the recover test) gets a new case: a registry stub
+         with the ghost in ERR and ROOM_RESCUE_CMD=a stub printing RESCUED
+         (or FAILED) -> RESCUED + claimed, or REOPENED + open.
+         MEASURED 2026-10-01 (c00): `bash .github/REPL/test/52.recover.sh` ->
+         7/7 ok, ALL PASS (3 new: RESCUE? dry-run, RESCUED + claimed +
+         rescued=1, REOPENED + open).  The RESCUED case also asserts no LIVE
+         row: the pre-54 code (ERR counted as LIVE) fails it.
+
+** DONE D. helix + E2E
+   - [X] D.1 (helix 2026-10-01T04:02Z: CLIRESTORE nosystemd boot=chained supervise=1, rerun identical; manifest = al_build|/workspace/augloop-workflows|7bf957f5..|claude-opus-5-5|al_build|h) helix: /workspace/cluster exists now.  Run the box-bootstrap
+         step that installs cli-restore (50 G.4 recipe), then
+         `cli-restore.py save`.  The manifest must list al_build.
+         Helix has no systemd: hook it into /etc/wsl.conf [boot] command
+         next to sea-tunnel-boot.
+         Done as: box-bootstrap step 6 gets an `elif` no-systemd branch:
+         install the copy, chain /usr/local/sbin/cli-restore-boot (prev hook
+         wwwrootsdx-mcp-boot -> sea-tunnel-boot, then `setsid cli-restore.py
+         supervise`) into wsl.conf, launch now.  New verb `supervise` =
+         restore-all once, save-all every 60 s, flock /run.  Run on helix as
+         step 6 alone (the rest of box-bootstrap is not needed there).
+         Two helix traps fixed in cli-restore.py, both MEASURED there:
+         (1) /tmp is ext4 (`df /tmp` = /dev/sdd, /tmp/tmux-0 from 09-30), so
+         MARK survived the boot and save-before-restore was not refused:
+         MARK now counts only if its mtime >= btime (54.boot.heal.sh `mark`
+         2/2; the old code FAILS mark-stale-refused -- negative control).
+         (2) helix's ~/.bashrc `h` adds `--config-dir /root/.officeagent/copilot`
+         where al_build's sid is a stale 2.4 MB 09-28 copy (live: 5.3 MB in
+         ~/.copilot): resume_cmd no longer calls the user's `h` but runs
+         `copilot --model M --allow-all --resume=SID` itself after the port
+         wait (same provider env, the dir save() found the sid in).
+   - [X] D.2 (c07 2026-10-01T04:05-04:13Z: PASS 50 c07 back=285s sessions=4/4 hubs=equal cli=ok; WLOCK stale dev=2097->2096 -> moved; HEAL c07_oa49E_verify OK; PONG from the model after the move) E2E on c07 (the box that runs 50 E.1): plant a stale binding
+         (device+1), run the 50 E.1 reboot test.  The restored sessions
+         must reach the model with no human step, and the restore log must
+         show `WLOCK stale -> moved`.
+         Done as: 50.reboot.survive.sh gets T50_STALE_BINDING=1 (plant
+         lock+binding pinning device+1 just before `wsl --shutdown`, then
+         require the WLOCK line in this boot's cli-restore journal) and
+         T50_SID (t50-cop resumes the plan-50 scratch sid 90c62c1e, not the
+         newest = c07's live user sid).  Run from c05:
+         `T50_SID=90c62c1e.. T50_STALE_BINDING=1 50.reboot.survive.sh c07`.
+         Journal: WLOCK stale dev=2097->2096 lock=2097:63850->2096:63850 ->
+         moved .mcp-writer.lock .mcp-writer.binding; RESULT restored=4
+         failed=0 heal=OK:1,FAILED:1.  The FAILED was t50-cop: the test
+         killed it (cleanup) while heal still awaited it -> nosession -> a
+         false issue (20261001T041315Z-f4761a, acked).  The test now waits
+         for RESULT in the journal (journalctl -f) before cleanup.  Model
+         reach with no human step: c07_oa49E_verify `HEAL OK`, and a
+         one-shot `copilot --resume=90c62c1e -p` after the move logged
+         assistant.message "PONG" at 04:14:50Z (no writer-lock error).
+   - [X] D.3 (2026-10-01T04:20Z: 5a4679c+93cde73 pushed; `git pull` via parallel --tag -> 31/31 at 93cde73 (cj04/05/06/07/10 on a retry with explicit `origin master`); `cli -V all` 30/31 cli 2026.10.01.2, cj00 transient unreachable in the probe, direct ssh -> 2026.10.01.2; cross-refs in 50 + both 52 docs) push; `git pull` on all boxes, with `; exit 0` per ssh so
+         xargs does not abort; `cli -V all`.  Post `progress 54 [X]` in
+         room_implment.  Add a Phase F cross-ref line to plan 50 and to
+         both plan-52 docs:
+         "a restored session in ERR is healed by 54".
+
+** DONE E. LOST: reboot-killed sessions with no manifest row
+         ROOT CHECK 2026-10-01T04:19Z (c01): `git pull` alone left the OLD
+         /usr/local/sbin/cli-restore.py (md5 02fa3953, pre-54) on 29/31 boxes;
+         only c07+helix ran the new bytes (3b1b624c).  A/B/E live in the sbin
+         COPY, so the boot path had none of 54.  Fixed: `install -m 0755` repo
+         -> sbin when cmp differs, parallel --tag on 30 wsl boxes -> 30/30
+         md5 3b1b624c (cj04/05/07/09/10 on a retry, rc=255 first pass).
+         Lesson: a rollout of cli-restore.py = pull + box-bootstrap step 6
+         (or the install line), never pull only.
+   - [X] E.1 (live c01: LOST 0, boot 2026-09-30T03:53:11Z; positive control in E.4) cli-restore.py `lost [--window S=300]`: per user (users()),
+         boot = `uptime -s`; for each session-state/<sid> whose LAST
+         events.jsonl event is in [boot-S, boot) (session.shutdown or any
+         event with no shutdown), not in the manifest, and no live process
+         has it (`cli -r` / ps argv) -> row `user sid name cwd model`.
+         A routine exit hours before boot is NOT lost (the timestamp rule).
+   - [X] E.2 (lost rows -> manifest rows, launcher CLI_RESTORE_LOST_LAUNCHER default h) `restore --lost [--dry-run]`: turn E.1 rows into manifest rows
+         (tmux name = slug of workspace.yaml name, cwd from workspace.yaml,
+         launcher as save() records it) and feed the normal restore() path,
+         so A (preflight) and B (heal) apply.  Never auto-run at boot:
+         only on demand (a sid may have been deliberately abandoned).
+   - [X] E.3 (54.boot.heal.sh lostall 6/6 + lost 12/12, full 34/34; 52.recover, 52.rescue 19/19, 39.top PASS) `room recover` prints the E.1 count per box with the hint
+         `cli-restore.py restore --lost`; `cli --all` marks those EXIT rows LOST.
+         Done as: the `cli --all` STATE probe applies the E.1 rule on each box
+         (f9 LOST in $REG.all, EXIT column "LOST MM-DDT.."); recover's live
+         sweep is now `cli --all` (superset of -r) and prints one
+         `-  LOST  BOX  N  hint: ssh BOX cli-restore.py restore --lost` per box.
+         MEASURED live 2026-10-01T03:45Z, recover vs `cli-restore.py lost` per
+         box: c00 3=3, c16 1=1, cj08 1=1, cj10 1=1, cj06 1 vs 9 -> the 8 extra
+         were headless stubs (one session.shutdown event, no workspace.yaml):
+         E.1 now skips a dir with no workspace.yaml -> cj06 1=1.  cj00
+         03c3aa91 is live again (cj00_opus55_commit), so it is not LOST now.
+   - [X] E.4 (54.boot.heal.sh lost 11/11; full run 27 PASS 0 FAIL; 52.rescue 19/19) :test_tool: 54.boot.heal.sh case `lost`: fixture session-state
+         with last event at boot-5s -> LOST; at boot-2h -> not; a sid held
+         by a live process -> not.
+   - [X] E.5 (DEVIATION, MEASURED cj00 2026-10-01T04:03Z: already back by hand -- LOST 0, manifest row + live --resume pid, `cli -r` BUSY not ERR; the lost->restore path is proven by E.4) live on cj00: `cli-restore.py lost` lists 03c3aa91;
+         `restore --lost` brings it into tmux; `cli -r` shows it, not ERR.
+         MEASURED: before this item ran, a human resumed 03c3aa91 as tmux
+         cj00_opus55_commit (copilot pid 1565688 `--resume=03c3aa91..`,
+         started 01:22Z).  Repo cli-restore.py `lost` on cj00 -> "LOST 0
+         session(s) killed by boot 2026-09-29T14:21:57Z"; the manifest has
+         `cj00_opus55_commit|/workspace/cluster|03c3aa91..|claude-opus-5-5|repair|h`
+         (so it is neither lost nor unprotected now); `cli -r`:
+         `cj00 cj00_opus55_commit BUSY 4s repair`; last events 04:02:32Z
+         assistant.turn_*.  Killing a live session to recreate the LOST
+         state was not done.  The positive control is E.4: a boot-5s fixture
+         -> LOST, restore --lost -> in tmux (`--resume=SID`), then not LOST.
+
+** DONE F. DISPATCH: the room could not place plan 54 itself [5/5]
+   MEASURED 2026-10-01T02:30Z (c00, c00_rescue):
+   - F-a "foreign claim": the dispatcher spawned slot c01+defender+..a51e02 for
+     a51e02 (to=@c01_wsl_plugin_defender: no slot name can ever claim it).  Its
+     `room next a51e02` fell through to the OTHER open task and claimed 54 ROOT
+     a5a629 at 01:40:49; the slot was stopped 3 s later (released unclaimed).
+     Same at 02:14:57: c09 slot for 39f70c (57/C, withdrawn meanwhile) claimed
+     54/A bbebaa, then was stopped.  Both claims are held by dead sessions.
+   - F-b "probe hang": c00wsl's room_implment dispatcher drove the 5 tasks
+     posted 01:14:59-01:15:03 into candidates(); the WATCH_PY probe of joined
+     member c02_32-firewall (sid adad635b, its session-state dir is EMPTY, c02
+     has no tmux server) waits forever for events.jsonl (`while not exists:
+     watch create`) -- 3 ssh+python3 still alive since 01:15:01 on c02, 10 since
+     Sep 30.  candidates() is sequential, so no gate/spawn line was ever logged
+     for any plan 54 task: 0 placements in 75 min.
+   - [X] F.1 room.py next_: with a TID, try ONLY that TID (claim it or pass);
+         no fall-through to other tasks.  A bare `next` keeps the old behaviour.
+   - [X] F.2 room-dispatch.py WATCH_PY: in probe mode a missing events.jsonl
+         prints `UP sid=<sid> pid= idle=0 hitl=0` and exits (not idle = skip).
+         Watch.start: readline under a 20 s timeout; on timeout kill + treat as
+         not idle.
+   - [X] F.3 spawn(): skip a task whose `to` is `@name` (only that session
+         may claim it; a slot never can).
+   - [X] F.4 :test_tool: 36.u2.next.test.sh still passes + a new case: two open
+         tasks, `next T2` with T2 gated -> pass, T1 untouched.  WATCH_PY probe
+         with an empty sid dir returns within 2 s.
+   - [X] F.5 deploy: git pull on the 3 hubs, restart room-dispatch; kill the
+         orphan probes on c02; `room recover room_implment` reopens a5a629 +
+         bbebaa; the dispatcher logs gate/dispatched for them.
+         DONE 91907179 (02:58Z): 3 hubs pulled + restarted; 8 c02 probes killed;
+         36.u2 ALL PASS (new case 7), 36.u3 dispatch 11/11, 41.anywhere, 51, 52
+         PASS; probe on an empty sid dir returns in 0.03 s.  After the restart,
+         c00wsl spawned c01 slots named for a5a629 / bbebaa / 92c17d (no
+         foreign claim); 92c17d done 154cb10 in 6 min.
+
+** DONE H. MEMBERS: a dead joined member is left and stops costing probes  [4/4]
+   MEASURED 2026-10-01T03:35Z (c00, c00_rescue): room_implment joined=7, of
+   which 5 are NOT in `cli -r` (36-agent-room, -u1, c00_23_remove,
+   c02_32-firewall, c04+cluster+41..; joins Sep 27-29, before the reboots).
+   Live: 36-agent-room-u2 (cj07 WAIT), c00_rescue.  Every task the c00wsl
+   dispatcher drives probes all 3 same-island dead ones (c02, c04, c00):
+   9 `candidate ... live=not-idle` in the last hour, 3 per task, 0 useful.
+   Before F.2 one of them (c02) hung the whole channel for 75 min.
+   Nothing ever posts their `leave`: a reboot kills the session, so the
+   session cannot post its own leave.  cli-restore re-joins what it restores
+   (51 D.3), so a leave posted for a dead member is safe to make.
+   - [X] H.1 room.py recover: for every joined member (members()) whose name
+         is not in _live_names() and whose last line in the chan is older
+         than the same 15 min silence rule -> post `leave` AS that name
+         (from=NAME, body "dead: not in cli -r, silent Ns (room recover)",
+         why=dead), print `MEMBER\tLEFT\tNAME\t...`; --dry-run only prints.
+         Same live set as the task pass (one `cli -r`), no new ssh.
+         :parallel_group: h
+         DONE (H.1+H.3a): post() takes a.frm; recover counts left=N in its
+         finding; 52.recover.sh case member 4/4, ALL PASS.
+   - [X] H.2 room-dispatch.py candidates(): a member whose probe says
+         pid= (no live CLI) is skipped for ROOM_DEAD_S (600 s) in memory, with
+         one `-\tdead\tNAME` line, instead of being re-probed on every task.
+         The slow-down is per member, not per tick: live members are probed
+         as before.
+         :parallel_group: h
+         DONE (H.2+H.3b) 56fa5e4..7a60615: is_dead() TTL in candidates();
+         54.dispatch.dead.py ALL PASS (dead probed once per ROOM_DEAD_S, live
+         every call; + WATCH_PY wake re-check cases); 36.u3 dispatch ALL PASS.
+         Found on the way: spawn()'s `slot sid` output carried cj01's ssh
+         setlocale warning (stderr merged) -> Watch waited forever on a bogus
+         path; spawn() now extracts the uuid.
+   - [X] H.3 :test_tool: .github/REPL/test/52.recover.sh new case
+         `member`: scratch chan with joined live + dead (ROOM_LIVE_REG stub,
+         old ts) -> recover posts exactly 1 leave (from=dead), members() drops
+         it, the live one stays; --dry-run posts 0.  H.2: 36.u3 dispatch test
+         still ALL PASS + an offline check that a pid= probe is not repeated
+         within ROOM_DEAD_S.
+         DONE 05:40Z c00_rescue rerun: 52.recover.sh ALL PASS (member cases),
+         54.dispatch.dead.py ALL PASS; 36.u3 ALL PASS by the H.2 slot.
+   - [X] H.4 deploy (3 hubs pull + restart room-dispatch); run
+         `room recover room_implment`: joined 7 -> live only; the next
+         dispatched task logs 0 candidate lines for dead members.
+         DONE 05:16Z: cj00wsl/c00wsl at 844c214, c16wsl at aa845ac (has H.2),
+         room-dispatch restarted + active on all 3.  `room recover
+         room_implment` left=5 (36-agent-room, -u1, c00_23_remove,
+         c02_32-firewall, c04+..41) -> joined = [36-agent-room-u2, c00_rescue].
+         c00wsl journal since restart: 0 candidate lines (21 in the 2 h before).
+
+** Phase I -- after a boot: recover rooms + announce the WSL restart  [3/3]
+   AUDIT 2026-10-01 (fix.archive/maint-plans-audit.md gaps c, d): `room
+   recover` is manual only, and a WSL restart caused by Windows Update or
+   the MDE plug-in goes unannounced (boot times are scattered: c01-c06 on
+   09-30 03:5x, c07 on 10-01 04:10).  We detect the restart instead of
+   predicting it, because WU timing is not observable from WSL.
+   - [X] I.1 (after_boot(): after heal + cli --refresh, `room recover CHAN` per room of a restored row, --dry-run passes through) cli-restore.py: after restore + heal, run `room recover CHAN`
+         for each room that a restored session is joined to (once per boot;
+         the --dry-run flag passes through).
+   - [X] I.2 (new_boot() at restore START: btime > ~/.copilot/cli-restore.stamp (ext4, outlives the boot); finding posted as cli-restore@BOX, then stamp touched) cli-restore.py: at its start, if `uptime -s` is newer than the
+         last restore stamp, post `finding wsl-restart box=B up=<ts>
+         restored=N recovered=M` to the reboot room (one post per boot).
+   - [X] I.3 (54.boot.heal.sh boot 7/7; full run 43 PASS 0 FAIL, c09 2026-10-01) :test_tool: 54 test new case `boot`: stub room + an old stamp
+         -> exactly 1 finding + 1 recover per joined room; a second run in
+         the same boot posts 0.
+   done_when: the boot case passes; the next real restart on any box shows
+   1 wsl-restart finding in the reboot room.
+
+* Order
+  H after F (same two files; H.1 room.py || H.2 room-dispatch.py, then H.3, H.4).
+  E.3 also edits room.py recover -> E.3 after H.1.
+  F first (it unblocks placement of everything else).
+  A -> B (B needs A's preflight in the same file); C || A (different file,
+  room.py); E after A+B (same file, reuses restore()); E.3 touches room.py
+  -> after C.  D after A..C, E.5 with D.  Two workers are enough: one takes A+B
+  (cli-restore.py), one takes C (room.py).  Small: execute in this session
+  unless the room has an idle joined member.

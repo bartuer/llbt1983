@@ -1,0 +1,125 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 146 precise.fallback.numrewrite.pins
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:10Z (cj02_w3g2_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 3 STALL 11 IDLE 0 DEAD 0 GONE 0|186 live/34 box`.  Live on the
+    backlog: 144 (c07/c00_wave), 145 (cj01), 147 (cj03), 148 (c04), 152 (c09), 153 (cj10).  No live WORK names
+    146, the wide budget, num-twin rewrite, HC3B_PIN or the ssg prg copy.
+  - EAEval HEAD e17a8d8d5b: `git diff --stat 866587b553 -- src/cer src/hc3b_cer.py src/hc3b_rules.py gold/hc3b`
+    = 17 files +1285 -9 (verdict05/06 ...), so h105_grade.hc3b_pin() exits on main.  Readers: h105_grade.py,
+    h105_suite.py, cer/h105v3.py.
+  - /workspace/ssg_agent/.github/skills/prg = real dir (Oct 28), no jq/agg-sql.jq.  Pattern: bin2md 89fed34
+    (rm copy, symlink to /workspace/cluster/.github/skills/prg).
+  - prg-ask.sh @d82078f2: num-twin rewrite l.874-892 (PRG_ASK_NUM_REWRITE / PRG_ASK_TWIN_REWRITE, default 1),
+    wide budget l.1605-1650 (WBUDGET = PRG_ASK_WIDE_BUDGET or ABUDGET 80000; WEST > WBUDGET -> precise
+    fallback).  Flag callers: test/ask-twins.test.py, ask-query, ask-sql-rules, ask-budget-loop, ask-plan-shape.
+  - Row 6 evidence: EAEval report/w7.140.tail.md §4 (fallback-warn runs 185: 74.6% pass, 34.7 s post-apply,
+    3.2 turns vs 269: 82.5%, 15.4 s, 2.2) and report/w7.140a/{ask,post,stages}.tsv (field 16 = fallback count).
+  - Groups: JOIN `core` (execute), `wave` (progress).  No new room.
+
+* DONE Goal [4/4]
+  - [X] G1 Row 8 pins settled (zero bench): ssg prg is a symlink to cluster prg; HC3B_PIN re-pinned to the
+        current hc3b grader sha (b0 regrade parity 0 DIFF) or retired with the hc3b_cer.py shim; 126 F/Z and
+        130 P headers carry their measured verdicts.
+  - [X] G2 Row 7 settled with a number: NUM_REWRITE / TWIN_REWRITE fire count on existing traces; 0 verdict
+        change -> flags deleted (behavior kept or deleted per the count), tests green.
+  - [X] G3 Row 6: the precise-fallback trigger fixed or KEPT with a number.  Gate = fallback-touched cases x1,
+        paired same-hour arm vs w6final r1-r3 ledgers, REGRESS 0 net after one flip rerun.  No accuracy for latency.
+  - [X] G4 Integrate: touched-case list to 144 C, backlog.144 rows 6/7/8 closed with sha, prg tests green,
+        all repos pushed, fleet 0 DRIFT.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) rows 6, 7, 8.
+  - Retro: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj02_w3g2_orch.md" 1) (adb645db addendum).
+  - Code: (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 1) l.874-892, 1595-1650, 2444-2469.
+  - Grader: (link "/workspace/datasets/EAEval_Codebase/src/h105_grade.py" 1) l.56-65; report/h105.c126.md.
+  - Plans: 126 l.561/575 (owner cj01), 130 l.266 (Phase P HALT).
+  - Launcher/grader: EAEval src/evnlocal/w7_launch.sh (TAG, CASES, W7_ENV; dry-run without --go), w7_z.py.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: touched cases x1 only; repeat only a flipped case; no
+    161, no x3.  Baselines w6final r1-r3 + w5offp61 reused, never rerun.  Same-hour arms only (endpoint drift).
+  - Row 6 is the one with bench.  The 140C batch path saved 0 turns and was removed (141F); 146 does NOT
+    re-add it.  The lever is the trigger: 80 KB budget vs t.*+widen estimate sends 41% of runs to the
+    fallback, and the fallback answer says "rows are a cut", which costs ~2 extra model turns.
+  - Selection risk (like 145 B.1): the fallback fires on wide = hard tables.  Phase C.1 tests it on existing
+    ledgers first; if it is selection, row 6 closes KEEP with zero bench.
+  - 126 F is cj01's plan.  146 writes only the measured verdict line + a cross-ref, nothing else.
+
+* DONE Phase A -- row 8 pins (zero bench) [3/3]
+  - [X] A.1 ssg_agent: `git rm -r --cached .github/skills/prg`, replace with symlink to
+        /workspace/cluster/.github/skills/prg (bin2md 89fed34), fix any instruction line naming the copy, push.
+        :test_tool: [ -L /workspace/ssg_agent/.github/skills/prg ] && [ -f /workspace/ssg_agent/.github/skills/prg/jq/agg-sql.jq ] && echo A1-PASS
+        :done: ssg_agent c464489 (symlink; verified A1-PASS 05:1xZ by orch)
+  - [X] A.2 HC3B_PIN: regrade the h105 b0 legs with the grader at HEAD and at 866587b553 (worktree, py3.12
+        venv).  0 verdict DIFF -> re-pin HC3B_PIN to the HEAD sha of HC3B_CODE (the guard keeps its job:
+        one grader for base and climb).  DIFF > 0 -> keep the pin, record the diff in report/h105.c126.md.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && python3 -c 'import sys; sys.path.insert(0,"src"); import h105_grade as g; print(g.hc3b_pin())' && echo A2-PASS
+        :done: EAEval e75e8f32fa HC3B_PIN 866587b553 -> 6e19dd7e4b, b0 parity 0 DIFF (A2-PASS)
+  - [X] A.3 Headers: 126 Phase F -> verdict line `G4 FAIL (report/h105.c126.md: -4/run, hc3b r2 25<26) [146 A.3]`
+        and Z -> ABORT with the same ref; 130 Phase P HALT -> ABORT with the retro ref.  Post a core finding
+        to cj01 naming the lines.
+        :test_tool: grep -c '146 A.3' /workspace/cluster/.github/REPL/126.h3b.af03.h19.h105.org.txt /workspace/cluster/.github/REPL/130.*.org.txt
+        :done: cluster 7b72c143 (126 F G4 FAIL / Z ABORT, 130 P ABORT; grep 2+1)
+
+* DONE Phase B -- row 7 num/twin rewrite (zero bench) [2/2]
+  - [X] B.1 Fire census: on the bench boxes, grep the case traces of rbcb09 w6final r1-r3, w7z3, w7zf and
+        hc3b* runs for `prg-ask num-twin:` (and `twin` lines), join to ledger verdicts.  Table ->
+        fix.archive/146.numtwin.census.md (runs scanned, traces, hits, cases, verdicts).
+        :test_tool: grep -cE '^\| (rbcb|hc3b|w7)' /workspace/cluster/.github/REPL/fix.archive/146.numtwin.census.md
+        :done: fix.archive/146.numtwin.census.md, 21 cohorts, 0 hits
+  - [X] B.2 0 hits -> delete l.874-892 code + flags + test rows.  Hits with 0 verdict change -> delete only
+        the two flags (behavior stays the in-code default), keep tests.  Hits that move a verdict -> keep,
+        record.  Update w7.141F.flags.md rows.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && bash test/ask-sql-rules.test.sh 2>&1 | tail -1 && python3 test/ask-twins.test.py 2>&1 | tail -1 && ! grep -qE 'PRG_ASK_(NUM|TWIN)_REWRITE' prg-ask.sh && echo B-PASS
+        :done: cluster 41be8449, code+flags deleted (prg-ask.sh -33 net); ask-sql-rules 42/0, ask-twins OK, B-PASS
+
+* DONE Phase C -- row 6 precise-fallback trigger [3/3]
+  - [X] C.1 Selection test (zero bench): from report/w7.140a ask.tsv (fallback>0 runs) list the fallback
+        cases; compare their PASS in w6final r1-r3 vs w5offp61 and vs the same cases' non-fallback runs.
+        Also record per case WEST/WBUDGET from the trace line `t.* + widen ~N bytes`.  Suspect set S = cases
+        where the fallback run FAILs and a non-fallback run of the same case PASSes.  Write to
+        fix.archive/146.fallback.md.  S empty -> row 6 KEEP (selection), skip C.2/C.3.
+        :test_tool: grep -E '^S = ' /workspace/cluster/.github/REPL/fix.archive/146.fallback.md
+        :done: 3e7a2c74 S = {} -> SELECTION/KEEP (offp gap 67.2% vs 80.9% = case mix; WEST median 68x budget)
+  - [X] C.2 Read the S traces, name the mechanism (cut lost gold rows / "rows are a cut" warn drove re-check /
+        dropped JOIN).  Laziest fix first: (a) drop the "cut" wording when the precise plan's agg/cols are
+        full-source (nothing was cut); else (b) raise the wide gate for t.*+widen within WEST <= N x ABUDGET
+        where N comes from the C.1 WEST histogram; else (c) KEEP.  Unit test in ask-budget-loop / ask-plan-shape.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && bash test/ask-budget-loop.test.sh 2>&1 | tail -1 && bash test/ask-plan-shape.test.sh 2>&1 | tail -1
+        :done: SKIPPED per C.1 S = {} (no fix needed); ask-budget-loop 8/0, ask-plan-shape 17/0
+  - [X] C.3 Same-hour paired gate: S + up to 20 fallback-PASS cases (regress guard), x1, two arms within 10 min
+        on split odsp boxes: HEAD (TAG=w146fbon) vs fix (TAG=w146fbfx, W7_ENV or worktree).  Dry-run first;
+        not while a w144* tag is live on those boxes.  Grade w7_z.py.  Ship only if fx PASS >= on PASS and
+        REGRESS 0 after one flip rerun; latency is reported, never traded.  Line `146C: ...` -> report/w7.final.md.
+        :test_tool: grep -E '^146C: .*(SHIP|KEEP|SELECTION)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && echo C-PASS
+        :done: SKIPPED per C.1 S = {}; 146C: SELECTION line in report/w7.final.md, zero bench
+
+* DONE Phase Z -- integrate [2/2]
+  :after: A,B,C
+  - [X] Z.1 Touched-case list (C.3) posted as a core finding for 144 C.1; backlog.144 rows 6/7/8 closed with sha.
+        :done: e098c4b7 backlog rows 6/7/8 CLOSED with sha; touched-case list for 144 C = {} (no bench)
+  - [X] Z.2 kiss review: prg-ask.sh net lines removed >= added.  All repos pushed, fleet converged.
+        :test_tool: cd /workspace/cluster && git status --porcelain | wc -l | grep -qx 0 && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS
+        :done: 82609dfe bench pin ssg c464489 + manifest; clean, synced, 0 DRIFT (orch verify)

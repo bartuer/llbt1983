@@ -1,0 +1,176 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 164 rca -- root-cause rank of office.js failures, DSFEval20261110 vs H-MGF2
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  (link ".github/REPL/fix.archive/164.md") verbatim:
+    first use fleet_ssh unzip all zip in /workspace/datasets/dshc/chiz.DSFEval20261110
+    - target: /workspace/datasets/dshc/chiz.DSFEval20261110 all without bench
+    - control: dshc.dshc30.H-MGF2.off in askbench
+    create script to analyse the unzipped case folder, do it parallel with
+    multiple session, we need a root cause of failure officejs rank list
+  :interrupt_TAKEN_AND_CLOSED: scope of "all without bench"
+  :USER_VERBATIM_2026-11-12:
+    with and without is 2 kind bench in chi folder we only care about without
+  -> Scope is ONLY the "Without latest prompt change/" folder: 4 zips, 1230 cases.
+     The "With latest prompt change/" zips are out of scope (not unzipped, not analysed).
+     Analysis only; no bench rerun.
+
+* MEASURED 2026-11-12T02:39Z (cj06, repo ff8eb477)
+  - cli -r: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 50 IDLE 18 DEAD 0 GONE 0|167 live/30 box"
+    The only HITL is c11 swarm (unrelated).  No live session touches
+    164, dsfeval or chiz.  The nearest is cj04_163_059d2e (163.dsh.ojs.dsf,
+    room core), which shares the ojs-error-class topic but not files.
+  - Group: room wave (dispatcher cj00wsl, 12 members, cj06_root_cause joined).
+    No new room.
+  - fleet_ssh: all 8 zips are already present on c16 and cj00..cj11 (same path).
+    Only cj06 has unzip(1), so extraction uses python3 zipfile.
+    Free /workspace is 366G (cj02) to 581G (cj09); 16 cpu each; load <2.
+  - Dataset: 8 zips, 19G compressed, 47G / 1.28M files uncompressed.
+    About 47% of files are agent-conversation/.claude/** skill copies (noise).
+    In scope (Without latest prompt change/ only):
+    | set     | zip (stem)                                   | cases | complete |
+    |---------+----------------------------------------------+-------+----------|
+    | without | 20261105-023222-vj8h-regressionbench-expanded |   400 |      400 |
+    | without | 20261106-014022-h7bk-customerbench-16c1       |   420 |      416 |
+    | without | 20261106-105645-8y9j-regressionbench-two-arm  |   200 |      195 |
+    | without | 20261106-130159-iyyo-customerbench-two-arm    |   210 |      209 |
+    |         | total                                        |  1230 |     1220 |
+    Out of scope: the 4 "With latest prompt change/" zips (m57h, q58r, 9bj7, 17jp; 1230 cases).
+    The cj06 folder "Without latest prompt change/" holds a PARTIAL extract of vj8h
+    (281/400 case dirs empty; someone else did it at 02:29, no unzip running).
+  - Case layout: <arm>-NN/{results.json, capture-roster row, agent-conversation/logs/trace.jsonl}
+    - results.json .trajectory[] ScriptResponse holds the office.js error message text.
+    - trace.jsonl kind=xlsx_js.excel_interact_document.completed has
+      isSuccess, errorType, errorCode and phase.
+    - kind=client.function.completed has isSuccess and errorCode (e.g. MethodNotFound).
+    vj8h sample (119 cases with results): top messages were InvalidArgument (34),
+    PropertyNotLoaded 'name'/'values'/..., internal error (22), array size mismatch (18),
+    and "python.DoRequest is outside the prototype scope" (16).
+  - Control: dshc.dshc30.H-MGF2.off r1 30/30 (4.6 calls/case) and r2 28/30 (4.8).
+    The artifacts are /workspace/ssg-sim/pair_dshc30.H-MGF2_2026-11-11T182054Z/{r1,r2}/off/traces/<case>/aserver/*/trace.jsonl
+    on cj06..cj10.  It uses the same trace.jsonl schema, so one parser serves both sides
+    (r1: 14 failed excel_interact_document calls).
+
+* DONE Goal [3/3]
+  - [X] fix.archive/164.rca.md: one ranked table of office.js failure root causes
+    for the "Without latest prompt change" set.  Each row has the class
+    (errorCode + normalised message), the failed calls and the cases hit, the
+    share of FAILED cases it touches, the rate per 100 calls for target-without
+    and control, and one sample case path.
+    Rank by FAILED cases touched, then by calls.
+  - [X] every one of the 1230 "without" cases is in rows (or listed as unreadable with a reason)
+  - [X] control column is built from H-MGF2.off r1+r2 (60 runs)
+  :test_tool: python3 .github/REPL/164.legs/rank.py --check
+    -> exits 0 and prints "cases=1230 control=60 classes=N".  The top 10 classes
+    cover >= 80% of failed ojs calls and "other" is < 10%.
+
+  :DONE_2026-11-12: rank.py --check -> cases=1230 control=60 classes=173 top10=85% other=0% (exit 0).
+    Target: 746 pass / 386 fail / 98 no verdict; 24.4 failed ojs calls per 100 vs control 27.0.
+
+* Dependencies
+  - python3 (stdlib only), already present on every box.  Do NOT apt install unzip.
+  - .github/skills/fleet_ssh/fleet-ssh.sh for the Phase A fan-out.
+  - room core; each child task is box-pinned via :needs:.
+
+* Context
+  - W="/workspace/datasets/dshc/chiz.DSFEval20261110/Without latest prompt change"
+    Extract each of its 4 zips next to itself (W/<stem>/), excluding
+    */agent-conversation/.claude/**.  Never touch "With latest prompt change/".
+  - Rows go to /workspace/.rca164/<stem>.jsonl, with one line per case:
+    {zip,bench,arm,case,caseId,runSuccess,passed,calls,failed,
+     errs:[{code,type,cls,msg}]}.
+    "passed" comes from <stem>/pass-rate.json when it holds the case, else runSuccess.
+  - cls = errorCode + normalised msg: quoted names -> <x>, numbers -> N, cut at 80 chars.
+    Example: PropertyNotLoaded "property <x> is not available".
+  - Shard map (one session per box; zips already local, so nothing is copied):
+    | phase | box  | zips          | cases |
+    |-------+------+---------------+-------|
+    | C1    | cj03 | vj8h          |   400 |
+    | C2    | cj07 | h7bk          |   420 |
+    | C3    | cj01 | 8y9j, iyyo    |   410 |
+    | D     | cj06 | control r1,r2 |    60 |
+    cj04/cj05 are skipped because they are busy with 163.
+
+* DONE Phase A -- unzip + analyzer script [3/3] DONE
+  :needs: {"tier":"wsl","box":"cj06"}
+  - [X] 164.legs/unzip.py ZIP [--dest DIR]: python3 zipfile.  Skip
+    */agent-conversation/.claude/**, overwrite partial files, and print
+    "<stem> files=N skipped=M".  Re-running it fixes the cj06 partial vj8h.
+  - [X] 164.legs/rca.py CASE_DIR... | --zip-dir DIR | --control DIR  -> rows JSONL (Context)
+    Sources are results.json (trajectory msgs, runSuccess), trace.jsonl
+    (excel_interact_document + client.function completed) and pass-rate.json.
+  - [X] smoke on cj06: unzip vj8h, then rca.py on it gives 400 rows; calls>0 on >= 95%
+  :test_tool: python3 .github/REPL/164.legs/rca.py --zip-dir "/workspace/datasets/dshc/chiz.DSFEval20261110/Without latest prompt change/20261105-023222-vj8h-regressionbench-expanded" | wc -l
+    -> 400
+
+* DONE Phase B -- fleet_ssh unzip the 4 "without" zips on the shard boxes [1/1] DONE
+  :after: A
+  - [X] git pull on cj01,cj03,cj07, then one fan-out (the zips are already local):
+    fleet-ssh.sh -b cj01,cj03,cj07 x='cd /workspace/cluster && W="/workspace/datasets/dshc/chiz.DSFEval20261110/Without latest prompt change"; for z in <its zips>; do python3 .github/REPL/164.legs/unzip.py "$W/$z"; done'
+    The per-box zip list is the Context shard map; pass it as a case on $(hostname).
+  :test_tool: fleet-ssh.sh -b cj01,cj03,cj07 n='ls -d "/workspace/datasets/dshc/chiz.DSFEval20261110/Without latest prompt change"/*/*-[0-9][0-9]*/ | wc -l'
+    -> cj03 400, cj07 420, cj01 410
+
+* DONE Phase C1 -- rows vj8h regressionbench-expanded (cj03) [1/1] DONE
+  :after: B
+  :needs: {"tier":"wsl","box":"cj03"}
+  - [X] rca.py --zip-dir on vj8h -> /workspace/.rca164/<stem>.jsonl; rsync to cj06:/workspace/.rca164/
+  :test_tool: cat /workspace/.rca164/*vj8h*.jsonl | wc -l  -> 400
+
+* DONE Phase C2 -- rows h7bk customerbench-16c1 (cj07) [1/1] DONE
+  :after: B
+  :needs: {"tier":"wsl","box":"cj07"}
+  - [X] rca.py --zip-dir on h7bk -> /workspace/.rca164/; rsync to cj06
+  :test_tool: cat /workspace/.rca164/*h7bk*.jsonl | wc -l  -> 420
+
+* DONE Phase C3 -- rows 8y9j + iyyo two-arm (cj01) [1/1] DONE
+  :after: B
+  :needs: {"tier":"wsl","box":"cj01"}
+  - [X] rca.py --zip-dir on 8y9j and iyyo -> /workspace/.rca164/; rsync to cj06
+  :test_tool: cat /workspace/.rca164/*8y9j*.jsonl /workspace/.rca164/*iyyo*.jsonl | wc -l  -> 410
+
+* DONE Phase D -- control rows H-MGF2.off (cj06) [1/1] DONE
+  :after: A
+  :needs: {"tier":"wsl","box":"cj06"}
+  - [X] rca.py --control /workspace/askbench-eval/dshc.dshc30.H-MGF2.off.rN /workspace/ssg-sim
+    :DONE_2026-11-12: the control ran on 5 shard boxes (6 cases x 2 runs each),
+    so one pair dir has only 12 traces.  Source is now the askbench ledger
+    (60 rows: verdict + calls) joined with traces copied from cj07/08/09.
+    48/60 traced; 12 (shard CPC-bazho-Q5QL0, no longer in fleet) are
+    verdict-only ("traced": false).  r1 30/30, r2 28/30.
+    Calls: ledger 4.6/4.8 per case, trace count 8.8/10.3 (trace counts every
+    office.js call incl. sync/load).  Phase E compares trace counts to trace counts.
+    (was) rca.py --control /workspace/ssg-sim/pair_dshc30.H-MGF2_2026-11-11T182054Z
+    -> /workspace/.rca164/control.jsonl.  "passed" comes from the cli eval --ls
+    row (r1 30/30, r2 28/30); messages come from the aserver officeagent.log
+    when the trace has only the code.
+  :test_tool: wc -l < /workspace/.rca164/control.jsonl  -> 60
+
+* DONE Phase E -- integrate: rank list [2/2] DONE
+  :after: A,B,C1,C2,C3,D
+  - [X] 164.legs/rank.py: join all rows and write the Goal table to
+    fix.archive/164.rca.md.  Add a short "top 3 -> likely fix owner" note:
+    prompt (ojs.system.md / 163), harness (python.DoRequest scope), or Excel host.
+  - [X] room -c core post finding with the top 5 classes and the doc sha
+  :test_tool: python3 .github/REPL/164.legs/rank.py --check

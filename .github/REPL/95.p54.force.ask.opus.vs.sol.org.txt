@@ -1,0 +1,311 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 95 p54 force prg-ask, fixed order, fewer calls, opus-5.5 vs gpt-5.6-sol
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-12 (author c05_67_idle)
+  - cli -r header, verbatim:
+    =ASK 0 HITL 0 PERM 0 ERR 0 STALL 17 IDLE 1 DEAD 0 GONE 0|94 live/35 box|feed 0s=
+  - Sessions already on this ground, so join them and don't fork:
+    - c02_93_orchbak (IDLE, plan 93 backup orch)
+    - c00_93_a4e46e and c06_93_d2df0f (dev, plan 93 fixes)
+    - ssg_agent plan 273: phases A-K are done and Goal is 5/5, at z9k7 26/28 x2.
+      - Its last commit is b48397e, which points the CD eval branch at users/cih/cihc-28.
+      - 273 owns =ssg-sim/debug/ssg-debug.sh=. This plan uses that script and does not edit it.
+  - odsp bench boxes are c00-c08 and c17.
+    - c03 is out: WSL interop is broken, repair issue posted.
+    - c04's adapter is flaky.
+  - Source of the levers below: (link "fix.archive/93.hard4.ssg-debug-prg.md" 4300).
+    - Baseline is 93z8 at 25/28 with p54 at 2/4, so plan 93 Z.1 FAILs.
+  - prg-ask use since plan 93 started, over 217 non-ERROR h4 rows (199 have a trace):
+
+    | case | with prg-ask P/F | without prg-ask P/F |
+    |------+------------------+---------------------|
+    | 65   | 8/2              | 1/0                 |
+    | 169  | 2/1              | 0/1                 |
+    | 170  | 11/2             | 0/0                 |
+    | 123  | 9/4              | 1/0                 |
+
+    - So 9 of 10 p54 FAILs happened with prg-ask used.
+    - Forcing prg-ask (A) fixes only the bypass mode, mostly 169.
+    - The variance is in WHAT the model does after the ask. That is B's job.
+  - Tool calls per p54 run (traced): mean / min / max
+
+    | case | n  | mean | min | max |
+    |------+----+------+-----+-----|
+    | 65   | 11 | 12.9 | 10  | 17  |
+    | 123  | 14 |  8.7 |  7  | 12  |
+    | 169  |  6 |  9.2 |  5  | 15  |
+    | 170  | 15 | 11.9 |  6  | 21  |
+
+  - MODEL FACT. This corrects the write-up's lever 3.
+    - The onx leg ALREADY runs =dev-gpt56-sol= (gpt-5.6-sol): 58/58 calls in the 93z8 169 trace.
+    - It is pinned by the OA flight =ExcelAgent.Gpt5Slot1ModelId:dev-gpt56-sol=
+      (link "/workspace/OfficeAgent/scripts/dev-server.sh" 5200).
+    - Those calls go through the box lserver :11434 (=bin/ctr-llm.env=), which is capped at =CLI_LLM_L=41= rpm.
+    - =WSERVER_MODEL= (pair_bench.py:615) is only a ledger label.
+    - Pairwise model A/B:
+      - :interrupt_TAKEN_AND_CLOSED:
+      - :USER_VERBATIM_2026-10-12: "use oputs-5.5 vs gpt-5.6-sol"
+      - Lane S = =dev-gpt56-sol= (today's pin). Lane O = =claude-opus-5-5=.
+      - lserver serves both names (=curl :11434/v1/models=).
+      - OA selects the model through the slot flights in
+        (link "/workspace/OfficeAgent/agents/excel-agent/src/orchestrator-config-provider.ts" 3000):
+        : ExcelAgent.CopilotModel:ClaudeSlot1;ExcelAgent.ClaudeSlot1ModelId:claude-opus-5-5
+
+* Goal [0/5]
+  - [ ] G1 Forced ask: every p54 trace in the D bench executes prg-ask at least once.
+    - Measure: =prg_used= > 0 on 16/16 p54 rows.
+  - [ ] G2 Fewer calls: mean tool calls per p54 run drops by at least 30% from the MEASURED table.
+    - The max must be at most 10.
+  - [ ] G3 Plan 93 Z.1 on the better lane: h4.28 at least 27/28 AND p54 at least 3/4, on 2 consecutive runs.
+  - [ ] G4 Pairwise: D reports McNemar (prg-pairwise.py) for lane S (gpt-5.6-sol) vs lane O (opus-5.5).
+    - Both lanes run the same image and the same 28 cases, through each box's lserver.
+    - Report p54, calls, prg_used and ERROR rows per lane.
+    - Pick the winner model for plan 93 Z.1.
+
+  - [ ] G5 Every result says what answered.  =cli eval --once= shows, per iter,
+    =arm/<source>/<real model>=.  <source> is the account that PAID: =substrate=, =ghe=, or the
+    mix =substrate+ghe 78/22=.  Never =custom= / =github= / =none= (transport words) and never
+    =lserver= as a model.  E.g. =h4.95s1  onx/substrate+ghe 78/22/dev-gpt56-sol=,
+    =gold.17luna.r1  lserver/ghe/gpt-6-luna=, =gold.93.r1  agent/ghe/gpt-5.6-sol=.
+    - Why: with lserver plan 17 the arm "lserver" may be served by Substrate OR the GHE account,
+      and a GHE-only model (gpt-6-luna) is chosen by name through lserver.  A PASS% without
+      model + backend cannot be compared or billed.
+
+* Dependencies
+  - cluster origin/master is at 09d879d or later.
+  - OA has 97af467549 and e604468fdf.
+  - ssg_agent is at b48397e or later.
+  - A PRG_BIGTABLE_CELLS=100000 gate already exists. It is in cluster c2692ec and OA 7df82a1.
+    - (link "/workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js" 0)
+  - Tools:
+    - prg-skill: =p54-steps.py=, =prg-ask.sh=, =prg-pairwise.py=
+    - =/tmp/prgcount.py=: counts =tool.execution_start= events whose =arguments.command= contains
+      prg-ask. Phase A promotes it to =prg/prg-used.py=.
+
+* Context
+  - h4.28 launcher. Copy it from c05:/tmp/z93z8.sh and change only the TAG:
+    : cd /workspace/ssg_agent; AL_GRADER=.../excel-cihc-grader python3 .github/skills/ssg-sim/server.py \
+    :   bench --pair --arm wserver --arms onx --cases /workspace/.h4/h4/cases \
+    :   --grade /workspace/OfficeAgent/agents/excel-agent/eval/cihc/cihc-bench.py --shard i/4 --tag TAG --repeat 1
+  - Bench rules: 4 boxes x 7 cases, one shard per box, on odsp.
+    - 4 parallel is the measured 0-ERROR point (93z8).
+    - 7 parallel is about 70 rpm against the 41 cap and gave about 1/3 ERROR (93z7).
+  - Why =ssg debug= does not work on h4.28:
+    - =server.py debug= needs a standalone run dir that has report.json.
+    - pair bench writes =pair_<tag>_<ts>/rN/onx/{stream,response}.json + traces/= with no report.json.
+      Verdicts live in the askbench-eval ledger.
+    - Use 273's =ssg-debug.sh ladder|signals|rca= and =p54-steps.py= instead.
+
+* DONE Phase A -- force prg-ask when bigtable=1
+  :needs: {"tier":"wsl","llm":false}
+  - [X] A.1 Turn the advisory hint into a gate.
+    - When the workbook has >= PRG_BIGTABLE_CELLS cells, the OA ctxcore write stats return an error
+      until a prg-ask answer.json exists for this turn.
+      - The error is: "bigtable: run prg-ask first".
+    - Reads stay allowed. Only WRITE is gated.
+    - Put it behind env =PRG_FORCE_ASK=1= (default on once B passes).
+  - [X] A.2 Promote /tmp/prgcount.py to =prg/prg-used.py=.
+    - Input: a pair dir. Output: one TSV row per case: =case n_prg n_calls=.
+    - Ledger rows get =prg_used= and =calls=.
+    - prg-pairwise.py gets =--pair DIR_A DIR_B=. It reads verdicts from the pair-dir ledger rows and
+      aligns them by case. Today it only reads report.json, which pair bench never writes; that is the
+      same reason =ssg debug= fails.
+  - [X] A.3 Unit test: =ctxcore-bigtable93.test.ts= gets a case where a write without answer.json is
+    rejected, and one where a write with it passes.
+  - :test_tool: (OA) npx jest agents/excel-agent/tests/ctxcore-bigtable93.test.ts passes ; prg-used.py <93z8 pair dir> shows 169 n_prg=0 ; prg-pairwise.py --pair <93z7 dir> <93z8 dir> prints a 2x2 over 28 cases
+
+* DONE Phase B -- fixed bigtable order, fewer calls
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A
+  - [X] B.1 Write one fixed recipe into the prg SKILL and the OA bigtable hint. The steps are, in order:
+    1. ingest: prg-ask once, with the question verbatim.
+    2. read answer.json: function and range only, no re-reads of SOURCE_DATA.
+    3. ONE batched WRITE: formula plus format.
+    4. one verify read of the target cells.
+    - Cap: at most 8 tool calls. A 9th call gets a hint to "finalize now".
+  - [X] B.2 Per case, run p54-steps.py on 4 replays per case on ONE odsp box before and after.
+    - The first bad step must move off answer/grade, or the case must PASS.
+    - The point is to fix 65 grade, 169 query, 170 answer and 123 answer.
+  - [X] B.3 Orch ruling 2026-10-12 17:3xZ (c05_67_idle, answers HITL fcdb90): B accepted on clean
+    h4.95b2.onx (c06, OA 682f8a3, PRG_FORCE_ASK=1, hook f8e3028): n_prg=1 on 16/16, mean calls 7.63 vs
+    MEASURED 10.81 = -29.5%, max 11, 9/16 PASS.  G2 stays a Goal, judged on the D bench; NOT pushed
+    further here: over 292 sol p54 rows PASS peaks at 9-11 calls (65%) and <=5 calls is 20%, so a
+    tighter cap trades pass rate for calls.  Next levers (feed into D, not B): prg-ask wall on finbench
+    (124-331s per call, 169/170), 65 cells C9/AN9/AU9 'Sales by Rev type - Consol'.
+  - :test_tool: p54-steps.py on the 95b dirs: first-bad step moved off answer/grade, or PASS, for each case ; prg-used.py on them: mean calls at least 30% under MEASURED, max <= 10
+
+* DONE Phase C -- model lane switch in ssg (opus-5.5 vs gpt-5.6-sol)
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [X] C.1 Add =server.py bench --model {sol,opus}= to ssg_agent ssg-sim.
+    - It sets the onx leg's OAGENT_ENV_FLIGHT_OVERRIDES slot pair:
+      - sol: =Gpt5Slot1ModelId:dev-gpt56-sol=
+      - opus: =ClaudeSlot1ModelId:claude-opus-5-5=
+    - It goes through the existing per-session flight path or a container recreate. Use whichever
+      the leg already supports; read wserver_leg.py first.
+    - pair_bench.py:615 records the model actually used, read from the trace events "model", instead
+      of the WSERVER_MODEL label.
+  - [X] C.2 Smoke test: 1 case per lane on one odsp box. The trace events must show only the
+    requested model, and the ledger =model= must match it.
+  - :test_tool: python3 .github/skills/ssg-sim/server.py bench --pair --arm wserver --arms onx --model opus --cases <1 small case> --tag 95c ; grep -o '"model":"[^"]*"' <trace>/events.jsonl | sort -u  -> claude-opus-5-5 only
+
+* DONE Phase E -- source + model in every eval result (G5) [5/5]
+  :needs: {"tier":"wsl","llm":false}
+  Cross-repo: lserver plan 17 (link "/workspace/lserver/.github/REPL/17.ghe.capi.overflow.org.txt" 0)
+  G7 gives every lserver reply =x-lserver-backend: ghe|substrate= and =/health=
+  =ghe_total= / =substrate_total=.  This phase only records and shows them.  Missing header
+  (an lserver without plan 17) = backend =substrate= (today's only path), never an error.
+  - [X] E.1 Real model in meta.
+    - askbench =eval-run.sh= lserver arm: =ASKBENCH_MODEL= defaults to the effective
+      =${PRG_ASK_MODEL:-${PRG_LLM_MODEL:-dev-gpt56-sol}}= instead of ="none"= (keyword stays none).
+      Identity check is unchanged; regrade keeps the source meta's model.
+    - pair_bench.py:615: meta =model= = the model from the trace events (C.1), the
+      =lane_model= label only as fallback.
+    - :MEASURED_2026-10-12: metadata fixtures 29 PASS/0 FAIL; pair progress + lane-model tests PASS.
+  - [X] E.2 Per-call backend, askbench leg.  =prg-llm.sh= =post()= adds =-D <tmp>= to curl
+      and appends the =x-lserver-backend= value (default =substrate=) as a 5th column of
+      =llm.calls=.  eval-run.sh question events get =backends:{ghe:n,substrate:m}= from it
+      (=calls= unchanged).  Response body handling is untouched.
+    - :MEASURED_2026-10-12: event fixtures 21 PASS/0 FAIL; real curl header/default/body fixture 1 PASS/0 FAIL.
+  - [X] E.3 Per-shard backend, pair bench leg (OA calls lserver itself, so no per-call header):
+      the start and done events carry =/health= =ghe_total=/=substrate_total=; the done event
+      gets =backends= = the diff.  Shards that share a box share the diff; note that in the event
+      as =backends_scope:"box"=.
+    - :MEASURED_2026-10-12: pair progress test PASS (shared box diff, legacy health, reset/error diagnostics, dry-run no HTTP); retry and lane-model tests PASS.
+  - [X] E.4 =fleet.py= =title()= (line ~3592) prints =arm/<source>/model=.  <source>:
+      - events have =backends= (summed over the iter): =substrate= or =ghe= when one is 100%,
+        else =substrate+ghe S/G= (rounded %).
+      - else from meta =provider= (old iters): =custom= -> =substrate= (lserver's only backend
+        before plan 17), =github= -> =ghe= (the Copilot CLI's own account), =none= -> =none=
+        (keyword arm, no model).
+      meta =provider= itself is NOT renamed: it is identity (exit 3 on mismatch) and old
+      iters must keep matching.  The mapping lives only in the display.
+    - :MEASURED_2026-10-12: eval-title-test.py PASS, including cli replay of a one-question iter. Replay now loads adjacent meta.json. eval-watch-test.py --curve = 28 PASS/2 FAIL both before and after (existing D4 assertions); no regression.
+  - [X] E.5 Tests: =askbench/bench/eval-telemetry-test.sh= line ~84 expects lserver ->
+      =provider custom, model dev-gpt56-sol= (meta unchanged) (and =PRG_ASK_MODEL=gpt-6-luna= -> =gpt-6-luna=); a
+      fake =llm.calls= with 2 ghe + 1 substrate rows -> question event =backends {ghe:2,substrate:1}=;
+      a fleet.py unit for title(): backends {ghe:2,substrate:1} -> =lserver/substrate+ghe 33/67/<m>=,
+      {ghe:3} -> =lserver/ghe/<m>=, none + provider custom -> =lserver/substrate/<m>=, provider
+      github -> =agent/ghe/<m>=; no output line contains =custom= or =github=.
+    - :MEASURED_2026-10-12: full eval-telemetry-test.sh 51 PASS/0 FAIL; eval-title-test.py PASS.
+      Real odsp c06 iter =95e.backend.c06.smoke=: 1/1 PASS, 3 calls, =backends:{substrate:3}=;
+      meta =provider:custom, model:dev-gpt56-sol= and CLI =lserver/substrate/dev-gpt56-sol=.
+      Implementation cluster =524232a=, ssg_agent =6fa9e7d=, results askbench-eval =ca18358d5= (all pushed).
+      No lserver restart; other phases unchanged.
+  - :test_tool: bash .github/skills/askbench/bench/eval-telemetry-test.sh ; python3 .github/skills/askbench/bench/eval-title-test.py ; ssh c06wsl 'CLI_FEED=0 cli eval --iter 95e.backend.c06.smoke --once' -> =lserver/substrate/dev-gpt56-sol=
+
+* DONE Phase I -- infra: one build per repo, real model per lane, fleet-bench-ready.json [4/4]
+  - VERIFIED 03:20Z (orch c05_67_idle), done by c02_93_orchbak (e657389), with the gate extended by 96 A (3161e24):
+    - I.1: W a6c29a6 on the cohort.
+    - I.2: 8/8 READY.
+    - I.3: c06 ~/.fleet/bench-model-smoke.json:
+      - opus window 02:51-02:58Z: dev-anthropic-claude-opus-5-5 = 18, sol = 0, match.
+      - sol window 03:01-03:07Z: dev-gpt-56-reasoning-sol = 14, opus = 0, match.
+    - The lane model now reaches lserver.
+  :needs: {"tier":"wsl","llm":false,"island":"odsp"}
+  - Why (MEASURED 2026-10-13 02:10-02:25Z, c05_67_idle):
+    - The pre-fix D runs (95s1/95o1/95s2/95o2) are void for sol vs opus.
+    - The two lanes ran DIFFERENT wserver code.
+      - c00 c06 c07 c08 c17 run =master= @969732b.
+      - c01 c02 c05 run =dki_research/adapter_trajectory= @a6c29a6.
+      - adapter_trajectory has 4 commits that master lacks: 5f6a461, bf25fd7, 1697f4e (the
+        pane-drop crash fix), plus the 54f9fd2 merge.
+    - The lane label did not reach the model.
+      - Source: each box's lserver =SUBSTRATE_RESP resolvedModel= (/workspace/L-server/server.jsonl*).
+      - During 95o1 ("opus"), c07, c08 and c17 served ONLY dev-gpt56-reasoning-sol.
+      - During 95o2 ("opus"), c01 served ONLY sol.
+      - During 95s1 ("sol"), c05 served ONLY opus.
+    - :USER_VERBATIM_2026-10-12T20:34Z: "can we first fix those infra issue, otherwise any bench is meaningless"
+    - :USER_VERBATIM_2026-10-13T02:30Z: "we need a new fleet-bench-ready.json check the key
+      component and repo are ready after wserver merge work done"
+  - [X] I.1 One wserver sha on the cohort.
+    - ff msradki/master to the adapter_trajectory tip (strict superset, no force).
+    - Switch c01, c02 and c05 to =master=, then roll and restart wserver.
+    - Work in flight: background session wserver-merge (agent 9fb48e00), started 02:27Z.
+    - :test_tool: =fleet-ssh.sh -b COHORT sha='git -C /workspace/wwwrootsdx rev-parse --short HEAD'= prints one value
+      ; =recipes.sh svc -b COHORT= shows W ok on all 8
+  - [X] I.2 =bin/bench-ready.sh [-b COHORT]= writes =~/.fleet/fleet-bench-ready.json=.
+    - Same publish path as =fleet-service.json=. It is a sibling file; svc stays unchanged.
+    - One row per box (R-FLEET):
+      - =svc=: the 6 cells from svc-probe.
+      - =repos=: HEAD sha + branch for cluster, wwwrootsdx, OfficeAgent, ssg_agent, excel-cihc-grader.
+      - =wv2=: tree + pin, from =wv2-supply.sh check=.
+      - =lserver=: /health.
+      - =running=: live =eval-run.sh= / =server.py bench= pids.
+    - Plus =uniform= per repo: one sha across the cohort, or the list of distinct shas.
+    - =ready= = every cell ok AND every repo uniform AND no bench running.
+    - Exit 0 only if all boxes are ready. A dark box still gets a row.
+    - :test_tool: =bin/bench-ready.sh -b c00,c01,c02,c05,c06,c07,c08,c17; jq '.ready, .uniform' ~/.fleet/fleet-bench-ready.json=
+      ; a stub box (unreachable alias) yields a row with =ready:false=, not a missing row
+  - [X] I.3 The lane model reaches lserver.
+    - Trace =--model opus|sol= from server.py → pair bench → container OA flight → lserver, and
+      find where the label is lost or overridden (Phase C's test grepped events.jsonl, not lserver).
+    - Fix it, then run a 1-case smoke per lane on one box.
+    - :test_tool: during each smoke window, that box's lserver =SUBSTRATE_RESP resolvedModel= has
+      the lane's model only (opus lane: dev-anthropic-claude-opus-5-5 > 0 and sol = 0;
+      sol lane: the reverse)
+    - Add a =model= check to bench-ready.sh: the last smoke per lane matched.
+  - [X] I.4 c05 Office "Please sign in" modal (seen 2026-10-12 20:47Z): c05 is back in the cohort.
+    - :interrupt_TAKEN_AND_CLOSED:
+      :USER_VERBATIM_2026-10-13T02:40Z: "I am on C05, nothing need I log on" / "nothing need I login"
+    - The cohort is again X = c00 c01 c02 c05 and Y = c06 c07 c08 c17.
+      - The I.2 ready row and the I.3 smoke on c05 confirm that Excel actually connects.
+  - :test_tool: =bin/bench-ready.sh -b COHORT= exits 0 ; I.3 smoke matched on both lanes
+
+* Phase D -- E2E pairwise h4.28 (sol vs opus), integrate
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A,B,C,E,I
+  - [X] D.0 Gate: wwwrootsdx WebView2-profile fix (repair 20261012T184009Z-1f6170) is in
+    archive/wwwrootsdx.tar.gz and `recipes.sh svc -b c00,c01,c02,c05,c06,c07,c08,c17`
+    shows wserver=ok (no old:) on every cohort box.
+    - Why: c00 18:29-18:34Z WebView2 profiles landed in C:\Windows\Temp (unwritable), so
+      panes fell back to Office's shared profile; likely the wserver RETRY/slow legs.
+    - Check: no msedgewebview2 --user-data-dir under C:\Windows\Temp on any cohort box.
+    - :interrupt_TAKEN_AND_CLOSED:
+      :USER_VERBATIM_2026-10-12T20:34Z: "can we first fix those infra issue, otherwise any bench is meaningless"
+      :USER_VERBATIM_2026-10-12T20:52Z: "both approve 1.2" (1 = GO without c05; 2 = pause Windows Update 7 days)
+    - DONE 20:53Z (core GO 19aec1, HOLD c66da4 lifted):
+      - wserver fix 969732b rolled on c00 c06 c07 c08 c17 (service-provision ONLY=5).
+      - c01 c02 c05 run branch dki_research/adapter_trajectory: merged master in as a6c29a6
+        (414/414 node tests), ff'd + rebuilt dist on box, :47390 up, stamp a6c29a6.
+      - WV2 149 tree + pin on all 8 (wv2-supply.sh check). No C:\Windows\Temp\wwwrootsdx-helper.
+      - c05 EXCLUDED: Excel shows [NUIDialog] "Please sign in" (EnumWindows 20:47Z) ->
+        connect_timeout ff5985; needs a human Office sign-in. Cohort X = c00 c01 c02 for D.1/D.2.
+      - c00 is clean (Excel opens, no modal); its 18:29-18:36Z legs follow a 17:31Z
+        Windows Update reboot -> rerun them before D.2.
+      - Windows Update paused 7 days fleet-wide: repair 1babed. c07 + c10 have RebootPending.
+  - [ ] D.1 Run 1. Each box uses its own lserver, so the two lanes run at the same time on separate
+    boxes, 4 shards x 7 cases each.
+    - Box cohorts: X = c00, c01, c02, c05 and Y = c06, c07, c08, c17.
+    - c03 and c04 are out (interop, adapter).
+    - Lane S on X (tag 95s1) and lane O on Y (tag 95o1).
+  - [ ] D.2 Run 2 swaps the cohorts to cancel box effects: S on Y (95s2), O on X (95o2).
+  - [ ] D.3 Merge and grade. Then compute:
+    - prg-pairwise.py on 95s1 vs 95o1 and 95s2 vs 95o2
+    - p54 counts
+    - ERROR rows per lane
+    - prg_used and calls from prg-used.py
+    - per lane: the real model and backend mix from =cli eval --once= (G5)
+  - [ ] D.4 Append the "95 result" section to fix.archive/93.hard4.ssg-debug-prg.md.
+    - Flip plan 93 Z.1 if G3 holds.
+  - :test_tool: prg-pairwise.py --pair 95s1 95o1 (and 95s2 95o2) ; prg-used.py on all 4 ; Goal G1-G4 checked from those outputs

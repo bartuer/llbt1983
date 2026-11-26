@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "aacf4078",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-56-55-259Z_aacf4078.json",
+  "ts": "2026-11-25T07:56:57.857Z",
+  "durationMs": 2598,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "",
+    "toolInvocations": [
+      {
+        "id": "toolu_012Qc9i3yEp87UR63Giqwy1d",
+        "type": "function",
+        "function": {
+          "name": "bash",
+          "arguments": {
+            "command": "C=/workspace/explore/2026-11-22-xls-ab73af96; cat $C/queue/failed/*.json; echo; ps aux | grep -E 'explore-(live|case)' | grep -v grep | head -5",
+            "description": "Inspect failed turn"
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 165619,
+      "outputToken": 148
+    }
+  }
+}

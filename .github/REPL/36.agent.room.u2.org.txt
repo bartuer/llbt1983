@@ -1,0 +1,66 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 36 agent.room — unit 2: Phase B.1 + B.3 (task kinds, room.sh next, bridge seam)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+* Unit
+  Split out of (link ".github/REPL/36.agent.room.org.txt" 1) on
+  2026-09-26 so 3 idle boxes build plan 36 v2 in parallel
+  (u1 cj06, u2 cj07, u3 cj01; cj10 keeps cserver.py and runs B.4).
+  - The SPEC is the parent: read its "v2 design record",
+    "Dependencies" and your items there VERBATIM; do not re-decide.
+  - Edit ONLY this unit file for progress (37-F2/F5: never flip the
+    parent's checkboxes).  Stay inside your file ownership below;
+    touching another unit's files = rebase conflicts.
+  - Commit per item, explicit paths, `git pull --rebase` then push.
+  - Post progress/blocks to the room: `bin/room.sh post` (plan 36 v1).
+  - When every item is [X]: commit, push, post done, call task_complete.
+
+* DONE Phase B tasks — schema side [3/3]
+  :OWNS: task/join/leave/done/failed/review/pass kinds in bin/room.py,
+         `room.sh tasks|next`, ROOM_BRIDGE, room skill text.
+         Import bin/fleet.py `_gate`/`_refuse` read-only; edit neither
+         bin/fleet.py nor bin/room-dispatch.py (u3).
+  - [X] B.1 room.py kinds + `room.sh tasks [--open]` + `room.sh next`
+        (ack race, always posts ack|pass) — parent B.1.
+        Built 2026-09-26 on cj07: KINDS += task/join/leave/done/failed/
+        review/pass (cserver picks them up via room.KINDS); `post task`
+        refuses a missing ref/repo/needs/done_when, bad tier/svc, unknown
+        dep/parent, parent depth > 3.  State = `room.derive(lines)`, hub
+        file order; the author's own ack never claims (guard (e)).  join
+        = {tier (measured /.dockerenv), sid (ORCH_SID), repos} + box/tmux.
+        :deviation: the `next` gate runs GATE_SH LOCALLY (fleet.GATE_SH +
+        fleet._refuse imported by path), not fleet._gate's ssh-to-self.
+        MEASURED: cj07c has no alias for itself and localhost:22 is denied;
+        cj07wsl localhost:22 times out.  The claimant measures its own
+        tier, which is the point.  lserver/tserver are gated only when
+        needs.svc names them (a ctr's 127.0.0.1:11434 answers 000, so the
+        unconditional gate would refuse every tier:ctr task).  Measured in
+        cj07c: ctr task '' / wsl task 'tier wsl!=ctr' / +lserver
+        'lserver 000' / wrong branch refused.
+        :finding: for u1/B.4: inside cj07c there is NO `cj10wsl` alias
+        (~/.ssh/config has only `host`, `github`), so room.py cannot reach
+        the hub from a container today — a tier:ctr worker needs the mesh
+        aliases (or ROOM_HUB=<ip-alias>) in the container first.
+  - [X] B.3 human view adds review; ROOM_BRIDGE=<cmd> pipe — parent B.3.
+        HUMAN_KINDS += review (tail also prints close/redo commands);
+        `room.bridge_out(m)` is the seam for u3's dispatcher (import it),
+        `room.sh bridge [--replay]` is the standalone pipe.  Off unless
+        ROOM_BRIDGE is set (33-D3).
+  - [X] B.x :test_tool: 2 shells race `room.sh next` on one open task ->
+        exactly 1 ack wins, the other posts pass why=lost; a task whose
+        needs fail the gate -> pass why=<gate>.
+        :test_tool: .github/REPL/test/36.u2.next.test.sh [ROUNDS]
+        ALL PASS twice (8 rounds, then 5): every round was a TRUE race
+        (acks=2), exactly 1 claimed + 1 `pass why=lost`, exactly 1 shell
+        printed the task; tier gate -> `tier ctr!=wsl`; dirty clone ->
+        `checkout ahead=0 dirty=1` via fleet._refuse, clean -> claimed;
+        deps, review -> human ack -> closed; ROOM_BRIDGE=cat got exactly
+        review/hitl/to=human; no sleep/timeout.  36.cserver.test.sh
+        ALL PASS incl. 9 (community_tasks rc=0).

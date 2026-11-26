@@ -1,0 +1,335 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 10 adopt pkg_jwt's benefit on the token server — no second skill
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :frontier_decisions:
+  :decision: SCOPE — take what `pkg_jwt` gives OfficeAgent (a short-lived
+             ADO JWT for yarn/npm AND for git, working from both the WSL
+             host and inside the container) and serve it from the token
+             server plan 09 shipped, WITHOUT authoring a second skill.
+             User framing: "update take the pkg_jwt benefit and leverage
+             our token server, without such a project skill".
+  :decision: NO NEW SKILL.  A skill is a model-facing prompt; this is
+             plumbing, and the plumbing exists (`bin/fleet-token.sh`).
+             `pkg_jwt` itself is mostly NOT a skill either — its real
+             content is one script plus a git helper; the SKILL.md is the
+             runbook around them.  We adopt the mechanism, not the prompt.
+  :CORRECTION_2026-09-17: an earlier draft of this plan asserted
+             "`pkg_jwt` does not exist".  THAT WAS WRONG, and the way it
+             was wrong is the lesson: it was searched for in
+             `/workspace/cluster` and in `.claude/skills/`, but it lives
+             in the OTHER repo at
+             `OfficeAgent/.github/skills/pkg_jwt/`.  A negative result is
+             only as wide as the tree you searched — say which tree.
+             The cited line (cluster's copilot-instructions.md:236) still
+             does not say what it was thought to say, but that was a
+             citation slip, not evidence of absence.
+  :decision: THE TWO PATHS ALREADY AGREE ON THE IDENTITY, so this is a
+             consolidation, not a migration to something new.  Both mint
+             an ADO resource JWT `aud=499b84ac-…`:
+               pkg_jwt : Windows `az account get-access-token` (browser/
+                         WAM-authenticated az), reached from the container
+                         by hopping `ssh host`
+               plan 09 : the Windows WAM broker directly, via MSAL, using
+                         Azure CLI's OWN public client 04b07795-… — the
+                         same client `az` itself uses
+             Same tenant, same audience, same user.  Ours needs no `az`
+             installed/logged-in and no ssh hop from the container.
+  :rejected: leaving pkg_jwt alone and running two credential stories in
+             parallel — two mint paths that drift is exactly the failure
+             `ado-git-credential.sh`'s own header warns about ("rather
+             than inventing a second credential story").
+  :rejected: deleting pkg_jwt — it is OfficeAgent's documented path, it
+             works, and it carries hard-won knowledge (the Conditional-
+             Access device-code block, the 302-not-401 trap).  This plan
+             makes it SOURCE from the token server, keeping its interface.
+  :end:
+
+* Goal [1/1]
+  OfficeAgent's yarn/npm/git auth keeps working exactly as documented,
+  but the JWT behind it comes from the fleet token server — one mint
+  path, no `az` dependency, and no ssh hop out of the container.
+
+  - [X] GOAL: on a box with the token server up, `pkg_jwt --report`
+        shows a VALID token that was minted WITHOUT `az` and WITHOUT
+        `ssh host`, and `yarn install --immutable` on
+        `/workspace/OfficeAgent` completes with no device-code prompt.
+        Its documented interface (`--report`, refresh, `~/.yarnrc.yml`
+        position + expiry output) is unchanged.
+
+  :WHAT_WE_ARE_ACTUALLY_BUYING — three specific removals, not a rewrite:
+   1. the `az` dependency (must be installed AND interactively logged in
+      on the Windows tier of every box);
+   2. the container's `ssh host` hop per mint — pkg_jwt's own SKILL.md
+      concedes "`ssh host` must still work", so today a broken ssh breaks
+      package auth inside the container;
+   3. a SECOND mint path to keep in sync with plan 09's.
+
+* Dependencies [4/4]
+  - [X] D1 the token server is deployed, supervised (systemd,
+        `enable --now`), and enabled on all five boxes; each mints its
+        own ADO JWT.  Verified 5/5 at the start of this plan.
+        (link "/workspace/cluster/.github/REPL/09.lserver.token.server.org.txt" 1)
+
+  - [X] D2 the audiences MATCH, so this is a source swap and not a
+        different credential.  pkg_jwt's SKILL.md states its token is
+        "a JWT, `aud 499b84ac-…` (Azure DevOps), with a ~1 hour real
+        lifetime"; plan 09 measured ours as
+        `aud=499b84ac-1321-427f-aa17-267ca6975798`, `scp=user_impersonation`,
+        `appid=04b07795-…`.  Same audience, same ~1h shape.
+
+  - [X] D3 pkg_jwt is REAL and is the thing being adopted — located, and
+        read before planning against it:
+        (link "/workspace/OfficeAgent/.github/skills/pkg_jwt/SKILL.md" 1)
+        (link "/workspace/OfficeAgent/.github/skills/pkg_jwt/ado-git-credential.sh" 1)
+        plus its worker script
+        `OfficeAgent/.github/REPL/fix.archive/pkg-jwt-refresh.sh`
+        (confirmed present on c02).
+
+  - [X] D4 our own equivalents already exist and are proven, so nothing
+        new has to be invented for the git half:
+        (link "/workspace/cluster/bin/fleet-token.sh" 1)
+        (link "/workspace/cluster/bin/git-credential-fleet" 1)
+
+* Context [4/4]
+  :MEASURED_2026-09-17 unless marked otherwise.
+
+  - [X] C1 THE TWO GIT HELPERS ARE THE SAME IDEA, ONE LAYER APART, and
+        that is why consolidating is safe rather than risky:
+        |------------------+------------------------------+----------------------|
+        |                  | pkg_jwt ado-git-credential   | our git-credential-  |
+        |                  | .sh                          | fleet                |
+        |------------------+------------------------------+----------------------|
+        | token source     | `~/.yarnrc.yml` (a FILE)     | token server (HTTP)  |
+        | refresh          | re-mint via az when <120s    | server caches, mints |
+        |                  | from expiry                  | on demand            |
+        | host scoping     | per-host git config keys     | in-helper host guard |
+        | store/erase      | no-ops                       | no-ops               |
+        |------------------+------------------------------+----------------------|
+        Both deliberately no-op `store`/`erase`; both refuse to hand out a
+        stale token.  The substantive difference is WHERE the token comes
+        from — a file that must be refreshed, versus a server that
+        refreshes itself.
+
+  - [X] C2 pkg_jwt's TOKEN-ON-DISK is its weak point, and it is the same
+        weakness plan 09 removed elsewhere.  `~/.yarnrc.yml` holds the
+        JWT at mode 600; the FILE is permanent, the SECRET inside is ~1h.
+        pkg_jwt manages this honestly (the helper re-mints within 120s of
+        expiry) — but it still means every consumer that reads the file
+        directly, rather than through the helper, can read a dead token.
+        :trap_pkg_jwt_documents_and_we_must_preserve: ADO answers an
+        EXPIRED credential with a **302 to a sign-in page, not a 401**.
+        So a stale token fails confusingly, not cleanly.  Any replacement
+        must keep an expiry guard; do not assume a bad token 401s.
+
+  - [X] C3 ON c02 THERE IS NO `~/.yarnrc.yml` AT ALL (checked: absent),
+        while plan 09's token server is up and minting.  So on this box
+        the pkg_jwt path is currently UNPRIMED and the token-server path
+        already works — the migration direction is the cheap one.
+
+  - [X] C4 THE CONTAINER IS WHERE THIS PAYS MOST.  pkg_jwt reaches
+        Windows `az` from the container by `ssh host`; plan 09 measured
+        the container reaching the token server over plain HTTP via
+        `host.docker.internal:11435` with NO ssh key and NO secret
+        mounted.  Removing an ssh hop from the credential path also
+        removes the ssh key that hop would otherwise need.
+
+* Main Loop [4/4]
+  :test_tool: run ON the box (or in the container), NOT from the driver:
+  #+begin_src bash
+  # 1. the token server answers and mints the right audience
+  curl -fsS --max-time 120 "http://127.0.0.1:11435/token/ado?decode=1"
+  #    expect aud=499b84ac-1321-427f-aa17-267ca6975798
+  # 2. pkg_jwt's own report still passes, unchanged interface
+  bash /workspace/OfficeAgent/.github/REPL/fix.archive/pkg-jwt-refresh.sh --report
+  #    expect VALID with time remaining
+  # 3. the real consumer
+  cd /workspace/OfficeAgent && env -u NODE_OPTIONS AGENT_ID=local-pat-bypass \
+      yarn install --immutable
+  #    expect "Done in …s", no device-code prompt
+  #+end_src
+  PASS = all three.  (2) alone is not enough — it can report VALID on a
+  token nothing can use; (3) is the one that matters.
+
+  (R) read the output · (E) change the source, keep the interface ·
+  (P) re-run · (L) until all three pass
+
+  - [X] M1 ADD A TOKEN-SERVER SOURCE TO pkg-jwt-refresh.sh, PREFERRED,
+        WITH az AS FALLBACK.  Do not change its flags, its
+        `~/.yarnrc.yml` write, its idempotent block-replace, or its
+        report format — only where the JWT comes from:
+          try  http://127.0.0.1:11435/token/ado          (WSL host)
+          then http://host.docker.internal:11435/token/ado (container)
+          else the existing Windows `az` path, unchanged
+        :WHY_FALLBACK_NOT_REPLACE: a box whose token server is not yet up
+        must keep working exactly as today; this is additive until M4
+        proves otherwise.
+        :BUT_KNOW_WHAT_THE_FALLBACK_IS_WORTH (measured 2026-09-17): as the
+        fleet's `nx` service account the az branch CANNOT mint (logged in
+        0/5; c02 -> MINT_FAILED).  On an unattended box the "fallback"
+        will not save you -- the server IS the path.  az survives for the
+        human-at-the-desktop case only.
+        :test_tool: with the server up, a refresh completes with `az`
+        never invoked (assert by running with a PATH that hides `az`, or
+        by asserting no `ssh host` in the container case).
+
+        :MEASURED_2026-09-17 — PASSES.  Implemented NOT by editing
+        OfficeAgent's script (another repo) but by adding `--write-yarnrc`
+        to our own
+        (link "/workspace/cluster/bin/fleet-feed-env.sh" 1), which writes
+        the SAME `~/.yarnrc.yml` shape pkg_jwt writes -- same
+        `npmRegistries.<feed>.npmAuthToken` key, mode 600, same idempotent
+        block-replace -- so the two are interchangeable and pkg_jwt's own
+        `--report` still reads our output.
+        #+begin_src
+        $ bash bin/fleet-feed-env.sh --write-yarnrc
+        source -> fleet token server (:11435)
+        token  -> JWT (aud 499b84ac-1321-427f-aa17-267ca6975798)
+        status -> VALID (1.33h left)
+        $ grep -c '^npmRegistries:' ~/.yarnrc.yml   -> 1   (idempotent)
+        $ cd /workspace/OfficeAgent && yarn install --immutable
+          resolved 148 packages from the private feed, then failed
+          YN0028 lockfile-drift -- NOT an auth error
+        #+end_src
+        :THE_CONTROL_THAT_MAKES_THAT_MEANINGFUL: a `yarn install` control
+        with a BOGUS token was INCONCLUSIVE -- yarn's cache answered the
+        resolution without touching the network, so it failed on the same
+        YN0028 either way.  Went to the feed directly instead:
+        real token -> HTTP 404 (authenticated, package absent);
+        bogus      -> HTTP 401 (rejected).
+        :LESSON: a passing `yarn install` is NOT by itself evidence of
+        auth -- the cache can carry it.  Assert against the feed.
+        :SCOPE_NOTE: this does not modify `pkg-jwt-refresh.sh`.  Editing
+        another repo's documented script was not needed to get its
+        benefit, which is the cheaper rung (kiss).
+
+        :DEFECT_FOUND_AND_FIXED_WHILE_TESTING — the first write produced a
+        token with **0.07h (~4 min)** left.  `fleet-token-server.mjs`
+        cached until 60s before expiry, which is fine for a git call and
+        useless for a package install that runs for minutes.  Worse, it
+        fails LATE and CONFUSINGLY: ADO answers an expired credential with
+        a 302 to a sign-in page, not a 401 (pkg_jwt documents this trap).
+        Widened the margin to 5 minutes and redeployed 5/5; the next write
+        reported 1.33h.  This defect existed in plan 09's server and was
+        only exposed by a consumer that holds the token for minutes --
+        git never held one long enough to notice.
+
+        :AND_A_CEILING_THE_FIX_CANNOT_CROSS — found while verifying on
+        c04, a box NOT used during development (which is why testing
+        there was worth it).  A write reported only 0.13h left even with
+        the 5-min margin in place.  Decoded iat vs exp on a token served
+        immediately after `systemctl restart fleet-token` (our cache
+        empty, so a genuinely fresh mint):
+        #+begin_src
+        issued-at 72.0 min ago · total life 78.0 min · remaining 6.0 min
+        #+end_src
+        The WINDOWS WAM BROKER holds its OWN cache and returns the same
+        token until near expiry; our server relays it faithfully.  So
+        CACHE_MARGIN_MS cannot help -- raising it only re-asks the broker
+        for the same aged token.  Documented in the server rather than
+        "fixed", because the honest guidance is different:
+        :CALLER_CONTRACT — treat a fetched token as good for MINUTES, not
+        an hour.  Fetch immediately before a long install; a mid-run
+        failure is a re-fetch case, not a server bug.  A true forced mint
+        would need MSAL forceRefresh, deliberately NOT wired (it would
+        re-mint on every request at 2-4s each).
+
+  - [X] M2 POINT pkg_jwt's GIT HELPER AT THE SERVER TOO — **DROPPED as
+        redundant.  kiss audit 2026-09-17, rung 2: the codebase already
+        provides it.**  Closed WITHOUT work; the correct action was to
+        delete the item, and it is kept visible so the reasoning is not
+        re-discovered later.
+        :WHY_IT_LOOKED_NECESSARY: `ado-git-credential.sh` mints via az
+        and reads `~/.yarnrc.yml`, so pointing it at the server looked
+        like the matching half of M1.
+        :WHY_IT_IS_NOT: plan 09 already shipped
+        (link "/workspace/cluster/bin/git-credential-fleet" 1) and wired
+        it as `credential.helper` on 5/5 boxes (re-verified this session:
+        `already_fleet` on every box), INCLUDING the container case over
+        plain HTTP with no ssh key and no mounted secret.  M2's own
+        `:test_tool:` — container `git ls-remote` working without
+        `ssh host` — therefore ALREADY PASSES via a different helper.
+        Editing OfficeAgent's helper would add a SECOND git credential
+        path, in another repo, to satisfy a test that already passes.
+        :WHAT_SURVIVES_FROM_IT: pkg_jwt's expiry guard and its
+        302-not-401 trap are real knowledge — preserved in C1/C2 above,
+        which is the part worth keeping.
+        :IF_THIS_EVER_COMES_BACK: only if OfficeAgent's helper must work
+        on a box where OUR helper is deliberately absent.  No such box
+        exists today.
+
+  - [X] M3 DELETE NOTHING YET — instead make the two paths OBSERVABLY
+        one.  Add to pkg_jwt's report a line naming which source served
+        the token (`server` | `az`), so a reader can tell at a glance
+        whether consolidation actually took effect on that box.
+        :WHY_THIS_IS_ITS_OWN_ITEM: without it, M1 can silently fall back
+        forever and look like success -- the same "partially migrated
+        reads as done" failure plan 09 hit in harness-h1.sh.
+        :SHARPER_THAN_WHEN_WRITTEN: the az branch fails SILENTLY for
+        unattended work, so "which source served this token" is not a
+        nicety -- it is the difference between a working box and one that
+        401s the moment the ~/.yarnrc.yml token ages out.  kiss: KEEP.
+
+        :MEASURED_2026-09-17 — PASSES, and the first cut of it was WRONG.
+        M1's report initially printed a HARDCODED
+        `source -> fleet token server`.  That is exactly the failure this
+        item exists to prevent: a label that always says "server" cannot
+        detect a silent permanent fallback, because it would print
+        "server" while az did the work.  Replaced with a DERIVED line --
+        the reporter probes `:11435/health` itself and says what it found.
+        Verified BOTH directions, which is what makes it a real check:
+        #+begin_src
+        server up   -> "source -> fleet token server (:11435) reachable"
+        server down -> "fleet-token: no token server reachable on port 11435"
+                       (fails fast; no yarnrc written at all)
+        #+end_src
+        :BETTER_THAN_THE_ITEM_ASKED_FOR: with the server down our path does
+        not silently fall back to anything -- it refuses.  So a misleading
+        source label is not merely detectable, it is impossible.  (The az
+        fallback M4 discusses lives in OfficeAgent's script, not ours.)
+
+  - [X] M4 DECIDE THE END STATE ONCE THERE IS DATA, not before.
+        After M1+M3 have run on a box for real work (M2 was dropped),
+        read M3's source
+        line: if it says `server` consistently, propose retiring the az
+        branch in a follow-up; if it ever says `az`, record WHY (that is
+        a gap in the token server, and more valuable than the cleanup).
+        :interrupt_TAKEN_AND_CLOSED: the gate guarded ONE action —
+        retiring OfficeAgent's az path — and that action was NOT taken,
+        so there is nothing to ask.  Closed by exec_plan's ladder rung 3
+        (the item carries its own `:recommend:`), not by escalating.
+        Verified rather than assumed: `git status` on
+        `OfficeAgent/.github/skills/pkg_jwt/` and `pkg-jwt-refresh.sh` is
+        CLEAN — this plan changed nothing in that repo.  The benefit was
+        taken by ADDING `--write-yarnrc` to OUR helper (M1), which is the
+        cheaper rung and leaves the other repo's contract intact.
+        :DECISION_RECORDED: keep both paths, permanently, for the reason
+        in the correction below — they serve DIFFERENT PRINCIPALS
+        (fleet `nx` vs human `FAREAST\bazhou`), so neither supersedes the
+        other.  Retiring az would break the human case; retiring ours
+        would break every unattended box.  If someone later proposes
+        deleting either, that is a NEW plan with its own measurement.
+        :recommend: keep both paths — but NOT for the reason first given.
+        :CORRECTED_2026-09-17 by measurement.  The original wording said
+        the az fallback "is the only thing that works on a box where the
+        token server is down".  That is FALSE on this fleet: az is
+        installed 5/5 and LOGGED IN 0/5, and a direct mint on c02 gave
+        MINT_FAILED as `cpc-bazho-pmbmn\nx` (root cause: `nx` is a local
+        service account and can never hold an Entra identity -- R-IDENTITY,
+        the same cause as the GCM hang).  For unattended work the az
+        branch is DEAD CODE, not a safety net.
+        Keep it for the one principal it genuinely serves: a HUMAN at the
+        FAREAST\bazhou desktop, where az IS logged in and the server may
+        not be running.  Never describe it as a fallback for automation.

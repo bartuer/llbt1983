@@ -1,0 +1,780 @@
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-OUQ6D	S5/formula-sof_3	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-OUQ6D	S5/formula-sof_3	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-OUQ6D	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_415	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-OUQ6D	S5/finbench_127	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_11	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/finbench_174	q1	FAIL	1	0	0	2	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_415	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-OUQ6D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_415	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_11	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_62	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/finbench_174	q1	PASS	1	0	0	2	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_34	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_415	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_19	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_8	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_127	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/finbench_32	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_103	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_107	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_411	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_86	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_15	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_50	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/collection-coverage_71	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/formula-hard-bench_22	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/formula-hard-bench_6	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/formula-sof_32	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/holdout-fundamentals_7	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_150	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_54	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-OUQ6D	S5/soylent-v1_36	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-OUQ6D	S5/analyze-data_447	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-OUQ6D	S5/baseline-compete_1	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_16	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-OUQ6D	S5/moonshot-basic_7	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_11	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_11	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	FAIL	1	0	2	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_42	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	PASS	1	0	2	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_42	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	FAIL	1	0	2	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_42	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-6YW5D	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_71	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_71	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_42	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/finbench_111	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_138	q1	PASS	1	0	2	0	0	0	0	
+hc3b.hc3b.smoke2.offp.r1	CPC-bazho-6YW5D	S5/formula-sof_3	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.hc3b.smoke2.onx.r1	CPC-bazho-6YW5D	S5/formula-sof_3	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/analyze-data_13	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/collection-coverage_8	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/finbench_32	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-6YW5D	S5/moonshot-basic_103	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_13	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_8	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/finbench_32	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_103	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/analyze-data_13	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/collection-coverage_8	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/finbench_32	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-6YW5D	S5/moonshot-basic_103	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_13	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_19	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_8	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/finbench_186	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/finbench_32	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_103	q1	FAIL	2	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_107	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_262	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_415	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_70	q1	PASS	3	0	6	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/baseline-compete-fixed_31	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/baseline-compete_13	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_15	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_26	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_50	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_61	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_76	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_88	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/else-qa_88	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/formula-hard-bench_3	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/formula-hard-bench_55	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/formula-sof_1	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/formula-sof_4	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/formula-sof_74	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/ids-queries_29	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_11	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_132	q1	FAIL	3	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_170	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_4	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_67	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_85	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/real-world-tests_7	q1	FAIL	3	0	0	0	0	0	6	
+rbcb09.w6final.onx.r1	CPC-bazho-6YW5D	S5/soylent-v1_576	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_13	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_415	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/baseline-compete-fixed_12	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_51	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_74	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/formula-hard-bench_26	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/formula-hard-bench_61	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/formula-sof_4	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/ids-queries_34	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_16	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_55	q1	PASS	1	0	0	0	2	2	4	label rows -|row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-6YW5D	S5/soylent-v1_457	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_159	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-6YW5D	S5/analyze-data_484	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-6YW5D	S5/collection-coverage_2	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_160	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-6YW5D	S5/moonshot-basic_88	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_71	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_71	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-XKTT7	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-XKTT7	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	FAIL	1	0	0	2	2	0	4	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_50	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-XKTT7	S5/finbench_208	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_8	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/finbench_185	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-XKTT7	S5/finbench_227	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_8	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/finbench_185	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/finbench_227	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-XKTT7	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_34	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_50	q1	PASS	2	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/finbench_125	q1	PASS	1	0	0	2	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/finbench_205	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/finbench_208	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/finbench_57	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125g.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/analyze-data_242	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/finbench_111	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/finbench_198	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/finbench_56	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/moonshot-basic_138	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/analyze-data_70	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-XKTT7	S5/finbench_174	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_242	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/finbench_111	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/finbench_198	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/finbench_56	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_138	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_70	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-XKTT7	S5/finbench_174	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/analyze-data_70	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/finbench_174	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/analyze-data_242	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/finbench_111	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/finbench_198	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/finbench_56	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-XKTT7	S5/moonshot-basic_138	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_70	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/finbench_174	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_242	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_2	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/finbench_111	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/finbench_198	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/finbench_56	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_138	q1	FAIL	2	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_13	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_293	q1	PASS	3	0	4	0	4	0	4	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_42	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_76	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/baseline-compete-fixed_33	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/baseline-compete_16	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_19	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_28	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_51	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_66	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_78	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/cross-app_1	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-hard-bench_14	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-hard-bench_30	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-hard-bench_6	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-sof_109	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-sof_46	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/formula-sof_93	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/ids-queries_32	q1	PASS	3	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_113	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_134	q1	FAIL	3	0	0	0	4	0	4	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_173	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_40	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_69	q1	FAIL	3	0	0	0	4	2	10	label rows -|row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_88	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/soylent-v1_36	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-XKTT7	S5/soylent-v1_634	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_159	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_42	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/baseline-compete-fixed_29	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_20	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_54	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/formula-hard-bench_3	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/formula-hard-bench_80	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/formula-sof_46	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_10	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_160	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_62	q1	PASS	1	0	0	0	0	2	4	label rows -
+rbcb09.w7z3.onx.r1	CPC-bazho-XKTT7	S5/soylent-v1_479	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_209	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-XKTT7	S5/analyze-data_505	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-XKTT7	S5/collection-coverage_5	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-XKTT7	S5/moonshot-basic_23	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-XKTT7	S5/soylent-v1_457	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_415	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_50	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/finbench_127	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/finbench_208	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-84KJ9	S5/finbench_185	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_415	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_50	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/finbench_127	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/finbench_208	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-84KJ9	S5/finbench_185	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_415	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_50	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/finbench_127	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/finbench_208	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-84KJ9	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_415	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_50	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/finbench_127	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/finbench_208	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-84KJ9	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_148	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_350	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_447	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_86	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/baseline-compete-fixed_34	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/baseline-compete_32	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_2	q1	PASS	3	0	0	0	6	0	12	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_34	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_54	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_67	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_79	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/cross-app_2	q1	FAIL	3	0	0	0	4	0	4	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/formula-hard-bench_16	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/formula-hard-bench_31	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/formula-hard-bench_61	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/formula-sof_117	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/formula-sof_47	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/hi-sheet-v2-grounding_46	q1	PASS	3	0	0	0	0	0	6	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/ids-queries_34	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_115	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_150	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_178	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_51	q1	FAIL	3	0	0	0	0	0	6	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_7	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_92	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/soylent-v1_457	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-84KJ9	S5/soylent-v1_64	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_209	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_447	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/baseline-compete-fixed_33	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_22	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_6	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_84	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/formula-hard-bench_30	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/formula-hard-bench_9	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/formula-sof_47	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_102	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_178	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_67	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-84KJ9	S5/soylent-v1_634	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-84KJ9	S5/analyze-data_525	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-84KJ9	S5/collection-coverage_84	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-84KJ9	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-84KJ9	S5/soylent-v1_634	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-O35AU	S5/analyze-data_42	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_55	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_55	q1	ERROR	0	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/analyze-data_385	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/collection-coverage_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/finbench_125	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/finbench_205	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/finbench_57	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-O35AU	S5/moonshot-basic_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/analyze-data_385	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/finbench_125	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/finbench_205	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/finbench_57	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/analyze-data_385	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/collection-coverage_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/finbench_125	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/finbench_205	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/finbench_57	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-O35AU	S5/moonshot-basic_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/analyze-data_385	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_34	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/finbench_125	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/finbench_205	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/finbench_57	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_34	q1	FAIL	2	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/analyze-data_159	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/analyze-data_359	q1	PASS	3	0	0	0	0	2	2	label rows -
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/analyze-data_484	q1	PASS	3	0	0	0	4	0	4	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/baseline-compete-fixed_12	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/baseline-compete-fixed_4	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_1	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_20	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_36	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_55	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_68	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_8	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/cross-app_3	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/formula-hard-bench_2	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/formula-hard-bench_44	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/formula-hard-bench_65	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/formula-sof_20	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/formula-sof_6	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/holdout-fundamentals_4	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_10	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_124	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_151	q1	FAIL	3	0	0	0	6	6	18	label rows -|row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_23	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_54	q1	PASS	3	0	0	0	6	0	10	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_78	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_96	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/soylent-v1_479	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-O35AU	S5/soylent-v1_741	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/analyze-data_242	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/analyze-data_484	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/baseline-compete-fixed_34	q1	PASS	1	0	0	0	0	2	2	label rows -
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_25	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_60	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/collection-coverage_87	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/formula-hard-bench_31	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/formula-sof_1	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/formula-sof_6	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_103	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_23	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_69	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-O35AU	S5/soylent-v1_64	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-O35AU	S5/analyze-data_350	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-O35AU	S5/analyze-data_70	q1	PASS	1	0	2	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-O35AU	S5/ids-queries_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-O35AU	S5/moonshot-basic_51	q1	FAIL	1	0	0	0	0	0	2	
+rbcb09.w7zf.onx.r1	CPC-bazho-O35AU	S5/soylent-v1_817	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/analyze-data_42	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	RETRY	6	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/finbench_213	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	ERROR	6	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-42YC9	S5/finbench_227	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-42YC9	S5/analyze-data_42	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-42YC9	S5/finbench_139	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-42YC9	S5/finbench_213	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-42YC9	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-42YC9	S5/finbench_227	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/analyze-data_70	q1	FAIL	1	0	2	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_6	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/finbench_174	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	RETRY	6	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	ERROR	6	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/analyze-data_70	q1	PASS	1	0	2	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_6	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/finbench_174	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	ERROR	6	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/analyze-data_70	q1	FAIL	1	0	2	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_6	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/finbench_174	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/analyze-data_42	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/finbench_125	q1	FAIL	1	0	0	2	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/finbench_32	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/formula-sof_3	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-42YC9	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/analyze-data_42	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/finbench_125	q1	FAIL	1	0	0	2	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/finbench_198	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/finbench_32	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-42YC9	S5/formula-sof_3	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/analyze-data_70	q1	PASS	1	0	2	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_6	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/finbench_174	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/finbench_213	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-42YC9	S5/finbench_93	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/analyze-data_415	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/finbench_127	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/finbench_208	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/moonshot-basic_92	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	RETRY	6	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/analyze-data_415	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/finbench_127	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/finbench_208	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_92	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_55	q1	RETRY	6	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/analyze-data_415	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/finbench_127	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/finbench_208	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/moonshot-basic_92	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/analyze-data_415	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_50	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/finbench_127	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/finbench_208	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/finbench_61	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_92	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-42YC9	S5/finbench_216	q1	FAIL	2	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/analyze-data_209	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/analyze-data_385	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/analyze-data_505	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/baseline-compete-fixed_26	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/baseline-compete-fixed_7	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_10	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_22	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_44	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_6	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_71	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_84	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/else-qa_85	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/formula-hard-bench_22	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/formula-hard-bench_47	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/formula-hard-bench_80	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/formula-sof_3	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/formula-sof_63	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/holdout-fundamentals_7	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_102	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_127	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_16	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_3	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_55	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_79	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/office-bench_1	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/soylent-v1_502	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-42YC9	S5/soylent-v1_817	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/analyze-data_293	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/analyze-data_505	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/baseline-compete-fixed_7	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_26	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_61	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/collection-coverage_88	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/formula-hard-bench_44	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/formula-sof_109	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/formula-sof_63	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_115	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_3	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_7	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-42YC9	S5/soylent-v1_817	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-42YC9	S5/analyze-data_359	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-42YC9	S5/analyze-data_76	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_10	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-42YC9	S5/moonshot-basic_55	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c118.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_70	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_6	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-JCCAM	S5/finbench_174	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-JCCAM	S5/finbench_216	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-JCCAM	S5/finbench_93	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_70	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_6	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-JCCAM	S5/finbench_174	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-JCCAM	S5/finbench_216	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-JCCAM	S5/finbench_93	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_86	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123.onx.r1	CPC-bazho-JCCAM	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-JCCAM	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123.onx.r1	CPC-bazho-JCCAM	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_86	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c123g.onx.r1	CPC-bazho-JCCAM	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-JCCAM	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c123g.onx.r1	CPC-bazho-JCCAM	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_86	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_70	q1	FAIL	1	0	2	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/finbench_127	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/finbench_205	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125b.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_103	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_70	q1	PASS	1	0	2	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125bg.onx.r1	CPC-bazho-JCCAM	S5/finbench_127	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125bg.onx.r1	CPC-bazho-JCCAM	S5/finbench_205	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125bg.onx.r1	CPC-bazho-JCCAM	S5/finbench_56	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_86	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_62	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/finbench_181	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/finbench_218	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	1	0	0	0	0	0	2	
+hc3b.c125g.onx.r1	CPC-bazho-JCCAM	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-JCCAM	S5/analyze-data_42	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-JCCAM	S5/finbench_139	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-JCCAM	S5/finbench_213	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_42	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-JCCAM	S5/finbench_139	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-JCCAM	S5/finbench_213	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	ERROR	0	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-JCCAM	S5/analyze-data_42	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-JCCAM	S5/finbench_139	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-JCCAM	S5/finbench_213	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.offp.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_55	q1	ERROR	0	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_42	q1	PASS	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-JCCAM	S5/finbench_139	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-JCCAM	S5/finbench_213	q1	FAIL	2	0	0	0	0	0	0	
+hc3b.r0g.onx.r1	CPC-bazho-JCCAM	S5/finbench_77	q1	FAIL	2	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_350	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_525	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/baseline-compete_1	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_28	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/collection-coverage_66	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/formula-hard-bench_14	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/formula-hard-bench_47	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/formula-sof_117	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/formula-sof_72	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_124	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_34	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_88	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-JCCAM	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-JCCAM	S5/baseline-compete-fixed_29	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_102	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-JCCAM	S5/moonshot-basic_62	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-03PFZ	S5/analyze-data_86	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-03PFZ	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-03PFZ	S5/finbench_181	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-03PFZ	S5/finbench_218	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-03PFZ	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-03PFZ	S5/analyze-data_86	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-03PFZ	S5/collection-coverage_62	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-03PFZ	S5/finbench_181	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-03PFZ	S5/finbench_218	q1	FAIL	1	0	0	0	0	0	0	
+hc3b.c118g.onx.r1	CPC-bazho-03PFZ	S5/finbench_94	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/analyze-data_359	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/analyze-data_70	q1	PASS	1	0	2	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/baseline-compete_13	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/collection-coverage_34	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/collection-coverage_67	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/formula-hard-bench_16	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/formula-hard-bench_51	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/formula-sof_20	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/formula-sof_74	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/moonshot-basic_127	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/moonshot-basic_40	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-03PFZ	S5/moonshot-basic_92	q1	FAIL	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-03PFZ	S5/analyze-data_415	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-03PFZ	S5/baseline-compete-fixed_33	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-03PFZ	S5/moonshot-basic_124	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7zf.onx.r1	CPC-bazho-03PFZ	S5/moonshot-basic_67	q1	PASS	1	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_11	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_71	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c118.onx.r1	CPC-bazho-U41JR	S5/finbench_185	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-U41JR	S5/analyze-data_415	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_50	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.c125b.onx.r1	CPC-bazho-U41JR	S5/analyze-data_415	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.hc3b.smoke.offp.r1	CPC-bazho-U41JR	S5/formula-sof_3	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.hc3b.smoke.onx.r1	CPC-bazho-U41JR	S5/formula-sof_3	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-U41JR	S5/analyze-data_70	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-U41JR	S5/collection-coverage_6	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.offp.r1	CPC-bazho-U41JR	S5/finbench_174	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-U41JR	S5/analyze-data_70	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_6	q1	RETRY	0	0	0	0	0	0	0	
+hc3b.r0.onx.r1	CPC-bazho-U41JR	S5/finbench_174	q1	RETRY	0	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/analyze-data_242	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/analyze-data_411	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/analyze-data_525	q1	PASS	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/baseline-compete-fixed_29	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/baseline-compete_1	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_14	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_25	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_5	q1	PASS	3	0	0	0	6	0	12	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_60	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_74	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_87	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/else-qa_87	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/formula-hard-bench_26	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/formula-hard-bench_51	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/formula-hard-bench_9	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/formula-sof_32	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/formula-sof_72	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/ids-queries_16	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_103	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_130	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_160	q1	FAIL	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_34	q1	FAIL	3	0	0	0	6	0	6	row-label cols kept in the plan projection
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_62	q1	PASS	3	0	0	0	0	4	8	label rows -
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_8	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/pdf-image-grounding_10	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w6final.onx.r1	CPC-bazho-U41JR	S5/soylent-v1_504	q1	PASS	3	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/analyze-data_385	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/analyze-data_76	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_14	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_5	q1	PASS	1	0	0	0	2	0	4	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/collection-coverage_68	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/formula-hard-bench_2	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/formula-hard-bench_55	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/formula-sof_3	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/formula-sof_93	q1	PASS	1	0	0	0	0	0	0	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_134	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_51	q1	FAIL	1	0	0	0	0	0	2	
+rbcb09.w7z3.onx.r1	CPC-bazho-U41JR	S5/real-world-tests_7	q1	FAIL	1	0	0	0	0	0	2	
+rbcb09.w7zf.onx.r1	CPC-bazho-U41JR	S5/analyze-data_42	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-U41JR	S5/baseline-compete-fixed_34	q1	PASS	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_134	q1	FAIL	1	0	0	0	2	0	2	row-label cols kept in the plan projection
+rbcb09.w7zf.onx.r1	CPC-bazho-U41JR	S5/moonshot-basic_69	q1	FAIL	1	0	0	0	2	0	4	row-label cols kept in the plan projection

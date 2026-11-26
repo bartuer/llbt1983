@@ -1,0 +1,188 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 156 emacs.as.CLI.editor -- emacsclient is $COPILOT_EDITOR (+ TASK_WAIT=7200, session_resume) on every WSL + container, live sessions included
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-08T12:33Z (c07 field, cli -r + room rooms + fleet-ssh)
+  - header `ASK 0 HITL 0 PERM 0 ERR 0 STALL 14 IDLE 0 DEAD 0 GONE 0|59 live/10 box`.
+    Most rows WAIT/STALL ~177h; nobody's WORK names 156 or COPILOT_EDITOR.
+  - groups: `topic` (this plan) and `core` (sibling workspace plan 24) exist -- JOIN, do not create.
+  - `fleet-ssh.sh -t wsl ec='ls /root/local/bin/emacsclient'`: 31/31 boxes HAVE
+    /root/local/bin/emacsclient.  Live copilot pkg processes: c02 1, c05 1, c07 4, c14 1, cj03 1.
+  - CLI 1.0.103 reads the editor LAZILY: cli-main.js `axn(){let e=process.env;
+    return e.COPILOT_EDITOR||e.VISUAL||e.EDITOR||"vi"}` is called at each editor
+    open (Ctrl+G / ask_user editor).  So setting process.env inside a running CLI
+    takes effect on the next Ctrl+G -- no restart needed.
+  - The CLI installs NO SIGUSR1 handler (rg SIGUSR1 = 0) -> node's default:
+    SIGUSR1 opens the inspector on 127.0.0.1:9229.  Measured on c07 pid 519841
+    (this very session): `bin/cli-env-inject.sh COPILOT_PROBE_156 hello 519841`
+    -> `OK`, inspector closed again (curl :9229 rc=7), and the session's next
+    child shell printed `hello`.  The session kept running.
+
+* DONE Goal [4/4]
+  - [X] G1 every NEW shell / pane / ssh spawn / container on every box has
+        COPILOT_EDITOR="/root/local/bin/emacsclient -t --alternate-editor="
+        (an alias like `ec` does not work: the CLI spawns argv, not a shell).
+  - [X] G2 every RUNNING GHCP CLI process on every box has it too, with NO
+        restart, NO resume, NO interrupt of a busy turn.
+  - [X] G3 committed + pushed; every install in fleet_ssh pulled and applied.
+  - [X] G4 (user 2026-11-09) the same three layers + live inject for
+        COPILOT_TASK_WAIT_TIMEOUT_SECONDS=7200 on every WSL AND both containers
+        (officeagent-dev :2222, officeagent-on :2223), owned by provisioning;
+        the session_resume skill linked in every ~/.copilot/skills (WSL + ctr).
+
+* MEASURED 2026-11-09T05:10Z (helix, fleet-ssh -b each + officeagent-on probe)
+  | layer                                  | TASK_WAIT=7200          | COPILOT_EDITOR | session_resume |
+  |----------------------------------------+-------------------------+----------------+----------------|
+  | WSL root + human ~/.bashrc             | 30/31 (helix 0)         | 31/31          | 31/31 (manual) |
+  | WSL /etc/environment                   | 20/31 (c01-c08,c17,helix 0) | 31/31      | --             |
+  | officeagent-dev /root/.bashrc          | 0/31                    | 31/31          | 0/31           |
+  | officeagent-on  /root/.bashrc          | 0/31                    | 31/31          | 0/31           |
+  - live CLIs: WSL 2..10 per box; officeagent-dev c02c/c05c/c14c/cj03c 1 each;
+    officeagent-on c07 2.
+  - cause: provision-wsl.sh TWAIT block landed AFTER c01-c08/c17 were last
+    provisioned; helix never re-provisioned; bin/ctr-shell.sh (container bashrc
+    owner) had COPILOT_EDITOR but no TWAIT; bin/skills-link.sh GENERAL_SKILLS
+    lacked session_resume.  Container skills are per-skill symlinks into the
+    bind-mounted /workspace/cluster -- NOT the workspace bundle.
+  - CLI 1.0.105 cli-main.js reads `process.env.COPILOT_TASK_WAIT_TIMEOUT_SECONDS`
+    at timeout time (lazy) -> cli-env-inject.sh takes without restart.
+  - cli-env-inject.sh pgrep missed the npm SEA path
+    `.../@github/copilot-linux-x64/copilot` (helix: ok=0) -> pattern extended, ok=2.
+
+* Design -- how a running CLI gets a new env (the user's question)
+  | way                                   | reaches running CLI? | verdict |
+  |---------------------------------------+----------------------+---------|
+  | ~/.bashrc / /etc/environment          | no (new shells only) | G1      |
+  | tmux set-environment -g               | no (new panes only)  | G1      |
+  | restart / `copilot --resume`          | yes, kills the turn  | reject  |
+  | gdb setenv(3)                         | no: node snapshots   | reject  |
+  | SIGUSR1 -> inspector -> process.env=  | YES, live, lazy read | G2      |
+  The inspector way is safe because the CLI reads COPILOT_EDITOR per use and
+  the inspector is closed right after the one evaluate (loopback only, ~1 s).
+  Same mechanism serves any lazily-read env (e.g. plan auto.env timeout knobs).
+
+* DONE Phase A -- new shells: provision writes the env [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 bin/provision-wsl.sh: `editor_set` right after twait_set (line ~560),
+        same three layers -- root + $HUMAN ~/.bashrc (grep -v old line, append
+        `export COPILOT_EDITOR="/root/local/bin/emacsclient -t --alternate-editor="`),
+        /etc/environment (pam_env: non-interactive ssh / -p spawns), and
+        `tmux set-environment -g COPILOT_EDITOR ...`; `emit EDITOR ...`.
+        :test_tool: bash -n bin/provision-wsl.sh && sed -n '/editor_set/,+20p' bin/provision-wsl.sh
+  - [X] A.2 bin/container-up.sh: after the 5d bashrc step (the bundle untars its
+        own root/.bashrc -- see :trap: line ~862) append the same export to the
+        container's /root/.bashrc, idempotent; `emit CTR_EDITOR`.  The bundle
+        itself is fixed by workspace plan 24 A; this covers existing bundles.
+        :test_tool: bash -n bin/container-up.sh && grep -n COPILOT_EDITOR bin/container-up.sh
+
+* DONE Phase B -- running sessions: inject without restart [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] B.1 bin/cli-env-inject.sh NAME VALUE [PID...]: SIGUSR1 -> 9229 ->
+        Runtime.evaluate `process.env[NAME]=VALUE` -> inspector.close().
+        Serial per box (one 9229).  Measured OK on c07 (see MEASURED).
+        :test_tool: bin/cli-env-inject.sh COPILOT_PROBE_156 x $(pgrep -f 'copilot/pkg/.*/index\.js' | head -1)
+  - [X] B.2 container sessions: same script piped in, per running container:
+        `docker exec -i <ctr> bash -s COPILOT_EDITOR "..." < bin/cli-env-inject.sh`
+        (needs curl+jq+node>=22 in the container; record which containers lack them).
+        :test_tool: docker exec <ctr> sh -c 'for p in $(pgrep -f copilot/pkg); do tr "\0" "\n" </proc/$p/environ | grep -c COPILOT_EDITOR; done'
+        (environ shows the START env; G2 truth is B.1's echo + Z.1 Ctrl+G.)
+
+* DONE Phase C -- commit, push, fleet apply [1/1]
+  :needs: {"tier":"wsl"}
+  :after: A,B
+  - [X] C.1 commit A+B, push; then fleet-wide, each box:
+        `git -C /workspace/cluster pull --ff-only && <editor_set part of
+        provision-wsl.sh> && bin/cli-env-inject.sh COPILOT_EDITOR "/root/local/bin/emacsclient -t --alternate-editor="`
+        via `.github/skills/fleet_ssh/fleet-ssh.sh -t wsl pull=... inj=...`.
+        Do NOT pull a DIRTY/diverged checkout -- record it and skip.
+        :test_tool: .github/skills/fleet_ssh/fleet-ssh.sh -t wsl head='git -C /workspace/cluster rev-parse --short HEAD' etc='grep -c ^COPILOT_EDITOR= /etc/environment' tmux='tmux show-environment -g COPILOT_EDITOR 2>&1|head -1'
+
+* DONE Phase Z -- integrate / E2E [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] Z.1 table per box: HEAD = origin, bashrc 1 line, /etc/environment 1,
+        tmux -g set, `bash -lc 'echo $COPILOT_EDITOR'` set, INJECT ok=N fail=0
+        where N = live CLI count.  One live session on one box: press Ctrl+G
+        -> emacsclient -t opens in the pane; save+quit returns the text.
+        :test_tool: same fleet-ssh table as C.1 plus inj='bin/cli-env-inject.sh COPILOT_EDITOR "/root/local/bin/emacsclient -t --alternate-editor=" | tail -1'
+
+* DONE Phase D -- provision owns TASK_WAIT + session_resume [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] D.1 bin/twait-set.sh: TWAIT three layers (twin of editor-set.sh) +
+        --inject; provision-wsl.sh's inline TWAIT block now calls it.
+        :test_tool: bash -n bin/provision-wsl.sh && HUMAN=bazhou bin/twait-set.sh --inject
+  - [X] D.2 bin/ctr-shell.sh managed block: `export COPILOT_TASK_WAIT_TIMEOUT_SECONDS=7200`
+        (container-up 5e runs it for both containers).
+        :test_tool: grep -n TASK_WAIT bin/ctr-shell.sh
+  - [X] D.3 bin/skills-link.sh GENERAL_SKILLS += session_resume; cli-env-inject
+        pgrep += `copilot-linux-x64/copilot`.
+        :test_tool: bin/skills-link.sh | grep session_resume
+
+* DONE Phase E -- commit, push, fleet apply [1/1]
+  :needs: {"tier":"wsl"}
+  :after: D
+  - [X] E.1 per box (skip DIRTY/diverged, record): pull; `HUMAN=$H bin/twait-set.sh --inject`;
+        `bin/skills-link.sh`; per container in {officeagent-dev, officeagent-on}:
+        `docker exec -i C bash -s BOX < bin/ctr-shell.sh`,
+        `docker exec C /workspace/cluster/bin/skills-link.sh`,
+        `docker exec -i C bash -s COPILOT_TASK_WAIT_TIMEOUT_SECONDS 7200 < bin/cli-env-inject.sh`.
+        :test_tool: fleet-ssh.sh -b all tw/etc/ctr-dev/ctr-on columns all 7200, sr y
+
+* DONE Phase Y -- integrate / E2E [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] Y.1 table per box: WSL bashrc+etc 7200, both ctr bashrc 7200, session_resume
+        y in WSL + both ctrs, INJECT fail=0.
+        :test_tool: same fleet-ssh table as E.1
+
+* RESULT 2026-11-09T05:40Z (helix, phases D/E/Y)
+  - D 78db563c: bin/twait-set.sh (provision-wsl calls it), ctr-shell.sh TWAIT
+    line, GENERAL_SKILLS += session_resume, inject pgrep += npm SEA path.
+  - E: 31/31 boxes pulled + applied; live inject fail=0 everywhere
+    (WSL ok=1..10/box; officeagent-dev c02/c05/c14/cj03 ok=1; officeagent-on c07 ok=2).
+  - :trap: d6731a23 helixc ~/.copilot/skills is a SYMLINK to
+    /workspace/ssg_agent/.github/skills; skills-link's rm -rf deleted that
+    checkout's tracked skills.  Restored by `git checkout`; skills-link now
+    add-only + .git/info/exclude when DST is a symlink.  Fleet probe: only helixc
+    (dev+on) has a symlinked DST; 0 tracked deletions elsewhere.
+  - Y: 31/31 HEAD d6731a23; WSL bashrc 1, /etc/environment 1, session_resume y;
+    officeagent-dev + officeagent-on bashrc 1, session_resume y.
+
+* RESULT 2026-11-08T13:10Z (orchestrator c07, verified per child)
+  - A e08aa8d6: bin/editor-set.sh (bashrc root+$HUMAN, /etc/environment,
+    tmux -g; --inject); provision-wsl.sh:563 calls it.  A.2 landed as the
+    ctr-shell.sh managed block (container-up 5e runs it) instead of a new
+    5d step -- one owner of the container bashrc.
+  - B a4af2f86: netns guard -- host pgrep sees container CLIs whose inspector
+    binds the CONTAINER loopback -> hang + leaked :9229 (measured c07).
+    Containers: `docker exec -i CTR bash -s N V < bin/cli-env-inject.sh`
+    ok on c02 (1.0.98) / cj03 (1.0.91).
+  - C (c12 worker): 31/31 wsl boxes etc=1, tmux -g set, ctr bashrc=1.
+    DIRTY c00 (ledger) applied via temp copy; c12 dirty, stays e08aa8d6.
+  - Z e14e08d3 (c09 worker): CLI >=1.0.107 is a SEA binary
+    /usr/local/bin/copilot (comm MainThread) -- old pgrep missed ~100 live
+    CLIs; pattern now `^(/usr/local/bin/)?copilot( |$)|copilot/pkg/.*/index\.js`.
+    SIGUSR1 inspector works on SEA.  Live process.env read via inspector shows
+    the value on c02/cj03 (start environ does not -- environ is NOT the truth).
+    Ctrl+G on injected SEA pid (c07) spawned `emacsclient -t` with COPILOT_PROMPT.
+  - False red: `env -i bash -lc` LOGIN=0 everywhere -- env -i empties HOME;
+    ssh non-interactive and bash -i both show the value.
+

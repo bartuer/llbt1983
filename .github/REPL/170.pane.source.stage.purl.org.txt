@@ -1,0 +1,112 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 170 pane.source.stage.purl
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-16T04:0xZ (Teams, relayed by c17_installer)
+  :USER_VERBATIM_2026-11-16: "I notice in ca47f-t5.pane.html, SVB still has no purl stage in table, table start from
+   intent, ingest, I remember we have purl already capable to fetch the SVB needed HTM and bin2md can process it,
+   because purl skill not populate via ssg_agent into the container? or playbook force to use the cache, I think a
+   source from where and purl fetch will make the process clear, /org_plan update chathook prg or create new to proper
+   show up in pane purl part, also take look at jev case? why github can not fetch, purl has no git clone recipe?"
+
+* MEASURED 2026-11-16T04:10Z (c17_installer)
+  - purl IS in the container: c04 officeagent-dev /root/.copilot/skills/purl (15 recipes) + prg.  Not a populate gap.
+  - The pane's stage table = prg-ask.sh `stage N name` calls: 1 intent (line 553), 2 ingest, 3 query, 4 answer,
+    5 commits (summary 2828).  There is NO stage for where the sources came from.
+  - prg-ask fetches via purl only when (a) SOURCE is not a folder (106 S.1) or (b) `purl intent "<question>"` returns
+    lines (106 T.3), or the 157 C gap round.  The SVB playbook T0 carries `reuse fin_svb` -> explore-case.sh aliases
+    the case to /workspace/upload/fin_svb (plan 160 H.1, cache, fast) -> SOURCE is a folder -> no purl at all.
+  - That cache was built by cluster bin/fin-fetch.sh (SEC 10-K htm, 8-K ex99, Fed/GAO pdf, XBRL csv), outside purl.
+    purl ALREADY has the same thing as a recipe: recipes/fin.json, `purl fin fin_svb` (QUERY = a case name in
+    recipes/fin.cases.jsonc).  `purl intent "<svb T0>"` returns 0 urls: no intent regex routes a collapse/10-K
+    question to `fin`.
+  - jev/scout: T0 `reuse scout_jev` (cache) -> same, no live fetch.  purl github recipe = GitHub search API ->
+    repo tarball (ext prg.tar.gz), not git clone; whether a cold run lands + bin2md reads it is UNMEASURED.
+
+* TODO Goal [3/3]
+  - [X] G1 every ask's pane table has a SOURCE stage (stage 0) before intent: what each corpus dir is and how it
+        got there -- `purl <recipe> <query>` (live), `cache <case> <- <builder>` (reuse alias), or `local <path>`.
+  - [X] G2 a cold SVB T0 (no `reuse`) fetches via `purl fin fin_svb` from the question (intent routes it) and the
+        source stage shows the 7 docs + XBRL; the cached T0 shows `cache fin_svb <- purl fin` for the same files.
+  - [X] G3 a cold jev/scout T0 lands >= 1 github repo via purl and bin2md reads it (or the stage names why not).
+
+* Dependencies
+  - prg-ask.sh stage() / summary_md (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 30000)
+  - purl recipes fin.json, github.json; purl.prg.jsonl manifest per dir (purl.sh line 9)
+  - workspace explore-case.sh manifest.jsonl rows {s, method, src, files} (I.1 landing contract)
+  - playbooks .github/REPL/160.playbook.{svb,scout}.md
+
+* DONE Phase A -- source stage in prg-ask (stage 0) [2/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: bash .github/skills/prg/test/ask-stage-source.test.sh  (new, offline: 3 fixture dirs -> stage.0.source.md rows)
+  - [X] A.1 prg-ask.sh: before `stage 1 intent`, write stage 0 `source` from what is already on disk, no new fetch:
+        per top dir of SOURCE -> purl.prg.jsonl rows (src recipe, query, url, file) | workspace manifest.jsonl
+        {method, src} | a symlink target (reuse alias -> `cache <case>` + that case's own provenance) | else `local`.
+        One table: dir | how | origin | files.  Plus the 106 S.1 / T.3 purl calls this run made (already logged).
+        DONE 75dc4198 (c04_170_8442d9): ask-source.py, disk only, 0.03-0.05 s; ask-stage-source.test 22/0 (mutation 6/16).
+  - [X] A.2 pane renders stage 0 like the others (same summary.md section order: 0.source 1.intent ...).
+        DONE 75dc4198: stage.0.source.md first, summary.md `### source` first; Z: all 12 pane.html have prgStage_0_source
+        before 1_intent.
+
+* DONE Phase B -- SVB through purl, cache keeps provenance [2/2]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp","box":"c04"}
+  :test_tool: purl intent "<svb T0 without reuse>" -> one `fin\tfin_svb` line;  playbook svb --live --new-id with
+              T0 minus ` reuse fin_svb` on c04 -> stage 0 lists purl fin rows, 6/6 PASS (T0 wall recorded, not gated)
+  - [X] B.1 purl fin.json intent: a collapse-case name / "10-K|8-K|SEC filing" + a fin.cases.jsonc case alias -> fin.
+        DONE 8966fbe3 (c04_wserver_signin_remove): intent + intent_topic -> exactly `fin\tfin_svb` for the svb T0;
+        purl.test 105, fin.test 8.  Cold T0 (no reuse) c3858: stage 0 `purl fin fin_svb` 6 files, 6/6 PASS, T0 883 s.
+  - [X] B.2 fin cache dirs (/workspace/upload/fin_*) rebuilt once with `purl fin <case>` instead of fin-fetch.sh, so
+        purl.prg.jsonl travels with the cache and the reuse alias inherits it.  fin-fetch.sh -> thin wrapper (or drop).
+        DONE (data, c04): fin_svb rebuilt via fin-fetch.sh = purl fin; purl.prg.jsonl 12 rows, fin-check 4/4; old files
+        /workspace/upload/.pre170/fin_svb.files.
+        FOLLOW-UP 935c4cf0 (orch, from Z): the reuse alias already IS `purl fin fin_svb`, yet B.1's intent fetched a 2nd
+        copy (cac0d T0 901 s, 648 tables).  prg-ask now drops an intent target whose src+query is in a purl.prg.jsonl
+        under SOURCE -> stage 0 `(this run) | purl intent (cached) | purl fin fin_svb`.  ask-stage-source 26/0 (new D).
+        MEASURED c04 c2388 (T0-only svb replay, cached): T0 291.6 s PASS (was 901; 160 H 357).
+
+* DONE Phase C -- jev: github through purl, measured [1/1]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: purl github "jev" /tmp/c170 -n 3 -> rc, files, bin2md --corpus tables; report the failing step if any
+  - [X] C.1 Cold `purl github` for the scout T0 terms: measure search (rate limit / auth), tarball fetch, bin2md on
+        .prg.tar.gz.  Fix the first failing step only; `git clone` recipe only if tarball is the blocker (measured).
+        DONE measured (c04_170_997bab): `purl github "jev" /tmp/c170 -n 3` rc 0, 7.7 s, 3 tarballs (30.8 MB), unauth
+        search OK; bin2md --corpus 201/201, 123 tables.  No failing step -> no git clone recipe.
+
+* TODO Phase Z -- integrate E2E: pane shows the source [0/1]
+  :after: A,B,C
+  :needs: {"tier":"wsl","island":"odsp","box":"c04"}
+  :test_tool: playbook svb + scout --live --new-id on c04 (cached T0) -> each turn's pane.html has the source table
+              first; send one pane to bazhou's notes chat; user confirms.
+  - [ ] Z.1 Run, post the two pane.html, record wall per turn vs 160 H baseline (source stage must not add > 2 s).
+        RUN c04 @8966fbe3 (c04_170_46622e): svb cac0d 6/6 1850.9 s (T0 901.3 -> fixed by 935c4cf0, now 291.6),
+        scout c0bf2 6/6 5731.4 s (T2/T3 1558/2039 s vs H 608/743: ask-side, not the source stage, 0.05 s).
+        Every turn report carries its pane; pane-confirm msg 1794813269584 sent 07:14Z.
+        OPEN: user confirmation of the pane (test_tool's last clause) -- [ ] until bazhou rules.
+        USER 2026-11-16 (Teams): "I still find the purl-github and purl-openalex report fail ... why jev keep such
+        failure".  MEASURED: c0bf2 rows `purl github fail 0/0` / `purl openalex fail 0/0` = 0 search hits for the
+        intent query built from the whole sentence ("Atlas scout Jev implementations hn ideas sources saved workspace
+        explore c0bf2 files"); purl github/openalex themselves work (cold `Jev`: 3/3 each, 7 s).  Query fixed in purl
+        0b3351b2 + a439cd6a (-> `Jev`); and prg-ask now treats the scout_jev cache's _run summaries as held (same
+        recipe, every intent word in a held query) -> scout T0 arxiv/github/openalex = `purl intent (cached)`, no
+        refetch, no 0/0 row (ask-stage-source 29/0).

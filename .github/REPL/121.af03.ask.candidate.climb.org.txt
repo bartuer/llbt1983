@@ -1,0 +1,358 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 121 af03.ask.candidate.climb -- climb onx on the 14-case ask candidate set (EAEval_Codebase fix.archive/ask-candidate-set.md) without losing the 12 offp-only cases
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-23 (EAEval_Codebase plan 03 Z: .github/REPL/fix.archive/ask-candidate-set.md, report/ask_candidates.tsv)
+  - Suite: CopilotDatasets shared-tests/test/af03 (42 S5 rule03 gold cases; PIN_DS a7c1f0b).  The grader is model
+    free: EAEval src/rule03.py over gold/<suite>/<case>/rules.json, compiled from the original CD rubric (R03-RULE).
+  - r0 (ghe gpt-6.1-sol, 1 run per arm): offp 28/42 PASS, onx 18/42 PASS.  Ledgers: askbench-eval af03.r0g.{offp,onx}.r1.
+  - Kept set (14): onx-win finbench_234, finbench_94; both-fail biz-ops-bench-dataset2_155, biz-ops-bench-dataset_8,
+    finbench_112/113/132/185/193/201, manufacturing-bench-dataset_42, moonshot-basic_154,
+    supply-chain-bench-dataset2_190, supply-chain-bench-dataset_87.
+  - Regression list (offp PASS, onx FAIL, 12): finbench_1/107/155/156/163/173/184/197/220/23/78,
+    manufacturing-bench-dataset2_114.
+  - Onx miss causes (rule03 miss counts, onx vs offp): header/label 37 vs 30; format 61 vs 21 (numfmt 27);
+    named formula 13 vs 11.  19/42 onx finals wrote the answer block at `ctxcore!A1`, not the asked sheet.
+    9/42 had error cells after recalc.
+  - Relation to 118: 118 is HALT until this candidate round finishes.  This plan is that round's consumer.  It
+    measures on af03, not hc3b.  118 re-checks its own gate when this plan reaches C.
+
+* Sets -- what "3/14" (G1) and "7/12" (G2) count  (EAEval .github/REPL/fix.archive/ask-candidate-set.md L23-62)
+  All three sets are slices of the same 42 af03 gold cases, cut by the r0 verdict pair (offp, onx), rule03 graded.
+  - 14 = kept set (G1): cases where asking can still add value = r0 onx-win (offp FAIL, onx PASS: finbench_234, 94)
+    + r0 both-FAIL (12).  All UNSURE class.  r0 onx 2/14.  "3/14" = c1 onx passes 3 of them: finbench_94, 193,
+    biz-ops-bench-dataset2_155 (new: 193, 155).  finbench_234 was an r0 onx win and c1 lost it (cf).
+  - 12 = regression list (G2): r0 offp PASS but onx FAIL -- the cases onx made worse.  r0 onx 0/12.  "7/12" = c1 onx
+    passes finbench_1, 107, 156, 163, 173, 184, 197; still FAIL 155 (pivot), 220, 23, 78, mfg2_114.
+  - 16 = r0 both-PASS, excluded from G1/G2 (USER_VERBATIM_2026-10-23a "offp easy to pass, and ask easy to pass is no
+    value") but guarded by G2's "no r0 onx PASS lost" and counted in G3.  c1 lost 2 of them: finbench_224, 36.
+  - 14 + 12 + 16 = 42.  Re-derived by orch 2026-10-24 from EAEval data/af03.{r0,c1}.grade.jsonl: K 3/14, R 7/12, 16 14/16.
+
+* MEASURED 2026-10-24T12:31Z (orch cj02_w3g2_orch, SENSE per cluster.md)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 84 IDLE 0 DEAD 0 GONE 0|199 live/35 box".
+  - BUSY: c03 sentinel-odsp-a; c04 c04_120_643ce8 (plan 120); orchs cj01_w3g1 (118), cj02_w3g2 (this), cj04_w3g4, cj10_w3g9.
+    No live session's WORK names 121 or af03.  118 (cj01_w3g1_orch, room candidate) consumes this plan's results.
+  - odsp worker slots (cap ~5; lserver 200 on all): c00 4, c01 6, c02 5, c03 5, c04 4, c05 5, c06 6, c07 5, c08 5,
+    c17 6 -> free: c00, c04 (2).  Waves below are sized to 2; M shards to whichever odsp boxes are free at post time.
+  - From G7 (cj08_w3g7_orch, fix.archive/119.audit.md L129, cluster a2d49fc5): the cd* cases are h20a7, not af03, so they
+    are not in 121's 14/12/16.  Taken: cd25 "apply incomplete" = same class as E.2 (`no apply`), so E.2's fix should
+    move it; and cd06/cd25 flip with the stack unchanged, so M.2's 2-run rule decides only when both runs agree;
+    a case where the runs disagree is recorded as noise, not as a move.
+  - Groups to join: room `candidate` (121/118 tasks), room `wave` (orch reports).  Round c1 ROOT 722068 closed failed
+    (all 3 goals missed); round c2 is a new `room plan` post.
+
+* Goal [3/3] DONE (wave 3 closed 2026-10-25) -- MET c3+c3r2 (124 Z 38da255b): onx 37/41 + 38/41 > offp 34/41.  Was: MEASURED c1 (room 840da2, EAEval b755569e88): NOT MET, onx 24/42 (r0 18/42); hill climb round c2 below
+  - [X] G1 (c3 9/13, c3r2 10/13 MET; c1: 3/14, r0 2/14, NOT MET) kept set: onx >= 5/14 PASS (r0 2/14), rule03-graded, on the af03 kept cases.
+  - [X] G2 (c3 + c3r2 12/12, 0 lost, MET; c1: 7/12 NOT MET; r0-onx PASS lost 3: finbench_224,234,36) regression list: onx >= 8/12 PASS (r0 0/12).  No r0 onx PASS is lost on the 42.
+  - [X] G3 (c3 37/41, c3r2 38/41 >= offp 34/41 on the fixed grader, MET; c1: 24/42 < 28 NOT MET) full af03 onx >= r0 offp 28/42.
+    :verified: 2026-10-24T18:55Z orch cj02 -- af03_grade check --base r0 (fixed grader, 201 quarantined) c3 + c3r2 CHECK PASS (124 Z, cluster 38da255b, askbench-eval aa430763d)
+
+* DONE Phase A -- spec + write deltas (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 target sheet + labels in the clean spec: the writer puts the block on the sheet named in the query
+        (never `ctxcore`) and labels rows/cols with the query's terms.  Test: replay on the 19 `ctxcore!A1` legs;
+        0 targets named ctxcore.
+  - [X] A.2 format column in the spec (currency / % / MM / bold header), applied by the write step.
+        Test: finbench_184 and finbench_1 replays carry numFmt on the value columns.
+  - [X] A.3 live-formula intent: when a query names a function (SUMIFS, NPV, IRR, INDEX/MATCH), write the formula
+        over the source range and keep SQL only as the check.  Test: finbench_112/113/173 finals have live NPV/IRR/SUMIFS.
+        DONE f0158249 (room f55dc0, c10): af03-out-spec 17/0 re-run by orch on c10 (19 legs ctxcore=[]; 184/1 numFmt+bold;
+        112 IRR+NPV, 113 NPV, 173 SUMIFS over SOURCE_DATA w/ SQL check 118460).  OA 641273b1f72.  Gap: 112/113 WACC 5.7% not in
+        workbook -> 0.1 assumption cell.
+* DONE Phase C -- measure on af03 [1/1]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] C.1 af03 onx run (1 shard per odsp box), regraded with EAEval src/af03_grade.py (collect/grade/publish)
+        -> G1-G3.  The table is pasted here.
+        c1 (room 840da2, c04; OA 04f7198d09 + prg f0158249; gpt61sol; 7 shards c01-c07): 42/42 graded rule03,
+        EAEval data/af03.c1.grade.jsonl (b755569e88), askbench-eval af03.c1g.onx.r1 @102a85009.
+        | set        | c1 onx | r0 onx | need | met |
+        | kept-14    |  3/14  |  2/14  |  5   | no  |
+        | regr-12    |  7/12  |  0/12  |  8   | no  |  lost r0-onx PASS: finbench_224,234,36
+        | full af03  | 24/42  | 18/42  | 28   | no  |  (r0 offp 28)
+        af03_grade.py check --tag c1 --arms onx --base r0 -> CHECK PASS, re-run by orch on c04 11:0x (cj02 lacks gold).
+* DONE Phase Z -- archive [1/1]
+  :after: C
+  - [X] Z.1 fix.archive/121.af03.climb.md: which delta moved which case, measured vs estimated.
+        DONE 29e00271 (room 15fa8d, c13): 99-line archive, per-delta attribution (9 new PASS, 3 lost), measured vs estimated; orch read it.
+
+* Hill climb -- Main Loop (round c2 = D,E -> M -> Y; repeat c3.. while a goal is unmet and a delta still moves a case)
+  (R) fix.archive/121.af03.climb.md per-case misses  (E) D/E deltas, 0 model calls  (P) M: af03_grade check
+  (L) until G1-G3 met.  Each round re-pastes its table into M and appends to the archive.
+
+* DONE Phase D -- format gap: cf + pivot in the spec, A.2 fires everywhere (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  :parallel_group: c2_delta
+  - [X] D.1 conditional format in the out-spec format column (rule, range, colour) and applied by the write step.
+        c1 cf misses 9; finbench_234 (lost) and 193 carry cf rules.
+  - [X] D.2 pivot in the out-spec: a pivot sheet/table with the asked rows/values/label, not a flat block.
+        c1 pivot misses 5; finbench_155, mfg2_114 ("PivotTable" label).
+  - [X] D.3 A.2 did not fire on finbench_220/23/78/36 (numfmt/percent/boldhdr still missed): find why the format column
+        was empty or not applied on those 4 and fix it.
+        :test_tool: bash .github/skills/prg/test/af03-out-spec.test.sh -> 0 fail, with new legs: 234/193 carry cf,
+        155/mfg2_114 carry a pivot, 220/23/78/36 carry numFmt on the value columns.
+        :verified: orch cj02 2026-10-24T13:55Z on cj07 (af03 suite at PIN_DS): cluster d9ed9e85 + OA 36615fd32f5 af03-out-spec
+        pass=39 fail=0; S8 numFmt ratio 220 1.00/1.00, 23 0.68/0.84, 78 1.00, 36 1.00 (n/r). Worker cj11_121_6284e0 ref d9ed9e85.
+
+* DONE Phase E -- write lands: live IRR/NPV in the final, no lost block (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  :parallel_group: c2_delta
+  - [X] E.1 finbench_112/113: A.3 replay had live IRR/NPV but the c1 finals score 0.00/0.18 with identical misses.  Trace
+        replay -> final (which write wins, is the formula overwritten by the SQL value?) and fix.  WACC 5.7% is not in
+        the workbook: write it as a labelled assumption cell 0.057 named in the query, not 0.1.
+  - [X] E.2 finbench_224 (r0 PASS lost): the 4-call write did not land the block; c1 readback says `no apply` on 42/42.
+        Make the write step apply (or retry once) and fail loud when the readback finds no block.
+        :test_tool: bash .github/skills/prg/test/af03-out-spec.test.sh -> 0 fail, with legs: 112 IRR+NPV and 113 NPV live
+        in the written workbook with 0.057, 224 block present on readback.
+        :verified: orch cj02 2026-10-24T13:55Z on cj07 (af03 suite at PIN_DS): cluster 8d9d61a0 + OA a6b9e3064d3 (on origin,
+        contains D) AF03=... OA=worktree af03-out-spec pass=54 fail=0 (S6 112/113 live IRR/NPV + 0.057, S7 224 readback
+        retry). Worker cj11_121_6a91ca done ref 8d9d61a0.
+
+* MEASURED 2026-10-24T14:10Z c2 partial (orch cj02; bench stopped by user at ~83%; EAEval af03_grade rule03, c04 data/af03.c2.grade.jsonl)
+  - c2 build verified from af03.c2.onx.r1/meta.json: oa a6b9e3064d (D+E), prg 3a9d93eb, b2m 54d47fe, model gpt-6.1-sol.  So the
+    c2 drop is the D/E stack, not fleet drift.
+  - Raw bench verdict = FAIL on all 30 legs (also r0/c1: bench grade is not rule03) -- the "almost all fail" view.
+  - rule03, the 35 cases graded in c2 (7 MISSING = killed: finbench_1, 156, 197, 236, 79, moonshot-basic_154, supply2_190):
+    | run      | PASS/35 |
+    | r0 offp  | 23 |
+    | r0 onx   | 16 |
+    | c1 onx   | 19 |
+    | c2 onx   | 15 |   <- regression vs c1
+  - c2 lost vs c1 (7): bizops2_155, finbench_163, 173, 184, 193, 31, 59.  Gained (3): finbench_112 (E.1 headline), 132, 23.
+  - c2 onx FAIL = 20 cases -> Phase R01..R20 below.
+
+* Context -- review (USER_VERBATIM_2026-10-24b "the bench on af03 almost all fail, we definitely need review on failed case,
+  stop the bench running, /org_plan add review WI reference previous review plan and /exec_plan in room")
+  - Previous reviews: 111.h110.34.case.review (template + fair rules), 104.h30.34.case.review, 98.h4.28.case.review
+    (fix.archive/111.h110.case.review.md, 104*, 98*).  Same shape: A fair verdicts, B organise by case, Cnn per case, integrate.
+  - "Fair":
+    1. one grader for all rows: EAEval src/af03_grade.py rule03 (data/af03.{r0,c1,c2}.grade.jsonl).  Bench verdict only
+       explains a disagreement.
+    2. same 42 af03 cases, gpt-6.1-sol, same inputs; the onx variable per iter: r0 base -> c1 (A,C) -> c2 (D,E).
+    3. r0 offp is the baseline.
+    4. n = 1 per iter: a flip is `noise?` unless the trace shows the 121 delta (D.1 cf / D.2 pivot / D.3 numFmt / E.1 live
+       IRR-NPV / E.2 WACC / E.2 readback) firing or breaking -> `cause-proven`.  The 7 c1->c2 losses need that proof.
+    5. No bench run.  Read-only on runs; model use = the reviewer only (GHE lane).
+  - Pair class = r0 offp / r0 onx / c1 onx / c2 onx (P/F).
+
+* Review template (applies to R01..R20)
+  askbench-eval/af03.case/S5__<c>/review.md, <= 120 lines, sections in order:
+  1. Query -- 3-6 lines from case.json; what the rule03 rules.json scores (n_rules, which kinds).
+  2. Solution path -- the c2 onx path (intent -> ingest -> sql -> apply/readback -> answer); cite files as
+     c2.onx.r1/prg/.../NN.sql, apply.json, traces/.
+  3. Tries -- one row per iter (4): arm, rule03 verdict + score + miss list, calls, wall_s.  Then what changed c1 -> c2 and WHY
+     (which D/E delta fired, with the trace/spec line) or why it held; offp: what it did that onx did not.
+  4. Lessons -- 3-6 bullets; is the case a fair discriminator (gold rewards the answer, or a dump/format)?
+  5. Taxonomy -- one line `tags: domain=.. op=.. shape=.. ask=.. risk=.. offp_miss=.. fix121=..`
+     (fix121: cf / pivot / numfmt / irr_npv / wacc / readback / header / formula_kept / none / noise? / gold-ambiguity).
+  Read-only on af03.debug; write only af03.case/<c>/review.md; ae-sync.sh push; post done --ref <ae sha>.
+
+* DONE Phase R0 -- fair verdicts + organise by case: --set af03 (0 model calls) [3/3]
+  :needs: {"tier":"wsl","box":"c04"}
+  - [X] R0.1 gather: rsync askbench-eval/af03.debug/{r0.offp,r0.onx,c1.onx,c2.onx}.r1/S5__* from c00..c08 to c04
+        (text only: row.json, session/response json, prg/**/ask/*, traces; no *.db, no final.xlsx).  Write the rule03
+        verdict/score/miss into each row.json (keep the old ones as verdict_bench); one pass over data/af03.*.grade.jsonl.
+        Track af03.debug like h30.debug in askbench-eval (.gitignore whitelist) and push, so any box can review.
+  - [X] R0.2 bin/h4-case-review.py use_set("af03"): SET/TITLE/EXPECTED = af03/af03.20/20; ITERS = c2.onx.r1 c1.onx.r1
+        r0.onx.r1 r0.offp.r1; DEBUG af03.debug; CASES af03.case; NAMES sets/af03.c2fail.20.ids (the 20 R cases);
+        SOURCE_ROOTS af03/cases first; TAGS + offp_miss + fix121; brief.md rows get `| score | miss |`; --set choices += af03.
+  - [X] R0.3 `--set af03 --build`; `--build`, `--set h30 --build`, `--set h110 --build` leave h4/h30/h110.case untouched.
+  - :test_tool: bin/h4-case-review.py --set af03 --stat -> dirs=20 (4 iter rows each);
+    git -C /workspace/askbench-eval status --short -- h4.case h30.case h110.case | wc -l -> 0
+
+* DONE Phase R01 -- review S5/biz-ops-bench-dataset2_155 (FFPF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R01.1 read askbench-eval/af03.case/S5__biz-ops-bench-dataset2_155/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost: num -£18,000 + formula SUMIF (c1 missed num only); D.2 pivot fired?.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__biz-ops-bench-dataset2_155
+
+* DONE Phase R02 -- review S5/biz-ops-bench-dataset_8 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R02.1 read askbench-eval/af03.case/S5__biz-ops-bench-dataset_8/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: never passed; offp also FAIL: gold-ambiguity or reachable?.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__biz-ops-bench-dataset_8
+
+* DONE Phase R03 -- review S5/finbench_113 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R03.1 read askbench-eval/af03.case/S5__finbench_113/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: E.1 live IRR/NPV target: did the c2 final carry it, why still FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_113
+
+* DONE Phase R04 -- review S5/finbench_155 (PFFF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R04.1 read askbench-eval/af03.case/S5__finbench_155/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: offp PASS, onx never: pivot (D.2) did not land.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_155
+
+* DONE Phase R05 -- review S5/finbench_163 (PFPF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R05.1 read askbench-eval/af03.case/S5__finbench_163/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost: chart + numfmt new misses (D.3 numFmt side effect?).
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_163
+
+* DONE Phase R06 -- review S5/finbench_173 (PFPF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R06.1 read askbench-eval/af03.case/S5__finbench_173/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost: SUMIFS formula x2 now missed (values pasted?).
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_173
+
+* DONE Phase R07 -- review S5/finbench_184 (PFPF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R07.1 read askbench-eval/af03.case/S5__finbench_184/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost: header Source_Data x2 (c1 missed currency only).
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_184
+
+* DONE Phase R08 -- review S5/finbench_185 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R08.1 read askbench-eval/af03.case/S5__finbench_185/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: never passed; offp also FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_185
+
+* DONE Phase R09 -- review S5/finbench_193 (FFPF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R09.1 read askbench-eval/af03.case/S5__finbench_193/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost hard (0.86 -> 0.20): MoM header + percent x2; D.1 cf target case.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_193
+
+* DONE Phase R10 -- review S5/finbench_201 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R10.1 read askbench-eval/af03.case/S5__finbench_201/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: never passed; offp also FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_201
+
+* DONE Phase R11 -- review S5/finbench_220 (PFFF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R11.1 read askbench-eval/af03.case/S5__finbench_220/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: numFmt target (D.3) still FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_220
+
+* DONE Phase R12 -- review S5/finbench_224 (PPFF, both) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R12.1 read askbench-eval/af03.case/S5__finbench_224/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c1+c2 same misses: Contribution header, SUMIFS, boldhdr; E.2 readback retry fired?.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_224
+
+* DONE Phase R13 -- review S5/finbench_234 (FPFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R13.1 read askbench-eval/af03.case/S5__finbench_234/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: r0 onx win lost since c1: A-B-C header + cf x2 (D.1 cf did not land).
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_234
+
+* DONE Phase R14 -- review S5/finbench_31 (PPPF, both) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R14.1 read askbench-eval/af03.case/S5__finbench_31/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost 1.00 -> 0.48: pivot x4 (D.2 pivot regression).
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_31
+
+* DONE Phase R15 -- review S5/finbench_36 (PPFF, both) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R15.1 read askbench-eval/af03.case/S5__finbench_36/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c1+c2 same: Pie Charts/Segment headers + numfmt.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_36
+
+* DONE Phase R16 -- review S5/finbench_59 (PPPF, both) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R16.1 read askbench-eval/af03.case/S5__finbench_59/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: c2 lost: numfmt x2 new (D.3), chart + cf as c1.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_59
+
+* DONE Phase R17 -- review S5/finbench_78 (PFFF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R17.1 read askbench-eval/af03.case/S5__finbench_78/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: numFmt target (D.3) still FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__finbench_78
+
+* DONE Phase R18 -- review S5/manufacturing-bench-dataset2_114 (PFFF, regr) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R18.1 read askbench-eval/af03.case/S5__manufacturing-bench-dataset2_114/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: pivot target (D.2) still FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__manufacturing-bench-dataset2_114
+
+* DONE Phase R19 -- review S5/manufacturing-bench-dataset_42 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R19.1 read askbench-eval/af03.case/S5__manufacturing-bench-dataset_42/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: never passed; offp also FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__manufacturing-bench-dataset_42
+
+* DONE Phase R20 -- review S5/supply-chain-bench-dataset_87 (FFFF, kept) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0
+  - [X] R20.1 read askbench-eval/af03.case/S5__supply-chain-bench-dataset_87/ (4 iter dirs + brief.md, rule03 miss list); write review.md per the
+        Review template.  Question: never passed; offp also FAIL.
+  - :test_tool: bin/h4-case-review.py --set af03 --check S5__supply-chain-bench-dataset_87
+
+* DONE Phase RZ -- integrate review: taxonomy + c3 deltas [2/2]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: R0,R01,R02,R03,R04,R05,R06,R07,R08,R09,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20
+  - [X] RZ.1 `--set af03 --taxonomy`: af03.case/README.md (case | class | tags | 4 verdicts | fix121) + fix121 histogram over
+        the 20; the 7 c1->c2 losses: cause-proven vs noise?.
+  - [X] RZ.2 append "round c2 review" to fix.archive/121.af03.climb.md: the MEASURED c2 partial table, per-delta verdict
+        (keep / revert / gate), and round c3 phases (fix or revert each cause-proven regressing delta) written into this
+        plan; Y re-armed after c3.  room -c candidate post finding.
+  - :test_tool: grep -c 'cause-proven\|noise?' .github/REPL/fix.archive/121.af03.climb.md (>= 7);
+    bin/h4-case-review.py --set af03 --check-all -> OK=20 FAIL=0
+    :verified: orch cj02 2026-10-24T15:18Z: grep -> 14; check-all OK=20 FAIL=0 README_ROWS=20.  Worker c09_121_7adf4b,
+    cluster f989714f + askbench-eval 14deb8299.  Losses c1->c2: 0/7 cause-proven D/E, 7/7 noise? (keep D/E, no revert).
+    fix121: gold-ambiguity 7, noise? 5(+1), numfmt 3, pivot 1, numfmt+readback 1, readback 1, cf 1.
+    Round c3 handoff (archive L203) -> plan 124 (USER_VERBATIM_2026-10-24c): C3G -> 124 G, C3S -> 124 A, C3W -> 124 H,
+    C3Y -> 124 Z.  M stays HALT (stop-bench); Y is re-measured by 124 Z.
+
+* ABORT Phase M -- measure c2 on af03, 2 runs on the noisy 8 [0/2]
+  :ABORT: 2026-10-25 wave 3 close: superseded by 124 Z (c3/c3r2 2 runs on the full 41, Goal 3/3); M.1/M.2 never run.
+  :HALT: user 2026-10-24T14:03Z "the bench on af03 almost all fail, we definitely need review on failed case, stop the bench";
+         c2/c2r2 killed on c02/c04/c06/c08 by orch; partial regraded (MEASURED c2 partial above); replaced by Phase R*.
+  :after: D,E
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [ ] M.1 c2 onx run on the 42 (1 shard per free odsp box), regraded with EAEval src/af03_grade.py, table pasted here
+        like C.1.
+  - [ ] M.2 second onx run (r2) on the 8 noisy cases: lost finbench_224, 234, 36 + still-fail 155, 220, 23, 78, mfg2_114.
+        A case counts as moved only when both runs agree.
+        :test_tool: cd EAEval_Codebase && python3 src/af03_grade.py check --tag c2 --arms onx --base r0 -> CHECK PASS,
+        prints kept-14 / regr-12 / full-42 vs G1 5 / G2 8 / G3 28.
+
+* DONE Phase Y -- integrate: goals + archive [1/1]
+  :HALT: superseded by Phase RZ (review integrate); re-armed for round c3.
+  :after: M
+  - [X] Y.1 append round c2 to fix.archive/121.af03.climb.md (per-delta attribution, 2-run agreement), annotate the Goal
+        lines; if a goal is still unmet, add round c3 phases from the new miss table.  118 re-checks its gate here.
+        :test_tool: the M table meets G1 >= 5/14, G2 >= 8/12 with 0 r0-onx PASS lost, G3 >= 28/42; else round c3 is written.
+        :verified: 2026-10-24T18:55Z orch cj02 -- af03_grade check --base r0 (fixed grader, 201 quarantined) c3 + c3r2 CHECK PASS (124 Z, cluster 38da255b, askbench-eval aa430763d); table in fix.archive/124.af03.grader.ask.ctxcore.md ## Z, pointer in fix.archive/121.af03.climb.md

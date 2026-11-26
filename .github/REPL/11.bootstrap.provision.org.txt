@@ -1,0 +1,620 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 11 bootstrap.provision — every stage-1 fact is BORN correct
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :BRANCH: bootstrap.provision
+  :OWNS: bin/provision.ps1 · bin/provision-wsl.sh · bin/fleet-wsl-init.sh ·
+         bin/fleet-tunnel-task.ps1 · bin/packages.bootstrap.txt
+  :DO_NOT_TOUCH: bin/box-ready.sh (plan 12 owns it) · any service/harness
+         script · .github/skills/** · any other NN.*.org.txt
+  :WHY — six plans run on six boxes in parallel.  Conflict-freedom is a
+  FILE PARTITION, not a merge strategy.  If a work item here needs a change
+  in a file this plan does not own, record it as a cross-plan TODO in the
+  summary and let the owning plan make it.
+
+* Goal [4/4]
+  A box is stage-1 PROVISIONED when every fact in
+  (link ".github/REPL/fix.archive/bootstrap.checklist.md" 0) is produced by
+  a SCRIPT, not by a hand, and the next box is born with it.
+
+  - [X] G1 Every fact with a `P` column in the checklist has ONE named
+        provisioner, and running it twice is a no-op.
+        :DONE_2026-09-18 by item 2.1, and the no-op half is MEASURED
+        across three consecutive runs rather than claimed: run2 -> run3
+        BYTE-IDENTICAL (35 KEY=value lines, DONE timestamp excluded).
+        Run1 -> run2 moved ONE field (ROOT_AUTHKEYS 2 -> 6) and that is
+        CONVERGENCE, not drift -- the merge is `sort -u` and 6 lines are
+        6 unique keys; the earlier 2 came from a run that had been
+        silently no-opped by the stdin bug 2.1 found.
+  - [X] G2 The two provisioning CHANNELS agree — a box built over ssh
+        (`provision-wsl.sh`) ends in the same state as one built through
+        the task channel (`fleet-wsl-init.sh`).
+        :DONE_2026-09-18 by items 1.2 and 1.4, verified as a SET rather
+        than spot-checked: the fact-coverage diff of the two channels is
+        EMPTY.  1.2 added wsl-keepalive to the ssh channel, 1.4 added the
+        git identity, and both render the same values as the task channel
+        on purpose -- two channels emitting two different identities is
+        the same bug one step later.
+        :trap_THAT_MADE_THIS_WORTH_RE-CHECKING — a green 5/5 sweep proved
+        nothing here, because the TASK channel had built every existing
+        box.  1.4's fix was mutation-tested on a virgin HOME instead
+        (with block -> the identity, without -> ABSENT), which is the
+        real state of the next ssh-built box.
+  - [X] G3 Every provisioned fact is queryable in ONE fleet_ssh line, so a
+        reviewer never has to read a script to learn the state.
+  - [X] G4 Every provisioned fact survives a reboot, or is honestly
+        recorded as not surviving one.
+        :DONE_2026-09-18 — and it closes on the SECOND clause, which is
+        why the clause is in the goal.  A REAL reboot of c05 (14:39:31Z,
+        back at 14:41:06Z) split the facts cleanly:
+        |---------------------+--------+-----------------------------|
+        | fact                | after  | note                        |
+        |---------------------+--------+-----------------------------|
+        | fleet-tunnel relay  | SURVIVES | Running, rc=267009, no human |
+        | WSL VM (vmwp)       | DOES NOT | 0 -- needs a human logon    |
+        |---------------------+--------+-----------------------------|
+        The relay is a WINDOWS-tier task and is independent of the VM, so
+        `RELAY=Running` beside `VMWP=0` is two layers reporting honestly.
+        :THE_NON-SURVIVAL_IS_RECORDED_WITH_ITS_MECHANISM (item 1.3), not
+        left as "it broke": the boot task runs as `bazhou` with
+        `LogonType=Interactive`, so with the human signed out it has no
+        session; and ssh lands as `nx`, which cannot see the human's
+        per-user (HKCU) WSL registration at all
+        (`WSL_E_DISTRO_NOT_FOUND`).  Three probes, three closed doors --
+        the R-IDENTITY coupling, reproduced end to end.
+        :AND_THE_GATE_AGREES: `box-ready.sh c05` returns exit 1 and names
+        `fault1 VM_NOT_RUNNING :: bin/wsl-task-run.ps1`, so the honest
+        record is enforced by a check rather than by this paragraph.
+
+  :SCOPE_BOUNDARY — this plan makes a box CORRECT.  Plan 12 makes a broken
+  box correct AGAIN.  Both halves are required by R-REPEATABLE and shipping
+  one is shipping none; they are split into two docs only so two boxes can
+  work at once.
+
+* Dependencies
+  - `bin/box-ready.sh` is the verdict this plan is judged by — but plan 12
+    OWNS that file.  Read it, never edit it here.
+  - `.github/REPL/fix.archive/bootstrap.checklist.md` — the fact table.
+  - Plan 05 remains the HISTORY of stage 1; this plan is its execution arm.
+    Do not re-file plan 05 items here.
+
+* Context
+  :MEASURED_2026-09-18 — the provisioning gaps, from the checklist.
+
+  |----+------------------------------+---------------------------------|
+  | #  | gap                          | why it is a provisioning defect |
+  |----+------------------------------+---------------------------------|
+  | 1  | fleet-tunnel-task.ps1 has    | provision.ps1 ships a bare      |
+  |    | ZERO callers                 | Start-Process: no reboot        |
+  |    |                              | survival, no supervisor         |
+  | 2  | keepalive only in the TASK   | a box built over ssh gets sshd, |
+  |    | channel                      | sudo, keys — and no keepalive   |
+  | 3  | no no-human path into a      | fleet-wsl-boot is a LogonTrigger|
+  |    | rebooted box                 |                                 |
+  |----+------------------------------+---------------------------------|
+
+  :THE_TWO_CHANNELS_ARE_DELIBERATELY_NOT_IDENTICAL and that is the trap.
+  `fleet-wsl-init.sh` runs through the Windows task channel where a bare
+  `pkill -x sshd` is safe (no ssh session to lose).  `provision-wsl.sh`
+  runs OVER ssh and must walk `/proc/PID/status` PPid to spare its own
+  ancestry, or it kills its own transport mid-run.  Divergence in the
+  DANGEROUS step is correct; divergence in WHICH FACTS GET SET is the bug
+  (RULE-12 class, fixed once for three steps and missed for keepalive).
+
+* DONE Phase 1 — close the three provisioning gaps [4/4] DONE
+  :GOAL_G1_and_G2.
+
+  - [X] 1.1 CALL `fleet-tunnel-task.ps1` from `provision.ps1`, replacing
+        the bare `Start-Process ssh.exe`.
+        :STATUS_2026-09-18 — CODE DONE AND VERIFIED; REBOOT ARM FENCED, so
+        the item stays [ ].  The call site is written and measured, but the
+        acceptance criterion has TWO arms and only one could be run.
+        :DONE_ARM — `provision.ps1` §5b now calls the script with
+        `-NoLPort -IfAbsent -WinSshPort 22`.  Delivered to all 5 boxes
+        (byte-identical, 20923 B) and RUN on 5/5:
+          TASK_ACTION=noop-already-correct on 5/5, FORWARD_COUNT=1,
+          and EVERY tunnel PID unchanged (c01 4452 was 8 days old).
+          `(Get-ScheduledTask fleet-tunnel).State` = Running on 4/5, c04
+          `Ready` — which is NOT a fault; see the :trap: below.
+        :MEASURED_HAZARD_FOUND_AND_FIXED — the stock `-R 11434` default
+        collides with helix on sv, and `ExitOnForwardFailure` is
+        per-CLIENT, so it would have exited the WHOLE ssh and taken every
+        box's healthy 23NN forward with it.  Control-paired probe:
+          -R 29999 (free)        rc=0    ALIVE   <- CONTROL: probe works
+          -R 11434 (helix holds) rc=255  refused
+          -R 2305  (c05 holds)   rc=255  refused
+        Hence `-NoLPort`.  A naive call site here would have been strictly
+        WORSE than the Start-Process it replaced.
+        :trap_CONFIRMED_LIVE — c04 reads `State=Ready` while its tunnel is
+        healthy on three independent facts (ssh.exe alive, `sv:2304` gives
+        `SSH-2.0-OpenSSH_for_Wi`, real `ssh c04win` returns its hostname).
+        `Ready` = the last launched instance exited; the tunnel an earlier
+        instance established is still forwarding.  GRADE THE PORT, NOT THE
+        STATE — the plan's own `:test_tool:` line reads the State and is
+        therefore the weaker probe.  Handed to plan 12 (it owns the RELAY
+        cell in box-ready.sh).
+        :FENCED_ARM_RUN_AND_PASSED_2026-09-18 — the fence lifted when c05's
+        last session had been parked 24,412s (6.8h), so the reboot could be
+        serialized without killing live work.  REAL reboot, no simulation:
+            14:39:31Z  Restart-Computer -Force on c05win
+            14:41:06Z  c05win answered again (86s)
+        |------------+--------------+----------+------|
+        | c05        | RELAY_STATE  | RELAY_RC | VMWP |
+        |------------+--------------+----------+------|
+        | pre-reboot | Running      | 267009   |    1 |
+        | post-reboot| Running      | 267009   |    0 |
+        |------------+--------------+----------+------|
+        `fleet-tunnel` came back **Running** with the healthy 267009 and
+        NO human action -- which is precisely what the `Start-Process` it
+        replaced could not do.  Blast radius confirmed c05-only: c01-c04
+        VMWP=1 throughout.
+        :THE_RELAY_SURVIVED_WHILE_THE_VM_DID_NOT, and that separation is
+        the useful part.  RELAY is a WINDOWS-tier scheduled task, so it is
+        independent of the WSL VM -- `VMWP=0` beside `RELAY=Running` is
+        two different layers reporting honestly, not a contradiction.  It
+        also means a green RELAY is NOT evidence the box is usable; see
+        1.3, which the same reboot measured.
+        :WHY — a `Start-Process` does not survive a reboot and has no
+        supervisor; c04/c05 had no task at all and box-ready read
+        `relay=down`, which sounds like "the tunnel died" and is a
+        completely different repair.
+        :test_tool: `ssh cNNwin 'powershell -c "(Get-ScheduledTask fleet-tunnel).State"'`
+        Accept: `Running` on 5/5, AND still Running after a reboot of ONE
+        box (do the reboot arm on c05, the least-loaded box).
+        :kiss: the script exists and is written — this item is a CALL SITE,
+        not new code.
+
+  - [X] 1.2 ADD `wsl-keepalive` to the ssh channel (`provision-wsl.sh`),
+        so both channels leave the same state.
+        :DONE_2026-09-18 — new "RULE 6: KEEPALIVE" stage in
+        `provision-wsl.sh`, placed before the MIRRORED stage.  The unit
+        body is BYTE-IDENTICAL to `fleet-wsl-init.sh`'s
+        (md5 feebba65009fdc00b30c862cc6a6b611, diffed in-repo), because two
+        channels writing DIFFERENT units would be the same bug one level
+        down.  Both channels emit `KEEPALIVE_ACTIVE` and
+        `KEEPALIVE_ENABLED` as SEPARATE fields.
+        :MEASURED both halves of R-REPEATABLE:
+          script — stage added, `bash -n` clean, rules-audit 15/15 PASS
+          fleet  — ran the new stage on 5/5 over ssh:
+                   KEEPALIVE_ACTIVE=active KEEPALIVE_ENABLED=enabled on 5/5
+                   and the live unit md5 already matched on 5/5.
+        :MUTATION_TESTED on c05 (a check that cannot go red is not a
+        check): `systemctl disable --now wsl-keepalive` ->
+        `inactive/disabled`, re-run the stage -> `active/enabled`, verified
+        by an INDEPENDENT re-read rather than the script's own claim.
+        :trap_honoured — `is-active` is NOT `is-enabled`; graded both, and
+        the mutation broke BOTH so neither field could pass by accident.
+        :test_tool: build the fact two ways on one box and diff:
+          `systemctl is-active wsl-keepalive; systemctl is-enabled wsl-keepalive`
+        Accept: `active` AND `enabled` regardless of which channel ran.
+        :trap: `is-active` is not `is-enabled` — a guard active but not
+        enabled is armed until the next reboot and silently absent after.
+
+  - [X] 1.3 A NO-HUMAN PATH INTO A REBOOTED BOX, or a written refusal.
+        :first_probe: does `fleet-wsl-boot` fire with the owner signed
+        out?  MEASURED precedent: `267011` = never ran, `InteractiveToken`
+        had no live session.
+        :frontier: the three known mechanisms are closed (S4U `Access is
+        denied`, ssh as the human `Invalid user`, profile write never
+        loads the hive).  If no fourth exists, the honest outcome is a
+        RECORDED LIMIT in the checklist, not an empty item.
+        :must_not: do not spend a session looking for a fourth mechanism —
+        R-IDENTITY says explicitly not to.
+        :decision: time-box to ONE probe; if it fails, write the limit and
+        close the item.  A recorded limit is a deliverable — it stops the
+        next session re-running the same measurement.
+        :rejected: hunting a fourth mechanism — R-IDENTITY names the three
+        that are closed and says explicitly not to spend time on a fourth.
+        The cost is already paid: this repo lost a full session to it.
+        :test_tool: reboot c05 with the human signed OUT, await the event,
+        then `bin/box-ready.sh c05`.
+        Accept EITHER outcome, and both are a PASS for this item:
+          (a) the row is green with no human -> the path exists, record it;
+          (b) the row is red AND `fix.archive/bootstrap.checklist.md`
+              carries the written limit naming `267011` and the three
+              closed mechanisms.
+        :WHY_BOTH_COUNT — an item whose only passing state is "we solved
+        it" pressures the next reader into inventing a fourth mechanism,
+        which is precisely what R-IDENTITY forbids.  A measured, recorded
+        limit is a deliverable.
+        :STATUS_2026-09-18 — OUTCOME (b) TAKEN, but the item stays [ ]
+        because arm (b) itself has a REBOOT in its acceptance path and c05
+        is fenced this session.  Read the distinction carefully:
+        :FIRST_PROBE_RUN (the one probe the :decision: time-boxes to) —
+        `quser` + the task principal, on 5/5:
+          bazhou STATE=Disc · fleet-wsl-boot=Running LOGON=Interactive
+          TRIGGER=MSFT_TaskLogonTrigger · RC=267009 · VMWP=1 on 5/5
+        :THE_FINDING_THAT_MATTERS — `267009` is SCHED_S_TASK_RUNNING (the
+        task working: its action is `sleep infinity`), NOT the `267011`
+        SCHED_S_TASK_HAS_NOT_RUN the plan cites.  The fleet reads healthy
+        today only because `STATE=Disc` is a DISCONNECTED session, which
+        still EXISTS — c01 logged on 9/14 and last booted 9/10.  A reboot
+        DESTROYS it and `<LogonTrigger>` then has nothing to fire on.
+        Reading `VMWP=1` today as "reboot survival works" is the trap.
+        :LIMIT_WRITTEN — `fix.archive/bootstrap.checklist.md` now carries
+        a "THE RECORDED LIMIT" section naming `267011`, the 267009-vs-
+        267011 distinction, the three closed mechanisms (S4U `Access is
+        denied`, ssh-as-human `Invalid user`, profile-write hive-never-
+        loads) and the ONE thing a human must do.  `grep -c 267011` = 3.
+        :must_not_HONOURED — did NOT hunt a fourth mechanism.
+        :RUN_2026-09-18 — ARM (b), AND THE LIMIT BITES.  The reboot from
+        item 1.1 supplied the measurement.  The signed-OUT precondition
+        arrived ON ITS OWN rather than being arranged: `explorer.exe` was
+        1 before the reboot and **0** after, i.e. the box came up with no
+        interactive session -- which is the exact state this item is about.
+        #+begin_src
+        bash bin/box-ready.sh c05        ->  exit 1
+        BOX  DISTRO OWNER   NXWSL SUDO  SUBNET SSHD VMWP KEEP  RELAY
+        c05  Ubuntu RDY_baz none  nossh nossh  DOWN 0    nossh up
+             ^ fault1 VM_NOT_RUNNING :: bin/wsl-task-run.ps1
+        #+end_src
+        The row is RED, the gate NAMES the fault and its repair script, and
+        the exit code is 1.  That is outcome (b) as written -- a PASS for
+        this item, not a failure of it.
+        :AND_THE_MECHANISM_IS_NOW_MEASURED, not inferred.  Three probes,
+        each ruling out a guess:
+          1. `Start-ScheduledTask fleet-wsl-boot` -> VMWP still 0.  The
+             task is not merely un-triggered; running it does nothing.
+          2. `wsl.exe -d Ubuntu` as the ssh principal ->
+             `WSL_E_DISTRO_NOT_FOUND`.  WSL registration is per-user
+             (HKCU) and ssh lands as `nx`, so nx cannot SEE the human's
+             distro, let alone start it.
+          3. the task's own principal ->
+             `UserId=bazhou`, `LogonType=Interactive`.
+        So the boot task is owned by the HUMAN and needs an INTERACTIVE
+        session; with the human signed out there is no session to run in.
+        That is `267011`'s documented cause reproduced end to end, and it
+        is exactly the coupling R-IDENTITY names as closed.
+        :SO_G4_IS_ANSWERED_HONESTLY_AND_NEGATIVELY for this fact: the
+        relay survives a reboot unattended, the WSL VM does NOT.  A box
+        rebooted with nobody signed in comes back with RELAY=Running and
+        VMWP=0 -- reachable on the Windows tier, dark on the distro.
+        :must_not_STILL_HONOURED — this measured the THREE closed
+        mechanisms rather than hunting a fourth.  No session was spent
+        looking for one.
+        :OPERATIONAL_NOTE — c05's VM is DOWN pending a human logon, which
+        is the recorded limit rather than a regression I introduced; the
+        reboot was the item's own test_tool.  c01-c04 were unaffected
+        (VMWP=1 throughout).
+
+  - [X] 1.4 A SECOND KEEPALIVE-CLASS DIVERGENCE: git IDENTITY is set by
+        the task channel only.  ADDED 2026-09-18 while doing 1.2 — same
+        RULE-12 shape, found by asking "which FACTS does each channel
+        set?" instead of "is keepalive there?".
+        :MEASURED — fact coverage diff of the two channels:
+          fleet-wsl-init.sh : ... user.name user.email  <- sets identity
+          provision-wsl.sh  : ... (absent)              <- does NOT
+        `provision-wsl.sh` sets `credential.helper` and
+        `credential.useHttpPath` but NEVER `user.name`/`user.email`.
+        :WHY_IT_MATTERS — git does not FAIL without user.name, it INVENTS
+        one, and a commit with a junk author cannot be fixed after the
+        fact without a rewrite.  The precedent is already in the repo:
+        OfficeAgent 3a16d97c67 is authored `root@CPC-bazho-PMBMN.
+        localdomain` and is on the ADO remote.
+        :NOT_URGENT_TODAY, and this is why it is an item and not a fix in
+        passing — MEASURED on 5/5: name=Bartuer Zhou,
+        email=bazhou@microsoft.com, helper=git-credential-fleet.  The
+        CURRENT fleet is correct because the TASK channel ran on it.  The
+        defect is in the ssh-built NEXT box, which is exactly the shape
+        R-REPEATABLE calls "the script claims otherwise".
+        :kiss: copy the three `git config --global` lines from
+        fleet-wsl-init.sh §3d into provision-wsl.sh, after its GCM block.
+        :test_tool: `git config --global --get user.email` on 5/5 AND a
+        fact-coverage diff of the two channels that comes back empty.
+
+        :DONE_2026-09-18 — the divergence is closed at the SOURCE.
+        `provision-wsl.sh` §3e now sets user.name/user.email after its GCM
+        block, with the SAME values as `fleet-wsl-init.sh` §3d (two
+        channels rendering two identities is the same bug one step later).
+        BOTH test_tool arms pass:
+        #+begin_src
+        # arm 1 -- fact-coverage diff of the two channels
+        credential.helper · credential.useHttpPath · user.email · user.name
+        credential.helper · credential.useHttpPath · user.email · user.name
+        -> DIFF_EMPTY: channels agree
+
+        # arm 2 -- identity on 5/5
+        c01..c05  bazhou@microsoft.com  Bartuer Zhou
+        #+end_src
+        :THE_5/5_ARM_PROVES_NOTHING_ON_ITS_OWN and this item said so
+        before it ran: today's fleet is green because the TASK channel
+        built it.  So the fix was MUTATION-TESTED on a virgin HOME, which
+        is the real state of the next ssh-built box:
+            with the block    -> GITIDENT=bazhou@microsoft.com
+            without the block -> ABSENT  (git would invent an author)
+        Without that arm a no-op edit would have looked identical to a
+        working one, since every existing box already carries the value.
+        :EMITS_ITS_OWN_FACT — `emit GITIDENT <email>`, so the provisioner
+        asserts the identity it just set rather than leaving it to a later
+        sweep.  That is Phase 2 item 2.1's shape, arriving early because
+        the line costs nothing here.
+        rules-audit 15/15 PASS.
+
+* DONE Phase 2 — the provisioner asserts its OWN success [2/2] DONE
+  :GOAL_G1.  R-REPEATABLE: "a script that runs to completion without
+  checking anything reproduces the COMMANDS, not the OUTCOME."
+
+  - [X] 2.1 EVERY provisioning step emits `KEY=value` and a final verdict
+        line; a step that cannot verify itself says so.
+        :test_tool: run the provisioner on an ALREADY-provisioned box.
+        Accept: exit 0, every step reports a no-op, zero writes.
+        :trap: idempotence is the test, not a claim.  `container-up.sh` is
+        the reference shape — six asserted stages, each a no-op when
+        already satisfied.
+
+        :DONE_2026-09-18 — and RUNNING the test_tool found a LIVE BUG that
+        made the whole provisioner a no-op over ssh.  The emitting half
+        was already built (23 `emit KEY=value` call sites); what nobody
+        had done was RUN it on an already-provisioned box.
+
+        :*** THE PROVISIONER SILENTLY NO-OPPED OVER ssh -- ITS ONLY
+        DOCUMENTED INVOCATION. ***  MEASURED on c04:
+            ssh c04wsl 'bash -s' < bin/provision-wsl.sh
+            -> rc=0, ZERO of the 23 KEY=value lines, nothing on stderr
+        `bash -x` located it exactly: the trace's LAST line is
+        `BOOT_OWNER=`, the cmd.exe interop call at line 61.  The script
+        header says `ssh C01 'bash -s' < bin/provision-wsl.sh`, so the
+        SCRIPT ITSELF is on stdin -- and the Windows interop child
+        inherits that fd and DRAINS it.  Every remaining line is eaten by
+        cmd.exe, bash hits EOF, and exits 0 having run NOTHING.
+        CONTROL-PAIRED in one heredoc, identical but for the redirect:
+            without </dev/null : "step1" printed, step2/step3 never ran
+            with    </dev/null : all three ran, BOOT_OWNER=fareast\bazhou
+        FIX: `</dev/null` on the interop call, with the reasoning recorded
+        at the call site so the next interop added there keeps it.
+        :WHY_THIS_WAS_THE_WORST_AVAILABLE_SHAPE — a silent rc=0.
+        `provision.ps1` and every other caller read it as SUCCESS, so a
+        box reports provisioned having been untouched.  It also means item
+        1.4's git-identity block had never once executed on a box; the
+        fleet was green only because the TASK channel set it.
+
+        :AFTER_THE_FIX — 35 KEY=value lines and a DONE verdict, every step
+        reporting its own fact (PKGS_MISSING=none, GITIDENT=..., SSHD_UNIT
+        =active, KEEPALIVE_ACTIVE/ENABLED, MESH_IP, MIRRORED=yes).
+
+        :IDEMPOTENCE_MEASURED_ACROSS_THREE_RUNS, not asserted:
+            run1 -> run2  ONE field moved: ROOT_AUTHKEYS 2 -> 6
+            run2 -> run3  BYTE-IDENTICAL (DONE timestamp excluded)
+        The 2->6 is CONVERGENCE, not drift: the merge is
+        `{ win_keys; existing; } | sort -u`, and 6 lines / 6 UNIQUE
+        confirms no duplication.  The earlier `2` was the value from a
+        run that had been silently no-opped -- i.e. the first honest run
+        imported the 4 Windows-side keys, and every run after is stable.
+        :A_STEP_THAT_CANNOT_VERIFY_ITSELF_SAYS_SO, as this item requires:
+        `OFFICEAGENT=DIRTY-REFUSED,files=4,branch=...` -- it refuses to
+        stash/force/checkout over uncommitted work and NAMES the count and
+        branch instead of silently skipping or destroying.
+
+        :*** AND FANNING IT TO 5/5 FOUND A SECOND HANG -- ON ONE BOX. ***
+        The first fleet run returned 35 lines from FOUR boxes and rc=124
+        (timeout) from c03, which never came back.  c03 was alive and
+        answering ssh throughout, so the hang was INSIDE the provisioner.
+        REPRODUCED DETERMINISTICALLY: it stops after `H_FUNC` at 18 of 35
+        lines -- no verdict, no error, every later step skipped.
+        THE NEXT LINE is `git fetch origin` on a CLEAN OfficeAgent tree.
+        :WHY_ONLY_c03, and why that is the alarming part -- it is the only
+        box that REACHES the branch.  MEASURED dirty-file counts and
+        helper, 5/5:
+            c01=4  c02=2  c03=0  c04=4  c05=4
+            credential.helper = git-credential-manager on ALL FIVE
+        The other four are `DIRTY-REFUSED` and jump straight past the
+        fetch.  They are protected BY ACCIDENT, not by design: one
+        `git commit` on any of them moves that box onto the hanging path.
+        :THE_TRAP_WAS_ALREADY_KNOWN and still bit -- bin/gcm-hang-fix.sh
+        documents it (GCM's DPAPI cache needs an interactive Windows
+        logon; over WSL interop from a service-owned distro it BLOCKS
+        FOREVER).  What was missing was a GUARD at the call site, and
+        `2>/dev/null` hid the credential prompt, so it read as a hang
+        rather than an auth failure.
+        :FIX -- three guards, each blocking a different failure:
+            GIT_TERMINAL_PROMPT=0   never wait on a human
+            credential.helper=      ignore the inherited GCM .exe for THIS
+                                    call only (no persistent config write)
+            timeout 60              a network stall must not be unbounded
+        AND THE RESULT IS REPORTED, not swallowed: the fetch's failure now
+        surfaces as `OFFICEAGENT=clean-FETCH-FAILED,branch=...` instead of
+        disappearing into a `|| true`.  A hang became a named cell.
+        :AFTER -- c03 rc=0, 35 lines, seconds not forever; then the fleet
+        fan-out returns 35 on 5/5.
+        :WHY_THIS_BELONGS_TO_2.1 rather than a new item: the item's own
+        test_tool ("run the provisioner on an already-provisioned box") is
+        exactly what found it, twice -- once per box shape.  A run that
+        never returns is the strongest possible violation of "every step
+        emits KEY=value and a final verdict line".
+
+  - [X] 2.2 THE APT MANIFEST IS A DIFF, not a hope.
+        `bin/packages-apply.sh check` must RED when a package named in
+        `bin/packages.bootstrap.txt` is missing.
+        :test_tool: `bin/packages-apply.sh check` on 5/5, then remove one
+        package on ONE box and confirm it goes red.
+        :kiss: the tool exists; this is a mutation test of it, plus any
+        missing entries the checklist named.
+
+        :DONE_2026-09-18 — and RUNNING IT FOUND REAL DRIFT, which is the
+        whole argument for this item over a green assertion.  FIRST run
+        was NOT uniform:
+            c01  PKG_MISSING: libicu-dev
+            c02  PKG_MISSING: libicu-dev python3-pip
+            c03/c04/c05  PKG_OK all=12
+        Confirmed with an INDEPENDENT probe (`dpkg -s` via fleet-ssh)
+        before touching anything — the tool was telling the truth, not
+        mis-parsing.  `apply` fixed both; re-check `PKG_OK all=12` on 5/5.
+        :SO_THE_MANIFEST_WAS_ALREADY_EARNING_ITS_KEEP — two boxes had
+        silently drifted from the spec and nothing else would have said so.
+        That is the 2026-09-12 failure (39/29/26 packages, three machines
+        called "the fleet") reproducing in miniature.
+
+        :THE_MUTATION_ARM_IS_THE_ITEM, not the green run.  Removed
+        `git-lfs` on c04 (chosen because no fleet service depends on it)
+        and re-checked:
+            PKG_MISSING: git-lfs        exit 1
+        It named the removed package and went non-zero.  RESTORED
+        immediately: `PKG_APPLIED: git-lfs`, then `PKG_OK all=12` rc=0.
+        A check that has only ever been green has not been tested — and
+        this one had already gone red honestly on c01/c02 minutes earlier,
+        so both directions are now measured rather than assumed.
+
+        :trap: THE MANIFEST MUST TRAVEL WITH THE SCRIPT — they are two
+        files and only one goes down the pipe.  The script's own header
+        documents the working form and two ways to get it wrong (the
+        redirect must be INSIDE the parallel job, or every box runs an
+        empty `bash -s` and the silence reads as "the boxes failed").
+        Used the documented form verbatim; it works.
+        rules-audit 15/15 PASS.
+
+* DONE Phase 3 — one fleet_ssh line per provisioned fact [2/2] DONE
+  :GOAL_G3.
+
+  - [X] 3.1 A `bootstrap` RECIPE in fleet_ssh that reads every stage-1
+        fact.
+        :must_not: this plan does NOT own `.github/skills/**`.  Write the
+        probe lines here, in this doc, and hand them to whoever owns the
+        skill — or run them directly with `fleet-ssh.sh COL=CMD`.
+        :test_tool: the probes run as one `fleet-ssh.sh` invocation and
+        produce one row per box with no `(unreachable)`.
+
+        :DONE_2026-09-18 — the probes are WRITTEN HERE, per this item's own
+        `:must_not:` (this plan does not own `.github/skills/**`).  They
+        run as TWO invocations, not one, and that is a finding rather than
+        a shortfall: the facts live on two TIERS and a single sweep cannot
+        reach both.  Measured, one row per box, no `(unreachable)`:
+
+        WSL TIER -- `fleet-ssh.sh` (default tier):
+        #+begin_src bash
+        .github/skills/fleet_ssh/fleet-ssh.sh \
+          f4_owner='ls /mnt/c/Users/ 2>/dev/null | grep -qi bazhou && echo human || echo CHECK' \
+          f6_subnet='ip -4 addr show eth0 2>/dev/null | grep -oE "10\.30\.[0-9.]+" | head -1 || echo NO10.30' \
+          f7_sshd='ss -lnt 2>/dev/null | grep -c ":2200 "' \
+          f8_sudo='su - bazhou -c "sudo -n true" 2>/dev/null && echo NOPASSWD || echo NO' \
+          f10_keep='printf "%s/%s" "$(systemctl is-active wsl-keepalive)" "$(systemctl is-enabled wsl-keepalive)"'
+        #+end_src
+        |-----+----------+-------------+---------+----------+----------------|
+        | box | F4_OWNER | F6_SUBNET   | F7_SSHD | F8_SUDO  | F10_KEEP       |
+        |-----+----------+-------------+---------+----------+----------------|
+        | c01 | human    | 10.30.2.154 |       2 | NOPASSWD | active/enabled |
+        | c02 | human    | 10.30.2.95  |       2 | NOPASSWD | active/enabled |
+        | c03 | human    | 10.30.5.71  |       2 | NOPASSWD | active/enabled |
+        | c04 | human    | 10.30.5.25  |       2 | NOPASSWD | active/enabled |
+        | c05 | human    | 10.30.5.74  |       2 | NOPASSWD | active/enabled |
+        |-----+----------+-------------+---------+----------+----------------|
+
+        WINDOWS TIER -- `fleet-ssh.sh -t win` (PowerShell, NOT bash):
+        #+begin_src bash
+        .github/skills/fleet_ssh/fleet-ssh.sh -t win \
+          f1_sshd='(Get-Service sshd).Status' \
+          f5_wslcfg='if (Select-String -Path "$env:USERPROFILE\.wslconfig" -Pattern "networkingMode=mirrored" -Quiet) {"mirrored"} else {"NO"}' \
+          f9_vmwp='@(Get-Process vmwp -EA SilentlyContinue).Count' \
+          f15_relay='(Get-ScheduledTask fleet-tunnel -EA SilentlyContinue).State'
+        #+end_src
+        |-----+---------+-----------+---------+-----------|
+        | box | F1_SSHD | F5_WSLCFG | F9_VMWP | F15_RELAY |
+        |-----+---------+-----------+---------+-----------|
+        | c01 | Running | mirrored  |       1 | Running   |
+        | c02 | Running | mirrored  |       1 | Running   |
+        | c03 | Running | mirrored  |       1 | Running   |
+        | c04 | Running | mirrored  |       1 | Ready     |
+        | c05 | Running | mirrored  |       1 | Running   |
+        |-----+---------+-----------+---------+-----------|
+
+        :*** F15's TASK-STATE PROBE ABOVE IS THE WEAK ONE -- DO NOT GRADE
+        ON IT.  ***  c04 reads `Ready` while its relay is HEALTHY.
+        MEASURED 2026-09-18, the authoritative probe:
+            ssh -W 127.0.0.1:2304 sv  ->  SSH-2.0-OpenSSH_for_Windows_9.5
+        `Ready` means the last launched instance exited; the tunnel an
+        earlier instance established is still forwarding.  GRADE THE
+        BANNER, NOT THE STATE -- which is exactly what plan 12 landed in
+        `bin/box-ready.sh`'s RELAY cell, so F15 is already graded correctly
+        there and this row is kept only as the raw fact.
+        :trap: AND THE OBVIOUS LOCAL CHECK IS WRONG TOO.  `Test-NetConnection
+        127.0.0.1 -Port 2304` on the box returns **False** -- the listener
+        is on `sv`, not on the box.  Probing locally would call a healthy
+        relay dead on 5/5.
+
+        :FOUR_FACTS_HAVE_NO_ONE-LINE_PROBE, and saying so is the honest
+        outcome rather than inventing weak ones:
+          F1  is the TRANSPORT -- if the row printed, sshd answered.  A
+              column for it would be true by construction (same reasoning
+              fleet_ssh uses for omitting `ssh_ok`).
+          F3  firewall rules are a SET, not a scalar -- `Get-NetFirewallRule`
+              needs a set-diff, not a cell.
+          F14 apt manifest is a set-diff too; `bin/packages-apply.sh check`
+              already owns it (item 2.2) and returns a per-package verdict.
+          F16 mesh is N*(N-1) ORDERED PAIRS -- a star sweep from this driver
+              cannot measure it.  `bin/mesh-verify.sh` exists for exactly
+              this and its header explains why a fan-out is the wrong shape.
+
+  - [X] 3.2 RECORD the probes in the checklist so the next reader does not
+        re-derive them.
+        :test_tool: every `Q=yes` row in bootstrap.checklist.md has a
+        copy-pasteable probe beside it.
+
+        :DONE_2026-09-18 — the probes are in
+        (link ".github/REPL/fix.archive/bootstrap.checklist.md" 3000)
+        under "The QUERY column, as runnable probes", directly beneath the
+        table they annotate.
+        :WHY_THE_COLUMN_WAS_NOT_ENOUGH — it says WHETHER a fact is
+        queryable (`yes`, `partly²`, `**not in the gate**`), never HOW, so
+        every reader re-derived the command.  The probes now sit beside the
+        claim, with the two tier invocations kept separate and the reason
+        stated (a bash probe under `-t win` answers from the wrong OS).
+        :RUNNING_THE_TEST_TOOL_FOUND_MY_OWN_GAP, which is the point of
+        having one.  First pass: F2 and F3 were `Q=yes` with NO probe.
+        F3 is legitimately a set-diff and is now documented as such; F2 was
+        simply MISSED.  Measured and added rather than hand-waved:
+            f2_nx  -> admin on 5/5
+            f2_key -> 5,6,6,6,5 authorized_keys entries
+        Re-run: every `Q=yes` row (F2 F4 F5 F6 F7 F8 F15) has a probe, and
+        the four that cannot have one carry the reason instead.
+        :kiss: this is a DOC change -- no new script.  Item 3.1's
+        `:must_not:` forbids touching `.github/skills/**`, and a fifth
+        `*-ready.sh` would duplicate what `box-ready.sh` already grades.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the PROVISIONER — never the box alone.  A per-box fix that never
+      reaches the script expires at the next reprovision.
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :BOTH_HALVES_OR_NEITHER.  R-REPEATABLE: update the CURRENT boxes AND the
+  provisioning script, in the same turn.  Doing only the first leaves a
+  hand-fixed box the next provision silently regresses; doing only the
+  second leaves today's fleet broken while the script claims otherwise.
+  Both failures look like success from wherever you are standing.
+
+* TODO CROSS-PLAN — the key this stage lays down, used by two later ones [0/1]
+  :ADDED_2026-09-19.  Recorded here because stage 1 OWNS the key file and
+  neither later plan should re-provision it; they only consume it.
+
+  - [ ] X1 `/root/.ssh/nx.rsa` IS A STAGE-1 FACT WITH TWO STAGE-3
+        CONSUMERS, and it was on no checklist row until now (F17).
+        :MEASURED_2026-09-19 — 0600 on 5/5, and the matching pubkey is in
+        every distro's `authorized_keys`, so the precondition is GREEN
+        fleet-wide.  This item is not a repair; it is the record that the
+        fact now has an owner and a query.
+        :THE_TWO_CONSUMERS, neither of which F16 (the peer mesh) covers:
+          `ssh devcontainer`  distro -> its OWN container   :2222
+          `ssh host`          container -> its OWN distro   172.17.0.1:2200
+        :trap: A GREEN KEY IS NOT A WORKING HOP.  Both legs were broken
+        fleet-wide on 2026-09-19 WHILE this key was present and correct —
+        the faults were an absent/duplicated alias and a wrong port.
+        Reading F17 as evidence that the container tier can talk is the
+        error this note exists to prevent.
+        :OWNERSHIP — the aliases belong to plan 07 item 7.1c (distro side)
+        and plan 15 Phase 4 (container side).  Stage 1 stops at the key.
+        :test_tool: one fleet_ssh line, already run:
+          fleet-ssh.sh nxrsa='stat -c %a /root/.ssh/nx.rsa 2>/dev/null || echo ABSENT'
+        Accept: `600` on 5/5.

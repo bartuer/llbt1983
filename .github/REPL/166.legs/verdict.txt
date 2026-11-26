@@ -1,0 +1,8 @@
+ARM H-MGF4 old30 pass=91.7% calls=5.6/case wall=117s dcalls=-57% dpass=-6.7pt vs ctl; gpt=2.2 (n=60 runs, wall n=60)
+ARM ctl old30 pass=98.3% calls=13.0/case wall=178s dcalls=+0% dpass=+0.0pt vs ctl; gpt=2.2 (n=60 runs, wall n=60)
+ARM H-MGF4 new27 pass=90.7% calls=5.3/case wall=91s dcalls=-59% dpass=+5.6pt vs ctl; gpt=2.7 (n=54 runs, wall n=54)
+ARM ctl new27 pass=85.2% calls=12.7/case wall=147s dcalls=+0% dpass=+0.0pt vs ctl; gpt=2.7 (n=54 runs, wall n=54)
+ARM H-MGF4 all pass=91.2% calls=5.4/case wall=105s dcalls=-58% dpass=-0.9pt vs ctl; gpt=2.4 (n=114 runs, wall n=114)
+ARM ctl all pass=92.1% calls=12.9/case wall=163s dcalls=+0% dpass=+0.0pt vs ctl; gpt=2.4 (n=114 runs, wall n=114)
+LEVER new27: H-MGF4 dcalls=-59% (need <=-40%) dpass=+5.6pt (need >=-3pt) vs ctl; calls 5.3 vs gpt 2.7/case
+# sensitivity: drop the 11 cj03 cases (H-MGF4 shared one aserver conversation per shard there) from BOTH arms: new27 H-MGF4 pass=88.6% calls=5.7 vs ctl pass=81.8% calls=12.8 -> dcalls=-56% dpass=+6.8pt; wall = last queryId span of the aserver trace (setup/grade excluded)

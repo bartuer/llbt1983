@@ -1,0 +1,156 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 61 provision.left -- the Excel/docker installs provisioning never laid down, one pinned room task per box
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-01T07:45Z (c15_al_smoke, after plan 02 5.2)
+  - Excel+docker+container OK: c00-c08 c17 (helix Excel only, by design).
+  - Excel ABSENT: c09-c16 cj00-cj11.  docker NONE: c14 c15 c16 cj02 cj03
+    cj05.  cj04 docker OK, no officeagent-dev.
+  - every box: `query.exe user` -> `bazhou 2 Disc` (interactive session).
+  - PILOT c09 08:07Z: unattended DevMain install, no reboot, WEF key,
+    eval-wave C09 1/1 PASS.  Recipe + traps:
+    (link ".github/REPL/fix.archive/provision-left/README.md" 0)
+
+* MEASURED 2026-10-01T08:45Z (c00_cli_fix) -- Excel build vs the eval/host pin
+  - Pin = 16.0.20306.20002: the default of OfficeAgent/eval/host/install/
+    check-excel-version.ps1, reinstall-devmain.ps1, revert-to-devmain.ps1
+    (20301 crashes on Copilot pane open, install/KNOWN-ISSUES.md F24).
+  - C2R VersionToReport: c09 c13 c15 c16 cj00 cj07 helix = 20306 (OK).
+    c00 c07 c17 = 20527.20000; c01-c06 c08 = 20527.20002 (OFF PIN).
+
+* STATUS 2026-10-02T01:45Z (c08) -- plan 61 CLOSED; nothing claimable
+  - Phase A 19/19, Phase C 10/10, Phase B 2/2, Goal 3/3 (last: 08c204d B.2).
+  - C.9 c08 (room task 20261001T084336Z-5d10ef) done @2c7bf49:
+    (link ".github/REPL/fix.archive/provision-left/c08.md" 0)
+  - room repair: no open/claimed plan-61 task.
+  - Only HITL left: helix WV2 pin.  It needs a human, it lives in plan 02 1.4,
+    and it does NOT block this Goal.
+
+* DONE Goal [3/3]
+  - [X] every box in Phase A runs one Excel eval leg (1/1 PASS)
+  - [X] plan 02 5.1 16-core control arm unblocked (C09+ have Excel)
+  - [X] every Excel box (31) is at the eval/host pin 16.0.20306.20002:
+        check-excel-version.ps1 exit 0 (Phase B.2 sweep)
+
+* DONE Phase A -- per-box install, pinned ON the box [19/19]
+  :parallel_group: provision_left
+  Each item: follow README steps A (docker, if listed) / B (Excel) / C
+  (verify) ON the box; append `## STATUS: DONE <ts> <sha>` to the box's
+  issue file; post done.  Do NOT reboot (ends session 2).  Do NOT edit
+  this plan from a worker (the author flips [X]).
+  Version gate (every item, with eval-wave): staged by excel-stage.sh,
+    `ssh <box>win 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+     C:\temp\officeinstall\check-excel-version.ps1 -Json'` -> exit 0
+  (version 20306.20002 + ring DevMain + auto-update off).  Exit 2 -> run
+  revert-to-devmain.ps1; 4 -> disable-office-updates.ps1.
+  :MEASURED_2026-10-01T09:58Z (c15_al_smoke): 18/20 workers posted done on
+   eval-wave alone; the gate was exit 4 (3 Office update tasks Ready) on
+   all but cj09/cj11.  disable-office-updates.ps1 on each -> gate exit 0
+   on c09 c10-c16 cj00-cj11 (20/20).  WV2 tree + officeagent-dev present
+   on all 20.
+  - [X] A.1 c10: Excel.  Issue: fix.archive/provision-left/c10.md (pinned box=c10).
+        :test_tool: `bin/eval-wave --boxes C10 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.2 c11: Excel.  Issue: fix.archive/provision-left/c11.md (pinned box=c11).
+        :test_tool: `bin/eval-wave --boxes C11 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.3 c12: Excel.  Issue: fix.archive/provision-left/c12.md (pinned box=c12).
+        :test_tool: `bin/eval-wave --boxes C12 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.4 c13: Excel.  Issue: fix.archive/provision-left/c13.md (pinned box=c13).
+        :test_tool: `bin/eval-wave --boxes C13 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.5 c14: docker+image+container+Excel.  Issue: fix.archive/provision-left/c14.md (pinned box=c14).
+        :test_tool: `bin/eval-wave --boxes C14 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.6 c15: docker+image+container+Excel.  Issue: fix.archive/provision-left/c15.md (pinned box=c15).
+        :test_tool: `bin/eval-wave --boxes C15 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.7 c16: docker+image+container+Excel.  Issue: fix.archive/provision-left/c16.md (pinned box=c16).
+        :test_tool: `bin/eval-wave --boxes C16 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.8 cj00: Excel.  Issue: fix.archive/provision-left/cj00.md (pinned box=cj00).
+        :test_tool: `bin/eval-wave --boxes CJ00 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.9 cj01: Excel.  Issue: fix.archive/provision-left/cj01.md (pinned box=cj01).
+        :test_tool: `bin/eval-wave --boxes CJ01 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.10 cj02: docker+image+container+Excel.  Issue: fix.archive/provision-left/cj02.md (pinned box=cj02).
+        :test_tool: `bin/eval-wave --boxes CJ02 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.11 cj03: docker+image+container+Excel.  Issue: fix.archive/provision-left/cj03.md (pinned box=cj03).
+        :test_tool: `bin/eval-wave --boxes CJ03 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.12 cj04: container+Excel.  Issue: fix.archive/provision-left/cj04.md (pinned box=cj04).
+        :test_tool: `bin/eval-wave --boxes CJ04 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.13 cj05: docker+image+container+Excel.  Issue: fix.archive/provision-left/cj05.md (pinned box=cj05).
+        :test_tool: `bin/eval-wave --boxes CJ05 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.14 cj06: Excel.  Issue: fix.archive/provision-left/cj06.md (pinned box=cj06).
+        :test_tool: `bin/eval-wave --boxes CJ06 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.15 cj07: Excel.  Issue: fix.archive/provision-left/cj07.md (pinned box=cj07).
+        :test_tool: `bin/eval-wave --boxes CJ07 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.16 cj08: Excel.  Issue: fix.archive/provision-left/cj08.md (pinned box=cj08).
+        :test_tool: `bin/eval-wave --boxes CJ08 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.17 cj09: Excel.  Issue: fix.archive/provision-left/cj09.md (pinned box=cj09).
+        :test_tool: `bin/eval-wave --boxes CJ09 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.18 cj10: Excel.  Issue: fix.archive/provision-left/cj10.md (pinned box=cj10).
+        :test_tool: `bin/eval-wave --boxes CJ10 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] A.19 cj11: Excel.  Issue: fix.archive/provision-left/cj11.md (pinned box=cj11).
+        :test_tool: `bin/eval-wave --boxes CJ11 --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+
+* DONE Phase C -- bring the 20527 boxes back to the pin (ruling 2026-10-01: all) [10/10]
+  :parallel_group: provision_pin  (at most 2 at once: these carry live eval legs)
+  Each item, ON the box, room repair task pinned box=<box>:
+    1. `EXCEL_TIER=wsl bin/excel-stage.sh <box>` (stages install/ to C:\temp\officeinstall)
+    2. powershell revert-to-devmain.ps1 (fast path ~5-8 min, no uninstall,
+       no reboot); if it fails: reinstall-devmain.ps1 -SkipReboot.
+    3. disable-office-updates.ps1 (20527 got there by auto-update).
+    Do NOT reboot (ends session 2).
+  :test_tool: check-excel-version.ps1 -Json exit 0 AND
+              `bin/eval-wave --boxes <BOX> --per-box 1` -> PARALLEL_CHAT_PASS 1/1
+  - [X] C.1 c00   - [X] C.2 c01   - [X] C.3 c02   - [X] C.4 c03
+  - [X] C.5 c04   - [X] C.6 c05   - [X] C.7 c06   - [X] C.8 c07
+  - [X] C.9 c08   - [X] C.10 c17
+
+* DONE Phase B -- integrate [2/2]
+  - [X] B.1 after A: `bin/eval-wave --boxes <all A boxes> --per-box 1`,
+        flip Phase A items, update plan 02 5.1.
+        :MEASURED_2026-10-01T09:55Z (sentinel-sydney-b on c15, task fc599c):
+          ONE wave, 19 boxes, --per-box 1 --box-stagger-s 5, fresh:
+          18/19 PARALLEL_CHAT_PASS 1/1 (wall 29-53 s); C16 BRINGUP_FAIL.
+          C16 retest (fresh, merge-image kept) 10:07Z -> PASS 1/1 f3b0415fa412.
+          => 19/19 Phase A boxes PASS.
+        :trap: eval-wave fresh = `docker rm -f` + container-up.sh with the
+          DEFAULT image (officeagent:devlatest).  c16 runs
+          officeagent:merge-53ebe39 to match its 53ebe39 checkout (README A2),
+          so the recreate silently downgraded the image and /app/api died
+          `Cannot find module '@officeagent-skills/genui'` -> no /health.
+          Fix (bin/eval-wave): recreate on the image the container was
+          already running (`docker inspect .Config.Image`); the log now
+          says `BRINGUP_OK image=<tag>`.
+  - [X] B.2 after A + C: fleet_ssh -b all, reg.exe query C2R
+        VersionToReport -> 31/31 = 16.0.20306.20002 (helix included).
+        :MEASURED_2026-10-01T10:23Z (c00_rescue, task c3ef32):
+          fleet-ssh.sh -t wsl -b all reg.exe query HKLM\...\ClickToRun\
+          Configuration /v VersionToReport -> 31/31 16.0.20306.20002
+          (c00-c17, cj00-cj11, helix).  C.1 (38bf7aa) + C.3 (b98f525) room
+          tasks done -> Phase C 10/10.
+
+* HITL (2, posted to=human in room repair)
+  - helix WV2 pin -- elevated desktop shell (plan 02 1.4).  OPEN, to=human;
+    owned by plan 02 1.4, not a plan-61 blocker.
+  - Excel build mix 20306 (new) vs 20527 (c00-c08 c17).
+    :interrupt_TAKEN_AND_CLOSED:
+    :USER_VERBATIM_2026-10-01: "update 61, check the excel version should be
+      the one in OfficeAgent/eval/host specified" ... scope? -> "all"
+    -> every box pinned to 20306.20002 (Phase C); supersedes plan 01's
+       "do not downgrade a working Office" for this fleet.

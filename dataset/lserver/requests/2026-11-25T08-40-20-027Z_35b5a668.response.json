@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "requestId": "35b5a668",
+  "model": "gpt-6.1-sol",
+  "promptFile": "/workspace/L-server/2026-11-25T08-40-20-027Z_35b5a668.json",
+  "ts": "2026-11-25T08:40:21.936Z",
+  "durationMs": 1910,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "ok",
+    "toolInvocations": [],
+    "tokenUsage": {
+      "model": "gpt-6.1-sol",
+      "inputToken": 8,
+      "outputToken": 4
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "success": true,
+  "requestId": "3ddcab54",
+  "model": "gpt-6.1-sol",
+  "promptFile": "/workspace/L-server/2026-11-25T18-00-48-945Z_3ddcab54.json",
+  "ts": "2026-11-25T18:00:51.530Z",
+  "durationMs": 2586,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "ok",
+    "toolInvocations": [],
+    "tokenUsage": {
+      "model": "gpt-6.1-sol",
+      "inputToken": 8,
+      "outputToken": 4
+    }
+  }
+}

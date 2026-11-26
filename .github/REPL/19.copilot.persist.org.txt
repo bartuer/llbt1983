@@ -1,0 +1,363 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 19 copilot.persist — /root/.copilot survives docker rm -f, and prg+fleet_ssh load fleet-wide
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :ADDED_2026-09-19 (user: "check OfficeAgent/docker/docker.run.sh, the
+  .copilot folder should be kept /org_plan add WI in cluster, 1. for
+  persist ~/.copilot 2. for global skill: prg and fleet_ssh").
+
+* Goal [2/2]
+  On EVERY cluster box, after a cold `container-up.sh` (which does
+  `docker run` / would survive a `docker rm -f` + reboot), the
+  container's =/root/.copilot= is HOST-BACKED and PERSISTENT, and the
+  two machine-level skills =prg= and =fleet_ssh= load in every GHCP CLI
+  session from any working directory.
+
+  - [X] G1 =/root/.copilot= is a bind mount to a per-box host path, NOT
+        the container overlay.  `docker rm -f officeagent-dev &&
+        bin/container-up.sh` then a fresh session still sees the prior
+        session-store.db / config.json.  (WI-1)
+        :MEASURED 2026-09-19 — the real container-up.sh, run unmodified
+        on a throwaway container, emits
+        `COPILOT_STATE=bind:/tmp/wi1-e2e-state`; a marker file written
+        before `docker rm -f` was read back verbatim after recreate.
+        Mutation-tested: deleting the `-v` turns 4 of 8 assertions RED.
+  - [X] G2 `/root/.copilot/skills/{prg,fleet_ssh}` resolve to
+        `/workspace/cluster/.github/skills/{prg,fleet_ssh}` and the CLI
+        lists both under `/env` skills.  (WI-2)
+        :MEASURED 2026-09-19 — `readlink -f` prints both repo paths, and
+        a session started from the NEUTRAL cwd /tmp carries exactly 4
+        skills in its <available_skills>, including prg and fleet_ssh.
+        Neutral cwd is the whole point: no project is in scope there, so
+        the only way those two can appear is personal-scope loading.
+        CONTROL cwd=/workspace/cluster: 17 skills. Links survive
+        `docker rm -f` (test T5), which is G2 resting on G1.
+
+  :ROOT_CAUSE (MEASURED 2026-09-19 in this container):
+  `findmnt /root/.copilot` → NOT A MOUNT (overlay).  cluster's own
+  launcher — (link ".github/skills/../../bin/container-up.sh" 2400)
+  line ~85 `docker run -d --name "$NAME" ... -v /workspace:/workspace
+  "$IMAGE"` — mounts /workspace but NEVER /root/.copilot.  So
+  ~/.copilot lives on the ephemeral writable layer and dies on
+  `docker rm -f` (which container-up does on a stale box) and on
+  reboot/container-recreate.
+
+  :THE_FIX_ALREADY_EXISTS_NEXT_DOOR.  OfficeAgent's launcher
+  (link "/workspace/OfficeAgent/docker/docker.run.sh" 26000) line 547
+  already does exactly the right thing:
+      RUN_ARGS+=(-v "${COPILOT_STATE_DIR}:/root/.copilot")
+  with COPILOT_STATE_DIR default =$HOME/.officeagent/copilot=.  cluster's
+  container-up.sh never adopted that one `-v`.  This plan ports it.
+
+  :WHY_NOT_/workspace_AND_NOT_$HOME/.copilot (:decision:, from the
+  docker.run.sh WARNING at lines 79 & 539, not re-litigated):
+    - do NOT bind =/workspace/...=: /workspace is the SAME ext4 volume
+      shared by every fleet box; two boxes writing one session-store.db
+      corrupts the sqlite WAL.  The state must be PER-BOX.
+    - do NOT bind the host's own =$HOME/.copilot=: if GHCP-CLI ever runs
+      on the distro too, host+container are concurrent writers → same
+      WAL corruption.
+    - therefore a per-box, container-only host path:
+      =/root/.officeagent/copilot= (mirrors docker.run.sh's default).
+  :rejected: a docker named volume (docker.run.sh's Windows default) —
+    works, but hides the files from host inspection and the fleet already
+    standardises on host-visible bind mounts on WSL2 ext4 (docker.run.sh
+    line 71 "Linux/WSL default: bind").
+
+* Dependencies
+  |-----------------------------+----------------------------------------------|
+  | thing                       | state (MEASURED 2026-09-19)                  |
+  |-----------------------------+----------------------------------------------|
+  | container launcher          | cluster/bin/container-up.sh (own docker run) |
+  | reference impl              | OfficeAgent/docker/docker.run.sh:547         |
+  | skills source (persistent)  | /workspace/cluster/.github/skills/{prg,      |
+  |                             |   fleet_ssh} on /dev/sdd ext4                |
+  | container path served       | /root/.copilot (CLI HOME is /root)           |
+  | host distro                 | root@host, HOME=/root, ssh alias `host`      |
+  |-----------------------------+----------------------------------------------|
+
+* Context
+  - The CLI reads global skills from =~/.copilot/skills/= (personal
+    scope, loaded in every session from any cwd) IN ADDITION TO the
+    trusted project's =.github/skills/=.  Confirmed via GHCP CLI docs
+    and `/env`.
+  - =prg= exists in BOTH cluster and wwwrootsdx; cluster's copy is
+    NEWER (SKILL.md 2026-09-17 vs 2026-09-13) and is the source of
+    truth for the global link.  =fleet_ssh= exists ONLY in cluster.
+  - Ordering matters: WI-1 makes =/root/.copilot= persistent FIRST;
+    only then do the WI-2 symlinks (which live UNDER =/root/.copilot/
+    skills/=) survive a `docker rm -f`.  Do WI-1 before WI-2.
+  - Idempotence: container-up.sh is re-run on every bring-up and must
+    stay idempotent (it already uses `ln -sf` for the copilot binary at
+    ~line 198).  Both work items append idempotent steps in that spirit.
+
+* DONE Phase 1 — persist /root/.copilot [1/1]
+
+  - [X] WI-1 Add ONE bind mount to cluster/bin/container-up.sh's
+        `docker run`, porting docker.run.sh:547.
+
+        Host path (per-box, created before run):
+            COPILOT_STATE_DIR="${COPILOT_STATE_DIR:-/root/.officeagent/copilot}"
+            mkdir -p "$COPILOT_STATE_DIR"
+        New `-v` alongside the existing `-v /workspace:/workspace`
+        (link ".github/../bin/container-up.sh" 2500) line ~88:
+            -v "${COPILOT_STATE_DIR}:/root/.copilot"
+
+        Edit target — the docker run block near line 85:
+            docker run -d --name "$NAME" --hostname "$CTR_HOST" \
+                --restart unless-stopped \
+                --add-host=host.docker.internal:host-gateway \
+                -p "${SSH_PORT}:22" ... \
+                -v /workspace:/workspace \
+                -v "${COPILOT_STATE_DIR}:/root/.copilot" \    # <-- ADD
+                "$IMAGE" >/dev/null
+
+        Add an `emit COPILOT_STATE "bind:$COPILOT_STATE_DIR"` line after
+        `emit CONTAINER created`, matching the script's `emit` reporting
+        style, so a missing mount is VISIBLE not assumed.
+
+    - :interrupt: none — the host path and backend are already ruled in
+      the Goal's :decision:/:rejected: block (per-box
+      /root/.officeagent/copilot, bind not volume).  Do not re-ask.
+
+    - :test_tool: REPLACED — the authored one was UNSAFE AND MIS-TARGETED.
+      Kept here in full because the reasons generalise to every
+      container-tier test in this repo.
+        :WHY_NOT_AS_AUTHORED (both halves MEASURED 2026-09-19):
+          1. IT DESTROYS ANOTHER AGENT'S WORK.  It opens with
+             `docker rm -f officeagent-dev` on a LIVE box.  A fleet
+             sweep found a running `copilot` process inside that
+             container on 10/10 reachable boxes (c01-c05, m01-m05) —
+             this very session was one of them.  `rm -f` would have
+             killed an in-flight session mid-turn.
+          2. `ssh host` IS THE WRONG BOX ANYWAY.  `host` is the WSL
+             distro, and `ls /workspace/cluster/bin/container-up.sh`
+             there returns rc=2 — no cluster checkout.  Its
+             officeagent-dev is launched by OfficeAgent's
+             docker.run.sh, and already reports
+                 /dev/sde[/root/.officeagent/copilot] /root/.copilot
+             so the test would have "passed" against a container this
+             plan never touches: a FALSE GREEN on the reference impl.
+        :REPLACEMENT: (link "/tmp/wi1-wi2-test.sh" 0) — same flags, same
+        commands, on a THROWAWAY container + throwaway state dir, so
+        nothing live is touched.  8 assertions, all PASS:
+          T1  /root/.copilot is a real mount
+          T1b CONTROL: the pre-change live ctr is UNbound  <- proves T1
+              discriminates rather than being always-true
+          T2  a stamp survives docker rm -f + recreate
+          T3  both skills resolve to a readable SKILL.md
+          T3b both links resolve to /workspace/cluster/.github/skills/*
+          T4  re-running ln -sfn does NOT nest skills/prg/prg
+          T5  the skills links survive docker rm -f  <- WI-2-depends-on
+              -WI-1, tested not asserted
+          T6  the emit reports MEASURED state on BOTH arms
+        :MUTATION_TESTED 3/3 — a green test that cannot go red is not a
+        test:
+          - drop the `-v` bind (WI-1 reverted) -> T1,T2,T5,T6 RED (4/8)
+          - `ln -sf` for `ln -sfn` (WI-2 weakened) -> T4 RED (7/8)
+          - drop the `rm -rf` before linking -> T4b RED, and T3 STAYS
+            GREEN — which is exactly how the false green above survived
+            the first eight tests.
+        :GREW_TO 9 assertions after code review (T4b added; T1b rebuilt
+        to construct its own unbound container rather than key off
+        officeagent-dev, which made it pass vacuously where that
+        container is absent AND would have flipped it to FAIL on boxes
+        once they are correctly provisioned).  Shipped as
+        (link "bin/copilot-persist-verify.sh" 0) per R-REPEATABLE.
+        :E2E: the REAL bin/container-up.sh was then run unmodified
+        (only -p 5000/6020 remapped, since the live ctr owns those
+        ports) as NAME=copilot-persist-probe: create -> re-run ->
+        `docker rm -f` -> re-run.  Emits
+            COPILOT_STATE=bind:/tmp/wi1-e2e-state
+            SKILLS=linked:prg,fleet_ssh
+        on every arm, the marker file survived the rm+recreate, and the
+        second run reported CONTAINER=already-running (idempotent).
+
+* DONE Phase 2 — global skills prg + fleet_ssh [1/1]
+
+  - [X] WI-2 In container-up.sh's post-run provisioning (near the
+        existing copilot-binary `ln -sf`, ~line 198), idempotently link
+        the two machine-level skills into the container's persistent
+        /root/.copilot/skills/.
+
+        Run these INSIDE the container (via `docker exec "$NAME"`, so the
+        link targets are the container's own /workspace paths):
+            docker exec "$NAME" sh -lc '
+              mkdir -p /root/.copilot/skills
+              ln -sfn /workspace/cluster/.github/skills/prg \
+                      /root/.copilot/skills/prg
+              ln -sfn /workspace/cluster/.github/skills/fleet_ssh \
+                      /root/.copilot/skills/fleet_ssh
+            '
+        Then assert (never assume) and emit:
+            docker exec "$NAME" test -e /root/.copilot/skills/prg/SKILL.md \
+              && docker exec "$NAME" test -e /root/.copilot/skills/fleet_ssh/SKILL.md \
+              && emit SKILLS "linked:prg,fleet_ssh" \
+              || die SKILLS "link-failed"
+
+        :DEVIATION_TAKEN — shipped as `emit SKILLS "link-failed …"`, NOT
+        `die`.  `die` exits 1, and this stage sits at 4c-bis, AHEAD of
+        git identity (4d), the api-server tmux wrap, ssh reach-back and
+        the mesh.  So a missing skill symlink — cosmetic, and repairable
+        by re-running — would abort the bring-up and leave the box with
+        no api-server and no reach-back.  That is precisely the
+        ORDER-IS-LOAD-BEARING failure the script already documents at
+        stage 4c ("coupling their fates was arbitrary, and the coupling
+        only ever turned one red into two").  Every neighbouring
+        optional stage (GHCP, DNS, APITMUX) reports and continues; only
+        genuinely fatal preconditions (no image, no /bin/entry, no sshd)
+        `die`.  The failure stays VISIBLE as a non-green SKILLS= line.
+        REVERSIBLE: one word, if a box should ever hard-fail on it.
+
+        :WHY_ln_-sfn (not cp): cluster's repo copies stay the single
+        source of truth; a skill edit in /workspace/cluster surfaces in
+        every box's global scope with no re-copy.  `-sfn` is idempotent
+        and repoints if a target moves — safe on every re-run.
+
+        :trap: **THE MISSING `-n` WRITES INTO THE SOURCE REPO, NOT THE
+        LINK DIR — AND /workspace IS SHARED, SO THE BLAST RADIUS IS THE
+        FLEET.**  MEASURED 2026-09-19, self-inflicted: the `ln -sf`
+        mutant (run to prove `-n` is load-bearing) FOLLOWED the existing
+        symlink and created
+            /workspace/cluster/.github/skills/prg/prg -> .../skills/prg
+            /workspace/cluster/.github/skills/fleet_ssh/fleet_ssh -> ...
+        i.e. two self-referential links INSIDE the git checkout, which
+        `git status` then showed as untracked.  Because /workspace is
+        one ext4 inode shared by every tier (R-HARNESS 2), a one-line
+        test mutation in a throwaway CONTAINER dirtied the REPO that
+        all 31 boxes read.  Removed and verified clean.
+        Two lessons, both general:
+          - `ln -sf <tgt> <link>` where <link> is ALREADY a symlink to a
+            directory does not replace the link, it dereferences it and
+            drops the new link INSIDE the target.  `-n` is the whole
+            difference and it is not cosmetic.
+          - A mutation test that writes through a bind mount is not
+            sandboxed by the container.  Check `git status` after
+            mutating anything that touches /workspace.
+
+        :trap: **AND `-n` IS STILL NOT ENOUGH — THE FIRST FIX WAS ITSELF
+        A FALSE GREEN.**  Caught in code review, not by the 8 green
+        tests.  `ln -sfn` is idempotent only when the destination is
+        ALREADY A SYMLINK.  Against a REAL DIRECTORY (a leftover `cp`,
+        or one the CLI made itself) `-n` does not apply and the link
+        lands inside it.  REPRODUCED: with a stale
+        skills/prg/SKILL.md present, `ln -sfn` returns 0, the stale file
+        survives, a nested prg/prg appears — and the shipped assertion
+        `test -e /root/.copilot/skills/prg/SKILL.md` PASSED on the stale
+        file, emitting SKILLS=linked while the repo copy was not loaded
+        at all.  A box in that state serves stale skills forever and
+        says it is fine.
+        Corrected to `rm -rf` the destination before linking, and to
+        assert RESOLUTION (`readlink -f` == the repo path) rather than
+        existence.  `rm -rf` on a symlink removes the LINK not the
+        target — verified, the repo copies are untouched.
+        :LESSON: `test -e <link>/<file>` is not a test that a link
+        points anywhere in particular.  Two of the three false greens in
+        this plan were "existence stood in for identity".
+        :DEPENDS_ON WI-1: these links live under /root/.copilot, so they
+        only persist once that directory is the host-backed bind mount.
+
+    - :interrupt: none — prg source = cluster (newer copy), ruled in
+      Context.  Do not re-ask which prg.
+
+    - :test_tool: run in a SEPARATE shell:
+        # a. links resolve to the persistent repo copies
+        docker exec officeagent-dev readlink -f \
+            /root/.copilot/skills/prg /root/.copilot/skills/fleet_ssh
+        # PASS — both print /workspace/cluster/.github/skills/<name>.
+        # (NOT via `ssh host`: that box has no cluster checkout and its
+        #  container is docker.run.sh's — see WI-1's test_tool note.)
+        # b. the CLI actually LOADS them.  MEASURED, from a NEUTRAL cwd,
+        #    by reading the session's OWN system message rather than
+        #    asking the model:
+        docker exec officeagent-dev sh -lc 'cd /tmp && copilot -p "hi"'
+        #    then, for that session id, extract <available_skills>:
+        #      grep available_skills \
+        #        /root/.copilot/session-state/<sid>/events.jsonl
+        #    RESULT 2026-09-19 — cwd=/tmp (neutral, no .github/skills):
+        #      4 skills: customize-cloud-agent, fleet_ssh,
+        #                github-pr-media, prg
+        #    prg and fleet_ssh present with NO project in scope: that is
+        #    personal-scope loading, which is exactly G2.
+        #    CONTROL, cwd=/workspace/cluster: 17 skills (the 15 project
+        #    ones + the same 2) — so the probe discriminates.
+
+      :trap: **DO NOT ASK THE MODEL WHICH SKILLS IT HAS — IT ANSWERS
+      WRONG, AND THE WRONG ANSWER LOOKS LIKE A FAILED WORK ITEM.**
+      MEASURED 2026-09-19: `copilot -p "List every skill available to
+      you"` replied *"I don't have any skills available to me"* in BOTH
+      the neutral AND the project cwd — while that very session's
+      events.jsonl carried a populated <available_skills> block listing
+      17 skills.  Taken at face value this reads as "WI-2 does not
+      work", and the positive control is what exposed it: the project
+      dir, which provably lists 16 skills interactively via /env, gave
+      the SAME denial.  A probe that fails identically on a known-good
+      case is not measuring the thing it names.  Read the SYSTEM
+      MESSAGE, which is the artifact the CLI actually constructs;
+      model self-report is not an observation of the runtime.
+
+      :trap: AUTH IN THIS CONTAINER IS ENVIRONMENTAL, NOT config.json.
+      `grep -c copilotTokens /root/.copilot/config.json` returns 0 and
+      the CLI is still authenticated: the live session carries
+      COPILOT_PROVIDER_{TYPE,BASE_URL,API_KEY} in its environ.  A bare
+      `docker exec ... copilot -p` does NOT inherit them and dies with
+      "No authentication information found" — which, mid-diagnosis,
+      reads as a skills failure.  So the "preferences-only config is
+      not a login" rule in copilot-instructions cuts both ways here:
+      absent copilotTokens does not prove absent auth either.
+
+* References
+  - (link "/workspace/OfficeAgent/docker/docker.run.sh" 26000)
+    the reference `-v ...:/root/.copilot` at line 547 and the
+    per-box-path WARNING at lines 79 / 539.
+  - (link ".github/../bin/container-up.sh" 2500)
+    cluster's own launcher — the docker run at ~line 85 and the
+    post-run `ln -sf` provisioning at ~line 198 this plan extends.
+  - :FLEET_FAN_OUT: once green on one box, the same
+    `container-up.sh` runs on c01..cNN unchanged (R-FLEET); verify with
+    the fleet_ssh skill:
+        fleet-ssh.sh mount='docker inspect -f "{{range .Mounts}}{{.Destination}} {{end}}" officeagent-dev | tr " " "\n" | grep -x /root/.copilot && echo BOUND'
+  - :RELATED_FINDING: (link ".github/REPL/fix.archive/after_wsl_reboot.md" 0)
+    — what else does/doesn't survive a WSL reboot on these boxes.
+  - :FINDING_FROM_THIS_PLAN: (link
+    ".github/REPL/fix.archive/copilot-state-and-skill-scopes.md" 0)
+    — the overlay bug + the three probes that lie (model self-report of
+    skills, environmental auth, `ln -sf` writing into the source repo).
+
+* Phase 3 — fleet rollout of the bind mount
+
+  Added during execution of Phases 1-2 (not in the original plan):
+  the code is committed and proven, but NO box is actually bound yet.
+  Unlabelled on purpose — needs a TODO/HALT ruling, because the one
+  step it requires is destructive to other agents' sessions.
+
+  - [ ] WI-3 Recreate each box's officeagent-dev so it PICKS UP the new
+        `-v`.  MEASURED 2026-09-19: 10/10 reachable boxes report
+        `COPILOT_BIND=0`, and 10/10 had a LIVE copilot session inside
+        that container — which is why this was not forced.
+        A recreate kills any session running in the container, and that
+        is not reversible, so it wants either a maintenance window or a
+        per-box "no live session" gate:
+            docker exec officeagent-dev sh -lc 'ps aux | grep -c "[c]opilot"'
+        Until then each box self-reports honestly on every bring-up:
+            COPILOT_STATE=UNBOUND (overlay; state dies on docker rm -f ...)
+        :NOTE: WI-2's symlinks need no recreate and were ALREADY applied
+        live and idempotently to this box's container.
+        :test_tool: per-box verdict, never a fleet verdict (R-FLEET):
+            printf '%s\n' c01 c02 c03 c04 c05 m01 m02 m03 m04 m05 \
+              | parallel --tag -j10 'ssh -o BatchMode=yes {}wsl \
+                  "docker inspect -f \"{{range .Mounts}}{{.Destination}} {{end}}\" \
+                     officeagent-dev | tr \" \" \"\n\" | grep -cx /root/.copilot"'
+        # PASS when every row prints 1.

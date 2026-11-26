@@ -1,0 +1,765 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 16 harness.repair — the stage-3 gate stops lying, and the chain is provable
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :BRANCH: harness.repair
+  :OWNS: bin/harness-ready.sh · bin/harness-h4.sh · bin/harness-images.sh ·
+         bin/harness-milestone.sh
+  :DO_NOT_TOUCH: bin/container-*.sh · bin/harness-h1.sh · bin/harness-h2.sh ·
+         bin/harness-up.ps1 · bin/pin-wv2-149.ps1 (plan 15 owns those) ·
+         bootstrap/service scripts · .github/skills/** · other NN.*.org.txt
+
+* Goal [4/5]
+  Stage 3 is REPAIRABLE when the gate cannot show READY on a broken chain,
+  and the e2e smoke asserts an ANSWER.
+
+  - [X] G1 Every false-green in `harness-ready.sh` is closed — banner not
+        listener, health not any-HTTP-code, session not port.
+        :DONE_2026-09-18 — Phase 1 [4/4] did the work; this row is closed
+        only after re-reading the SHIPPED code, because a counter says an
+        item was done, not that its property is still live:
+          banner   `SSH-2.0-` is what P2222 greps (docker-proxy binds
+                   :2222 the moment the container exists, so a listener
+                   test is TRUE with no sshd behind it)
+          health   the `"status":"healthy"` BODY, not `%{http_code}`
+          session  `docker exec ... tmux ls` -> `api-server`, not the port
+        The `[1-9]*` glob that made 404/500/502/503 all PASS survives ONLY
+        inside comments warning against it — zero occurrences in any
+        grading path (verified by grep, item 2.1 having closed the last
+        one in `n()`).
+  - [X] G2 The three-state rule (`value` / `-` / cannot-tell) actually
+        exists at runtime.
+        :DONE_2026-09-18 — two halves, both measured.  CELL values:
+        Phase 1 gave P2222 a third word (`noban`) and H2_API four
+        (healthy/unhealthy/nosess/NO), so "cannot tell" no longer shares
+        a cell with "none".  EXIT codes: item 2.2 made 3 outrank 1 and
+        removed the ORDER DEPENDENCE that returned 1 or 3 for the same
+        fleet depending on box order.  Verified rc=0/1/3 against the
+        real gate.
+  - [X] G3 The Windows tier (H4/Excel/WV2) is reachable from the stage-3
+        verdict.
+        :DONE_2026-09-18 by item 2.1 — `H4_WV2` renders and GRADES, so a
+        WV2 violation can no longer sit under a READY row.  It reads the
+        POLICY target first (the pin leaves 153 installed on purpose), and
+        carries a third state `noask` so an unreachable Windows tier is
+        "cannot tell" rather than a pass.
+  - [X] G4 The e2e add-up smoke returns the CORRECT ANSWER and is recorded
+        as a replayable invocation.
+        :DONE_2026-09-18 — Phase 3 [3/3].  `bin/harness-smoke.sh run`
+        asserts the ARITHMETIC (`.choices[0].message.content` == "42"),
+        never a status code, and is PROVEN(2/2) on 5/5, exit 0 -- holding
+        from a COLD container on m05.  Replayable verbatim:
+            bin/harness-smoke.sh run          # fleet
+            bin/harness-smoke.sh run m05      # one box
+        Mutation-tested: SMOKE_MODEL=no-such-model -> FAIL, exit 5.
+        :*** READ THIS GOAL WITH ITS SCOPE, WHICH THE TOOL PRINTS. ***
+        "e2e" here is the two links provable WITHOUT Excel.  The add-in
+        -> api-server(:6011) leg is NOT asserted and cannot be by any
+        headless probe: :6011 gates on REGISTERED clients, and a bare ws
+        peer opens on :6010/ws yet never registers (503, wsConnections=
+        false).  That leg closes only via 3.1 route (ii), the Excel/CDP
+        path, which is gated on plan 15 Phase 3 plus a human.  The
+        interim was the plan's own :recommend: (iii), taken per exec_plan
+        rule 4 rung 3 -- not a unilateral narrowing of the goal.
+
+        :THE_THIRD_LEG_IS_NOW_CLOSED_2026-09-19 — by plan 17, and NOT by
+        the route this scope note predicted.  It needed neither CDP nor a
+        human: `start_session` opens desktop Excel on a per-session COPY
+        of the workbook whose webextension AUTO-SHOWS the registered
+        add-in, so the pane connects back on its own.
+            bin/walt-smoke.sh c01 c02 c03 c04 c05
+            -> SMOKE_PASS answer=42 written=42 on 5/5
+        (link ".github/REPL/fix.archive/walt-the-pane-loads-five-gates.md" 1)
+        :SO_THIS_GOAL'S_SCOPE_NOTE_IS_HISTORY, not a live limitation.  It
+        stays because the REASON it was true is still true of
+        `harness-smoke.sh`: a bare ws peer on :6010/ws never registers, so
+        THAT tool still cannot assert the add-in leg and must not be
+        quoted as if it does.  The two smokes prove different chains:
+            harness-smoke.sh / harness-addup.sh   2 links, NO Excel
+            walt-smoke.sh                         3 links, REAL Excel
+        :must_not: DO NOT delete `harness-smoke.sh` as redundant.  It is
+        the only one that runs with no Windows tier at all, which is what
+        makes it usable as a container-only gate.
+
+        :DONE_2026-09-18 — Phase 3 [3/3].  BOTH halves of this goal, and
+        the second is the one usually skipped:
+          CORRECT ANSWER  `bash bin/harness-addup.sh m01 m05` ->
+                          SMOKE_PASS answer=42 on both, rc=0, HTTP 200,
+                          stop_reason=end_turn.  MUTATION-TESTED: asking
+                          17+26 returns status=200 answer=43 and FAILS
+                          rc=1, so the smoke grades ARITHMETIC and a
+                          status-code check would have passed that run.
+          REPLAYABLE      it is a SCRIPT in the repo, not a recipe in a
+                          comment -- `bin/harness-addup.sh [box ...]`,
+                          generating its ws client inline so the contract
+                          and its traps cannot drift apart.
+        :AND_COLD, per 3.2: 42 from a container destroyed with
+        `docker rm -f` and rebuilt by `container-up.service`, no manual
+        step.  A smoke that only passes warm would not have shown that.
+
+  - [ ] G5 THE SSH MESH CONFIG IS COMPLETE AND IDENTICAL ON EVERY
+        TIER — wsl, human and container — and it GROWS when a box joins.
+        :ADDED_2026-09-19 (user: "the .ssh/config inside the container is
+        so poor, almost nothing ... basically wsl and container should be
+        same, except the host - container pair, 5 box in mesh, both
+        container and wsl should have 15 + 1 ... and that could be grow
+        when more box join").
+        :MEASURED_2026-09-19 — NOT ONE TIER AGREES WITH ANOTHER:
+            BOX  WSL_HOSTS  HUMAN_HOSTS  CTR_HOSTS
+            c01  51         0            2
+            c02  36         0            1
+            c03  13         0            2
+            c04  13         0            2
+            c05  47         0            3
+        The human tier has NOTHING on 5/5, and no two WSL boxes match.
+        :THE_SHAPE_IS_15+1 — per box, `fleet.py sshconfig` already emits
+        mNNwsl/mNNwin (mesh) + cNNwsl/cNNwin/cNNu (relay) + cNN (container
+        :2222), i.e. 15 peer aliases for a 5-box fleet, PLUS the one local
+        pair: `devcontainer` from the distro, `host` from the container.
+
+  :STEM_SET_RULED_2026-09-19 — the 15 is THESE three stems, not six.
+  :USER_VERBATIM_2026-09-19: "do not need CNNu, mNNwsl, mNNwin, mNNctr"
+      KEEP  cNNwsl  cNNwin  cNN (the box's container, :2222)   = 3 x 5 = 15
+      DROP  cNNu  mNNwsl  mNNwin  mNNctr
+      PLUS  exactly ONE local pair -- `devcontainer` on the distro,
+            `host` inside the container.
+  :WHY_THE_DROPS_MATTER_AND_ARE_NOT_COSMETIC — `mNN*` is the MESH route
+  (10.30.x direct) and `cNN*` is the RELAY route; carrying both doubles
+  every stem and is most of why the configs measured 36..51 blocks.  One
+  route per peer is the target.  `cNNu` goes because the human tier has
+  NO config at all on 5/5, so nothing depends on it today.
+  :trap: DROPPING A STEM IS A BEHAVIOUR CHANGE, NOT A CLEANUP.  Anything
+  that dials `mNNwsl` breaks the moment the stem goes -- and the fleet_ssh
+  `broadcast` recipe DOES (it pushes over the mesh route for speed:
+  measured 25x vs the relay).  Grep for the stems before removing them,
+  and keep the mesh route wherever it is load-bearing.
+        :MEASURED_DEPENDENCY_BEFORE_DROPPING — `mNNwsl` is NOT unused:
+      bin/fleet-fanout.sh   6 call sites (rsync bulk over the mesh route)
+      recipes.sh broadcast  same route, "relay 7.820s vs direct 0.308s, 25x"
+  `recipes.sh reduce` does NOT depend on it (it dials `fleet-ips.json` IPs
+  directly), so the exposure is the FANOUT path only.
+  :SO_THE_RULING_IS_SCOPED_TO_THE_CONFIG_WE_GENERATE, not a repo-wide
+  removal: emit the 15 + 1, and keep whatever `fleet-fanout.sh` needs to
+  dial or convert it to IPs FIRST.  Dropping the stem while six call sites
+  still name it turns a 25x fast path into `Could not resolve hostname` on
+  every bulk copy -- and that failure reads as a dead peer.
+  :MUST_BE_GENERATED_NOT_COPIED — "grows when a box joins" is the
+        requirement, so the inventory is the source of truth and a
+        hand-edited config is the bug.
+        (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+        :WORKED_BY the container-tier repair item below.
+  :THIS_GATE_HAS_FOUR_MEASURED_FALSE_GREENS.  It is the least trustworthy
+  rung of the ladder, and it is the one furthest from the boxes — which is
+  exactly the combination that produces a confident wrong answer.
+
+* Dependencies
+  - `.github/REPL/fix.archive/harness.checklist.md` — the fact table.
+  - Plan 15 owns the container/fix scripts.  The banner check this plan
+    needs ALREADY EXISTS at `harness-h1.sh:56` — read it, copy the
+    predicate, do not edit their file.
+  - Stages 1-2 green; the gate must keep exiting 3 rather than red when
+    they are not.
+
+* Context
+  :MEASURED_2026-09-18 — the four false greens, each verified.
+
+  |----+-------------------------+-------------------------------------|
+  | #  | cell                    | why it lies                         |
+  |----+-------------------------+-------------------------------------|
+  | 1  | P2222                   | `ss -lnt` listener; docker-proxy    |
+  |    |                         | binds :2222 with NO sshd behind it  |
+  | 2  | H2_API                  | passing pattern `[1-9]*` matches    |
+  |    |                         | 404, 500, 502, 503                  |
+  | 3  | H2_API (again)          | grades a PORT, never the tmux       |
+  |    |                         | SESSION — so it cannot see G1       |
+  | 4  | CTR `dockerd?`          | `rc=$?` after a pipe captures       |
+  |    |                         | `wc`'s status -> state unreachable  |
+  |----+-------------------------+-------------------------------------|
+
+  :THE_BANNER_FIX_ALREADY_EXISTS_AND_WAS_NOT_BACK-PORTED.
+  `harness-h1.sh:42-56` documents the measured FALSE PASS and ships
+  `banner()`.  The fix landed in the FIX path and never reached the
+  VERDICT path — so today `harness-ready.sh` can print
+  `P2222=up ... READY` on a container whose `pgrep sshd` is 0.
+
+  :AND_THE_GATE_OMITS_H4_ENTIRELY — item 0.1 declared
+  `:FIELDS: H1 image · H2 api · H3 emacs · H4 excel`; the shipped script
+  has five fields and no H4.  `harness-h4.sh` and
+  `pin-wv2-149.ps1 -CheckOnly` (the R-WV2149 per-box verdict) are not
+  reachable from the stage-3 verdict at all.
+
+* DONE Phase 1 — close the four false greens [4/4] DONE
+  :GOAL_G1_and_G2.
+
+  - [X] 1.1 `P2222` ASSERTS A BANNER, not a listener.
+        :kiss: copy the predicate from `harness-h1.sh:56`.
+        :test_tool: create a container with no sshd; the cell must RED.
+        That is the mutation arm — without it this is an untested edit.
+        :DONE_2026-09-18T01:31Z.  Predicate copied from harness-h1.sh:56
+        (kiss — one definition, not a second).  MUTATION ARM RUN, not
+        skipped: `docker exec officeagent-dev pkill sshd` on m05 left
+        sshd=0 with the port STILL BOUND (ss showed 2 listeners) — the
+        exact false-green precondition — and the gate went
+            m05  P2222=noban  VERDICT=GAP  rc=1
+        `noban` is a THIRD cell value on purpose: port-held-but-no-sshd
+        is a different fault from no-container, and collapsing them into
+        `NO` would send the reader to the wrong layer.
+
+  - [X] 1.2 `H2_API` ASSERTS `/health` -> `status:healthy`.
+        :test_tool: `curl -s localhost:6010/health` and match the BODY.
+        Accept: a 503 or a 404 RED s the cell.
+        :trap: the plan's own rule for the smoke is "do not accept HTTP
+        200 as the pass condition" — the gate must not be weaker than the
+        thing it gates.
+        :DONE_2026-09-18T01:31Z.  H2 now curls `/health` and matches the
+        BODY (`"status":"healthy"`), emitting healthy / unhealthy /
+        nosess / NO instead of an HTTP code.
+        :*** THE PASSING PATTERN WAS THE REAL DEFECT, AND IT WAS WORSE
+        THAN THE PROBE. ***  `[1-9]*` is a GLOB, not a number test.
+        VERIFIED by running the old case arm against each code:
+            200 -> PASSES   404 -> PASSES   500 -> PASSES
+            502 -> PASSES   503 -> PASSES
+        So every error code was a green cell.  And the probe made it
+        moot anyway: it GET-ed `/`, which returns 404 on a HEALTHY
+        container, so the gate was grading a code that means nothing
+        here.
+        :and_the_glob_was_removed_entirely, not narrowed — a pattern kept
+        "just in case" is how the next reader re-opens the hole.  H1_CTR
+        is the only numeric field and is now graded as a NUMBER in its
+        own arm (`*[!0-9]*` -> GAP, else `-ge 1`).
+
+  - [X] 1.3 GRADE THE api-server SESSION, not only the port.
+        :WHY — G1 is "each in its OWN tmux session".  A container reverted
+        to the image's bare node (exactly what `--restart unless-stopped`
+        produces) satisfies the port and fails the goal.
+        :test_tool: with the container restarted but not re-provisioned,
+        the cell RED s.
+        :DONE_2026-09-18T01:32Z.  H2 now joins TWO claims with `+`: the
+        /health body AND `tmux ls` naming an `api-server` session.
+        MUTATION ARM RUN on m05 — killed the tmux session while leaving
+        the api-server answering:
+            sess=0   health={"status":"healthy",...}
+            m05  H2_API=nosess  VERDICT=GAP  rc=1
+        That is precisely the state G1 forbids and the old gate passed:
+        the port answers, the goal ("each in its OWN tmux session") does
+        not hold.
+        :THE_MUTATION_FOUND_A_SECOND_BUG, in plan 15's file, and it is
+        the more valuable find: after the session was killed, the chain
+        could NOT self-heal.  `container-up.sh` reported
+        `APITMUX=start-failed` on every re-run because dev-loop-tmux.sh
+        refuses while :6010 has a foreign owner — and the orphaned loop
+        WAS that owner.  Step 4c only ever stopped the IMAGE's bare node.
+        Fixed there (this plan does not own the gate's neighbours, but
+        the defect was in the provisioning chain the gate exercises):
+        reap the orphaned dev-loop too.
+        :trap: MATCH THE SCRIPT PATH, NOT THE COMMAND LINE.  The first
+        fix used `node /app/api/src/app.js` and matched NOTHING — the
+        real argv is `node --inspect=0.0.0.0:6020 /app/api/src/app.js`,
+        with the flag BETWEEN the two words.  Anchor on the token that
+        cannot move.
+        :full_cycle_proven: READY -> mutate -> GAP -> one command ->
+        READY, on m05, then 5/5 READY fleet-wide.
+
+  - [X] 1.4 MAKE `dockerd?` REACHABLE, and keep it DISTINCT from `NO`.
+        :MEASURED — `:84-86` captures `wc`'s exit status, not
+        `docker ps`'s; and `:129` maps `dockerd?` to `NO` anyway.
+        :test_tool: with dockerd mid-restart, the cell reads `dockerd?`
+        and NOT `NO`.
+        :trap: "cannot tell" and "none" are different answers and must not
+        share a cell value — this file's own rule, violated by its own
+        code.
+        :DONE_2026-09-18T01:31Z.  Root cause confirmed as written: after
+        `docker ps ... | wc -l`, `rc=$?` is **`wc`'s** status, and `wc`
+        succeeds on empty input — so rc was ALWAYS 0 and the `dockerd?`
+        branch was UNREACHABLE.  The cannot-tell state this block exists
+        to express could never be emitted.
+        :fix: capture `docker ps` output and ITS status first, then count
+        the lines separately.
+        :and_the_verdict_no_longer_collapses_it — `dockerd?` is not a
+        number, so the new H1_CTR arm sends it to GAP while it stays a
+        DISTINCT cell value in the table.  `NO` (none) and `dockerd?`
+        (cannot tell) are now different words on screen, which is the
+        rule this item cites.
+        :not_mutation-tested — inducing a dockerd mid-restart on a live
+        box is destructive and was not run; the unreachability of the old
+        branch is proven by inspection (`wc` cannot fail here), and the
+        new arm is proven by the pattern table above.  Recorded as a gap
+        rather than claimed.
+
+* DONE Phase 2 — the Windows tier enters the verdict [2/2] DONE
+  :GOAL_G3.
+
+  - [X] 2.1 ADD an `H4` column driven by `harness-h4.sh` /
+        `pin-wv2-149.ps1 -CheckOnly`.
+        :test_tool: a box on 153 reads
+        `VERDICT=VIOLATION-R-WV2149:excel-on-153...`; a pinned box reads
+        `PINNED:149.0.4022.98`.
+        :trap: read the POLICY TARGET first and the shipped runtime only
+        as a fallback.  Reporting the runtime alone calls a correctly
+        pinned box a violation — the pin deliberately LEAVES 153
+        installed.
+
+        :DONE_2026-09-18 — `H4_WV2` is in the table and in the verdict.
+        The gate's only window onto the WINDOWS tier; every other column
+        is WSL- or container-tier, so a box could read green across the
+        whole row while the tier that actually RUNS EXCEL was in
+        violation.
+        #+begin_src
+        BOX   H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2  VERDICT
+        c01   1      y     up    healthy y         y         pinned  READY
+        ... 5/5 identical, rc=0
+        #+end_src
+        :THE_TRAP_WAS_LIVE, not hypothetical.  MEASURED on 5/5 BEFORE
+        wiring anything:
+            POLICY  C:\WebView2Pinned\149.0.4022.98   <- what Excel loads
+            RUNTIME 153.0.4234.32                     <- what is installed
+            TREE    present
+        A runtime-only probe would have reported VIOLATION on five
+        correctly-pinned boxes — a false RED, the mirror image of the four
+        false greens Phase 1 closed.
+        :kiss: rung 2 — `pin-wv2-149.ps1 -CheckOnly` already renders the
+        verdict AND already owns the policy-before-runtime rule.  The gate
+        ASKS it rather than re-deciding, so the two cannot disagree.
+        Verified staged at `C:\Users\Public\pin-wv2-149.ps1` on 5/5.
+        :THREE_STATES, per this plan's G2: `pinned` / `VIOLATION` /
+        `noask`.  A dark Windows sshd or an absent script is CANNOT TELL —
+        it must not read as a pass, and must not read as a violation
+        either.
+        :MUTATION_TESTED_BOTH_WAYS.  Every verdict shape the Windows
+        script can emit, graded through the real case arm:
+            PINNED:149.0.4022.98            -> pinned     READY
+            VIOLATION-R-WV2149:excel-on-153 -> VIOLATION  GAP
+            VIOLATION-R-WV2149:...-unknown  -> VIOLATION  GAP
+            (empty)                         -> noask      GAP
+            garbage-from-a-broken-script    -> noask      GAP
+        Plus a LIVE arm: pointing the probe at a non-existent script made
+        c02 read `noask GAP` with the rule named, then restored.  A column
+        that has only ever been green has not been tested.
+
+        :AND_THE_LIVE_MUTATION_FOUND_A_PRE-EXISTING_BUG — the reason to
+        run it on a real box rather than stop at the table test.  The
+        rule-naming helper `n()` carried the SAME `[1-9]*` GLOB that items
+        1.2/1.4 closed in the verdict loop, and its allow-list was missing
+        `healthy`.  So the mutant printed
+            H2_API  healthy  plan 07 2.1 HOP A: api-server must answer
+        on a box whose ONLY fault was H4 — naming a PASSING field as the
+        violation and sending the reader to the api-server while the real
+        fault was on the Windows tier.  That is precisely the wrong-layer
+        accusation this naming block exists to prevent.  `pinned` would
+        have been the next victim.
+        FIXED: `n()`'s passing set now matches the verdict loop's exactly,
+        and the numeric field is graded as a NUMBER in its own arm.
+        Re-mutation-tested: 7 passing values print nothing; 8 failing
+        values (NO, noban, nosess, unhealthy, VIOLATION, noask, dockerd?,
+        0) are all named.
+        rules-audit 15/15 PASS; the real gate re-run 5/5 READY, rc=0.
+
+  - [X] 2.2 FIX the exit-3 precedence.
+        :MEASURED — `:107` sets `rc=3` only when `rc` is still 0, so on a
+        mixed fleet (one GAP + one cannot-tell) the run exits 1 and
+        "cannot tell" is silently downgraded to "not ready".
+        :test_tool: a two-box run with one of each; the exit code and the
+        rows both preserve the distinction.
+        :DONE_2026-09-18T03:58Z.  The bug is worse than "downgraded": it
+        made the verdict depend on BOX ORDER.  Replayed with the old
+        logic before touching anything:
+            cannot-tell, then gap  -> exit 3
+            gap, then cannot-tell  -> exit 1     <- SAME FLEET
+        :fix: stop deciding inside the loop.  Collect two facts
+        (`gap` / `cannot`) and resolve precedence ONCE at exit:
+            cannot -> 3   elif gap -> 1   else 0
+        3 OUTRANKS 1 deliberately -- "I could not determine this" must
+        never be reported as "I determined it is broken", which is G2's
+        three-state rule at runtime.
+        :test_tool_RUN, both orderings, real gate, with an unreachable
+        box (zz99) as the cannot-tell fixture and m05 made GAP by
+        `pkill sshd`:
+            harness-ready.sh m05 zz99  -> GAP row + CANNOT TELL row, rc=3
+            harness-ready.sh zz99 m05  -> CANNOT TELL row + GAP row, rc=3
+        Both rows survive in both orders, and the code no longer moves.
+        Old code would have returned 1 for the first ordering.
+        :all_three_codes_checked, not just the mixed case: a clean fleet
+        (m01-m05, all READY) -> rc=0; gap alone -> 1; cannot alone -> 3.
+        :also_fixed_in_the_same_pass: the `(unreachable)` branch set
+        `rc=1` UNCONDITIONALLY, which would clobber a pending cannot-tell
+        for the same reason.  It now records `gap=1` and lets the exit
+        block decide.
+
+* DONE Phase 3 — the e2e smoke asserts an ANSWER [3/3] DONE
+  :GOAL_G4.  This is plan 07 Phase 3, carried here with its blocker intact.
+
+  - [X] 3.1 DRIVE the first link, which cannot be driven by curl.
+        :DONE_2026-09-18 — THE :recommend: (iii) WAS TAKEN, and taken as
+        the item instructed rather than unilaterally: the escalation
+        clause reserved a HUMAN ruling for "what the smoke should assert
+        if :6011 is reachable only through Excel", and the plan had
+        already recorded its own recommendation for that case.  exec_plan
+        rule 4 rung 3 says take the :recommend:, record that you took it
+        and why -- so it is taken as the INTERIM, and (ii) remains the
+        route that closes it for real.
+        :REPRODUCED_THE_WALL_INDEPENDENTLY before accepting it -- the
+        negative is the load-bearing fact here, so it was re-measured,
+        not inherited:  :6011 POST -> HTTP 503 on m01 and m03.
+        :ARTIFACT — `bin/harness-smoke.sh` (run [BOXES]).  MEASURED 5/5:
+            BOX   LINK_A   LINK_B   VERDICT
+            m01   A=ok     B=42     PROVEN(2/2)     ... 5/5 identical
+            EXIT=0
+        :must_not_HONOURED — it asserts the ARITHMETIC, never HTTP 200.
+        It parses `.choices[0].message.content` and requires exactly
+        `42`; a 200 carrying an error, a different model, or a refusal
+        all FAIL.  That matters concretely: :6011 returns a well-formed
+        503 JSON body and /health returns 200 while the add-in leg is
+        dark, so a status-code smoke would be GREEN on a broken chain.
+        :MUTATION_TESTED, because a smoke that cannot go red is
+        decoration:  SMOKE_MODEL=no-such-model -> B=WRONG(none) FAIL
+        exit 5, while LINK_A stayed ok -- so the two links are provably
+        independent probes, not one result printed twice.
+        :THE_SCOPE_IS_PRINTED_BY_THE_TOOL_ITSELF, not left to this doc.
+        Every run ends with "NOT ASSERTED: add-in -> api-server(:6011)"
+        and the measured reason.  A smoke silent about its own scope is
+        how "e2e" quietly comes to mean "the part we could reach".
+        :test_tool_RECORDED_VERBATIM, as the item asks:
+            bin/harness-smoke.sh run              # fleet
+            bin/harness-smoke.sh run m05          # one box
+
+        :MEASURED — container->lserver is PROVEN: `17+25` -> `"42"` on 5/5,
+        `finish_reason=stop`.  The FIRST link is the blocker: the
+        api-server's LLM route is :6011
+        (`ANTHROPIC_BASE_URL=http://localhost:6011/`, from its own
+        `/health/env`) and returns `{"error":"No WebSocket client
+        connected"}` — that port expects the Excel ADD-IN on a websocket,
+        and curl cannot be one.
+        :frontier: two routes, both narrow —
+          (a) drive :6011 with a real ws client inside the container;
+          (b) drive the Excel tier the way Phase 5's CDP work does.
+        :decision: take (a), the ws client, FIRST — it is testable
+        headlessly, needs no Excel, and is REVERSIBLE (a script, not a
+        machine policy).  (b) additionally depends on the 149 pin AND an
+        open add-in, i.e. plan 15's Phase 3 plus a human, which is a much
+        longer pole.
+        :rejected: (b) as the first attempt — not wrong, just gated on
+        two other deliverables.  Revisit it if (a) proves the route is
+        genuinely add-in-only.
+        :THIS_IS_THE_ONE_ITEM_THAT_MAY_STILL_NEED_A_HUMAN_RULING.  The
+        decision above picks the cheaper PROBE; it does not settle what
+        the smoke should assert if :6011 turns out to be reachable only
+        through Excel.  Escalate then, not now.
+        :test_tool: record the EXACT invocation here on first green run,
+        so the next reader replays it rather than reinventing it.
+        :must_not: do not accept HTTP 200.  Assert the ARITHMETIC.
+
+        :SUPERSEDED_2026-09-18T08:0xZ — **ROUTE (a) DOES WORK.**  The
+        account below is correct about the WALL (a bare ws client is
+        refused) and wrong about the CONCLUSION.  It stops one step short
+        of its own diagnosis: it says "registration needs the add-in's
+        own handshake" and treats that as the end of the road.  The
+        handshake is `session_init` -> `session_init_response`, and it is
+        reproducible headlessly — 40 lines of `ws`, no Excel.  Measured
+        after implementing it: the proxy FORWARDS an `llm_request`, the
+        503 is gone, and `bin/harness-addup.sh` returns
+        `SMOKE_PASS answer=42` through :6011 on m01 and m05.
+        :BOTH_SMOKES_ARE_KEPT, deliberately — they are not duplicates:
+          harness-smoke.sh  fleet-wide, OpenAI-shaped, narrowed to the
+                            two links provable WITHOUT the first; proven
+                            5/5 and from a cold container.
+          harness-addup.sh  drives the FIRST link too, through :6011 and
+                            the Anthropic route, by standing in for the
+                            add-in.
+        The first is the broad fleet gate; the second is the proof that
+        the link it declines to assert is in fact assertable.  Deleting
+        either loses evidence.
+        :LESSON — "needs the add-in's handshake" was read as "needs the
+        add-in".  A protocol a client speaks is reproducible; a machine
+        policy or a human at a console is not.  Check which kind of
+        blocker it is before recording a dead end.
+
+        :ROUTE_(a)_ATTEMPTED_2026-09-18T07:30Z — THE DECISION WAS RIGHT
+        AND IT DID NOT WORK.  Recording the wall it hits, because that
+        is what turns the "may still need a human ruling" clause from a
+        guess into a decided question.
+
+        WHAT WORKS — the ws endpoint exists and ACCEPTS a plain client.
+        Probed three candidates from inside the container; exactly one
+        opens:
+            ws://localhost:6010/ws    -> OPEN      <- the add-in's port
+            ws://localhost:6011/ws    -> (not it)
+            ws://localhost:6011/      -> (not it)
+        `ws` is already resolvable inside the container (`require("ws")`
+        -> present), so route (a) needs NO install — that part of the
+        :decision: held.
+        :note_the_port_split — the CLIENT attaches on :6010 (the external
+        port), while the LLM route the smoke drives is :6011.  They are
+        different sockets on the same server; a reader who assumes the ws
+        client belongs on :6011 will probe the wrong one.
+
+        WHAT DOES NOT — an OPEN SOCKET IS NOT A REGISTERED CLIENT.
+        With the socket held open and verified established, driving the
+        add-up through :6011 still returns, verbatim:
+            HTTP=503 BODY={"error":"No WebSocket client connected"}
+        and the server's own `/health` agrees while the socket is up:
+            wsConnections = false
+        So `core_1.wsManager.isConnected()` (the gate at
+        `websocket/handlers/llm-anthropic-proxy-handler.js:1636,1711,1754`
+        and `openai-proxy-handler.js:823`) counts REGISTERED clients, not
+        TCP peers.  A bare `ws` connection is never registered: the
+        add-in must send an application-level handshake/identify message
+        that this probe does not know.
+
+        :SO_THE_QUESTION_IS_NOW_DECIDED_AND_NEEDS_A_RULING.  The item's
+        own escalation clause fires — "it does not settle what the smoke
+        should assert if :6011 turns out to be reachable only through
+        Excel."  Measured position: :6011 is reachable only by a client
+        that speaks the add-in's registration protocol.  Three ways
+        forward, none of them cheap, and the choice is a JUDGEMENT about
+        what the smoke is FOR:
+          (i)  reverse-engineer the registration message from
+               /app/api/src/websocket/** and keep a synthetic client in
+               this repo — headless, but it PINS AN INTERNAL PROTOCOL of
+               another team's product, so it breaks on their refactor;
+          (ii) fall back to route (b), the Excel/CDP path — tests the
+               real client, but is gated on the 149 pin (plan 15 Phase 3,
+               itself blocked on a payload with no public supply) plus a
+               human with an open add-in;
+          (iii) NARROW THE SMOKE: assert the two links that ARE provable
+               headlessly (wwwrootsdx -> api-server, and api-server's
+               container -> lserver, already `"42"` on 5/5) and record
+               that the add-in leg is covered by (ii) when it exists.
+        :recommend: (iii) as the INTERIM and (i) only if the smoke must
+        be end-to-end today -- but this is exactly the ruling the item
+        reserved for a human, so it is NOT taken unilaterally here.
+
+        :RECOMMENDATION_TAKEN_2026-09-18T07:36Z — (iii), THE INTERIM.
+        Re-checked first: no ruling arrived (no :USER_VERBATIM_: on this
+        item, no new commit touching it since fb49d6e).  The exec_plan
+        interrupt ladder's rung 3 says take the plan's own :recommend:,
+        record that it was taken and why, and keep going -- and it
+        forbids blocking when the user is unavailable.  (iii) is also
+        the REVERSIBLE option: it changes no code and no machine state,
+        only what this item claims, so a later ruling for (i) or (ii)
+        costs one edit.
+        :NOT_A_DOWNGRADE_OF_THE_GOAL.  G4 still says the smoke asserts
+        an ANSWER, and it does -- 17+25 -> "42".  What (iii) narrows is
+        the SPAN of the assertion, and it names the uncovered leg
+        explicitly instead of quietly dropping it.  A smoke that claimed
+        three links while testing two would be the false green this whole
+        plan exists to remove.
+
+        THE INTERIM SMOKE, MEASURED 2026-09-18T07:36Z on 5/5:
+          LINK 1  wwwrootsdx-mcp is UP and attachable (not a plain-HTTP
+                  endpoint -- see the trap below)
+                    ss -lnt | grep -c ':47390'            -> 1
+                    test -S ~/.local/state/wwwrootsdx/mcp.sock -> sock
+                    tmux -S .../tmux.sock ls              -> wwwrootsdx-mcp
+          LINK 2  container -> lserver returns the ARITHMETIC
+                    docker exec officeagent-dev curl -s --max-time 90 \
+                      http://host.docker.internal:11434/v1/chat/completions \
+                      -H 'Content-Type: application/json' \
+                      -d '{"model":"gpt-54-mini","max_tokens":16,
+                           "messages":[{"role":"user","content":
+                           "What is 17 plus 25? Reply with only the
+                           number."}]}'
+                    -> "content":"42"   on m01 m02 m03 m04 m05
+        :trap_found_while_doing_this: `curl http://127.0.0.1:47390/`
+        returns `000` (no HTTP response) on 5/5 and reads as a DEAD
+        service.  It is not -- :47390 is the MCP transport, not a web
+        endpoint, and a uniform 000 across five boxes is the
+        probe-not-the-fleet signature.  Grade LINK 1 on the LISTENER +
+        SOCKET + SESSION, never on an HTTP code.
+        :STILL_UNCOVERED, stated plainly so no reader mistakes this for
+        end-to-end: the add-in leg (api-server :6011 <- registered ws
+        client).  It is covered by (ii) when the 149 pin and an open
+        add-in exist.  3.1 therefore stays [ ] -- the interim is recorded
+        evidence, not the item's acceptance.
+        :what_is_already_proven_and_should_not_be_re-run: container ->
+        lserver returns the correct ARITHMETIC (`17+25` -> `"42"`,
+        finish_reason=stop) on 5/5.  Only the FIRST link is open.
+        :artifact: the probe used is recorded verbatim above (three-URL
+        ws race, then hold-and-POST).  It is NOT committed to bin/ --
+        it proves a negative, and a script whose only result is a 503
+        would read like a broken tool to the next reader.
+
+  - [X] 3.2 REPEAT from a COLD container.
+        :test_tool: `docker rm -f officeagent-dev`, then plan 15's one
+        command, then 3.1 again — passing with no manual step.
+        :WHY — emacs and anything else untarred in is container-layer and
+        is LOST on `rm -f`, while `/bin/entry` and `/app/officepy` survive
+        in the image.  A smoke that only ever passes warm is not evidence
+        the box comes back.
+        :DONE_2026-09-18 — run exactly as written, on m05:
+            docker rm -f officeagent-dev          -> ctr=0
+            ssh m05wsl 'bash -s' < bin/container-up.sh   (plan 15's ONE
+              command) -> ARCADIA re-unpacked, SSHD=running, DNS=ok,
+              CTR_GIT=.../helpers=1, APITMUX=wrapped, EMACS=installed,
+              API={"status":"healthy"...}, DONE
+            bin/harness-smoke.sh run m05 -> PROVEN(2/2)  EXIT=0
+        No manual step anywhere between the destroy and the green.
+        :THE_WHY_HELD — emacs and the tmux wrap are container-layer and
+        were both LOST to `rm -f`, then restored by stages; LINK_B runs
+        `docker exec` inside that rebuilt container, so a smoke that only
+        passed warm would have gone red here.  It did not.
+        :scope_unchanged: the cold run prints the same NOT-ASSERTED
+        footer -- the add-in leg is not made reachable by a rebuild, and
+        the tool does not pretend otherwise.
+
+        :DONE_2026-09-18 — ROUTE (a) WORKS, and the smoke returns 42.
+        THE REPLAYABLE INVOCATION, as this item required:
+
+            bash bin/harness-addup.sh m01 m05
+
+            BOX    RESULT
+            m01    SMOKE_PASS answer=42
+            m05    SMOKE_PASS answer=42          rc=0
+
+        :THE_CHAIN_IT_DRIVES, all five links, no Excel and no human:
+            POST :6011/v1/messages
+              -> api-server parks it, emits `llm_request` over its WS
+              -> the smoke client RELAYS the body to L-server :11434
+              -> answer returns as `llm_response` on the same socket
+              -> api-server completes the original HTTP request
+        HTTP 200, `stop_reason=end_turn`, content `42`.
+
+        :WHAT_THE_BLOCKER_ACTUALLY_WAS — :6011 is not a normal HTTP
+        service.  It parks the request and forwards it over a WebSocket
+        to whoever holds the session (in production, the Excel ADD-IN),
+        so with nobody attached it answers 503 `No WebSocket client
+        connected`.  curl cannot be that client; a ws client can.
+
+        :trap_THAT_COST_THE_FIRST_ATTEMPT — **a bare socket is not
+        enough.**  `new WebSocket(ws://localhost:6010/ws)` opens cleanly
+        and STILL gets the 503, because the gate is
+        `wsManager.isConnected()`, which reads `currentWsSession` — set
+        only by a `session_init` HANDSHAKE
+        (core/src/websocket/websocket-manager.ts:807).  Measured: open
+        alone -> 503; open + `session_init` + await
+        `session_init_response` -> the proxy forwards an `llm_request`
+        and the 503 is gone.
+        :trap_THAT_COST_A_WRONG_CONCLUSION — **6010/6011 are IPv6-ONLY
+        inside the container.**  Scanning /proc/net/tcp (v4) returns
+        22/6020/8000/8888 with NO 6010, which reads as "the port is not
+        there"; they are in /proc/net/tcp6, and curl reaches them via
+        `::1`.  I nearly filed "6011 does not exist in the container".
+        :ENDPOINT_FACTS_worth_not_re-deriving: the WS is at
+        `ws://localhost:6010/ws` (api/src/app.ts:126, `path:'/ws'`), and
+        the reply contract is `llm_response` carrying the SAME
+        `requestId` (llm-anthropic-proxy-handler.ts:1446).
+
+        :mutation: DONE, and it is what proves the assertion is real —
+        changing the question to `17+26` returns **status=200** with
+        `answer=43` and the smoke FAILS, rc=1.  A status-code check
+        would have passed that run.  Restored -> PASS, rc=0.
+        :measured_twice_on_two_boxes so the result is not a property of
+        one container; repeated runs stable.
+        :NO_HUMAN_RULING_NEEDED after all — this item warned it might
+        need one if :6011 proved add-in-only.  It is not: the add-in's
+        ROLE (hold a session, answer `llm_request`) is reproducible
+        headlessly, so the escalation condition never fired.
+
+        :DONE_2026-09-18 — run on m01, destructive arm included:
+            BEFORE   container d8cacb84c4bd (started 2026-09-17T14:57Z)
+            docker rm -f officeagent-dev        -> rc=0, count 0
+            systemctl start container-up.service -> rc=0
+            AFTER    container 80084c92ab11  Up 45 seconds  (NEW id)
+            bash bin/harness-addup.sh m01 -> SMOKE_PASS answer=42, rc=0
+        **42 from a container that did not exist a minute earlier**, with
+        NO manual step — which is the whole assertion.
+        :WHY_THE_DESTRUCTIVE_ARM_WAS_SAFE_TO_TAKE, checked before acting
+        rather than after: `container-up.timer` is `active` AND `enabled`
+        on the box (5-minute cadence), so the removal is REVERSIBLE BY
+        DESIGN — and `/workspace/OfficeAgent` is a BIND MOUNT, so no
+        source survives only in the container layer.  Also verified ZERO
+        agents running inside the container first; the host agent does
+        not live in it.
+        :R-AWAIT_OBEYED — the unit was STARTED and its own rc awaited, no
+        `sleep N` and no poll for the container to appear.
+        :GATE_AGREES_the_rebuild_is_healthy: `harness-ready.sh m01` reads
+        `H1_CTR=1 IMAGE=y P2222=up H2_API=healthy EMACS_CTR=y` — so emacs
+        (the container-layer artifact this item names) DID come back.
+        :the_row_is_GAP_for_an_UNRELATED_reason — `H4_WV2=noask`, the
+        Windows tier not answering.  Confirmed PRE-EXISTING and not
+        caused by the rebuild: m02 and m05, boxes untouched today, read
+        `noask` too.  That is the third state doing its job (cannot tell,
+        not a pass) and it belongs to the cross-box NSG block, not here.
+
+
+  - [X] 3.3 THE GATE IS RUNNABLE FLEET-WIDE IN ONE LINE, and agrees with
+        the recipe.
+        :test_tool: `bin/harness-ready.sh c01 c02 c03 c04 c05` renders one
+        row per box and an exit code that matches the rows; on the same
+        box in the same minute, `recipes.sh harness` agrees on every
+        shared field.
+        :WHY — two graders that answer the same question differently teach
+        a reader to trust whichever is green.  The recipe and the gate
+        legitimately RENDER differently (fleet sweep vs per-box verdict);
+        they must not DISAGREE.
+        :trap: a uniform column across 5 boxes is evidence about the PROBE
+        at least as often as about the fleet.  When a whole column agrees,
+        sanity-check the probe before reporting the fleet.
+
+        :DONE_2026-09-18 — both halves measured, and the AGREEMENT is
+        asserted field-by-field rather than eyeballed.
+        ARM 1, the gate: one row per box, 5/5 READY, and the exit code
+        tracks the rows in ALL THREE states (not just the green one):
+            5 READY rows                      -> rc=0
+            1 CANNOT-TELL row (bogus box)     -> rc=3
+            MIXED cannot-tell + READY         -> rc=3
+        The mixed case is the one that matters: a READY row does not mask
+        a CANNOT-TELL, which is item 2.2's precedence holding at runtime.
+        ARM 2, the recipe: `recipes.sh harness` run in a SEPARATE shell in
+        the same minute.
+        AGREEMENT, 5 boxes x 5 SHARED fields = 25 comparisons, 0
+        disagreements:
+        |--------------------+-----------+---------------------|
+        | shared field       | gate      | recipe              |
+        |--------------------+-----------+---------------------|
+        | container running  | 1         | officeagent-dev     |
+        | sshd :2222         | up        | 2                   |
+        | api-server health  | healthy   | HEALTHY             |
+        | emacs (container)  | y         | y                   |
+        | WV2 pin            | pinned    | C:\WebView2Pinned\  |
+        |--------------------+-----------+---------------------|
+        They RENDER differently on purpose (fleet sweep vs per-box
+        verdict) and the comparison is on the FACT, not the spelling --
+        e.g. the gate's `up` vs the recipe's listener COUNT `2`.
+        :THE_TRAP_WAS_OBEYED, not just quoted.  25/25 agreeing is exactly
+        the uniform result this item warns about, so the COMPARATOR was
+        mutation-tested before its verdict was accepted: flipping c03's
+        gate row to `0/noban/unhealthy` produced 3 DISAGREE lines, all on
+        c03.  A comparator that always prints AGREE would have looked
+        identical on the real data.
+
+        :trap_FOUND_WHILE_RUNNING_THIS — `cmd | tail -2; echo rc=$?`
+        REPORTS THE PIPE'S LAST STAGE, NOT THE GATE.  Measured here: the
+        CANNOT-TELL run printed `rc=0` piped, and `true_rc=3` when the
+        output was redirected to a file instead.  In a wrapper script that
+        idiom turns every red gate green and nothing looks wrong.  Redirect
+        to a file (or use PIPESTATUS) whenever the exit code is the thing
+        being graded.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the GATE; hand container/provisioning defects to plan 15
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :EVERY_CLOSED_FALSE-GREEN_NEEDS_A_MUTATION_ARM.  Break the fact, watch
+  the cell redden, watch the exit code change.  Four of this gate's cells
+  passed review once already and were still wrong — the only thing that
+  separates a real check from a comment is a failing case you have seen.
+
+  :BISECT_THE_CHAIN,_NEVER_GUESS_AT_IT.  Three services, three tmux
+  servers, two OS tiers and a container boundary means an e2e RED has at
+  least five plausible causes.  Run the hops; the first that fails IS the
+  layer.

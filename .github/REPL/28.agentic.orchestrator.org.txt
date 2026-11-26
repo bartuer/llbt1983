@@ -1,0 +1,415 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 28 agentic.orchestrator — the fleet answers WHO IT IS before you log in
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_THREE_THAT_BITE_HERE: R-MEASURE (this plan's founding hypothesis
+  was WRONG and a profile said so — 28-F1), R-FLEET (a per-box row; a
+  status banner that lies uniformly is worse than no banner), R-NORELAY
+  (the banner is PRE-AUTH, so whatever it carries is readable by anyone
+  who can reach the port — 28-D3).
+
+* WHY THIS PLAN EXISTS
+  Two user asks, and the second reframes the first:
+
+  1. "the ssh banner will make the ssh remote execute slow, any other
+     ssh remote command optimise?" then "ssh have -vvv, so we can
+     profile and optimize"
+  2. "if we can have the ssh host return a banner actually a JSON
+     schema indicate the key information for ip, hardware status (cpu,
+     memory, process) service (healthy), like lserver, tserver,
+     aserver, wserver, and ghcp sessions, that would help a lot for ssh
+     mesh based agentic orchestrator?" and "in k8s system, like
+     promethous will snapshot system information, we can also pickup
+     heartbeat and resource busy information, dump it as JSON Schema to
+     a local file, and return it as ssh banner"
+
+  The first ask was about making a dial CHEAPER.  The second is about
+  not needing the dial at all — **the box tells you its state during
+  the handshake you were already paying for.**  That is the bigger
+  idea, so ssh-optimize became one work-item group inside it (Phase 3).
+
+  :THE_SHAPE, and why it is right for a mesh orchestrator:
+  : collector (periodic, on the box)  ->  /run/fleet-status.json
+  :                                            |
+  :                                   sshd Banner (pre-auth)
+  :                                            |
+  :                          orchestrator reads it WITHOUT logging in
+  The user named the precedent exactly: this is node_exporter's split.
+  The COLLECTOR runs on its own clock; the TRANSPORT serves the last
+  snapshot.  Merging them would put probe latency inside every
+  connection.
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-24, helix -> cj00)
+
+  - :28-F1: **THE BANNER IS ~10% OF THE DIAL COST, NOT THE COST.**
+    Phase-timed with `ssh -vvv`, wall-clock stamped per debug line:
+    : │  29ms  (+ 29)  Connection established      <- TCP, one RTT
+    : │  95ms  (+ 66)  kex: algorithm              <- banner exchange
+    : │ 225ms  (+131)  SSH2_MSG_NEWKEYS received   <- key exchange
+    : │ 470ms  (+244)  Entering interactive        <- AUTH, the big one
+    : │ 563ms  (+ 93)  Sending command
+    : │ 621ms  (+ 57)  Exit status
+    The founding hypothesis was that the banner was the cost.  It is
+    66ms of 653ms.  **The profile disproved the premise in one run**,
+    which is why the `-vvv` instinct was the whole plan.
+
+  - :28-F2: **EVERY STANDARD "SSH IS SLOW" KNOB IS NOISE HERE.**
+    | option                               | avg   |
+    |--------------------------------------+-------|
+    | baseline                             | 653ms |
+    | `IdentitiesOnly=yes` + explicit `-i` | 657ms |
+    | `GSSAPIAuthentication=no`            | 668ms |
+    | both                                 | 657ms |
+    :trap: A FIX FOR A PROBLEM YOU DO NOT HAVE MEASURES AS NOISE AND
+    READS AS BEST PRACTICE.  `IdentitiesOnly` helps when ssh trials
+    several keys; `-vvv` shows exactly ONE offered
+    (`Will attempt key: nx.rsa explicit`).
+
+  - :28-F3: **NOT CRYPTO EITHER.**  sntrup761x25519 (post-quantum,
+    default) 674ms · curve25519 651ms · ecdh-nistp256 646ms.  RSA
+    signing is **5.4ms** locally.
+
+  - :28-F4: **IT IS ROUND TRIPS.**  Bare TCP connect to the same
+    host:port is **52ms** — one RTT.  653ms is ~a dozen RTTs of
+    protocol, and no flag shortens a round trip.
+
+  - :28-F5: **CONNECTION REUSE IS 6x**, flat across sample sizes —
+    1 dial 112ms · 5 dials 110ms each · 10 dials 111ms each, vs 653ms
+    unmultiplexed.  The flatness is the tell: the 541ms saved IS the
+    handshake.
+
+  - :***_28-F6:_THE_BANNER_IDEA_WORKS,_AND_IT_IS_LIVE._***  Proven end
+    to end on cj00, then reverted:
+    : Banner /tmp/banner.json in sshd_config; file rewritten between reads
+    : $ ssh -o PubkeyAuthentication=no root@10.12.0.153
+    : {"probe":"live","t":"SECOND-1790260925"}     <- SECOND write, pre-auth
+    : root@10.12.0.153: Permission denied (publickey).
+    Three properties, each measured, each load-bearing:
+    1. **PRE-AUTH** — returned on a connection with no usable
+       credential.  An orchestrator can poll a box it cannot enter.
+    2. **LIVE** — sshd re-reads the FILE per connection, so rewriting
+       it between two dials changed the payload.  `VersionAddendum`
+       does NOT have this property; it is static config.
+    3. **CHEAP-ISH** — 441ms vs 653ms for a full dial.
+    :trap: **THE BANNER ONLY PRINTS ON THE AUTH PATH, SO A SUCCESSFUL
+    LOGIN NEVER SHOWS IT.**  The first three read attempts returned
+    nothing and looked like "the feature does not work" — the config
+    was correct the whole time, and a key login simply skips the
+    display.  Forcing `PubkeyAuthentication=no` surfaced it at once.
+    A reader who concludes "banners are broken" from a successful ssh
+    has measured the wrong path.
+
+  - :28-F7: **THE VERSION STRING IS THE CHEAPER CHANNEL, AND TINY.**
+    The server's first line arrives in **116ms**, no auth, no crypto:
+    : SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.6
+    RFC 4253 caps that line at 255 bytes incl. CRLF, so with a 40-byte
+    base there are **213 bytes** for `VersionAddendum` — an 82-byte
+    status JSON fits.  But it is STATIC (read at listen time), so it
+    can carry IDENTITY, never HEARTBEAT.
+
+* Goal [0/6]
+  - [ ] G1 A BOX DESCRIBES ITSELF WITHOUT A LOGIN — one pre-auth read
+        returns valid JSON: ip, cpu, mem, load, services, ghcp sessions.
+        :test_tool: a box the caller has NO key for still answers.
+  - [ ] G2 THE SNAPSHOT IS FRESH OR IT SAYS SO — every payload carries
+        `collected_at`; a stale file is visibly stale, never quietly
+        wrong.
+  - [ ] G3 THE COLLECTOR CANNOT SLOW THE HANDSHAKE — sshd serves a
+        FILE; it never runs a probe inline.
+  - [ ] G4 IT IS A SCHEMA, NOT A STRING — one versioned JSON Schema,
+        validated, so consumers can rely on field names.
+  - [ ] G5 THE ORCHESTRATOR USES IT — `fleet_ssh` renders a status
+        table from banners alone, no `ssh <box> <cmd>` per box.
+  - [ ] G6 NOTHING SECRET LEAKS — the payload is public by
+        construction; 28-D3 fixes what may appear.
+
+* Phase 1 — the collector [0/4]
+  - [ ] 1.1 `bin/fleet-status-collect.sh` writes `/run/fleet-status.json`.
+        `/run` is tmpfs: the snapshot dies with the boot that produced
+        it, which is correct — a status file surviving a reboot is a
+        lie about a machine that no longer exists.
+        :FIELDS, from the user's list: `ip`, `host`, `cpu{count,load1}`,
+        `mem{total_gb,avail_gb}`, `proc{running,total}`,
+        `services{lserver,tserver,aserver,wserver}` each
+        `{port,state,checked_at}`, `ghcp{sessions,states}`,
+        `collected_at`, `schema`.
+        :trap: **A COLLECTOR THAT BLOCKS IS WORSE THAN NO COLLECTOR.**
+        Every probe must be bounded — a hung `curl` against a wedged
+        lserver would leave the snapshot half-written and the next
+        reader parses a truncated object.  Write to a temp file and
+        `mv` into place; `mv` within one filesystem is atomic, so a
+        reader never sees partial JSON.
+
+  - [ ] 1.2 RUN IT ON A TIMER, NOT ON DEMAND.  systemd timer, ~15s.
+        :WHY_A_TIMER_IS_THE_WHOLE_DESIGN — the collector's clock and
+        the reader's clock are INDEPENDENT.  A reader pays one file
+        read; collection cost never enters the connection.
+
+  - [ ] 1.3 KEEP THE PAYLOAD SMALL.  Banner has no hard cap, but it is
+        sent on EVERY failed auth to anyone who can reach the port.
+        Target < 2 KB; emit compact JSON, not indented.
+        :test_tool: `wc -c /run/fleet-status.json` < 2048.
+
+  - [ ] 1.4 :test_tool: `jq -e . /run/fleet-status.json` exits 0 on a
+        box under load, 20x in a loop.
+        :WHY_UNDER_LOAD — the atomic-rename guarantee is exactly what a
+        quiet box cannot test.
+
+* Phase 2 — serve it pre-auth [0/3]
+  - [ ] 2.1 `Banner /run/fleet-status.json` in `sshd_config`, deployed
+        by a script (R-REPEATABLE), never by hand.
+        :ALREADY_PROVEN_ON_cj00 (28-F6) and reverted; this item makes
+        it repeatable and fleet-wide.
+        :trap: `sshd -t` BEFORE RELOAD, ALWAYS.  A bad `sshd_config`
+        leaves the running daemon up and the NEXT restart fails — on a
+        box whose only route in is that daemon.
+
+  - [ ] 2.2 A READER THAT DOES NOT AUTHENTICATE.
+        : ssh -o PubkeyAuthentication=no -o PasswordAuthentication=no \
+        :     -o StrictHostKeyChecking=no -p 2200 root@<ip> true 2>&1
+        :trap: THE BANNER IS INVISIBLE ON A SUCCESSFUL LOGIN (28-F6).
+        The reader must deliberately fail auth.  A reader using the
+        normal key path gets nothing and reports the box as having no
+        banner — indistinguishable from a box that has none.
+
+  - [ ] 2.3 :test_tool: from a box with NO key for the target, the read
+        returns parseable JSON whose `collected_at` is within 60s.
+        :THE_"NO_KEY"_PART_IS_THE_POINT — it proves the orchestrator
+        can see a box it cannot enter, precisely the case (cj11, plan
+        25 item 7.7) where status matters most.
+
+* Phase 3 — ssh optimize (the original ask, now one group) [3/3] DONE
+  - [X] 3.1 `FLEET_SSH_MUX=1` enables `ControlMaster=auto` +
+        `ControlPersist=10s` in `fleet-ssh.sh`; unset keeps today's
+        `ControlPath=none` byte-for-byte.
+        :WHY_OPT-IN — the skill documents a real correctness failure:
+        *"after `usermod -aG docker`, a probe through a live mux showed
+        0 images while a fresh session showed 7."*  A measured wrong
+        answer, not caution.
+        :WHY_10s — MEASURED: persist=5s → 298ms/dial, persist=10s →
+        222ms/dial, held master → 111ms.  Ten seconds takes most of the
+        win while bounding staleness to under one human turn.
+
+  - [X] 3.2 THE MUX SOCKET MUST KEY ON THE HOST:
+        `ControlPath=/tmp/fleet-%r@%h:%p`.
+        :trap: THE SKILL RECORDS THIS FAILURE IN ANOTHER FORM —
+        *"ControlMaster keys on `%n`, so a literal `127.0.0.1` collapses
+        every box onto one mux socket and one box answers for all of
+        them."*  A sweep reporting one box's answer under every row is
+        worse than a slow sweep and looks perfect.
+
+  - [X] 3.3 :test_tool: same sweep twice, with and without the flag,
+        timed in a SEPARATE shell; AND a state change made between two
+        sweeps is visible to the second.
+        :BOTH_HALVES_OR_NEITHER — speed alone is not the criterion.
+        :DONE_2026-09-24 — BOTH halves pass, 4-box japan east sweep:
+        : default (ControlPath=none)   5428ms
+        : FLEET_SSH_MUX=1  cold        3164ms   <- builds the masters
+        : FLEET_SSH_MUX=1  warm         846ms   <- **6.4x**
+        :AND_IT_DOES_NOT_SERVE_STALE_STATE — wrote BEFORE, swept,
+        wrote AFTER, swept again with the mux WARM:
+        : cj00  BEFORE
+        : cj00  AFTER      <- a stale mux would still have said BEFORE
+        That is the exact failure the docker-group measurement records,
+        tested directly rather than argued about.
+        :DEFAULT_PATH_UNTOUCHED — an unset run still renders normally
+        and creates ZERO sockets; the 10s persist window closes on its
+        own and `ssh -O exit` reaped the rest.
+
+* Phase 4 — the orchestrator consumes it [0/2]
+  - [ ] 4.1 `recipes.sh status` renders a table from BANNERS ONLY.
+        One pre-auth read per box, no `ssh <box> <cmd>`.
+        :WHAT_IT_BUYS — `service-ready.sh` today costs a full login per
+        box per cell.  This is one 441ms read per box for every field
+        at once, and it works on boxes we cannot log into.
+        :trap: IT IS A DIFFERENT CLAIM, NOT A FASTER `service-ready`.
+        The banner says what the box BELIEVED 15s ago; the gate says
+        what is true now.  A green banner is a heartbeat, not a verdict
+        — it must never flip a `[X]` in any plan.
+
+  - [ ] 4.2 :test_tool: banner table and `service-ready.sh` AGREE on a
+        healthy box, and the banner is the one that still answers on a
+        box whose key is rejected.
+        :DISAGREEMENT_IS_A_FINDING, not a bug — it means the snapshot
+        is stale, which `collected_at` will show.
+
+* Phase 5 — the schema [0/2]
+  - [ ] 5.1 `.github/skills/fleet_ssh/bench/status.schema.json`, v1.
+  - [ ] 5.2 :test_tool: validate a live payload from three boxes.
+        :trap: SCHEMA CONFORMANCE IS NOT CORRECTNESS.  The repo already
+        measured this for `table.schema.json` — a table that dropped a
+        box row and one that collapsed `(unreachable)` into `-` BOTH
+        validated.  Structure is not semantics; pair the schema with
+        explicit checks (a stale `collected_at` must FAIL).
+
+* Phase 6 — THE GOLD SCENARIO: parallel banner sweep | jq [3/4]
+  User 2026-09-24: "it will make a parallel ssh (cross and in region
+  configured) tip pipe to jq get the answer almost immediately, we can
+  take that as the ssh optimize gold scenario".
+
+  :***_THIS_IS_THE_POINT_OF_THE_WHOLE_PLAN._***  Phase 3 made a dial
+  cheaper (6x with reuse).  This makes the dial UNNECESSARY: the box
+  hands over every field at once, pre-auth, and `jq` does the rest.
+
+  - [X] 6.1 MEASURED END TO END 2026-09-24, four japan east boxes armed
+        with the Phase-1 collector and `Banner /run/fleet-status.json`:
+        | path                                   | wall   | fields |
+        |----------------------------------------+--------+--------|
+        | `fleet-ssh.sh` 5 probes, full auth     | 1634ms | 5      |
+        | **parallel banner read `| jq`**        | **510ms** | **all** |
+        **3.2x, and the banner returns MORE.**  The full-auth sweep
+        pays 5 probes x N boxes of remote shell; the banner pays ONE
+        pre-auth connect per box and every field rides along.
+        : HOST               LOAD1  AVAIL  LSERVER  TSERVER  GHCP
+        : CPC-bazho-P6KXE    0.28   24G    up       up       1
+        : CPC-bazho-WAW7X    0.22   25G    up       up       0
+        : CPC-bazho-Q7NLZ    0.09   25G    up       up       0
+        : CPC-bazho-UQ1GT    0.01   25G    up       up       0
+        :THE_REAL_MULTIPLIER_IS_FIELD_COUNT,_NOT_TIME.  A conventional
+        sweep costs one remote command PER COLUMN; the banner cost is
+        flat in columns.  Adding a 6th field to the table above costs
+        1634ms -> ~1900ms conventionally and **0ms** here.
+        :AND_IT_WORKS_ON_BOXES_WE_CANNOT_ENTER — the read authenticates
+        with nothing, which is the cj11 case (plan 25 item 7.7: ARM
+        said Running, every tier dark, no way to ask the box anything).
+        :trap: **`LogLevel=ERROR` DELETES THE BANNER.**  MEASURED: the
+        first sweep returned `no banner` on 4/4 while a hand-run ssh to
+        the same box printed the JSON perfectly.  The banner arrives as
+        an ssh INFO-level message, so the flag used to quiet host-key
+        warnings also removes the payload — and the sweep then reports
+        a healthy box as silent.  4/4 agreeing made it read as "the
+        feature does not work", which is the uniformity trap this repo
+        keeps re-learning.
+
+  - [X] 6.2 SHIPPED AS SCRIPTS 2026-09-24 — the proof was armed BY HAND
+        and the collector was never committed, so after disarming, the
+        only record of how to redo it was a heredoc in a transcript.
+        R-REPEATABLE: it works, so it ships.
+        - `bin/fleet-status-collect` — renders the payload.  Level is a
+          VARIABLE (`identity`/`health`/`full`) because 28-I1 fixes the
+          ceiling and is OPEN; default `health` = 28-I1 recommendation
+          (b).  Validates with `jq` BEFORE publishing — mutation-tested,
+          a malformed payload is refused and the old file survives.
+        - `bin/fleet-status-banner.sh arm|disarm|check` — disarm is as
+          easy as arm, and `check` dials as a STRANGER rather than
+          asking the box about its own config.
+        VERIFIED on cj06: armed level=health, payload 19s old after a
+        40s wait (the timer refreshes it — LIVE, not static), and the
+        28-D3 floor audited field-by-field: no session/title/token/
+        path/username/key/password.  Published keys are exactly
+        `schema level host ip load1 mem.* services.* collected_at`.
+        :trap: **A CACHED MUX MASTER HIDES THE BANNER.** MEASURED: cj06
+        reported `armed banner=yes` from the box while `check` said
+        `none`.  Neither was lying — a live ControlMaster reuses an
+        ALREADY-AUTHENTICATED channel, so there is no handshake and no
+        banner, and ssh exits **0 with empty output**, which is
+        indistinguishable from an unarmed box.  `ControlPath=none` is
+        load-bearing in every banner reader.  This is the SECOND false
+        negative on this dial (LogLevel=ERROR was the first), and both
+        made a healthy box look unarmed.
+        :***_THE_DISAGREEMENT_IS_WHY_check_DIALS. ***  Asking the box
+        tells you what is CONFIGURED; only a dial tells you what is
+        SERVED.  Had `check` asked sshd_config, it would have agreed
+        with `arm` and the mux defect would have shipped.
+
+  - [X] 6.4 SCOPE THE BANNER TO A PROBE USER — user-reported 2026-09-24:
+        : $ ssh cj06 'tmux ls'
+        : {"schema":1,"level":"health",...}          <- UNWANTED
+        : error connecting to /tmp/tmux-0/default
+        A bare `Banner` is GLOBAL, so it prints on every login, not only
+        on the probe dial.  The payload went to **stderr**, so pipelines
+        and `2>/dev/null` were unaffected and nothing silently broke —
+        but every interactive session grew a JSON header.
+        FIX: `Match User fleetstatus` + `Banner` inside it.  The account
+        NEED NOT EXIST — the banner is sent before authentication
+        decides anything, which is the same property that makes the
+        whole feature work.  `sshd -t` is run before reload, and the arm
+        path reverts the block if the config does not validate.
+        VERIFIED on cj06: normal login CLEAN, `fleetstatus@` still
+        returns JSON pre-auth, `grep -c "^Banner"` = 0 global + 1 Match.
+        :***_A_PUBLIC_SURFACE_MUST_NOT_BE_ON_THE_PRIVATE_PATH. ***  This
+        is the disclosure argument as well as an ergonomic one: a global
+        banner shows the payload to every authorised user on every
+        login, which is a much larger audience than the orchestrator
+        that needs it.
+
+  - [ ] 6.3 SHIP IT AS A RECIPE — `recipes.sh status` (Phase 4.1) using
+        the banner path, with the conventional sweep kept as the
+        cross-check for 4.2.
+        :test_tool: recipe output and `service-ready.sh` agree on a
+        healthy box; the recipe still answers on a box whose key is
+        rejected.
+
+* Decisions
+  - :28-D1: **OPT-IN MUX, SHORT PERSIST.**  Decided by the executor
+    2026-09-24 with the user unavailable, per the exec_plan ladder:
+    take the most REVERSIBLE option and record it loudly.
+    :decision: `FLEET_SSH_MUX=1` + `ControlPersist=10s`, default
+    unchanged; reversible by unsetting one variable.
+    :rejected: default-on for read-only sweeps — "read-only" is a
+    property of the PROBE, which the wrapper does not parse, so it
+    would be trusted rather than checked.
+    :rejected: never multiplex — declines a measured 6x on the N²
+    sweeps that need it most, for a risk a 10s window bounds.
+  - :28-D2: **DO NOT WEAKEN THE CRYPTO.**  28-F3 prices post-quantum
+    KEX at 28ms.  Buying 4% by dropping it on a fleet that shares one
+    mesh identity is a bad trade, and invisible in a table.
+  - :28-D3: **THE BANNER IS PUBLIC — TREAT IT AS A PUBLISHED SURFACE.**
+    28-F6 proves it is served pre-auth to anyone who can reach the
+    port.  So: no usernames, no paths, no tokens, and **no session
+    TITLES** — a ghcp session name is often the user's prompt verbatim.
+    COUNTS and STATES only: `ghcp:{sessions:2,states:["BUSY","WAIT"]}`,
+    never `ghcp:[{name:"fix the prod outage"}]`.
+    :rejected: put it behind auth — that discards the property that
+    makes it valuable (seeing a box you cannot enter).
+  - :28-D4: **BANNER FOR HEARTBEAT, `VersionAddendum` FOR IDENTITY.**
+    28-F7: the version line is 116ms and capped at 213 spare bytes but
+    STATIC; the banner is 441ms, unbounded, and LIVE.  Two channels,
+    two jobs.  Changing data cannot live in the version string — it
+    cannot change without a listener restart.
+
+* Open questions :interrupt:
+  - [ ] 28-I1 **HOW MUCH SHOULD THE PUBLIC BANNER SAY?**  28-D3 fixes
+        the floor (no secrets) but not the ceiling, and the ceiling is
+        a judgement about an estate under security review.
+        `cpu/mem/load` is inventory-grade; `ghcp.sessions` reveals
+        WHEN someone is working; `services.*.state` maps the estate's
+        software for anyone who can reach :2200.
+        Three defensible settings:
+          (a) FULL — everything in 1.1's field list;
+          (b) HEALTH ONLY — `collected_at`, `services{state}`, load;
+              no counts, no session data;
+          (c) IDENTITY ONLY — `ip`/`host`/`schema`, heartbeat by
+              freshness alone.
+        :RECOMMEND (b).  It answers "is this box healthy and when did
+        it last say so", which is what an orchestrator needs, while
+        publishing no activity pattern.  (a) can be enabled per box
+        once the port exposure is settled.
+        :NOT_GUESSED — this is a disclosure decision on the same estate
+        plan 23 is clearing, and the teardown record already shows how
+        easily "it is only on the internal port" ages badly.
+
+* References
+  - The mux correctness failure this plan works around:
+    (link ".github/skills/fleet_ssh/fleet-ssh.sh" 3000)
+  - Why a mux socket must key on the host, not a literal:
+    (link ".github/skills/fleet_ssh/recipes.sh" 1)
+  - Schema conformance is not correctness — the precedent:
+    (link ".github/skills/fleet_ssh/bench/table.schema.json" 1)
+  - The box that was visible to ARM and enterable by nobody, i.e. the
+    case G2/4.2 exist for:
+    (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+  - The estate whose disclosure posture 28-I1 must respect:
+    (link ".github/REPL/23.remove.relay.org.txt" 1)

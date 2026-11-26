@@ -1,0 +1,209 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 114 semantic_join.type_inference.augment.h20 -- read offp's join code first, then harden h20 (no-overlap keys, sorted rows, row splits, mixed types)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-21T10:34Z
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 60 IDLE 0 DEAD 0 GONE 0|115 live/36 box|feed 1s".  BUSY: c00 c01 c02
+    c06 cj00x2.  Room topic: 32 joined, dispatcher c00wsl, 0 open tasks (113 DONE, cluster d9143670).
+  - h20 today (plan 112, DS pin): 19 cases = S1 CIH-04/07 + S4 p54 x3 (copied) + 14 S5 cd* split by cdsplit.py
+    (718 lines; fuzz() L189 renames headers only, plan_map L234 splits columns VERTICALLY, rows kept in source order,
+    cell values kept byte-exact).  Formats per cd case: 5-19 files of docx/pptx/pdf/md/csv + 1 target xlsx.
+  - Score: offp 15.7/19 (113 baseline mean), onx 17/19 (h113e7).  112.h20.md: semantic-join FAIL 0/14 -- the split
+    did not challenge either arm, because every key keeps identical VALUES (bin2md join graph: jaccard 1).
+  - What offp actually writes (sample, h112e1 cd05 offp trace, bash tool): one python heredoc per step; it parses each
+    docx/pptx table via lxml xpath, md via split('|'), builds dicts keyed on the raw id string
+    (`ratings={r[0]:r for r in md(...)}`) and asserts `len(core)==len(ratings)==300` and
+    `{r[0] for r in detail}=={...}` -- i.e. EXACT-STRING dict joins with set-equality asserts, no normalisation, no
+    sort, no overlap scoring.  One trace, n = 1: Phase A measures it over all of them.
+  - Traces: offp/onx events.jsonl per box at /workspace/ssg-sim/pair_<NAME>_*/r1/<arm>/traces/<case>/aserver/*/;
+    c00 alone holds 16 offp traces (h112e1, h113e1..e6), 5.2 MB; the rest are on the odsp boxes that ran the
+    shards.  bin/trace-waste.sh already fans a trace reader over the fleet with ssh (the A.1 model).
+  - bin2md (ce4dad7) already has what the augments test: join-graph pairs after normalisation
+    (fix.archive/join-graph-normalised-overlap.md: NAME|Patient 0/40 exact -> 40/40 normalised), dates as ISO
+    (dates-are-now-iso.md, xlsx only), a NUM/TEXT type vocabulary (column-type-taxonomy.md, plan 11).
+  - Paths: H30C=$DS/evaluation/excel-copilot/suites/shared-tests/test/h30c, H20=.../test/h20,
+    DS=/workspace/datasets/CopilotDatasets; eval = /workspace/askbench-eval (h20.<NAME>.<arm>.r1 ledgers).
+
+* ABORT Goal [2/5]
+  :ABORTED: user 2026-11-10T13:38Z "abort them" (w3g6 orch cj06_w3g6_orch). Unmet goals stay [ ] as measured; no further phases.
+  - [X] offp (and onx) join code from every h20 trace collected and reviewed: how it joins, whether it sorts or
+        relies on row order, whether it does overlap analysis, how it parses dates/types -> fix.archive/114.offp-join-code.md
+  - [X] cdsplit.py augment options for the 4 dimensions, each with a verify proof that the join stays recoverable
+  - [ ] 7-case pilot shows the augments bite (offp drops below its 113 baseline on >= 2 of 7, with a trace cause)
+        :NOT_MET: 0/7 both rounds (Phase C GATE_RESULT); augments bite onx 3-4/7 instead -> D, E HALT per C.3.
+  - [ ] h20b suite (19 cases, all augments) in CopilotDatasets, PIN_DS repinned, on every bench box
+  - [ ] h20b bench offp + onx, AF grade; per-case cause review per augment -> fix.archive/114.h20b.md
+
+* Dependencies
+  - Plan 112 (h20, cdsplit.py, split rules), plan 113 DONE (offp baseline 15.7/19; onx 17/19 h113e7; trace-waste).
+  - af_grade (AL, .github/skills/askbench/cihc/af-gold.py) grades VALUES -> layout, order and format changes keep
+    the gold valid as long as the reassembly verify holds.
+  - bin2md fix.archive (join-graph-normalised-overlap.md, dates-are-now-iso.md, column-type-taxonomy.md) for what
+    onx's join graph can and cannot see.
+
+* Context
+  :USER_VERBATIM_2026-10-21:
+    "we have the single sheet -> folder change, not really challenge for bin2md capability @../bin2md/.github/REPL/,
+    now let's try 1. join column name without keyword overlap (semantic related, or jarcard distance far), 2. not just
+    trucate the table, but also sort (not keep  the original order) check out the Python code process join generated
+    by offp confirm if sort works or it did data overlap analyse like semantic join in bin2md 3. part of trancatio, not
+    just vertical split the sheet, 4, type mix, like different format of date time. but the method is A. first collect
+    the code (via session swarm in room by ghe bandwidth), review and summary not start try blindly, then B design teh
+    augment soltion try on small scope to verify like our hc work start from 7 case, after 114 done, /exec_plan 114 in
+    room topic"
+  - Augment dimensions (Phase C fixes the exact rules from Phase B's evidence):
+    1. KEY NAME: the two sides of every split key get header names with token Jaccard 0 (no shared word or stem):
+       "Store ID" vs "Outlet Ref", "Supplier #" vs "Vendor Code".  Semantic link only.
+    2. ORDER: each fragment's rows are sorted by a NON-key column (or shuffled with a fixed seed), so position no
+       longer lines up between fragments; any zip / row-index join silently misjoins.
+    3. ROW SPLIT: a large table is also split HORIZONTALLY (e.g. by year / region / id range) across 2-3 files of
+       different formats, so a full table = a union, and a fragment alone gives partial totals.
+    4. TYPE MIX: one key or measure column gets per-file formats: dates 2025-10-03 / 03/10/2025 / Oct 3, 2025 /
+       Excel serial; numbers 1,234.50 / "1234.5" / $1.2K; ids S01 / Store 1 / STR-001 (112 E.2 idea).
+  - Method (user): A = read the code first (swarm on lane ghe), no blind tries.  B = design from A's evidence.
+    C = small scope, 7 cases, like the 113 hill-climb.  Only then the full suite (D, E).
+  - Offp baseline: reuse 113's offp (15.7/19) for the OLD suite; the NEW h20b inputs need a fresh offp run, and
+    offp is run ONCE on h20b, then reused (113 ruling: offp perf is stable).
+
+* Distribution (room topic)
+  - Lane ghe (gpt-6.1-sol default).  Model-light review work (A.2-A.5) on main-island boxes; bench (C.2, E.1) on
+    odsp, one shard per box (R-BENCHPLACE).  A.2-A.5 are parallel; every other step is serial.
+  - Orch c00_repair_orch: tick 10 min, verify each child's :test_tool:, flip [X]; no claim progress 30 min ->
+    pane-read, restart once, re-post.  Workers never edit this plan.
+
+* DONE Phase A -- collect + review the join code (0 bench runs) [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 bin/join-code.sh NAME... (fan-out like trace-waste.sh, c00..c17 cj00..cj11 + local): for every trace of
+        runs h112e1 h113e1..e6 (arms offp, onx) dump each python/bash tool call, in order, to
+        askbench-eval/h30.debug/114.code/<arm>/<case>/<run>.py (with a header line: run, box, verdict from the ledger).
+        Last run wins per (arm, case) for the index; all runs kept.  Writes 114.code/index.tsv (arm case runs calls).
+  - :test_tool: bin/join-code.sh h112e1 h113e1 h113e2 h113e3 h113e4 h113e5 h113e6 && awk -F'\t' '$1=="offp"' \
+    /workspace/askbench-eval/h30.debug/114.code/index.tsv | wc -l -> 19 (every h20 case has >= 1 offp trace).
+  - ORCH_VERIFIED 2026-10-21T10:50Z c00: worker c07_67_idle (task 18d48c); index.tsv offp rows = 19.
+
+* DONE Phase A2a -- review shard 1/4 (swarm, parallel with A2a-d) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  Each shard reads 114.code/{offp,onx}/<case>/*.py for its cases and writes one card per case,
+  askbench-eval/h30.debug/114.code/cards/<case>.md, with these fields (one line each, cite file:line):
+  JOIN (dict / pandas merge / fuzzy / overlap-score / none) | KEY NORM (strip, case, zero-pad, date parse, none) |
+  ORDER (sorts? zips by position? asserts on length/set?) | OVERLAP (does it measure value overlap to pick a key,
+  like the bin2md join graph?) | TYPES (how dates/numbers are parsed) | VERDICT + first wrong step if FAIL |
+  BREAKS-ON (which of augments 1-4 would break this code, and why).
+  - [X] A2.1 cards: CIH-04 CIH-07 p54-consulting-bench-65 p54-finbench-170 p54-supply-chain-bench-123
+  - :test_tool: for c in CIH-04 CIH-07 p54-consulting-bench-65 p54-finbench-170 p54-supply-chain-bench-123; do grep -cE '^(JOIN|KEY NORM|ORDER|OVERLAP|TYPES|VERDICT|BREAKS-ON)' /workspace/askbench-eval/h30.debug/114.code/cards/$c*.md; done -> 5 lines of 7.
+
+* DONE Phase A2b -- review shard 2/4 (swarm, parallel with A2a-d) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  Card format: see Phase A2a.
+  - [X] A2.2 cards: cd03 cd04 cd05 cd06 cd10
+  - :test_tool: for c in cd03 cd04 cd05 cd06 cd10; do grep -cE '^(JOIN|KEY NORM|ORDER|OVERLAP|TYPES|VERDICT|BREAKS-ON)' /workspace/askbench-eval/h30.debug/114.code/cards/$c*.md; done -> 5 lines of 7.
+
+* DONE Phase A2c -- review shard 3/4 (swarm, parallel with A2a-d) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  Card format: see Phase A2a.
+  - [X] A2.3 cards: cd12 cd13 cd18 cd19
+  - :test_tool: for c in cd12 cd13 cd18 cd19; do grep -cE '^(JOIN|KEY NORM|ORDER|OVERLAP|TYPES|VERDICT|BREAKS-ON)' /workspace/askbench-eval/h30.debug/114.code/cards/$c*.md; done -> 4 lines of 7.
+
+* DONE Phase A2d -- review shard 4/4 (swarm, parallel with A2a-d) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  Card format: see Phase A2a.
+  - [X] A2.4 cards: cd21 cd23 cd24 cd25 cd27
+  - :test_tool: for c in cd21 cd23 cd24 cd25 cd27; do grep -cE '^(JOIN|KEY NORM|ORDER|OVERLAP|TYPES|VERDICT|BREAKS-ON)' /workspace/askbench-eval/h30.debug/114.code/cards/$c*.md; done -> 5 lines of 7.
+
+  - ORCH_VERIFIED 2026-10-21T11:00Z c00: 19/19 cards in askbench-eval h30.debug/114.code/cards, each 7/7 fields.
+
+* DONE Phase A3 -- summary (barrier) [1/1]
+  :needs: {"tier":"wsl"}
+  :after: A2a,A2b,A2c,A2d
+  - [X] A3.1 .github/REPL/fix.archive/114.offp-join-code.md: tallies over 19 cases x 2 arms for each card field
+        (e.g. "offp dict-on-raw-string k/19, sorts k/19, zip-by-position k/19, overlap analysis k/19"), the 3 most
+        common code patterns quoted, and a ranked list: which augment breaks the most offp code, which one onx's join
+        graph already survives (bin2md docs), which one neither does.  Answer the user's question in one line each:
+        "does offp sort?"  "does offp do overlap analysis like bin2md?"
+  - :test_tool: test -s .github/REPL/fix.archive/114.offp-join-code.md && grep -cE '^\| *(JOIN|ORDER|OVERLAP|TYPES)' \
+    .github/REPL/fix.archive/114.offp-join-code.md -> >= 4.
+    :ORCH_VERIFIED: 2026-10-21 grep=4, 66 lines.  offp sorts source 0/19, overlap analysis 0/19; order-dependent 14/19;
+    ranked ORDER(15/19 mostly silent) > TYPE MIX > ROW SPLIT > KEY NAME; only 1+4 on one key predicted to break both arms.
+
+* DONE Phase B -- augment design in cdsplit.py (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A3
+  - [X] B.1 cdsplit.py --aug name,order,rows,types (default: none, so the 112 output is byte-identical).  Rules from
+        Context 1-4, ordered and tuned by A3's ranking; the fuzz map gains the per-file value transforms and the sort
+        key, saved in split.json so a re-run is byte-identical.  Key-name pairs: Jaccard 0 by toks(), checked in code.
+  - [X] B.2 --verify extended: REASSEMBLY normalises (inverse of the type transforms, then sort by key) before the
+        multiset compare, and unions row-split fragments; JOIN check records per key both raw-value jaccard and
+        normalised jaccard (bin2md join.prg.jsonl) -> the log line shows what the augment hid from the join graph.
+  - :test_tool: python3 .github/skills/askbench/cdmine/cdsplit.py --aug name,order,rows,types $H30C/cases/S5/cd16_manufacturing-bench_144 /tmp/s114
+    && cdsplit.py --verify /tmp/s114 -> `VERIFY ... ok`; run twice -> same sha256; without --aug -> sha256 equals 112's.
+    :ORCH_VERIFIED: 2026-10-21 c00 (worker c03_114_06add5, f9dddfdb): cd16 --aug x2 tree sha df0a6499..; equal; VERIFY ok;
+    no-aug tree sha a6e15f7a.. == 6cb2a99c (112) cdsplit output.  Worker log: raw jaccard 0.00, normalised 1.00 on every pair.
+
+* DONE Phase C -- 7-case pilot (hill-climb scope) [3/3]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: B
+  - [X] C.1 Pick 7 cd cases that offp PASSES in the 113 baseline (so a drop is the augment's), covering the code
+        patterns A3 found (>= 1 per pattern); lay /workspace/.h4/h20a7 (h30c shape) with all 4 augments, verify ok x7.
+  - [X] C.2 H4W_CASES_FROM=/workspace/.h4/h20a7 H4W_ARMS=offp,onx H4W_NAME=h114p bin/h4-wide.sh (odsp, 1 shard/box);
+        AF grade; per case and arm: verdict, and from the trace the step where the augment bit (or "not hit").
+  - [X] C.3 Gate: offp FAILs >= 2 of 7 with a trace cause tied to an augment.  If < 2: strengthen the augment A3
+        ranked weakest-hit-but-plausible, one round, re-run C.2 (cap 2 rounds; then record "h20 augments do not bite
+        offp" with the numbers and stop before D).
+  - :test_tool: 14 ledger rows in h20a7.h114p.{offp,onx}.r1 with af_grade; askbench-eval/h30.debug/114.pilot.md has
+    one row per (case, arm) with the augment-cause column filled.
+    :ORCH_VERIFIED: 2026-10-21 c00 (worker c07_67_idle): h20a7.{h114p,h114q}.{offp,onx}.r1 = 7 ledger + 7 af_grade each;
+    114.pilot.md 28 (case,arm) rows, cause filled (askbench-eval 20e07821e).
+    :GATE_RESULT: NEGATIVE after 2 rounds (cap).  h114p name,order,rows,types: offp 6/7 (cd12 FAIL not augment: 0 writes),
+    onx 4/7.  h114q name,order,rows2,types: offp 7/7, onx 3/7.  Augment-caused offp FAILs 0/7 both rounds.
+    Why (traces): offp never zips on these 7 (0 zip( in 14 traces, A3's 4 zip cases were older runs), globs + unions
+    row parts, regex-normalises ids, repairs type exceptions in the next call (cd06 int('30/09/2027'), cd25 KeyError).
+    The augments bite ONX instead: every onx FAIL starts in ctxcore retrieval/join (row parts partially retrieved,
+    renamed+retyped key never joined, duplicate date-key join).  -> per C.3: "h20 augments do not bite offp"; stop before D.
+
+* ABORT Phase D -- build h20b, repin, deploy (0 model calls) [0/1]
+  :needs: {"tier":"wsl"}
+  :after: C
+  - [ ] D.1 Re-split the 14 cd cases with the C-tuned --aug into $DS/.../test/h20b (S1/S4 copied as in 112), commit
+        DS, repin PIN_DS, pull on every bench box.
+  - :test_tool: jq '.tests|length' $DS/.../h20b/h20b.json -> 19; cdsplit.py --verify -> ok for all 14;
+    fleet PIN_DS == DS HEAD on every odsp box.
+
+* ABORT Phase E -- h20b bench + cause review + integrate [0/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: D
+  - [ ] E.1 h20b offp + onx, one run each (offp once, then reused as the h20b baseline); AF grade.
+  - [ ] E.2 .github/REPL/fix.archive/114.h20b.md: per case and arm verdict, failing augment, the code that broke
+        (cite A2 card), wall/input/AIU vs 113 (bin/trace-waste.sh h114e1); next-step list for onx (what the join
+        graph must learn: name-free key match, typed normalisation, union of row splits).
+  - :test_tool: 38 ledger rows (19 x 2) with af_grade AL; test -s .github/REPL/fix.archive/114.h20b.md.
+
+* Kiss review
+  - One collector script (A.1), one card format, one summary; review shards are just case lists -- the swarm reads,
+    it does not run benches.
+  - All 4 augments are options of the existing cdsplit.py + its existing verify; no new grader (AF grades values).
+  - The pilot is 7 cases with a numeric gate and a 2-round cap before the 19-case suite; offp runs once per suite.
+  - Not done here: fixing onx for the new failures -- E.2 lists it; that is the next plan.

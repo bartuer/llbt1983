@@ -1,0 +1,138 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 78 prg ask term relevance -- expand AND discriminate the rg terms so the gold tables rank in, siblings and noise rank out (all fail gaps)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-06T09:03Z (author c08_75_1eee3a)
+  - `cli -r` header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 21 IDLE 39 DEAD 0 GONE 0|86 live/34 box"
+  - Group: room `topic` (plan-75 sessions are already joined there).  Join `topic`; do not create a new group.
+  - Same plan / same files: c08_75_1eee3a (plan 75 K6, owns gold/hold bench runs on c08 c09 c11).
+    Plan 78 is research-only (0 prg code edits until Phase D), so it does not collide with K6.
+  - Phase R claimed by c01_78_df7238 at spec 600ecf0 (family-absent only); re-pointed to this revision (see Phase R).
+  - Free workers: IDLE 39; the research is one serial session (no wave).
+
+* TODO Goal [0/4]
+  :USER_VERBATIM_2026-10-06: "so family-absent 21 ! is basically how to expand the rg search term problem, we need
+    create a totally new research session and org plan working on it, now we have plenty data, could have some findings"
+  :USER_VERBATIM_2026-10-06b: "I think the all K6 should be benefit by our latest research idea: how to efficient and
+    relavant improve the keywords term expand"
+  :USER_VERBATIM_2026-10-06c: "not only server the family absent subcategory it is general for all subcat, right?
+    rethink and design it try to benefit all"
+  - [ ] G1 Durable findings doc fix.archive/prg-ask.term-relevance.md: per fail gap x qclass, WHY the terms
+        produced that candidate set (one mechanism per row, counted).
+  - [ ] G2 One oracle metric (below) for the current terms and for every candidate strategy, on ALL rows of the
+        b9f r1 gold250 + hold250 runs (fails to gain, passes to guard), 0 model calls.
+  - [ ] G3 Ranked strategy recipe, with a per-gap and per-qclass bound, handed to plan 75 as K6.0.
+  - [ ] G4 The #1 stack landed in prg behind PRG_ASK_TERMS; plan 75 K6.0 gates it vs the K6 head and flips it on.
+
+* Dependencies
+  - Data (all in /workspace/askbench-eval, read-only):
+    - tax2 taxonomies: sets/tax2.{gold,hold}.b9f.r1.jsonl (primary); sets/tax2.{gold.master.r0, gold.sibling.r4}.jsonl
+      (cross-check that a mechanism is not one-run noise).
+    - ledgers gold.b9f.r1/ledger.jsonl, hold.b9f.r1/ledger.jsonl -> every row (PASS too) -> its run dir:
+      <iter>/shard.N/<case>/<q>/run.<ts>/  (ledger `.run` minus the `@box` suffix)
+      - ask/intent.json  -> slots.term[] = the rg terms the model planned
+      - ask/raw.rg       -> the exact rg command lines (*.prg.md -F terms; *.prg.jsonl "v": cell regex)
+      - answer.json, grade.l2.json (per_source, recall), agent.out
+    - gold: sets/{gold250,hold250}.jsonl (fids, qclass, why = "join gold <kind>: A.xlsx <-> B.xlsx")
+    - stability: sets/stab_rank.py (p_pass per (case, q); flaky vs never)
+    - corpus: slots.source dir per case (bin2md silo: *.prg.md, *.prg.jsonl, schema.prg.sql)
+  - Code under study: .github/skills/prg/prg-ask.sh (term -> rg -> candidate tables -> pick, join partner add),
+    .github/skills/prg/SKILL.md (agent plan step), .github/skills/askbench/tax2.sh (gap classifier).
+  - Prior roots: fix.archive/gold250.fail42.flaky96.rootcause.md, fix.archive/kill-list.stability-x-class.md,
+    fix.archive/75.D.joinmiss_single.gold-file-role-unrelated.md.
+
+* Context
+  - Reframe: the terms are a RELEVANCE function, not just a recall net.  prg ask is term -> rg -> candidate
+    tables -> pick.  Every non-error fail gap is the same function failing in one of three directions:
+    | gap (tax2)      | rows | what the terms did wrong                       | term lever                           |
+    | family-absent   |  64  | gold file never in candidates (recall)         | EXPAND: reach the missing vocabulary |
+    | sibling-picked  |  17  | a copy/version/period sibling outranked gold   | DISCRIMINATE: use the query's        |
+    |                 |      | (v13 vs v14, wk31 vs wk33, _copy, 10_03 vs 11_04) | version/date/owner tokens to rank |
+    | gold-picked     |  21  | gold in pick, but with noise tables (over-pick | PRUNE: drop tables that match only   |
+    |                 |      | 15) -> wrong answer                            | generic terms (low specificity)      |
+    | error           |   6  | cancelled / tool error                         | out of scope                         |
+    MEASURED b9f r1 gold+hold, 108 fails; per qclass:
+    | qclass     | fam-abs | sibling | gold-picked | error | all |
+    | negative   |   21    |    4    |      7      |   1   |  33 |
+    | agg        |   20    |    4    |      5      |   1   |  30 |
+    | multi-file |   15    |    8    |      4      |   1   |  28 |
+    | norm-join  |    3    |    0    |      2      |   2   |   7 |
+    | join       |    3    |    1    |      2      |   0   |   6 |
+    | xtype      |    2    |    0    |      1      |   1   |   4 |
+    -> 102/108 fails (94%) are a term-relevance outcome; expand alone reaches 64, expand+discriminate+prune 102.
+  - "efficient and relevant" (user) = ONE oracle metric over the candidate table list a strategy produces, per row:
+      ok(row) = every gold FILE has >= 1 table in the top-K candidates  AND  no non-gold sibling of a gold file
+                ranks above that file's best gold table
+      cost(row) = non-gold tables in the top-K (what the pick must reject)
+    K = the current pick budget (read it from prg-ask.sh).  Score = sum ok - 0.1 x sum cost, reported per gap,
+    per qclass, and split fail-rows (gain) vs pass-rows (guard: a strategy that breaks a PASS row costs 1).
+    Note: ok is necessary, not sufficient, for PASS; it bounds the lever, the gate measures it.
+  - Candidate strategies (each an oracle over the row's own terms + silo, cheapest first; stack the winners):
+    E1 name terms: also match file + sheet names, not only cells        (expand)
+    E2 tokenize: split CamelCase/_/-, case fold, stem, abbreviations dept<->department  (expand)
+    E3 query phrase -> header vocabulary (schema.prg.sql column names)   (expand)
+    E4 key partner via prg-links from every candidate table             (expand; multi-file/agg 2nd family)
+    E5 negative: drop the planted absent key, search its key COLUMN header instead  (expand; negative)
+    S1 specificity weight: rank tables by sum of IDF(term) over the silo, so generic terms (cost, page, total)
+       stop pulling noise                                               (prune)
+    S2 discriminator terms: version/date/period/owner tokens from the query (v14, wk33, Aug, 11-04, _jt) must
+       match the file name; copy/old/_r<N> siblings rank below the plain name  (discriminate)
+  - Mechanism per row (one each, measured):
+    M1 term miss (no term hits the gold file)  M2 hit but ranked out (cut / budget)  M3 key-only link
+    M4 negative planted key is the only discriminator  M5 sibling outranks (discriminator unused)
+    M6 noise flood (gold in, generic-term tables in)  M7 grader / gold suspect (75.D precedent)
+
+* Phase R -- research (one session, serial A -> B -> C; 0 model calls; owns no prg code)
+  Re-pointed 2026-10-06 (user 06c): worker c01_78_df7238, if you started on 600ecf0, keep your fa rows -- A1 is a
+  superset (all rows, every gap); re-key and continue.
+** A -- dataset: one row per (iter, case, q) of the b9f r1 gold + hold runs, PASS and FAIL
+  - [ ] A1 Script .github/skills/askbench/tr-rows.py (stdlib only) -> sets/tr.rows.jsonl:
+        {iter, case, q, qclass, verdict, gap (tax2, null for PASS), p_pass, run_dir, terms, rg_cmds,
+         candidates (tables in raw.rg hit order), picked_tbl, gold_files, gold_tbl}.
+    check: jq -s 'length' sets/tr.rows.jsonl -> ~499 (249+250); FAIL rows = 108; every row has terms
+
+** B -- measure: current terms -> ok / cost / mechanism
+  - [ ] B1 Script tr-oracle.py: replay a strategy's rg over the case silo -> ranked candidates -> ok, cost per row.
+        Strategy E0 = the row's own raw.rg unchanged (baseline).  Sanity: E0 ok must be False on family-absent rows.
+  - [ ] B2 Assign one M per FAIL row (M1..M7); table M x gap x qclass, split flaky vs never (p_pass).
+        Hand-check every M7 row against the gold SQL.
+
+** C -- bound: every strategy, same metric, ranked
+  - [ ] C1 Run tr-oracle.py for E1..E5, S1, S2 and the greedy stack (add the next best while Score rises).
+        Report Score, fail-rows gained, pass-rows broken, per gap and per qclass.
+  - [ ] C2 Write fix.archive/prg-ask.term-relevance.md: the gap x qclass table, the M table, the strategy table,
+        3 worked rows per winning strategy, and the recommended stack for K6.0.
+  :test_tool: fix.archive/prg-ask.term-relevance.md exists; its M and strategy tables re-derive from
+    python3 .github/skills/askbench/tr-oracle.py sets/tr.rows.jsonl --all
+
+* Phase D -- integrate / E2E: land the top stack in prg-ask.sh behind a switch (gate is plan 75 K6.0)
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-10-06d: "we do not need hold the K6 wait on plan 78, do it parallel, if plan 78 works, merge
+    the fix previous fix should hold"
+  - [ ] D1 git pull (K6 levers land on master in parallel); implement the stack at the choke point (prg-ask.sh term
+        build / candidate rank, or SKILL.md plan step -- where the oracle says the gain is) behind PRG_ASK_TERMS
+        (default 0 = today's behavior, so K6 gates are unaffected).
+  - [ ] D2 Inner check only, no gold/hold bench (bench boxes c08 c09 c11 belong to the K6 gates; plan 75 K6.0 runs
+        the one gold+hold gate vs the current K6 head and flips the default).
+    :test_tool: PRG_ASK_TERMS=1 eval-run.sh on the FAIL rows of sets/tr.rows.jsonl (one run, -P 16) -> PASS gain >=
+      the oracle bound x 0.5, and PRG_ASK_TERMS=0 replays byte-identical candidates to E0 on 10 rows

@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "144622ae",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-46-12-084Z_144622ae.json",
+  "ts": "2026-11-25T07:46:14.102Z",
+  "durationMs": 2019,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "",
+    "toolInvocations": [
+      {
+        "id": "toolu_018TB8V9AkLih4ZbfvCB6hDS",
+        "type": "function",
+        "function": {
+          "name": "read_bash",
+          "arguments": {
+            "shellId": "ec9",
+            "delay": 60
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 146279,
+      "outputToken": 74
+    }
+  }
+}

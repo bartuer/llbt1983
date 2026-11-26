@@ -1,0 +1,170 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 57 service.discover -- one fleet_ssh recipe: 6 servers x 31 boxes, health + version
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-01T02:05Z (cj00, cli -r + room rooms)
+  - header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|8 live/8 box`
+  - busy: cj00 cj00_opus55_commit (this author), helix al_build (AL / alserver
+    build, plan 56 territory -- DO NOT touch augloop-workflows or bin/alserver*).
+  - waiting/idle: c07 c07_oa49E_verify, c00 c00_rescue (room_implment),
+    c01 c01_wsl_plugin_defender, c09/c10 datasets members, cj07 36-agent-room-u2.
+  - free boxes: 23 with no live session.  Waves below are <= 2 wide, well
+    under that.
+  - group to JOIN, not create: `room_implment` (dispatched on cj00wsl;
+    members c00_rescue, 36-agent-room*, c02_32-firewall, c04+cluster+41...).
+  - nobody's WORK names plan 57 or fleet_ssh recipes.sh `svc`.
+
+* Goal [5/5]
+  - [X] G1 `recipes.sh svc` prints TABLE 1: only PROBLEM rows, 9 columns
+        BOX HOST REGION LSERVER TSERVER WSERVER CSERVER ALSERVER ASERVER.
+  - [X] G2 ...then TABLE 2: one row summarising the healthy boxes, e.g.
+        `c00-cj11  27/31 boxes  6/6 ok` (alserver may be counted N/A while
+        helix is still rolling it out: `5/5 ok (alserver n/a)`).
+  - [X] G3 a cell is `ok` only when the service is ALIVE (real request, not a
+        bound port) AND its VERSION is the expected one (git HEAD or bundle
+        RELEASE.json commit); else it says why: DOWN / OFF / old:<sha7> / ?.
+  - [X] G4 runs fleet-wide in <= 60 s, documented in fleet_ssh SKILL.md.
+  - [X] G5 (maintain) expected = the RELEASE in archive/, never the crowd;
+        `--tsv` feeds plan 58 service.repair.
+
+* Dependencies
+  - (link "/workspace/cluster/.github/skills/fleet_ssh/recipes.sh" 33000)
+    the existing `service)` recipe (~line 777): same probes, no versions,
+    no problem-only filter.  `svc` supersedes it; keep `service` as is.
+  - `fleet-ssh.sh -t u|root` + GNU parallel (31/31), FIPS regions for REGION.
+  - bundles: archive/{lserver,tserver,wwwrootsdx}.tar.gz each carry
+    RELEASE.json `repository.commit`.
+  - helix al_build session owns alserver (:11040); this plan only READS it.
+
+* Context -- the six servers (name -> liveness probe -> version source)
+  | col      | what                         | alive =                                   | version =                                   | expected =                     |
+  |----------+------------------------------+-------------------------------------------+---------------------------------------------+--------------------------------|
+  | lserver  | LLM endpoint :11434          | GET /health status ok                     | /workspace/lserver/RELEASE.json commit      | archive/lserver.tar.gz commit  |
+  | tserver  | token server :11435 (systemd)| GET /token/ado has access_token (a MINT)  | /opt/fleet-token/RELEASE.json commit        | archive/tserver.tar.gz commit  |
+  | wserver  | wwwrootsdx mcp :47390        | listener on 127.0.0.1:47390 + mcp.sock    | git -C /workspace/wwwrootsdx HEAD           | archive/wwwrootsdx.tar.gz commit (or fleet mode) |
+  | cserver  | bin/cserver.py MCP + room    | `copilot mcp get cserver` Source: User;   | git hash-object bin/cserver.py bin/room.py  | origin/master blobs            |
+  |          |  dispatcher                  |  hubs only: room-dispatch.service active  |                                             |                                |
+  | alserver | augloop-workflows :11040     | GET /health 200/204                       | git -C /workspace/augloop-workflows HEAD    | helix HEAD (source of plan 56) |
+  | aserver  | officeagent-dev api :6010    | GET /health "healthy" (via :2222 ctr)     | git -C /workspace/OfficeAgent HEAD (distro) | fleet mode                     |
+  - "fleet mode" = the most common value across the boxes that answered;
+    a minority value prints `old:<sha7>`.  KISS: no hand-kept pin file.
+  - OFF = not installed on this box (expected for alserver until plan 56 G2);
+    DOWN = installed but not answering; ? = box unreachable (whole row ?).
+  - cserver code identity is the BLOB hash, not cluster HEAD: HEAD moves on
+    every unrelated push, the blob only when the server code changes.
+
+* Design -- the contract between Phase A and Phase B
+  - box side: `bin/svc-probe.sh` (new, self-contained, root tier, <= 20 s,
+    every network call `timeout`-bounded) prints ONE line:
+    : lserver=ok|a7e591b tserver=ok|65a74e9 wserver=DOWN|05e10c2 cserver=ok|3f2a1c0 alserver=OFF|- aserver=ok|9e1d2aa
+    state in {ok, DOWN, OFF}; version = sha7 or `-`.
+  - driver side: recipe `svc` in recipes.sh:
+    1. resolve EXPECTED per column (bundle commits read from archive/*.tar.gz
+       RELEASE.json; origin/master blobs; helix alserver HEAD via one ssh;
+       fleet mode computed after collection).
+    2. `parallel -j0 --tag` one ssh per box running svc-probe.sh (pipe it
+       over stdin so the box needs no fresh pull).
+    3. grade: cell = ok iff state=ok and ver==expected; else state or old:<sha7>.
+    4. print TABLE 1 (problem rows only, 9 columns), then TABLE 2 (one row).
+  - Phases A and B only share the line format above -> parallel.
+
+* DONE Phase A -- box probe bin/svc-probe.sh [2/2]
+  - [X] A.1 write bin/svc-probe.sh per the Context table and the Design line.
+        :parallel_group: build
+        - reuse the trap-tested probes from `service)` (real mint for tserver,
+          HTTP /health not `ss` for :11040).
+        - aserver: curl :6010 from the distro (docker-proxy publishes it);
+          OfficeAgent HEAD from the distro clone.
+  - [X] A.2 :test_tool: `for b in cj00 c00 c16 helix; do ssh ${b}wsl bash -s < bin/svc-probe.sh; done`
+        -> 4 lines, each with 6 `k=state|ver` fields, each run < 20 s.
+
+* DONE Phase B -- driver recipe `svc` + docs [3/3]
+  - [X] B.1 add `svc)` to recipes.sh (resolve expected, fan out, grade,
+        two tables) per Design.  Develop against a stub probe that echoes
+        the contract line until A lands.
+        :parallel_group: build
+  - [X] B.2 SKILL.md: one row for `svc` (what each column means, OFF vs DOWN,
+        expected-version source) next to `service`.
+  - [X] B.3 :test_tool: `recipes.sh svc -b cj00,c00` with a stub probe ->
+        table 1 rows only for stubbed problems, table 2 one line.
+
+* DONE Phase C -- integrate + fleet run [3/3]
+  - [X] C.1 merge A + B; `recipes.sh svc` on all 31.
+        :test_tool: `time .github/skills/fleet_ssh/recipes.sh svc` -> <= 60 s,
+        31 boxes accounted for (problem rows + table-2 count = 31).
+  - [X] C.2 spot-check 2 problem cells by hand (one DOWN, one old:) so a red
+        is proven red; one ok cell's version against its source.
+  - [X] C.3 commit + push; post `done` on the root room task.
+  - MEASURED 2026-10-01T02:25Z (cj00wsl, c00_rescue-pool worker): two sweeps,
+    `time recipes.sh svc` real 20.0 s / 22.7 s (<= 60 s).  Accounting per
+    sweep: 20 problem rows (incl. 2 `?` unreachable) + 11 healthy = 31/31.
+    TABLE 2: `c09-cj11  11/31 boxes  5/5 ok (alserver n/a)`.
+    - red proven red, DOWN: helix wserver DOWN on BOTH sweeps; by hand
+      `ss sport = :47390` empty, no ~/.local/state/wwwrootsdx -> real outage.
+      (c05 wserver DOWN on sweep 1 only, mcp.sock mtime 02:22 = the 5-min
+      timer flap the probe's :trap: documents; ok on sweep 2.)
+    - red proven red, old: c00 lserver old:d381858; by hand /health
+      {"status":"ok"} but /workspace/lserver/RELEASE.json commit d3818582,
+      mode is a7e591b.
+    - ok proven ok: cj02 tserver; by hand /token/ado has access_token, and
+      /opt/fleet-token/RELEASE.json commit 65a74e98 == archive/tserver.tar.gz
+      RELEASE.json commit 65a74e98.
+    - unreachable boxes vary per sweep (c15,c17 then c14): the `?` row is
+      the right answer, not a recipe fault.
+  - MEASURED 02:35Z (cj00 orchestrator): A=8261300 B=19a354d C=8e3fb16 via
+    room_implment (c09 x2, c10).  `?` on c14/c17 was a dropped ssh under
+    -j31 (alone: 6.2 s ok) -> driver retries once; two sweeps 22.4 s / 19.8 s,
+    0 `?`, 31/31.
+
+* DONE Phase D -- maintain: expected = the RELEASE, not the crowd [5/5]
+  - MEASURED 2026-10-01T02:40Z (cj00): fleet mode graded BACKWARDS.  lserver
+    mode a7e591b (09-18) but archive/lserver.tar.gz RELEASE commit e8d7e30
+    (09-25) -- the 9 boxes flagged old:e8d7e30 were the NEWEST.  relc read
+    `lserver/RELEASE.json`; the bundle's top dir is `l-server/` -> empty ->
+    fell to mode.  aserver mode e0ad55a (09-16) is OLDER than c00 190017e
+    (09-21) and c03 13330a4 (09-28).
+  - [X] D.1 lserver expected from the bundle: `--wildcards '*/RELEASE.json'`.
+  - [X] D.2 wserver expected = archive/wwwrootsdx.tar.gz
+        `wwwrootsdx/.git/packed-refs` refs/heads/master (bundle ships .git) = 7123f69.
+        Box 05e10c2/467935b are ancestors (behind); 1e68848 (c14-16,
+        msradki/master) is AHEAD -> plan 58 decides: rebuild the bundle.
+  - [X] D.3 TABLE 2 names the healthy boxes (comma list), not first-last.
+  - [X] D.4 `--tsv`: one `box<TAB>svc<TAB>cell<TAB>expected` line per problem
+        cell, no tables -- the input of plan 58.
+  - [X] D.5 aserver has no release source: expected `*` = liveness only
+        (version shown, never graded) until one exists.
+  - :test_tool: `recipes.sh svc -e` -> lserver=e8d7e30 wserver=7123f69
+    aserver=*; `recipes.sh svc --tsv | awk -F'\t' 'NF!=4' | wc -l` -> 0.
+  - MEASURED 02:55Z: both pass; --tsv = 69 problem cells: lserver old 21,
+    wserver old 27 / DOWN 4 (c08 c11 cj03 helix), cserver DOWN c13 / old c00,
+    alserver DOWN cj00 cj05 cj08 / old c14-16, aserver OFF 9.  0/31 healthy
+    -- the honest baseline plan 58 repairs.
+  - :trap: bin/box-pull.sh did `git checkout -- .` -- a plan-56 populate ran
+    it on cj00 at 02:48 and DESTROYED these uncommitted D edits (redone).
+    9cd1ce8: stash instead.  Commit before any populate can reach you.
+
+* Distribution (room_implment)
+  - ROOT task -> children Phase A and Phase B (parallel, no deps between
+    them) -> integrate task = Phase C, `--deps A,B`.
+  - `--needs {"tier":"wsl"}`, `--repo cluster@master`; done_when per Phase =
+    its :test_tool:.  ROOT done_when = G1..G4.

@@ -1,0 +1,102 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 53 datasets.microcosmo -- helix:/workspace/datasets/microcosmo on every box
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `datasets` (user-named).
+
+* MEASURED 2026-09-30T13:10Z (c01, c01_wsl_plugin_defender)
+  - `cli -r`: 4 live/4 box, none names datasets.  Room `datasets` did not exist.
+  - source: helix:/workspace/datasets/microcosmo = 6.7G, 58,555 files, not a
+    git repo; largest file 154M (> the 128 MiB ADO LFS object cap).
+  - readiness, all 31 boxes via `<box>wsl`: ssh OK 31/31, rsync 31/31,
+    git-lfs 31/31, free /workspace >= 706G on every box, microcosmo absent on
+    30/30 targets (/workspace/datasets absent on all but helix).
+  - rates: helix -> cj00 rsync 34.8 MB/s (300M random).
+    cj00 -> c00 (odsp) via bare alias = ProxyCommand through `sea`:
+    200M did NOT finish in 600s (< 0.35 MB/s) -- the relay is not a data path
+    (and R-NORELAY).  ADO LFS ~4.2 MB/s per object, parallel across objects
+    (fix.archive/ado-lfs-artifact-transport.md).
+  - islands (fleet-ips.json): main = helix cj00-cj11 c09-c13 (18);
+    odsp = c00-c08 c17 (10); sydney = c14 c15 c16 (3).
+    From cj00: c09..c13 resolve to 10.30.5.x:2200 direct; c14 -> ProxyJump c16.
+  - ADO: `MSRADKI/Excel/_git/datasets` CREATED 2026-09-30 by the fleet token
+    (HTTP 201) -- user asked for "a repo like wv2 but name datasets".
+    wv2 (ardincubation/Succinct) is TF401019 to both the fleet token and
+    helix GCM, so it is not reusable.
+
+* Goal [4/4]
+  - [X] every one of 31 boxes has /workspace/datasets/microcosmo whose
+        manifest sha equals helix's (Phase D table, per box -- R-FLEET)
+  - [X] no payload crossed the `sea` relay
+  - [X] MSRADKI/Excel/_git/datasets holds microcosmo as LFS parts < 128 MiB
+  - [X] the fan-out is a script (R-REPEATABLE), not a pasted loop
+
+* Design
+  - main island: helix rsync -> cj00 (35 MB/s) -> in-island rsync fan-out.
+  - cross-island: ADO LFS repo `datasets`, one landing box per island
+    (odsp c00, sydney c16), then in-island rsync fan-out from the landing box.
+  - Manifest check (same on every box):
+    `cd /workspace/datasets/microcosmo && find . -type f -printf '%P %s\n' | LC_ALL=C sort | sha256sum`
+    (names + sizes; cheap on 58k files).  Content sha256 of the tarball parts
+    is checked by git-lfs itself.
+
+* Phase A -- readiness [1/1] DONE
+  - [X] A.1 31/31 ssh, rsync, git-lfs, disk >= 706G free (MEASURED block).
+
+* Phase B -- main island [3/3] DONE
+  - [X] B.1 helix -> cj00: `ssh helixwsl 'mkdir -p ... ; rsync -aH /workspace/datasets/microcosmo/ cj00:/workspace/datasets/microcosmo/'`
+        :test_tool: manifest sha on cj00 == helix
+  - [X] B.2 write `bin/dataset-fanout.sh <src-box> <path> <peer,...>` -- runs ON
+        the source, `rsync -aH --partial` (NO --delete) to each peer's bare
+        `<peer>wsl`-equivalent alias from that box, parallel 4, per-peer rc.
+  - [X] B.3 fan-out main: cj00 -> cj01..cj11 c09..c13
+        :test_tool: manifest sha per box (16 rows)
+
+* Phase C -- cross-island via ADO LFS [4/4] DONE
+  - [X] C.1 on cj00: tar | pigz | split -b 120M -> microcosmo.tar.gz.NN in a
+        clone of MSRADKI/Excel/_git/datasets; .gitattributes tracks
+        `*.tar.gz.[0-9][0-9]`; README with the reassembly line + manifest sha.
+  - [X] C.2 push (token via http.extraheader at run time, never stored)
+        :test_tool: `git cat-file -p HEAD:microcosmo.tar.gz.00 | head -1` == LFS spec v1
+  - [X] C.3 land on c00 and c16 in parallel: clone + `git lfs pull`, `cat parts | tar -xz`
+        :test_tool: manifest sha on c00, c16 == helix
+  - [X] C.4 fan-out odsp c00 -> c01..c08 c17; sydney c16 -> c14 c15
+        :test_tool: manifest sha per box (11 rows)
+
+* Phase D -- verify [1/1] DONE
+  - [X] D.1 31-row table box -> manifest sha, all equal helix.
+
+* RESULT 2026-09-30T13:45Z (c01)
+  - B.1 helix -> cj00 rsync 263s.  B.3 cj00 -> 16 main peers (J=8) 351s total;
+    cj peers 44-59s, c09-c13 240-250s (cross-region japaneast -> southeastasia), cj11 293s.
+  - C.1 tar|gzip -1|split 120M on helix 226s: 6.7G -> 11 parts, 1.3G.
+    C.2 LFS push 19s (103 MB/s, 11 objects, concurrenttransfers=8) -- far above
+    the 4.2 MB/s single-object figure in fix.archive.
+    C.3 c16 clone+pull 29s, extract 64s; c00 44s / 86s.
+    C.4 c00 -> 9 odsp peers 49-205s; c16 -> c14,c15 ~245s.
+  - D.1 31/31 boxes: 58555 files, manifest sha 5e859827a5dc (== helix).
+    3 rows (c15 c16 cj04) came back EMPTY in the 31-way parallel probe and
+    matched on a serial re-probe -- an empty row is an ssh miss, not a fail.
+  - relay: no payload crossed `sea`; only the aborted 200M rate probe did.
+  - scripts: bin/dataset-fanout.sh, bin/dataset-manifest.sh.
+    Repo: https://dev.azure.com/MSRADKI/Excel/_git/datasets (README has the
+    pull + reassembly line and the expected sha).

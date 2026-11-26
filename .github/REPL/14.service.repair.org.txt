@@ -1,0 +1,916 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 14 service.repair — the gate sees a dark service, and it comes back
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :BRANCH: service.repair
+  :OWNS: bin/service-ready.sh · bin/gcm-hang-fix.sh · bin/llm-path-check.sh
+  :DO_NOT_TOUCH: bin/service-provision.sh · bin/service-up.sh · any unit or
+         timer file (plan 13 owns those) · bootstrap/harness scripts ·
+         .github/skills/** · other NN.*.org.txt
+  :WHY — the GATE and the PROVISIONER must be editable at the same time by
+  two different boxes.  Splitting them by file is what makes that safe.
+
+* Goal [5/7]
+  Stage 2 is REPAIRABLE when the gate cannot show green on a box whose
+  services are dead or undefended, and every red names one fix.
+
+  - [X] G1 The gate grades all THREE services — a dark :11435 cannot read
+        READY.
+        :MEASURED_2026-09-18 — `TOKEN` (a real mint) + `FTOKEN` (the unit,
+        both halves) shipped.  MUTATION-TESTED on c05 with c04 as the
+        control: `systemctl stop fleet-token.service` -> `TOKEN=DOWN
+        FTOKEN=NOACT`, exit 0 -> 1, c04 still READY.
+  - [X] G2 The gate grades DEFENCE (`is-enabled`, the timers), not only
+        liveness.
+        :MEASURED_2026-09-18 — `FTOKEN`/`LSUPT`/`MCPT` grade `is-active`
+        AND `is-enabled`.  The headline case now reddens: c05 with
+        fleet-token ACTIVE but DISABLED printed `TOKEN=mint FTOKEN=NOENA
+        GAP` exit 1 — working now, gone after the next reboot, which the
+        old gate called READY.
+  - [X] G3 The gate asserts a real COMPLETION from lserver, not a bound
+        socket.
+        :MEASURED_2026-09-18 — `COMPL` asserts `finish_reason=stop` plus
+        non-empty content.  MUTATION-TESTED on c05 by replacing lserver
+        with a listener that answers HTTP 200 to everything: `LSERVER=up
+        P11434=up` (BOTH old cells false-green) while `COMPL=NOSTOP`
+        carried the row to GAP, exit 1.  That is the whole item in one
+        row.
+  - [X] G4 Every red cell has one idempotent repair command.
+  - [X] G5 A repo whose remote does not ANSWER is a red cell with a repair.
+        :ADDED_2026-09-19.  MEASURED: every `msradki` remote returns
+        TF401019 fleet-wide while `ardincubation` answers, so `wwwrootsdx`
+        has no working remote on 5/5 and its fixes never leave the box.
+        Today this is INVISIBLE — `git remote -v` lists it and every sweep
+        calls it present.  Plan 13 Phase 5 owns the gate; Phase 4 below
+        owns the repair.
+        :WAS_PARTIAL — the five NEW cells named a command in the gate's
+        own GAP block, but the pre-existing cells (3.1/3.2) and the
+        checklist table (3.3) were still open.  All three closed
+        2026-09-18.
+        :RE-MEASURED_2026-09-18, against the checklist rather than
+        against the item text, because a goal closed on its own prose is
+        the thing this plan deletes:
+            33 table rows
+            14/14 gate columns present in the table
+            0 rows saying "investigate"
+            0 empty repair cells
+        :AND_3.7_CLOSED_THE_MIRROR_CASE — G4 says every RED names a
+        repair; 3.7 makes sure a red is never PHANTOM in the first place.
+        A repair command attached to a cell that should not exist is not
+        a repair, it is a wild goose chase.
+        :NOT_CLAIMED — 3.5 arm (a) is still open, but it belongs to no
+        goal here: it asserts the BOX's behaviour after a reboot, not
+        that a red cell names a fix.  G4 does not wait on it.
+
+  - [ ] G6 An ALIAS that does not resolve — or resolves to a route nobody
+        wrote — is a red cell with a repair.
+        :ADDED_2026-09-19.  Same shape as G5 one rung down: G5 says a
+        configured remote may be unreachable; G6 says a reachable
+        container may be unnameable.  MEASURED: all 5 distros run
+        `officeagent-dev` on :2222 and answer a loopback dial, but only
+        m05 has the `devcontainer` alias, and on the helix distro a
+        DUPLICATE block leaked a `ProxyJump` into it and hung the dial.
+        Both states are invisible to every service column this plan
+        ships — the services are green throughout.  Plan 13 item 5.3
+        owns the gate; Phase 5 below owns the repair.
+
+  - [ ] G6 THE SSH MESH CONFIG IS COMPLETE AND IDENTICAL ON EVERY
+        TIER — wsl, human and container — and it GROWS when a box joins.
+        :ADDED_2026-09-19 (user: "the .ssh/config inside the container is
+        so poor, almost nothing ... basically wsl and container should be
+        same, except the host - container pair, 5 box in mesh, both
+        container and wsl should have 15 + 1 ... and that could be grow
+        when more box join").
+        :MEASURED_2026-09-19 — NOT ONE TIER AGREES WITH ANOTHER:
+            BOX  WSL_HOSTS  HUMAN_HOSTS  CTR_HOSTS
+            c01  51         0            2
+            c02  36         0            1
+            c03  13         0            2
+            c04  13         0            2
+            c05  47         0            3
+        The human tier has NOTHING on 5/5, and no two WSL boxes match.
+        :THE_SHAPE_IS_15+1 — per box, `fleet.py sshconfig` already emits
+        mNNwsl/mNNwin (mesh) + cNNwsl/cNNwin/cNNu (relay) + cNN (container
+        :2222), i.e. 15 peer aliases for a 5-box fleet, PLUS the one local
+        pair: `devcontainer` from the distro, `host` from the container.
+
+  :STEM_SET_RULED_2026-09-19 — the 15 is THESE three stems, not six.
+  :USER_VERBATIM_2026-09-19: "do not need CNNu, mNNwsl, mNNwin, mNNctr"
+      KEEP  cNNwsl  cNNwin  cNN (the box's container, :2222)   = 3 x 5 = 15
+      DROP  cNNu  mNNwsl  mNNwin  mNNctr
+      PLUS  exactly ONE local pair -- `devcontainer` on the distro,
+            `host` inside the container.
+  :WHY_THE_DROPS_MATTER_AND_ARE_NOT_COSMETIC — `mNN*` is the MESH route
+  (10.30.x direct) and `cNN*` is the RELAY route; carrying both doubles
+  every stem and is most of why the configs measured 36..51 blocks.  One
+  route per peer is the target.  `cNNu` goes because the human tier has
+  NO config at all on 5/5, so nothing depends on it today.
+  :trap: DROPPING A STEM IS A BEHAVIOUR CHANGE, NOT A CLEANUP.  Anything
+  that dials `mNNwsl` breaks the moment the stem goes -- and the fleet_ssh
+  `broadcast` recipe DOES (it pushes over the mesh route for speed:
+  measured 25x vs the relay).  Grep for the stems before removing them,
+  and keep the mesh route wherever it is load-bearing.
+        :MEASURED_DEPENDENCY_BEFORE_DROPPING — `mNNwsl` is NOT unused:
+      bin/fleet-fanout.sh   6 call sites (rsync bulk over the mesh route)
+      recipes.sh broadcast  same route, "relay 7.820s vs direct 0.308s, 25x"
+  `recipes.sh reduce` does NOT depend on it (it dials `fleet-ips.json` IPs
+  directly), so the exposure is the FANOUT path only.
+  :SO_THE_RULING_IS_SCOPED_TO_THE_CONFIG_WE_GENERATE, not a repo-wide
+  removal: emit the 15 + 1, and keep whatever `fleet-fanout.sh` needs to
+  dial or convert it to IPs FIRST.  Dropping the stem while six call sites
+  still name it turns a 25x fast path into `Could not resolve hostname` on
+  every bulk copy -- and that failure reads as a dead peer.
+  :MUST_BE_GENERATED_NOT_COPIED — "grows when a box joins" is the
+        requirement, so the inventory is the source of truth and a
+        hand-edited config is the bug.
+        (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+        :WORKED_BY Phase 5 below.
+  :THE_GATE_IS_BEHIND_THE_RECIPE, which is the tell.  `recipes.sh service`
+  already grades `token=`; `grep -n 11435 bin/service-ready.sh` returns
+  **0**.  A box with a dark :11435 prints `READY` exit 0 while every git,
+  npm and pip on it is dead.
+
+* Dependencies
+  - `.github/REPL/fix.archive/service.checklist.md` — the fact table.
+  - Plan 13 owns the provisioners and the units.  When a repair here proves
+    a provisioning gap, hand it over; do not edit their files.
+  - Stage 1 (plans 11/12) — `service-ready.sh` gates on it and must keep
+    exiting 3 "cannot tell" rather than red when stage 1 is down.
+
+* Context
+  :MEASURED_2026-09-18 — `service-ready.sh` as shipped.
+
+      BOX  RG  JQ  PARALLEL  LSERVER  P11434  MCP  P47390  GHCP  EMACS  VERDICT
+
+  exit 0 ready · 1 gap · 2 bad args · 3 stage 1 not green.
+
+  :SUPERSEDED_BY_PHASE_1_AND_2 (2026-09-18).  The header above is the
+  BEFORE picture, kept because the defect list below is read against it.
+  The gate now carries five more columns and reads:
+
+      BOX RG JQ PARALLEL LSERVER P11434 COMPL MCP P47390 TOKEN FTOKEN
+          LSUPT MCPT GHCP EMACS VERDICT
+
+  Of the four defects listed below, the first two are CLOSED (TOKEN +
+  FTOKEN close #1; FTOKEN/LSUPT/MCPT close #2) and the third is closed by
+  COMPL, which re-asserts in the GATE the completion probe that previously
+  existed only in the PROVISIONER.  The fourth (`MCP` hardcodes
+  `/home/bazhou`) is UNTOUCHED and is Phase 3 item 3.1.
+
+  Four defects readable from the header alone:
+
+  - **no TOKEN column** — the third service is ungraded (G1).
+  - **no unit-state column** — neither `is-enabled` nor any timer is
+    asked; the ONLY place `is-enabled` is graded is the `defend` recipe.
+  - **`P11434` is a bound socket** — the script says so itself.  The real
+    completion probe lives in `service-up.sh:370-408`, i.e. in the
+    PROVISIONER, so the strongest signal is never re-asserted afterwards.
+  - **`MCP` hardcodes `/home/bazhou`** (service-ready.sh:111); the probe
+    runs as root so the `-o` fallback is doing the actual work, and any
+    non-`bazhou` human breaks the field.
+
+  :EXIT_CODE_DOC_DRIFT — plan 06:199 says exit 2 = CANNOT TELL; the script
+  uses 3.  Match the SIBLING GATES (box-ready, harness-ready), not the
+  prose: a reader who learns one gate's codes must not be surprised by the
+  next.
+
+* DONE Phase 1 — grade the third service [2/2] DONE
+  :GOAL_G1.  Closes plan 06 item 8.1.
+
+  - [X] 1.1 ADD a `TOKEN` column that grades a REAL MINT, not a port.
+        :test_tool: `curl -s --max-time 25 http://127.0.0.1:11435/token/ado`
+        returns a non-empty `access_token`.
+        Accept: green only on a real mint; a listening port with a broken
+        minter must be RED.
+        :must_not: never print the token.  Report LENGTH only.
+        :trap: LENGTH IS NOT A CONSTANT — an Entra JWT varies with its
+        claims (2403 measured today, 2672 recorded in npm-auth.sh's
+        header).  Assert `length > 1000`, never a literal value.
+        :DONE_2026-09-18 — `TOKEN` parses `access_token` and grades
+        `length > 1000`; the token is never printed, and a length only
+        ever appears when it is too SHORT (`SHORT<n>`).  Three states, not
+        two: `mint` · `SHORT<n>` (a stub, not a JWT) · `ERR` (bound, but
+        answering `{"error":...}`) · `DOWN` (nothing there).
+        :THE_TRAP_CONFIRMED_A_THIRD_TIME — measured on 5/5 this session
+        the lengths were 2470/2474/2474/2475/2475, i.e. FIVE different
+        values, none equal to yesterday's 2403 or npm-auth.sh's 2672.  A
+        literal assertion would have gone red fleet-wide overnight.
+        :MUTATION-TESTED on c05 (c04 = control): stopping the unit gave
+        `TOKEN=DOWN`, verdict GAP, exit 0 -> 1; restart restored it.
+
+  - [X] 1.2 GRADE BOTH HALVES of fleet-token: `is-active` AND `is-enabled`.
+        :test_tool: `systemctl is-active fleet-token; systemctl is-enabled fleet-token`
+        Accept: both green on 5/5; disable it on ONE box and confirm the
+        cell reddens.
+        :trap: the unit is `fleet-token.service`, NOT `fleet-token-server`.
+        Probing the wrong name returns `inactive`/`not-found` on 5/5 — a
+        clean, uniform, entirely FALSE "nothing supervises this".  MEASURED
+        this session; the cgroup settles it
+        (`/proc/<pid>/cgroup` -> `/system.slice/fleet-token.service`).
+        :DONE_2026-09-18 — `FTOKEN` grades both halves through one `u()`
+        helper shared by all three unit columns.  It emits FOUR words, not
+        a boolean, because the repairs differ: `ok` · `NOACT` (enabled,
+        not running -> `start`) · `NOENA` (running, not enabled -> `enable
+        --now`) · `NOUNIT` (no unit file -> plan 13's provisioner).
+        :THE_TRAP_RE-MEASURED with a positive control in the SAME command
+        (R-MEASURE): `right=active/enabled` vs `wrong=inactive/not-found`
+        on all five boxes.  The wrong name's answer is uniform, confident
+        and false — which is why the control had to be in the same line.
+        :MUTATION-TESTED on c05 BOTH ways.  `stop` -> `FTOKEN=NOACT`;
+        `disable` (leaving it RUNNING) -> `TOKEN=mint FTOKEN=NOENA`, exit
+        1.  That second arm is the one `is-active` alone cannot see.
+
+* DONE Phase 2 — grade defence, not just liveness [2/2] DONE
+  :GOAL_G2_and_G3.
+
+  - [X] 2.1 ADD unit-state columns for lserver-supervise and
+        wwwrootsdx-mcp (active + enabled + timer).
+        :test_tool: stop ONE timer on ONE box; the cell reddens and the
+        exit code changes.
+        :WHY — `service` and `defend` diverged for seven hours with every
+        port green.  A gate that only asks liveness cannot see that.
+        :kiss: the `defend` recipe already computes these; this is the
+        same predicate moved into the gate so the VERDICT carries it.
+        :DONE_2026-09-18 — `LSUPT` + `MCPT`, same `u()` helper as FTOKEN.
+        :GRADE_THE_TIMER, NOT THE ONESHOT — the finding that shaped this
+        item.  Both .service units are `Type=oneshot`, so on a PERFECT box
+        they read `inactive` ~100% of the time.  MEASURED on healthy
+        c04/c05: `lserver-supervise.service=inactive/static` and
+        `wwwrootsdx-mcp.service=inactive/disabled`, while both .timers are
+        `active/enabled`.  A column on the .service would have been a
+        permanent false RED — the mirror image of a check that cannot go
+        red, and just as uninformative.  Hence the item's "(active +
+        enabled + timer)" is satisfied by grading the TIMER in both
+        halves; the oneshot is deliberately NOT graded.
+        :MUTATION-TESTED on c05, one break per column and a distinct word
+        each: `stop lserver-supervise.timer` -> `LSUPT=NOACT`; `disable
+        wwwrootsdx-mcp.timer` -> `MCPT=NOENA`.  Verdict GAP, exit 1, with
+        EVERY port still green — which is exactly the seven-hour
+        divergence this item exists to make visible.  c04 stayed READY
+        throughout.
+
+  - [X] 2.2 ASSERT A REAL COMPLETION from lserver, not a bound socket.
+        :test_tool: a minimal chat/completions call returns
+        `finish_reason=stop` with real content.
+        MEASURED precedent, container->lserver: `17+25` -> `"42"` on 5/5.
+        :trap: do not accept HTTP 200.  An unauthenticated lserver returns
+        something the caller relays faithfully — assert the CONTENT.
+        :cost: this is the slowest cell in the gate; put it behind a flag
+        if the sweep time becomes a reason not to run the gate at all.
+        :DONE_2026-09-18 — `COMPL` asserts `finish_reason":"stop"` AND a
+        non-empty `content`.  Four states: `ok` · `NOSTOP` (answered but
+        never completed) · `EMPTY` (stopped saying nothing) · `DOWN`.
+        :THE_MUTATION_TEST_IS_THE_ARGUMENT_FOR_THE_ITEM.  On c05 lserver
+        was replaced with a listener that returns HTTP 200 `{"ok":true}`
+        to every path.  Result: `LSERVER=up P11434=up` — the gate's two
+        EXISTING lserver cells BOTH read green on a box with no model
+        behind the port — and `COMPL=NOSTOP` alone carried the row to GAP,
+        exit 1.  The plan's ":trap: do not accept HTTP 200" is not
+        hypothetical; it is reproducible in one command.
+        :decision: THE ARITHMETIC IS NOT ASSERTED.  The probe still sends
+        `17+25` and both boxes answered "42" (matching the recorded 5/5
+        precedent), but grading the literal would redden a healthy box the
+        day the upstream model changes.  Model quality is not this stage's
+        question.  Recorded rather than silently chosen; reversible in one
+        line if a later item wants the stricter form.
+        :cost_MEASURED, warm: c04 1.106s, c05 0.829s.  Whole-gate wall
+        time 5 boxes = 47s with the four new columns, so NO flag was
+        added — the :cost: hedge was not needed, and an unused flag is a
+        second code path that rots.  Revisit if the fleet grows.
+
+* DONE Phase 3 — one fix per red cell [7/7] DONE
+  :GOAL_G4.
+
+  - [X] 3.1 FIX the `MCP` field's hardcoded home.
+        :test_tool: the field is correct for a human who is not `bazhou`.
+        :kiss: derive the path from the human's passwd entry, not a
+        literal.
+        :DONE_2026-09-18 — the literal was in the GATE's own probe
+        (service-ready.sh:279), not merely the harness.  Replaced with a
+        `getent passwd "${FLEET_HUMAN:-bazhou}" | cut -d: -f6` derivation.
+        getent reads the passwd DATABASE, so it is also right for a home
+        that is not under /home at all.
+        :MEASURED_BOTH_WAYS, because green-after-a-change only proves I
+        did not break it:
+            gate still MCP=sock on 5/5, exit 0
+            on c03: bazhou -> /home/bazhou · root -> /root
+                    FLEET_HUMAN=root honoured -> /root
+        The second line is the actual acceptance criterion — the path
+        RESOLVES PER USER and is not the old literal wearing a variable.
+
+  - [X] 3.2 ALIGN the exit codes with the sibling gates and with the plan
+        prose.
+        :test_tool: `box-ready.sh`, `service-ready.sh`, `harness-ready.sh`
+        all use the same code for "cannot tell"; the plan docs say the
+        same number the scripts return.
+        :DONE_2026-09-18 — and the SCRIPTS WERE ALREADY RIGHT.  Measured:
+            box-ready.sh      exit 2 (bad args) · NO cannot-tell concept
+            service-ready.sh  exit 2 (bad args) · rc=3 CANNOT TELL
+            harness-ready.sh  exit 2 (bad args) · rc=3 CANNOT TELL
+        box-ready has no "cannot tell" BY CONSTRUCTION: it is the bottom
+        rung, so there is no lower stage whose failure it could be unable
+        to see.  Its absence is correct, not drift.
+        :THE_DRIFT_WAS_IN_THE_PROSE, one line: plan 06:360-361 still says
+        "Exit 2 = cannot tell", while 06:369 already records WHY it is 3
+        (service-ready had spent 2 on bad args).  The stale line is in
+        plan 06, which this plan does NOT own -- handed over as X4 rather
+        than edited.
+        :kiss: nothing to change in any gate.  The laziest correct
+        outcome for this item was a measurement and a hand-off.
+
+  - [X] 3.3 WRITE the red-cell -> repair table into
+        `fix.archive/service.checklist.md`, one command per cell.
+        :test_tool: every column in the gate's header appears with a
+        command; no cell says "investigate".
+        :DONE_2026-09-18 — the table is built from the GATE'S OWN
+        `name_gap` lines, not from memory, so it cannot drift from what
+        the script actually prints.
+        :MEASURED_FIRST, and the measurement set the scope: 14 columns
+        carry a rule line but only **6 of 14** carried a COMMAND
+        (COMPL, TOKEN, FTOKEN, LSUPT, MCPT + the row-level case).  The
+        other 8 named the rule and left the reader to derive the repair,
+        which is exactly what this item forbids.
+        :test_tool_RESULT: all 14 columns present · 0 rows saying
+        "investigate" · 0 empty repair cells · 33 rows.
+        :MY_FIRST_TEST_WAS_WRONG_AND_SAID_SO — a bare `grep -ci
+        investigate` returned 1, matching the sentence that STATES the
+        rule ("no cell says investigate").  Tightened to test table ROWS
+        (`^|.*investigate`) plus an empty-4th-column check.  A test that
+        greps the whole file cannot tell a rule from a violation of it.
+        :TWO_TRAPS_RECORDED_IN_THE_TABLE — `LSERVER` has two red words
+        taking OPPOSITE repairs (ABSENT the supervisor fixes; BROKEN it
+        refuses, forever), and SIX of the commands are
+        `service-provision.sh`, because a toolchain or unit gap is a
+        PROVISIONING defect, not a box to hand-patch.
+
+  - [X] 3.4 THE GATE AND THE RECIPE MUST NOT DISAGREE.
+        :WHY — `recipes.sh service` already grades `token=` while the gate
+        does not.  Two graders that answer the same question differently
+        is how a reader learns to trust whichever one is green.
+        :test_tool: on the SAME box in the SAME minute, `recipes.sh
+        service` and `bin/service-ready.sh` agree on every shared fact;
+        break one service and confirm BOTH go red.
+        :kiss: agreement is the test — do not merge the two.  The recipe
+        is a fleet sweep, the gate is a per-box verdict, and they
+        legitimately render differently.
+        :DONE_2026-09-18 — both halves measured, minutes apart.
+        AGREEMENT, all five shared facts, 5/5:
+            recipe  P11434=ok   MCP=sock  P47390=LISTEN  TOKEN=mint
+            gate    P11434=up   MCP=sock  P47390=up      TOKEN=mint
+        The VALUES differ by design (`ok`/`up`, `LISTEN`/`up`); the
+        VERDICT is what must not.
+        DISAGREEMENT TEST — stopped fleet-token on c05 (c04 control):
+            gate    c05 TOKEN=DOWN FTOKEN=NOACT -> GAP, exit 1
+                    c04 -> READY (control never moved)
+            recipe  c05 TOKEN=DOWN · c01-c04 mint
+            restored -> both green again, gate exit 0
+        :THE_RED_CELLS_NAMED_THEIR_OWN_REPAIRS, which is 3.3's obligation
+        arriving early: the gate printed the systemctl line for TOKEN and
+        all three FTOKEN states.
+        :WHY_THE_BREAK_ARM_IS_THE_REAL_TEST — two graders that are both
+        green prove nothing about agreement; they could be measuring
+        different things and happen to both be true.  Only a fact that
+        moves shows they track the SAME fact.
+
+  - [X] 3.5 THE GATE SURVIVES A REBOOT AND A WSL CRASH — measure, do not
+        assume.
+        :DONE_2026-09-18T15:59Z — ARM (A) IS FINALLY MEASURED, AND IT
+        PASSES.  The fence lifted on its own terms: c05 REALLY REBOOTED
+        (`LastBootUpTime=2026-09-18T14:40:27Z`) and the ghcp sweep showed
+        c05 holding ZERO agent sessions, so the courtesy fence that
+        blocked this arm for the whole plan no longer had anything to
+        protect.  No box was rebooted BY this item — the reboot had
+        already happened, which is exactly the "an already-rebooted box
+        would answer that for free" case this item wrote down for itself.
+            bin/service-ready.sh m05  ->  READY   rc=0
+            all 15 columns green: LSERVER=up P11434=up COMPL=ok MCP=sock
+            P47390=up TOKEN=mint FTOKEN=ok LSUPT=ok MCPT=ok GHCP=y EMACS=y
+        **With no hand steps**, which is the assertion.  Proven unattended
+        rather than asserted — the WSL VM booted at 15:51:22 and the
+        journal shows the SUPERVISOR, not a human, building the service:
+            15:51:30  lserver-supervise.timer / fleet-token  ActiveEnter
+            15:54:01  wam-lserver-tmux  CREATED session=lserver
+            15:54:02  READY HEALTHY listeners=1 socket_ok=1 tmux_pid=3006
+        and the 11434 listener is PID 3451, a CHILD of that unit's run —
+        so the port was opened by the unit, not by my ssh.
+        :WHY_THIS_IS_ARM_(A)_AND_NOT_A_RERUN_OF_ARM_(B) — arm (b) kills a
+        service on a running box; arm (a) asks what the BOX does after it
+        has been off.  Everything above is post-boot state on a box whose
+        uptime starts at 15:51, so it answers (a) on (a)'s own terms.
+        :THE_VM_STILL_NEEDS_A_HUMAN_LOGON — the box sat dark for 71
+        minutes and the distro started only after an RDP sign-in fired
+        the LogonTrigger.  Full timeline and event IDs live in plan 12
+        item 3.1, which owns that limit; not copied here.
+        :SO_THE_READING_IS_A_SPLIT, recorded as one rather than as a
+        clean pass: above the VM line everything in this plan's `:OWNS:`
+        returns with nobody watching (measured); below it the VM does
+        not, and that half belongs to plan 12 G4/3.1.  This item asserts
+        the GATE's behaviour after a reboot — the top half — hence [X].
+        :trap_for_the_next_reader: do NOT read "service-ready.sh m05 =
+        READY after a reboot" as "the box comes back unattended."  It
+        means "once something starts the VM, the services come back."
+        Those are different claims and only the second one is proven.
+        :WHY — this stage's whole claim is "it comes back with nobody
+        watching".  That is a claim about a box AFTER an event, and it has
+        never been asserted by the gate itself.
+        :test_tool: on ONE box (c05): (a) reboot, await the event, run the
+        gate -> READY with no hand steps; (b) kill the lserver tmux
+        SERVER (not the pane), wait for the supervise timer, run the gate
+        -> READY again.
+        :must_not: no `sleep N` then check — R-AWAIT.  Await the unit's
+        own completion signal.
+        :ARM_B_RUN_2026-09-18 — AND IT FAILED, WHICH IS THE RESULT.
+        Killed the lserver node PID on c05 (c04 control), leaving the pane
+        alive.  The GATE did its job:
+            c05  LSERVER=BROKEN  P11434=NO  COMPL=DOWN  -> GAP, exit 1
+            c04  READY  (control never moved)
+        Then the defence half:
+            systemctl start lserver-supervise.service -> **rc=1**
+            wam-lserver-tmux -> STATE BROKEN ... listeners=0 socket_ok=1
+                                ERROR refusing to modify a mixed or
+                                ambiguous L-server state
+        **THE BOX DOES NOT COME BACK UNATTENDED.**  This is plan 13's
+        2c.1 dead end reproduced live and on purpose, not a new fault.
+        :THE_DOCUMENTED_REPAIR_WORKS, verified in the same run:
+            tmux kill-session -t =lserver -> CREATED -> READY HEALTHY
+            gate: c05 READY again, exit 0
+        :SO_THE_ITEM_STAYS_OPEN_ON_ITS_OWN_TERMS.  3.5 asks the box to
+        return with NO hand steps; it returned only because I ran the
+        repair by hand.  Flipping this to [X] on a manual recovery would
+        be the precise false green this plan exists to delete.
+        :WHAT_THIS_BUYS_ANYWAY — arm (b) is now a MEASURED, reproducible
+        induction of 2c.1's fault with a control, which is what that item
+        needs to verify its fix.  The recipe: kill the :11434 pid, leave
+        the pane, then read `wam-lserver-tmux`.
+        :ARM_A_SUBSTITUTE_TESTED_AND_REJECTED_2026-09-18T07:55Z.  Before
+        reporting the same fence a fourth time I tested whether arm (a)
+        could be satisfied by a PAST reboot instead of a new one — the
+        item asks what the gate reads AFTER a reboot, and an already-
+        rebooted box would answer that for free.
+        :IT_CANNOT.  MEASURED — every box predates its own units:
+            BOX  distro boot        units installed
+            c01  2026-09-16 10:23   2026-09-17 00:37
+            c02  2026-09-16 03:43   2026-09-17 00:37
+            c03  2026-09-16 03:43   2026-09-18 01:35
+            c04  2026-09-16 08:18   2026-09-17 00:37
+            c05  2026-09-16 08:31   2026-09-17 00:37
+        NOT ONE box has rebooted since the supervision units were
+        installed, so there is no historical boot that exercised them.
+        The substitute is disproven, not merely unattractive.
+        :WHAT_IS_PROVEN_STATICALLY, and it is worth having — every unit is
+        wired into a target the default pulls in:
+            lserver-supervise.timer  WantedBy=timers.target
+            wwwrootsdx-mcp.timer     WantedBy=timers.target
+            fleet-token.service      WantedBy=multi-user.target
+            default target           graphical.target   (5/5)
+        :BUT_THAT_IS_CONFIGURATION,_NOT_BEHAVIOUR, and this plan exists
+        because the two diverge.  `is-enabled` + `WantedBy` say the units
+        SHOULD start; only a boot shows whether the services they guard
+        actually come up — the root-owned /tmp/tmux-<uid> race (plan 06
+        item 7.7) was invisible to every static check and only appeared
+        across a REAL restart.
+        :SO_ARM_A_STAYS_UNRUN, and the item stays [ ].  The blocker is
+        unchanged (a free box that is not the driver), but it is now known
+        to be unavoidable rather than merely unexplored.
+        :ARM_B_RE-RUN_AS_A_REGRESSION_2026-09-18T07:43Z — PASSES on the
+        CURRENT code, measured rather than inherited from the supersede
+        note above.  Induced on c02 (this session's own box, so no other
+        agent's turn was destroyed):
+            induced listeners=0
+            systemctl start lserver-supervise.service -> **rc=0** (was 1)
+            log: STATE ABSENT -> CREATED -> READY HEALTHY  (1 second)
+            gate: c02 READY, c04 control READY, exit 0
+        So arm (b) is now a standing regression test for plan 13's 2c.1,
+        and it is green.
+        :ARM_A_BLOCKER_CORRECTED — the reason it is unrun is NOT what the
+        sibling plan recorded.  Plan 12's 3.1 claimed the Windows tier had
+        "no transport TODAY ... needs an Azure-side change"; that was X4's
+        mesh-route error generalised to the tier.  MEASURED on c05win
+        through the RELAY (staged .ps1, not nested quotes):
+            whoami cpc-bazho-zlp0k\nx · RESTART_CMD=available
+            LASTBOOT 09/11/2026 · UPTIME_DAYS 6.9
+        The reboot IS reachable.  What blocks arm (a) is ONLY the courtesy
+        fence: every box holds a live agent (c01=3 c02=2 c03=3 c04=1
+        c05=1 inuse locks), so a reboot destroys someone's turn.
+        :WHY_NOT_REBOOT_c02,_THE_BOX_I_OWN — because a reboot kills THIS
+        session, and the measurement needs a live driver on the other side
+        to run the gate and read the result.  Arm (b) is safe to self-host
+        (the service dies, the session does not); arm (a) is not.  That
+        asymmetry is the whole reason (a) needs a box someone else is not
+        using AND that is not the driver.
+        :SO_THE_ITEM_IS_ONE_FREE_BOX_AWAY, not one Azure change away — a
+        scheduling constraint, and a far cheaper one than was recorded.
+        :SUPERSEDED_2026-09-18 — ARM (B) NOW PASSES.  Plan 13 item 2c.1
+        taught the supervisor this exact shape, and the same induction
+        re-run on c01 AND c05 recovers with ZERO hand steps:
+            STATE BROKEN -> RECLAIM -> ABSENT -> CREATED -> READY HEALTHY
+            unit rc=0 (was 1) · gate READY exit 0 · control never moved
+        The failure recorded above is kept VERBATIM on purpose: it is what
+        justified 2c.1, and deleting it would erase the evidence that the
+        fix was needed.  Arm (b) is now a REGRESSION test, not a probe.
+        :STILL_OPEN: arm (a), the reboot.  It costs a box for minutes and
+        is the one arm no other item covers.
+        :trap: a green `service` table is not evidence of defence; those
+        two diverged for SEVEN HOURS with every port green.  Arm (b) is
+        the one that would have caught it.
+        :NOT_ATTEMPTED_2026-09-18 — Phases 1 and 2 took the session.  Arm
+        (b) is now PART-ANSWERED for free by item 2.2's mutation test,
+        which took lserver down on c05 and drove recovery through the
+        supervisor's own completion signal (no `sleep`): the gate read
+        GAP while it was down and READY after, which is arm (b)'s
+        assertion minus the reboot.  Arm (a) remains unmeasured.
+        :NOTE the reboot arm must NOT use c01-c03 while plan 13 is live.
+
+        :BLOCKED_2026-09-18_LATER — arm (a) has NO LEGAL BOX TODAY, and
+        this is measured, not inferred:
+            c01wsl  up            <- but FORBIDDEN: plan 13 still has 10
+                                     open items across Phases 2c/3/4, so
+                                     the :NOTE above binds
+            c02wsl c03wsl         unreachable
+            c04wsl c05wsl         unreachable
+        c04/c05 are not dead boxes — `ssh c04win`/`c05win` both answer
+        `up`, and c05 shows 2 `vmmemWSL` processes, so the DISTRO IS
+        RUNNING.  What is broken is the hop: the `-W <ip>:2200` forward
+        in `~/.ssh/config` never connects.  `bin/fleet-ips.json` records
+        c05 at `10.30.5.74` and `fleet.py sshconfig` faithfully
+        regenerates that, so the CONFIG is not stale — the box's address
+        has DRIFTED away from its recorded mesh IP.
+        :trap: do NOT try to read the real address with
+        `wsl.exe -e hostname -I` over ssh.  It answers "no installed
+        distributions" on EVERY box including ones that demonstrably
+        work, because an sshd session cannot see the console user's
+        distro registration.  It is not a liveness probe.  The
+        discriminating probe is the forward itself: an SSH banner means
+        alive, silence means the hop is dead.
+        :WHAT_WAS_MEASURED_INSTEAD, on c01, because the durable half of
+        arm (a)'s claim does not need a reboot to assert — what survives
+        one is `is-enabled`, not `is-active`:
+            wwwrootsdx-mcp.timer      active enabled
+            lserver-supervise.timer   active enabled
+            fleet-token.service       active enabled
+        All three defended BOTH ways, and the gate reads c01 READY exit 0
+        across all 15 columns.  That is the strongest statement available
+        without a reboot, and it is NOT arm (a): configuration proves
+        INTENT to come back, the reboot proves it actually does.  The
+        item stays open on exactly the terms it set for itself.
+        :NEXT_STEP_IS_UNBLOCKING_A_BOX, not re-running this arm — either
+        plan 13 closes (freeing c01-c03) or c04/c05's distro sshd is
+        brought back.  Whoever does that first should run arm (a)
+        immediately; it costs minutes and it is the ONLY arm no other
+        item covers.
+        :CORRECTED_TWICE_2026-09-18 — AND THE SECOND CORRECTION IS THE
+        ONE THAT MATTERS: **c05 WAS NEVER DOWN.**  Applying the repo's
+        own hard rule (copilot-instructions.md:656 — "when a WSL-tier
+        probe fails, test port 22 as the CONTROL") cross-box:
+            c01win -> 10.30.5.74:22    False   (the known NSG block)
+            c01win -> 10.30.5.74:2200  TRUE    (c05's sshd, ALIVE)
+        Proof: a shell on it, jumping through c01win instead of c05win —
+            hostname CPC-bazho-ZLP0K · up 1 day, 22 hours
+        Inside c05: `inet 10.30.5.74`, default gw `10.30.0.1` (LAN
+        router), sshd `LISTEN 0.0.0.0:2200`.  That is **mirrored
+        networking** — the distro holds THE SAME ADDRESS AS WINDOWS.
+        :SO_THE_FAULT_IS_THE_PROXYCOMMAND_TOPOLOGY, not the box.
+        `~/.ssh/config` routes every box through ITS OWN Windows host
+        (`ssh -W <ip>:2200 cNNwin`), which under mirrored networking is a
+        SELF-CONNECTION — and that is the case that fails.  Through a
+        DIFFERENT box's Windows host it connects first time.
+        :CONSEQUENCE_FOR_THIS_PLAN — the gate still reads c05
+        `(unreachable)` exit 3, because it uses `~/.ssh/config` and that
+        config chooses the broken hop.  The repair is in the ssh config /
+        `bin/fleet.py`, BOTH OUTSIDE THIS PLAN'S `:OWNS:`.  Handed over
+        rather than reached across; the gate is behaving correctly given
+        a config that lies to it.
+        :trap: `(unreachable)` therefore means "the hop this config
+        chose is broken", NEVER "the box is down", and the two demand
+        OPPOSITE responses.  Rebooting c05 to "fix" it would have
+        destroyed a healthy 2-day-old distro and proved nothing.
+
+        :CORRECTION_1_kept_as_the_record — an earlier revision said the
+        forward fails because the recorded mesh IP had DRIFTED from the
+        box's real address, and told the next reader to re-derive it into
+        `fleet-ips.json`.  **THAT WAS ALSO WRONG.**  Asked directly,
+        c05's Windows host holds EXACTLY the recorded address:
+            Get-NetIPAddress ... -like '10.30.*'  ->  10.30.5.74
+            fleet-ips.json                        ->  10.30.5.74
+        `fleet.py` is right, the config is right, and re-deriving would
+        have changed nothing.  The real fault is that **the distro's sshd
+        is not reachable on 2200**, measured from the box's own Windows
+        side with a working control:
+            c05win -> Test-NetConnection 10.30.5.74:2200  -> False
+            c01win -> Test-NetConnection 10.30.2.154:2200 -> True
+        The VM is live (c05 shows 2 `vmmem*` processes, c01 shows 1 —
+        two on a one-distro box is itself worth a look), so this is a
+        SERVICE fault inside a running distro, not a config or network
+        fault.  Fixing it needs a channel that does not depend on sshd:
+        the `schtasks /XML` + owner-SID path.
+        :WHY_THIS_CORRECTION_MATTERS — the wrong diagnosis was
+        ACTIONABLE.  "Re-derive the IP and regenerate" is concrete and
+        plausible, and following it would have edited a CORRECT file,
+        proved nothing, and left the real fault untouched.  It was an
+        inference from an absence, never a measurement.
+        Full probe taxonomy, now including this one, i.e. four probes
+        that looked decisive and were not:
+        (link ".github/REPL/fix.archive/which-probe-can-tell-a-dead-box-from-a-dead-hop.md" 0)
+
+        :FENCE_RE-VERIFIED_ON_ALL_FOUR_BOXES_2026-09-18, not inherited —
+        having reached every distro over the working hop, I asked each
+        box itself whether plan 12's "held by another agent" fence binds:
+            c02  agent 22538s   up 2 days  3 h
+            c03  agent 70800s   up 2 days  3 h
+            c04  agent 76580s   up 1 day  23 h
+            c05  agent 78797s   up 1 day  22 h
+        **Every box holds a live agent**, 6-22 hours in.  Rebooting any
+        of them kills another agent's work mid-turn.  The fence is
+        current and is now MEASURED per box, not read from a
+        neighbouring plan's note.
+        :AND_THE_FLEET_WAS_NEVER_DOWN — all four answer on 2200 through
+        an alternate hop, with multi-day uptimes.  The `(unreachable)`
+        column was the CONFIG lying, on 4/4, for days.  That is the
+        uniformity trap inverted: a uniformly RED column is evidence
+        about the probe exactly as much as a uniformly green one, and
+        four boxes agreeing they are unreachable meant "the one hop they
+        all share is broken", not "the fleet is down".
+        :THE_FALSE_RED_WAS_HIDING_REAL_GRADING — over a working hop c04
+        answers the gate's own facts (`rg=y jq=y p11434=up`).  Those
+        cells were never measured; the row died before reaching them.
+        So repairing the hop does not merely restore four rows, it
+        restores fourteen COLUMNS on each of them.
+
+        :AND_THE_WORKING_ROUTE_IS_ALREADY_IN_THE_CONFIG.  The `mNNwsl`
+        MESH aliases reach the same distros DIRECTLY, with no
+        self-connecting hop.  Verified by identity, not by assumption:
+            m01 CPC-bazho-RP0DF · m02 PMBMN · m03 8SBST
+            m04 CPC-bazho-0U0P5 · m05 CPC-bazho-ZLP0K  (= c05's hostname)
+        The gate appends `wsl` to whatever name it is given
+        (service-ready.sh:376), so it accepts them with no change:
+
+            $ bash bin/service-ready.sh m01 m02 m03 m04 m05
+            m01..m05   READY on all five, all 15 columns, exit 0
+
+        **THE WHOLE FLEET IS GREEN AND HAS BEEN ALL ALONG.**  Five boxes,
+        every service and every defence, graded by this plan's own gate.
+        :SO_THE_GATE_WAS_NEVER_BROKEN — it was pointed at an alias family
+        whose ProxyCommand self-connects.  That is worth stating plainly
+        because two sessions of red rows looked exactly like a fleet
+        outage and were a NAMING choice.
+        :HANDED_OVER, not fixed here: making `cNNwsl` work (or pointing
+        the default sweep at the mesh) is `bin/fleet.py` + `~/.ssh/config`
+        — plan 01's files, outside this plan's `:OWNS:`.  Filed for plan
+        12 as the correction to its X4 picture: the WSL tier is not down,
+        and the `cNN` reds were never evidence that it was.
+        :AND_THE_SAME_CLASS_BIT_AGAIN_2026-09-19, which is why this note
+        is worth more than the one box it was written about.  `ssh
+        devcontainer` hung on `banner exchange` from the helix distro:
+        TWO blocks defined the alias and ssh merged them PER KEYWORD, so
+        the loopback block inherited a `ProxyJump helixwsl` it never
+        declared and dialled out to the sv relay.  `ssh -o
+        ProxyJump=none devcontainer` answered instantly.  Nothing was
+        down — the ALIAS resolved to a route nobody wrote.  A red cell
+        produced this way describes the CONFIG, never the box, exactly
+        like the `cNNwsl` self-connect above.  See plan 07 Phase 7.
+        :SO_REACHABILITY_WAS_NEVER_THE_ONLY_BLOCKER.  Fixing the hop (a
+        real fix, and handed over) does NOT unblock arm (a): the box is
+        occupied, which is a scheduling fact no probe repairs.
+
+        :THE_BLOCKER_IS_NOT_OURS_TO_CLEAR, established 2026-09-18 by
+        reading the neighbours rather than by reaching across them:
+        a dark distro sshd is a STAGE-1 fault, and stage 1 belongs to
+        plans 11/12 — this plan owns the stage-2 GATE only.  Plan 12's
+        G4 is literally "a box that has gone dark comes back WITHOUT a
+        human", and its item 3.1 is the real-reboot measurement.
+        :AND_3.1_IS_FENCED_TWICE, which is why arm (a) cannot simply be
+        handed over and forgotten: 12/3.1 records (a) all five boxes held
+        by other agents mid-turn, and (b) the reboot command itself
+        unreachable — the Windows tier refusing on 5/5.  **Arm (a) and
+        12/3.1 are the same measurement on the same box behind the same
+        fence.**  When 12/3.1 runs, arm (a) is nearly free: same reboot,
+        one extra `bin/service-ready.sh` afterwards.
+        :SO_THE_EFFICIENT_ORDER is 12/3.1 first, arm (a) riding on it —
+        NOT two independent reboots of the same box.  Whoever unfences
+        that box should run both gates in one pass.
+
+        :ARM_B_CONFIRMED_HERE_2026-09-18 — the upstream `:SUPERSEDED:`
+        note above was verified rather than inherited: c01's
+        `/usr/local/sbin/wam-lserver-tmux` carries the 2c.1 reclaim path
+        (7 matching lines), so the supervisor on the one box this session
+        could reach really does know the shape.  **ONLY ARM (a)
+        REMAINS**, and it is blocked for want of a box, not for want of a
+        fix.
+
+  - [X] 3.6 HAND THE `BROKEN`-UNDER-A-LIVE-PANE EDGE TO PLAN 13.
+        :FOUND_2026-09-18 on c01, unprompted, by the new columns — not
+        induced (c05 was the mutation target, c04 the control).  The node
+        process died while its tmux pane survived (`tmux_pid` unchanged,
+        `sessions=1 panes=1 listeners=0 socket_ok=1`), which the
+        supervisor classifies BROKEN and then REFUSES to repair;
+        `stale_socket_reclaim` covers the opposite shape (a live server
+        behind a stale SOCKET), so the 5-min timer re-derives the refusal
+        forever and the box stays down.
+        :WHY_IT_IS_NOT_OURS — `wam-lserver-tmux` is a provisioned
+        artifact; this plan owns the GATE only.  Written up instead:
+        `fix.archive/lserver-listener-dies-under-a-live-pane.md`, with
+        the measured manual repair (`tmux kill-session -t =lserver` turns
+        the BROKEN dead-end into ABSENT, which the supervisor DOES
+        handle, then `READY HEALTHY`).
+        :test_tool: induce it (kill the node PID, leave the pane), run
+        the timer, and require the box to return to READY with no hand
+        steps.
+        :GATE_SIDE_ALREADY_CLOSED — such a box can no longer read READY
+        here: `LSERVER=BROKEN` plus `COMPL` reddens it.  Before today a
+        bound port alone graded green.
+        :DONE_2026-09-18 — the hand-off LANDED, which is what closes this
+        item.  It is now plan 13 **Phase 2c item 2c.1**, carrying the
+        shape, the measured one-line repair, the `pkill -f` trap, and the
+        `:recommend:` to teach the classification the way
+        `stale_socket_reclaim` taught the mirror image.
+        :WHY_THIS_COUNTS_AS_DONE_HERE — a hand-off is complete when the
+        receiving plan can act without re-deriving anything, not when the
+        fault is fixed.  Fixing it is 2c.1's job and 2c.1's test_tool; if
+        this item waited for that, one plan would block on another's
+        backlog and the ownership split would buy nothing.
+
+  - [X] 3.7 THE GATE MUST REFUSE A FLAG-SHAPED ARGUMENT, NOT GRADE IT.
+        :FOUND_2026-09-18 by making the mistake, not by reading the code:
+        reaching for `service-ready.sh -b c01` (the sibling
+        `fleet-ssh.sh` takes `-b`) printed
+            -b   (unreachable -- stage 1 not green; CANNOT TELL)
+        and exited 3, while c01 itself graded READY on all 15 columns.
+        `boxes=("$@")` accepted anything; the header documented
+        `2 bad args` and NOTHING enforced it.
+        :WHY_IT_BELONGS_TO_THIS_PLAN — it is G4's failure mode wearing
+        the other mask.  A FALSE RED teaches the reader to discount reds
+        exactly as a false green teaches them to trust greens, and this
+        plan exists so a verdict cannot lie in either direction.  The
+        phantom row also renders as a BOX, so it reads as fleet breakage
+        rather than a typo.
+        :kiss: one `case` over `"$@"` before the boxes array; no getopts,
+        no new flags.  The gate has no options by design.
+        :test_tool: `-b c01` exits 2 naming the right tool; a bare box
+        name still grades; the no-arg discovery path is untouched.
+        :MEASURED_ALL_THREE_ARMS_2026-09-18:
+            -b c01   -> exit 2, "'-b' is not a box name ... that is
+                        bin/fleet-ssh.sh"
+            c01      -> READY, exit 0, 15 columns unchanged
+            (no arg) -> c01 READY + c02-c05 CANNOT TELL, exit 3
+        The second and third arms are the point: a guard that also broke
+        normal use would be a worse bug than the one it fixes.
+        :mutation: DONE — deleting the guard brings the phantom `-b` row
+        straight back and flips exit 0 -> 3; restoring it returns exit 2.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the GATE or the repair path; hand provisioning defects to plan 13
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :MUTATION-TEST_EVERY_GRADE.  For each column added, BREAK the fact on one
+  box and prove the cell reddens and the exit code changes.  A check that
+  cannot go red is not a check — RULE-10's first version matched prose that
+  a COMMENT could satisfy, and passed.
+
+* DONE Phase 4 — the repair for a remote that does not answer [2/2] DONE
+
+  :ADDED_2026-09-19, paired with plan 13 Phase 5, which owns the GATE.
+  This plan owns the REPAIR, per the provision/repair split.
+  (link ".github/REPL/fix.archive/msradki-remotes-are-dead-fleet-wide.md" 1)
+
+  :THE_RED_CELL_THIS_REPAIRS — a repo whose configured remote returns
+  TF401019.  It is invisible today: `git remote -v` lists it, every sweep
+  calls it present, and it fails only at push time.
+
+  - [X] 4.1 NAME THE TWO CAUSES APART BEFORE REPAIRING — they take
+        OPPOSITE fixes and TF401019 cannot tell them apart by itself.
+        | cause                  | discriminator                  | repair |
+        |------------------------+--------------------------------+--------|
+        | repo/URL really absent | REST API lists NO such repo    | fix the URL |
+        | access not granted     | REST API LISTS it, git 401s    | grant, or a second remote |
+        MEASURED here: the API returned
+        `project=Excel url=https://MSRADKI@dev.azure.com/MSRADKI/Excel/_git/wwwrootsdx`
+        while git said "not found" — so the URL was byte-correct and this
+        is cause 2.
+        :must_not: DO NOT re-derive the URL on a TF401019.  That is the
+        repair for cause 1 and it wastes the session on a correct string.
+        :test_tool: the repair script prints WHICH cause it found, with the
+        API result beside the git result, before it changes anything.
+
+  - [X] 4.2 REPAIR = ADD A REMOTE THAT WORKS; NEVER DELETE THE BROKEN ONE.
+        Keep `msradki` (it is the upstream of record and may be granted
+        later) and add a reachable one, mirroring what `cluster` already
+        does with two remotes.
+        :trap: A REPAIR THAT REMOVES THE BROKEN REMOTE ERASES THE EVIDENCE
+        and makes the grant impossible to chase later.  Additive only.
+        :trap: ONE WORKING REMOTE HIDES A BROKEN SIBLING — so the repair
+        must not be judged by "push succeeded".  Re-run the gate, which
+        grades PER REMOTE.
+        :test_tool: after the repair, `bin/service-ready.sh` shows the repo
+        green, and `git ls-remote` returns a sha for the ADDED remote while
+        still reporting the broken one as red — both facts, per remote.
+        :DONE_2026-09-19.  The ardincubation repo was created via the ADO
+        REST API (the org that demonstrably works for this identity), added
+        as `origin` on 5/5, and `msradki` was KEPT.  Graded per remote:
+            BOX  MSRADKI  ORIGIN  HEAD
+            c01  DEAD     OK      a4ed6e2      (5/5 identical)
+        Both facts survive, which is the acceptance this item asked for:
+        the broken remote still reads DEAD rather than being hidden by the
+        working one.
+        :AND_IT_UNBLOCKED_THE_REAL_WORK — wwwrootsdx's two 2026-09-18 fixes
+        were local-only on every box; `a4ed6e2` is now ON the remote and
+        4/5 boxes fast-forwarded to it (they were stranded on `05e10c2`,
+        which the old gate could not have seen either).
+
+* TODO Phase 5 — the repair for an alias that resolves to the wrong route [0/2]
+
+  :ADDED_2026-09-19, paired with plan 13 Phase 5 item 5.3, which owns the
+  GATE.  This plan owns the REPAIR, per the provision/repair split.
+
+  :THE_RED_CELL_THIS_REPAIRS — `ssh devcontainer` on a distro either
+  cannot resolve (alias absent on 4/5) or resolves to a route nobody
+  wrote (two blocks merged).  USER RULING 2026-09-19: "add all wsl the
+  devcontainer means to it's officeagent container" — on EVERY distro the
+  alias means that box's OWN `officeagent-dev` on loopback :2222.
+
+  :WHY_IT_IS_A_REPAIR_ITEM_AND_NOT_JUST_A_ROLLOUT.  The failure is
+  INVISIBLE to every probe this plan already ships: the container is up,
+  the port is published, the services answer.  Only the NAME is broken,
+  and its symptom (`banner exchange` timeout, or `Could not resolve
+  hostname`) reads as a dead peer — the single most expensive
+  misdirection in this plan's history, already paid for twice with the
+  `cNNwsl` self-connect (item 3.5) and now again here.
+
+  - [ ] 5.1 REPAIR = MAKE THE ALIAS RESOLVE WITH NO PROXY, additively.
+        Write the block only where it is missing; never rewrite a whole
+        config to fix one alias.
+        #+begin_src
+        Host devcontainer
+            HostName localhost
+            Port 2222
+            User root
+            IdentityFile ~/.ssh/nx.rsa
+        #+end_src
+        :trap: A DUPLICATE BLOCK DOES NOT LOSE — IT LEAKS.  ssh merges
+        PER KEYWORD, so appending this block next to an existing
+        `devcontainer` definition inherits that one's `ProxyJump` and the
+        repair silently produces the exact hang it was meant to fix.
+        PROVED 2026-09-19 on the helix distro.  De-duplicate FIRST, then
+        write.
+        :must_not: DO NOT repair by regenerating with `fleet.py
+        sshconfig` — its `Host helix devcontainer` line is the source of
+        the collision (plan 07 item 7.1d) and a regen re-creates it.
+        :test_tool: on the repaired box, in a SEPARATE shell:
+          ssh -G devcontainer | grep -E '^(hostname|port|proxyjump)'
+          ssh -o BatchMode=yes devcontainer 'cat /etc/os-release|head -1'
+        Accept: `port 2222`, NO `proxyjump` line, and Microsoft Azure
+        Linux comes back.
+
+  - [ ] 5.2 PROVE THE REPAIR ON THE BOX THAT WAS ALREADY GREEN, TOO.
+        m05 had the alias and worked (`M05_DEVCONTAINER_OK`) BEFORE any
+        repair; a fix that breaks it is a regression the fleet count
+        would hide as 5/5.
+        :trap: DO NOT JUDGE BY A COUNT.  4 newly-green + 1 newly-broken
+        is also "5 boxes touched".  Grade m05 explicitly, before and
+        after, and compare `ssh -G` output — a changed Hostname or a new
+        ProxyJump is a routing change, not a cleanup.
+        :test_tool: `ssh -G devcontainer` on m05 is IDENTICAL before and
+        after the repair run, and the alias-level dup check prints
+        nothing on 5/5:
+          grep '^Host ' ~/.ssh/config | sed 's/^Host //' \
+            | tr ' ' '\n' | grep -v '^$' | sort | uniq -d
+
+* Phase 5 — converge a box whose ssh config drifted [0/2]
+
+  :ADDED_2026-09-19, pairs with plan 13 Phase 6 (which owns GENERATION).
+  This plan owns the REPAIR, per the provision/repair split.
+  (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+
+  - [ ] 5.1 REGENERATE, NEVER PATCH.
+        The repair is to re-render from the inventory and replace, because
+        a drifted config cannot be diffed back into shape reliably — the
+        measured spread is 13 vs 51 blocks and nobody knows which 38 are
+        missing versus stale.
+        :trap: A REPAIR THAT APPENDS IS HOW THIS CLASS OF BUG IS BORN.
+        MEASURED 2026-09-19 in the container: two writers each re-appended
+        their own comment banner every run — 151 lines, 47 copies of one
+        comment, ONE Host block.  Replace the file; do not add to it.
+        :test_tool: run it twice; the second run reports UNCHANGED and the
+        line count is identical.
+
+  - [ ] 5.2 PRESERVE BLOCKS THE FLEET DOES NOT OWN.
+        A box may carry a legitimate hand-added `Host` for something
+        outside the inventory; a regenerate that eats it is a regression
+        dressed as a fix.
+        :test_tool: seed a throwaway `Host peerbox` block, regenerate, and
+        assert it SURVIVES — the same assertion that caught the container
+        writer (5 runs, `Host peerbox` intact).

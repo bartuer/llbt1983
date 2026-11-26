@@ -1,0 +1,342 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 97 query.ctxcore.optimize -- prg ask "query" step to 1/10
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-13T16:10Z (c05_67_idle)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 25 IDLE 1 DEAD 0 GONE 0|96 live/34 box"
+  - busy: none ACTIVE; 25 STALL (old plan 17/75/84/96 sessions), 1 IDLE.
+    Free for this plan: odsp c00 c01 c02 c04 c07 c17 (bench, R-BENCHPLACE);
+    c03 c05 c06 out (repair).  cj02 sql_cj02_75 = plan 75 prg.ask hillclimb
+    (same file prg-ask.sh, STALL 22h -- check before editing).
+  - groups: join `dev` (plan 96 orch lives there) and `core`; no new group.
+  - Waves <= 6 boxes (odsp free).
+
+* Goal [0/4]
+  Two step-table columns (bin/h4-steps6.py, h4.28 gpt-6-sol) drop to
+  1/10 with no pass loss.  Base = 96k6a (27/28, 535 s).
+  - [ ] G1 query (raw_end -> sql_end): mean 32.4 s -> <= 3.3 s on the
+        Phase A replay set; bench col 34.4 s -> <= 3.5 s; max <= 30 s
+  - [ ] G2 ctxcore+formula (prg-ask exit -> reply): 73.9 s -> <= 7.5 s
+        on the bench; post-ask tool turns 6.4 -> <= 2
+  - [ ] G3 no loss: replay picks (table set) == base on >= 95 % of asks;
+        h4.28 gpt-6-sol >= 27/28
+  - [ ] G4 R-ALLBOX deploy + fix.archive/97.query-ctxcore-1of10.md
+
+* Dependencies
+  - 2026-10-14: plan 99 G runs C D E J here on the plan-99 Wave B base; 99 C (readback gate) builds on H; 99 A gate needs B planbench rows for any model swap.
+  - OA 1b5a7a9 bench image (plan 96 K), lserver on each bench box
+  - ask-commits.js shape strip (96 K.4, c05 2026-10-13): 2041 replay
+    2017 commits/214 MB -> 38 commits/0.7 MB.  Land it first; it is the
+    commits/ctxcore half of the user's "if query improves, commits and
+    ctxcore all improve".
+  - corpus: /workspace/datasets/microcosmo/crossapp-cases-1224/cases
+    (local on every box) + 1135 saved answer.json (c01 c02 c04 c14 cj08 cj09)
+
+* Context
+** Measured: where the query time goes (1135 asks, 6 boxes)
+   | metric                     | mean   | median | max   |
+   |----------------------------+--------+--------+-------|
+   | query (sql_end - raw_end)  | 32.4 s | 19.8 s | 285 s |
+   | of which SQL execution     |  4.1 s |  1.4 s |       |
+   | pre (raw_start, intent)    |  8.6 s |        |       |
+   | schema prompt              | 10.8KB |        | 54 KB |
+   | tables in corpus           |   42   |        |  201  |
+   -> SQL is ~10 %; ~90 % is MODEL time inside the query step.
+
+   By planner rounds (meta.rounds, c01): r0 211 / r1 681 / r2 171 / r3 72
+   | rounds | median query | median SQL | median model |
+   |--------+--------------+------------+--------------|
+   |   0    |     9.5 s    |   1.8 s    |     7.9 s    |
+   |   1    |    18.4 s    |   1.7 s    |    15.7 s    |
+   |   2    |    46.8 s    |   6.1 s    |    30.3 s    |
+   |   3    |    73.0 s    |   0.5 s    |    71.2 s    |
+   -> each refine round re-sends the full prompt (+FB) = +15..25 s.
+
+** Measured: one ask, local replay (soc-19-2041, c05 idle lserver)
+   PRG_ASK_KEEP=/tmp/k2041 PRG_LLM_CALLS_LOG: total 16.7 s, query 12.8 s,
+   SQL 1.9 s, FIVE serial model calls (intent :130, plan :478,
+   cover :556, partner :598, +1 refine).  Prompts: plan 13 KB, cover
+   5 KB, graph 3 KB.  On the bench the same step took 34 s: 24 parallel
+   asks queue on one lserver (rpm 2-3) -> latency x2..3.
+   Plan call (13 KB prompt, ask-plan tool schema), 2 tries each:
+   | model             | lat s      | plan == sol?          |
+   |-------------------+------------+-----------------------|
+   | dev-gpt56-sol     | 3.7 / 10.4 | (baseline)            |
+   | gpt-6-sol         | 9.1 / 10.1 | same tables           |
+   | gpt-6-luna        | 5.3 /  9.5 | same tables           |
+   | claude-sonnet-4-6 | 9.2 /  8.0 | same tables           |
+   | gpt-54-mini       | 2.5 /  1.8 | same tables, same WHERE|
+   | mai-code-1-flash  | rc=3       | no tool-call support  |
+   files: /tmp/k2041/p.<model>.<n>.json (c05)
+
+** Measured: fast-model recheck (2026-10-13T16:50Z, c05, plan call only)
+   Same 2041 plan prompt (4.7k tokens in, ask-plan tool schema), 4-7
+   tries per model, idle lserver.  Raw: /tmp/k2041/lat4.tsv, lat6.tsv,
+   p6.<model>.<n>.json (c05).
+   | model          | latency s (tries)                  | median | out tok | tables == sol |
+   |----------------+------------------------------------+--------+---------+---------------|
+   | dev-gpt56-sol  | 3.5 3.7 3.7 4.3 4.9 5.0 5.1 5.3 5.5 9.5 10.4 |  5.0   | 316-703 | baseline      |
+   | gpt-54-mini    | 1.6 1.8 2.5 7.1 7.4 7.9 16.3       |  7.1   | 270-357 | yes           |
+   | gpt-6-sol      | 7.3 7.9 8.8 8.8 9.1 10.1 10.3 10.3 |  8.95  | 541-650 | yes           |
+   | gpt-6.1-sol    | 10.5 10.5 11.8 11.8 13.2 14.1      | 12.5   | 513-565 | yes           |
+   | gpt-6-luna     | 5.3 9.5 10.3 10.3 10.4 12.3        | 10.3   | 777-925 | yes           |
+   | gpt-6-astra    | 10.5 12.5 24.1 (+1 server_error)   | 12.5   | 493-534 | yes           |
+   | claude-opus-5-5| 10.0 12.7 13.1 13.1 (tool_choice auto; forced = HTTP 400) | 12.9 | 1131-1464 | yes |
+   | claude-sonnet-5| 4.4 8.5 33.8 (+rate_limited)        |  8.5   | 511-584 | yes           |
+   -> The two 1.8-2.5 s mini tries were luck: its median is 7.1 s with a
+      16 s tail.  gpt-6 picks the same tables (accurate; 27/28 as the
+      agent model), but as the planner it is ~2x slower than the current
+      default dev-gpt56-sol and writes ~2x the output tokens.
+   -> Output is 300-650 tokens of JSON plan, not SQL text; shortening the
+      SQL saves < 1 s.  No model swap gives a reliable per-call win, so
+      query time must come from FEWER calls (C, D, E) and less queueing,
+      not from a faster model.  Phase B is now a gate, not a lever.
+
+** Measured: where the ctxcore+formula time goes (96k6a, 28 cases)
+   | part of step 6                    | avg s | calls/case |
+   |-----------------------------------+-------+------------|
+   | ctxcore-officejs exec (bash)      |  1.4  |    2.8     |
+   | excel_interact exec               |  1.0  |    3.6     |
+   | OUTER AGENT turns between them    | 71.5  |    --      |
+   | step 6 total                      | 73.9  |    6.4     |
+   corr(step6, tool turns) = 0.61; corr(step6, answer KB) = 0.18;
+   11.6 s per post-ask turn.  -> tools are 3 %; the time is the agent
+   model reading the summary and writing JS, one turn per call.  The
+   recipe line (prg-ask.sh:1732) already says "<= 8 tool calls"; the
+   fix is to make it 1-2.  officejs/w-*.js (prebuilt write scripts)
+   already exist in the ask dir (prg-ask.sh:182) but the agent rewrites
+   them by hand.
+
+** Root cause
+   1. Serial model chain: intent -> plan -> (refine x0..3) -> cover ->
+      partner; each a sol call of 4-25 s; nothing overlaps.
+   2. Refine rounds re-ask the model for things SQL can fix (0-row
+      table, over budget, SQL error) -- 2-3 rounds = 47-73 s.
+   3. Slow model for a structured, schema-constrained pick: mini picks
+      the same tables 4x faster.
+   4. Bench concurrency on one lserver multiplies 1-3.
+   5. ctxcore: 71.5 of 73.9 s is agent turns (6.4/case x 11.6 s), not
+      tools.  Each turn re-reads context; the agent hand-writes JS that
+      prg-ask has already generated (officejs/w-*.js).
+   6. Downstream: an over-budget answer (2041: 2.9 MB vs 80 KB) ->
+      1998 commits -> 173 s ctxcore.  Fixed by ask-commits.js strip;
+      query-side budget trim (Phase C) keeps answer <= 80 KB.
+
+** Levers (ordered by expected gain / effort)
+   | lever                                  | target saving        |
+   |----------------------------------------+----------------------|
+   | B fast planner model (gpt-54-mini)     | 15 s -> 2 s per call |
+   | C deterministic repair, rounds 3 -> 1  | r2/r3 tail 47-73 s   |
+   | D overlap/merge intent+cover+partner   | 3 calls -> 1         |
+   | E plan cache (q + schema hash)         | rerun/bench = 0 s    |
+   | (prompt diet top-K: dropped, see kiss) | 13 KB costs mini 2 s |
+   | H ctxcore: 1-call write (w-*.js apply) | 6.4 turns -> 1-2     |
+
+* Phase A -- replay harness (0 agent calls)
+  - [ ] A.1 bin/prg-ask-replay.sh: for N saved asks (intent.json q +
+        source dir), rerun prg-ask.sh with PRG_LLM_CALLS_LOG and
+        PRG_ASK_KEEP; emit TSV case, query_ms, sql_ms, calls, rounds,
+        picks(table set), answer bytes, commits.  Pick 40 asks: all 28
+        h4 + 12 worst-tail (r2/r3, 2041, S3-7371).
+  - [ ] A.2 baseline at HEAD on one idle odsp box, -P 1 (no queueing):
+        save /tmp/q97/base.tsv; and -P 8 to show the queue factor.
+  - :test_tool: bin/prg-ask-replay.sh --set h4+tail -> TSV; compare
+        `bin/prg-ask-replay.sh --cmp base.tsv new.tsv` prints G1/G2.
+
+* Phase B -- planner model gate (keep dev-gpt56-sol unless proven)
+  :after: A
+  - [ ] B.1 on the Phase A replay set, run the plan call 20x per model
+        (dev-gpt56-sol, gpt-54-mini, gpt-6-sol, gpt-6-luna) at -P 1 and
+        -P 8; record median, p90, picks.  Recheck above says no winner.
+  - [ ] B.2 switch PRG_ASK_MODEL only if a model beats dev-gpt56-sol on
+        BOTH median and p90 with picks >= 95 %; else close B "keep
+        default" and record the table in the fix.archive doc.
+  - :test_tool: prg-ask-replay --cmp: chosen model median AND p90 <=
+        dev-gpt56-sol, picks >= 95 %
+
+* Phase C -- deterministic repair instead of refine rounds
+  :after: A
+  - [ ] C.1 0-row table: retry SQL ladder without model (drop date term,
+        LIKE instead of =, twin table swap) before asking the model.
+  - [ ] C.2 over budget (TB > ABUDGET): auto LIMIT/agg by plan shape
+        (84 V3 compress) instead of a refine round.
+  - [ ] C.3 SQL error: one model retry max; PRG_ASK_ROUNDS default 1.
+  - :test_tool: replay: rounds>=2 share 21 % -> <= 3 %; answer <= 80 KB
+        on all 40; picks gate.
+
+* Phase D -- fewer serial calls
+  :after: B
+  - [ ] D.1 fold cover + partner into the plan tool schema (one call
+        returns tables, where, cover cols, partner keys).
+  - [ ] D.2 start the plan call concurrently with raw (raw_start..raw_end).
+  - :test_tool: replay: calls/ask 5 -> <= 2; query mean <= 5 s
+
+* Phase E -- plan cache
+  :after: D
+  - [ ] E.1 key = sha(q normalized + schema.prg.sql); store plan.json
+        next to the corpus prg dir; hit -> 0 model calls.
+  - :test_tool: replay twice: 2nd pass query mean <= 2 s, same picks
+
+* Phase H -- ctxcore: one call writes, one verifies
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [ ] H.1 ctxcore-officejs --apply <ask>/officejs: runs every
+        prebuilt w-*.js (live formulas + verify read) in ONE Excel.run
+        and prints a pass/fail line; prg-ask recipe line (prg-ask.sh
+        :1732) + summary.md top say "run --apply, then reply".
+  - [ ] H.2 h4 replay of the post-ask half on 6 cases (2 per family)
+        with the outer agent: count turns + step6 s from events.jsonl
+        (bin/h4-steps6.py).  If formula correctness drops, keep the
+        agent's write but batch: --summary + write in one call.
+  - :test_tool: bin/h4-steps6.py on the 6 runs: post-ask turns <= 2,
+        step6 <= 10 s, same verdicts as 96k6a
+
+* Phase I -- spread bench model calls (queue relief)
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [ ] I.1 measure the queue factor from A.2 (-P 8 vs -P 1 per call);
+        if > 1.5x, give each bench box its own model endpoint list
+        (round-robin PRG_LLM_URL over >= 2 lservers) instead of one.
+  - [ ] I.2 rerun A.2 -P 8 with the spread list.
+  - :test_tool: prg-ask-replay --cmp: -P 8 plan-call median <= 1.3x the
+        -P 1 median; same picks
+
+* Phase J -- cap the SQL step
+  :after: C
+  - [ ] J.1 PRG_ASK_SQL_MS budget (default 5000): a query past it is
+        cut by LIMIT/agg (C.2 shape) and marked truncated, never
+        refined; rounds stay 1.
+  - [ ] J.2 per-ask wall cap on the query step (raw_end -> sql_end,
+        default 30 s): on hit, emit the best answer so far.
+  - :test_tool: replay: query max <= 30 s, sql_ms p90 <= 5 s, picks gate
+
+* Phase K -- prg-ask writes the workbook itself
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: H
+  - [ ] K.1 prg-ask.sh --write: after answer.json, run the prebuilt
+        w-*.js through ctxcore-officejs --apply (H.1) in the same
+        process; the agent only verifies and replies.
+  - [ ] K.2 h4 replay of 6 cases (as H.2): post-ask turns <= 1.
+  - :test_tool: bin/h4-steps6.py: ctxcore+formula avg <= 5 s on the
+        6 cases, same verdicts as 96k6a
+
+* Phase L -- h4.6luna bench: gpt-6-luna agent lane, Substrate + GHE bandwidth
+  :needs: {"tier":"wsl","island":"any"}
+  :USER_VERBATIM_2026-10-14T08:1xZ: "ok, 5.6 token rate is about 70% of 6-luna, let's wrap up the compare and write to the fix.archive/ then add WI in 97 finish the bench with 6-luna (substrate + extra ghe bandwith, like 4 substrate + 24 ghe). send org_plan and exec_plan task to room dev to finish, check bench readiness boxes before schedule the h4.6luna bench"
+  :ref: (link ".github/REPL/fix.archive/gpt-6-luna-vs-gpt-5.6-sol.speed.md") -- luna ~100 tok/s vs
+        gpt-5.6-sol ~71 tok/s (stream, effort low); planner call is NOT faster (Context: luna 10.3 s med).
+  :assumption: "4 substrate + 24 ghe" = 28 shards (h4.28, one shard per box, R-BENCHPLACE).
+        The agent lane is gpt-6-luna on every shard; gpt-6-luna is GHE-only in lserver
+        (config.ts ~171), so the 24+ GHE part is the agent lane at manifest ghe_rpm 600/box,
+        and the Substrate part is the existing rpm-alloc share (~44 rpm fleet, MIN_SHARE 3)
+        that carries the prg-ask planner (dev-gpt56-sol, Phase B keeps it).  If the user
+        meant a mixed-model pool (4 shards on a Substrate model), L.0 asks (non-blocking).
+  :readiness 2026-10-14T08:1xZ (bin/bench-ready.sh -b all, ~/.fleet/fleet-bench-ready.json):
+        28/31 READY, 0 busy.  NOT READY: c06, c17 (m365 SEATS=1), c07 (bench:devloop:on=false).
+        All 31 on lserver 86a3b95.  Pool = 28 = full width, no spare: one more drop -> width 27
+        (h4-wide.sh runs at pool width >= 20).
+  :org_review 2026-10-14T08:3xZ (cj07, org_plan+kiss, room d2a539): no :after: line on purpose --
+        L runs on today's pins, independent of A-K (`room plan` parses any :after: text as deps).
+        Lane map lives in THREE places; L.1 must touch all three or --smoke exits "lane not in".
+  - [X] L.0 frontier: one-line hitl on the :assumption:, non-blocking.
+        :USER_VERBATIM_2026-10-14T08:56Z: "abviously all use 6-luna, 28 case 4 use 5.6-sol, the other 24 use the 6-luna does not make sense"
+        ANSWER (hitl 2b6e83, ack 58a1df): all 28 shards on gpt-6-luna = the :assumption:; no mixed-model pool.
+        Residual: lserver has gpt-6-luna as GHE-only (no Substrate deployment row), so the "4 substrate"
+        bandwidth today is the planner/spill share, not luna calls on Substrate; a Substrate luna row would
+        need a probed dev-gpt-6-luna modelType first (lserver plan, not this phase).
+        room -c dev post hitl "97 L: 4 substrate + 24 ghe = 28 shards all on gpt-6-luna (GHE), Substrate
+          carries the planner only -- or 4 shards on a Substrate model?" --to human
+        Default = the :assumption: if unanswered when L.2 is done; record the answer VERBATIM here.
+        :test_tool: room -c dev read --all | grep <hitl id>  (answer row, or none -> default noted under L.0)
+  - [ ] L.1 lane gpt6luna (one ssg commit + one cluster commit, then deploy):
+        a. ssg_agent .github/skills/ssg-sim/wserver_leg.py:367 MODEL_FLIGHTS
+           += "gpt6luna": ("Gpt5Slot1", "gpt-6-luna"),  # 97 L (as 96 K gpt6sol, ssg 7c461d7)
+        b. cluster bin/bench-manifest.sh:100 lanes += gpt6luna:"gpt-6-luna"; :28 PIN_SSG -> (a) sha
+        c. cluster bin/bench-ready.sh:121 --smoke want += "gpt6luna": "gpt-6-luna"
+        d. bin/bench-manifest.sh; bin/bench-deploy.sh all  (R-ALLBOX; lserver 86a3b95 already serves luna)
+        :test_tool: bin/bench-ready.sh -b all -> uniform ssg = new pin on the pool, lane row gpt6luna
+                    match=true after one smoke (bench-ready.sh --smoke gpt6luna START END on a box);
+                    jq .manifest.lanes.gpt6luna ~/.fleet/fleet-bench-ready.json = "gpt-6-luna"
+  - [ ] L.2 bandwidth is RECORD-ONLY (R-NOCAP): no hand-set rpm-limit / ghe-rpm.  ghe_rpm = manifest 600;
+        Substrate share = rpm-alloc as is.  Counter = /workspace/L-server/server.jsonl* per box over
+        [launch, last .done] of each iter:
+          GHE: GHE_RESPONSES_RESP by status (200 vs 429/5xx) + GHE_RPM_FILE_LIMIT
+          Substrate: THROTTLE_429 + SUBSTRATE_CALL_ERROR
+        Run once BEFORE (idle baseline, last 10 min) and once per iter; one TSV row per box.
+        :test_tool: bench-ready.sh -b all: 0 ghe:!= rows (pre-launch); per-box TSV
+                    box,ghe_200,ghe_429,ghe_file_limit,sub_429,sub_err present for 28 boxes x 2 iters
+  - [ ] L.3 run from orch (cj00 or c05; never restart cj02 mid-bench).  Re-gate first, dry:
+        H4W_DRY=1 H4W_MODEL=gpt6luna H4W_EXCLUDE=c06,c07,c17 bin/h4-wide.sh 97l6luna 2
+        then the same line without H4W_DRY.  Pool 28 = no spare: h4-wide drops to pool width
+        (>= H4W_MIN_WIDTH 20) on a loss; record the width actually used.
+        Iters h4.97l6lunaa / h4.97l6lunab (tag family "h4.6luna").
+        :test_tool: cat ~/.fleet/h4-wide/97l6luna.report.md -> per iter PASS, ERROR, wall_s, width;
+                    lserver GHE_RESPONSES_RESP model = gpt-6-luna on sampled boxes (proves the lane, not a fallback)
+  - [ ] L.4 compare + archive:
+        :USER_VERBATIM_2026-10-14T08:58Z: "I see the result, 17/28 pass rate, not worth to trade 35% acurrancy for 30% latency, report the wall time compare between 6-sol and 6-luna bench"
+        RULING: gpt-6-luna REJECTED for the bench; gpt-6-sol stays baseline (no proposal).  Wall compare
+        (fix.archive/gpt-6-luna-vs-gpt-5.6-sol.speed.md "Bench result"): luna 19/28 512 s, 17/28 550 s vs
+        sol 97ga 27/28 442 s -- luna bench wall 16-24 % SLOWER, case median ~8 % faster (113-116 vs 126 s).
+        :USER_VERBATIM_2026-10-14T09:01Z: "indeed sol speed is not bad than luna, write down the speed and acuuracy compare table to cluster fix.archive"
+        -> (link ".github/REPL/fix.archive/h4.28.gpt6-sol-vs-luna.speed-accuracy.md") vs gpt-6-sol (97ga 27/28 442 s; 96k6a 27/28 535 s) and gpt-5.6-luna
+        (78-82 %, 96 J).  Steps: ssh BOXwsl "python3 - /workspace/ssg-sim/pair_<iter>_..." < bin/h4-steps6.py
+        (query, ctxcore+formula per case).  Write fix.archive/h4.97l6luna.md with the L.2 TSV.
+        If luna >= 27/28 and wall < 442 s: PROPOSE (do not flip) manifest baseline -> gpt6luna.
+        :test_tool: verdict line "gpt-6-luna PASS a/28, b/28 vs gpt-6-sol 27/28" + 429 table in
+                    fix.archive/h4.97l6luna.md; pushed
+  - :test_tool: two iters ERROR 0, 28 cases recorded, wall <= 600 s; verdict line
+        "gpt-6-luna PASS a/28, b/28 vs gpt-6-sol 27/28" in fix.archive/h4.97l6luna.md
+
+* Phase G -- integrate / E2E
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: B,C,D,E,H,I,J,K
+  - [ ] G.1 replay all 40 -> G1, G3 picks table into
+        fix.archive/97.query-ctxcore-1of10.md
+  - [ ] G.2 deploy prg skill R-ALLBOX; h4.28 gpt-6-sol bench on 6 odsp
+        boxes (one shard/box), bin/h4-steps6.py step table vs 96k6a -> G1 G2 G3
+  - :test_tool: bench >= 27/28; step table query avg <= 3.5 s and
+        ctxcore+formula avg <= 7.5 s
+
+* Kiss review
+  - A is the only new tool (replay, 0 agent calls); H reuses
+    bin/h4-steps6.py.  No new service, no model hosting: env defaults,
+    one tool schema, SQL in prg-ask.sh, one --apply flag.
+  - Recheck (16:50Z) killed the "fast model" lever: B is a gate only.
+    Levers are C (rounds 3 -> 1), D (5 calls -> 2, overlap raw) and E.
+    Estimate: 5 calls x ~5 s -> 2 x ~5 s + SQL 1.4 s ~= 8-10 s on the
+    replay (about 1/4); G1 <= 3.3 s needs E hits or bench queue relief.
+    Prompt diet (top-K tables) stays dropped unless G1 misses after E.
+  - B (gate, short), C, H are independent after A -> one wave of 3;
+    D follows B (room deps already posted), E follows D.
+  - 2026-10-13T17:55Z user said add: I (queue relief), J (SQL cap),
+    K (prg-ask writes the workbook) -- needed for G1/G2 past ~1/2 and
+    ~1/3.  I and H/K wave with C after A; J after C, K after H.
+  - Commits (5.2 s) are out of scope: the ask-commits.js shape strip
+    (Dependencies) already cuts 2041 from 2017 to 38 commits.
+  - 2026-10-14 user added L (h4.6luna bench).  Independent of A-K (today's pins);
+    reuses 96 K plumbing (one MODEL_FLIGHTS row + one manifest lane + h4-wide.sh),
+    no new tool.  L.2 is record-only: R-NOCAP forbids per-box rpm tuning.
+  - L (2026-10-14 cj07): reuses h4-wide.sh / bench-ready / bench-deploy / h4-steps6 -- no new tool.
+    One new lane key in 3 existing maps (ssg MODEL_FLIGHTS, manifest lanes, --smoke want);
+    unifying them is out of scope (YAGNI here).  Bandwidth is a log count, never a cap.
+    L.0 is non-blocking so a silent human does not stall the bench.

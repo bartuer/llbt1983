@@ -1,0 +1,75 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 149 strictbar.matchformat -- 135 per-run beat-cloud assert + delete inert OA MATCH FORMAT (owner cj05_w3g5_orch)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T03:05Z (cj05_w3g5_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 2 STALL 22 IDLE 0 DEAD 0 GONE 0|188 live/34 box`
+  - No live session's WORK names 149, w6_z137.py or ctxcore-officejs.js MATCH_FORMAT.  153 (cj10) owns the
+    shared final-gate script (backlog row 16); this plan's assert is the per-run piece it can call.
+  - MATCH FORMAT fire census (fleet-ssh c00-c08, grep `MATCH FORMAT:` in every pair_w6final_* / pair_w7z* run dir,
+    incl. w7zf + flips): 0 hits in all 60+ run dirs.  Same dirs show IN PLACE 61, FREEZE 31, CHART 18, 125 D.1 43
+    hits on w6final (the grep sees the officejs next line).  -> inert text, delete needs zero bench.
+  - Still present: OA 32448c87dd4 ctxcore-officejs.js l.4245 (MATCH_FORMAT_RULE) + l.4273 (regex arm), test
+    ctxcore-apply135w6.test.ts l.3-4, l.39-44.  SKILL.md has FREEZE only (8949B; size is 151 cj08).
+  - Groups: JOIN `core` (execute), `wave` (progress).  No bench box needed.
+
+* DONE Goal [3/3]
+  - [X] G1 135 W6 strict bar is an executable assert: one command over existing ledgers prints per-run ojs vs cloud
+        and a met=yes|no line; on w6final r1-r3 it says met=no (r1 35 < 36), matching the written verdict.
+  - [X] G2 OA MATCH FORMAT (135 H.3) deleted: rule, regex arm, test case; OA tests green; 0 bench (0 fires).
+  - [X] G3 Integrate: backlog.144 rows 12/13(OA) closed with sha, 135 W6 points at the assert, finding to cj10
+        (153) + c00_wave (144), all repos pushed, fleet 0 DRIFT.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) rows 12, 13.
+  - Grader: /workspace/datasets/EAEval_Codebase/src/evnlocal/w6_z137.py (x3 vs cloud61, case bootstrap), w5_z134.grade.
+  - Ledgers: /workspace/askbench-eval/rbcb09.w6final.onx.r1..r3 (reused, never rerun).
+  - Verdict now: EAEval report/w6.final.md (ojs 35/36/37 of 43, cloud 35.3, CI [-0.087,+0.113]).
+  - OA: /workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js l.4245, 4271-4273;
+    agents/excel-agent/tests/ctxcore-apply135w6.test.ts.
+  - Plan 135 W6 goal: (link "/workspace/cluster/.github/REPL/135.office.js.w5.cbrb.hc.org.txt" 4000) l.84-89.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: zero bench in this plan (assert reads existing ledgers;
+    deleted text never fired, so no case can change).
+  - Strict bar (135 W6, user 10-29): ojs beats cloud on EVERY single run, not only pooled.  Per run r: ojs
+    pass count > cloud61 expected pass (35.3 of 43 -> >= 36) AND case-bootstrap CI lo of (run - cloud) > 0.
+  - kiss: extend w6_z137.py with `--strict` (same grade, same bootstrap) instead of a new script; 153 calls it.
+
+* DONE Phase A -- per-run strict-bar assert (zero bench) [1/1] DONE
+  - [X] A.1 (EAEval 0fadf689ff, STRICT ojs met=no) Add `--strict KIND` to w6_z137.py: per run, pass count over the paired KIND cases vs cloud sum, boot CI of
+        (run - cloud) per case; print `STRICT: KIND r1=P/n(lo) ... cloud=C met=yes|no` (met = every run > C and lo > 0).
+        Run on w6final r1-r3, write the line to report/w6.final.md under Z.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase/src/evnlocal && A=/workspace/askbench-eval && python3 w6_z137.py $A/rbcb09.w5offp61.offp.r1 $A/rbcb09.w6final.onx.r1 $A/rbcb09.w6final.onx.r2 $A/rbcb09.w6final.onx.r3 --strict ojs | grep -E '^STRICT: ojs r1=35/43.* met=no' && grep -q '^STRICT: ojs' ../../report/w6.final.md && echo A-PASS
+
+* DONE Phase B -- delete OA MATCH FORMAT (zero bench, 0 fires) [1/1] DONE
+  - [X] B.1 (OA c938e99bb2e, jest 2/2) Remove MATCH_FORMAT_RULE, its regex arm and the H.3 comment words in ctxcore-officejs.js; remove the match-format
+        `it(...)` and header mentions in ctxcore-apply135w6.test.ts.  FREEZE + CHART stay.  Run the test.
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && ! grep -rn 'MATCH.FORMAT' src/prompts tests/ctxcore-apply135w6.test.ts && npx jest tests/ctxcore-apply135w6.test.ts 2>&1 | grep -E 'Tests: .*passed' && echo B-PASS
+
+* DONE Phase Z -- integrate [1/1] DONE
+  :after: A,B
+  - [X] Z.1 (d79bb8ed cj07; Z-PASS 0 DRIFT) Push EAEval + OA, bench-manifest/pin bump if OA is pinned, fleet pull, 0 DRIFT.  135 W6 line cites the STRICT
+        command; backlog.144 rows 12/13(OA) closed with sha; finding in core to cj10 (153 wraps `--strict`) and
+        c00_wave (144 C: run `--strict ojs` on its 161x1).
+        :test_tool: cd /workspace/cluster && git status --porcelain -- .github/REPL | wc -l | grep -qx 0 && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && timeout 150 room -c core tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS

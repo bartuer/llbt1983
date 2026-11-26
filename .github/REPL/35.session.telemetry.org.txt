@@ -1,0 +1,133 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 35 session.telemetry — every CLI slot on the fleet as one JSON row
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  Child of plan 33 (link ".github/REPL/33.mesh.orchestrator.org.txt" 1).
+  User 2026-09-26: "we need to know each session status, token usage,
+  time spend, commits, code changes, L-server error, and interrupt
+  need HITL".
+
+  `recipes.sh ghcp` already derives STATE (WAIT/BUSY/ERR/NOLOG) from
+  the lock + last event.  Missing: tokens, commits/diff, lserver
+  errors, HITL — and a durable per-box file instead of a live probe.
+
+* MEASURED (33-F3, 33-F4)
+  - lserver `*.response.json`: `output.tokenUsage =
+    {model,inputToken,outputToken}`, `requestId`, `durationMs`,
+    `httpStatus`, `success` — but NO session id.
+  - lserver `server.jsonl`: levels DEBUG/INFO seen; retries carry
+    `attempt,error,maxRetries,model,requestId` — the error source.
+  - CLI `events.jsonl`: `session.usage_checkpoint` has
+    `totalNanoAiu:0`; no per-turn token event in this CLI version.
+
+* DONE Goal [3/3]
+  - [X] G1 A SCHEMA — `sessions.schema.json` v1, one row per slot:
+        box, name (34), uuid, state, started, age, turns, tokens_in,
+        tokens_out, model, commits (since start), diffstat, lserver
+        errors (count, last), hitl (bool + question).
+  - [X] G2 A COLLECTOR — `/run/orch/sessions.json` per box, on a timer,
+        bounded probes, atomic write (28 1.1's trap).
+  - [X] G3 A FLEET TABLE — `recipes.sh sessions` renders G1 from every
+        box over the mesh, one row per SESSION (R-FLEET).
+
+* DONE Phase 1 — research [4/4]
+  - [X] 1.1 SOURCES, per column, measured on one box.  Confirm the
+        service name->port map (lserver 11434, tserver 11435, wserver
+        47390, "aserver" = api 6010?) before any column ships.
+        :MEASURED_cj07: lserver 0.0.0.0:11434, tserver 0.0.0.0:11435,
+        wserver 127.0.0.1:47390 (loopback), aserver = container api :6010
+        (/health healthy; :6020 its websocket).  Column map in
+        (link ".github/REPL/fix.archive/session-telemetry.md" 1).
+  - [X] 1.2 TOKEN ATTRIBUTION — the hard one.  Requests carry no
+        session id.  Options: (a) join by time window + pid (fragile
+        with 5 slots); (b) per-slot lserver port / header injected by
+        the CLI's model-provider env; (c) request-body fingerprint
+        (the prompt file carries the session's system prompt?).
+        :test_tool: 2 slots busy at once, attribution sums match the
+        lserver total within 1%.
+        :DECISION_(c): the CLI system prompt carries `Session folder:
+        .../session-state/<uuid>`; lserver logs the body.  PASS: 2
+        concurrent slots + driver, 12 req, 260351 tok, attributed
+        260351 = 0.000% error.  Cross-check: 43 req vs CLI's own 43.
+        CLI modelMetrics tokens = 0 under BYOK -> lserver is the ONLY source.
+  - [X] 1.3 HITL DETECTION.  What does a CLI waiting on `ask_user` /
+        a permission prompt look like — in events.jsonl (tool start
+        without complete?) AND in the pane?  Grade both on a real
+        prompt; a WAIT at `assistant.turn_end` is NOT HITL.
+        :MEASURED: ask_user = open `tool.execution_start` toolName
+        ask_user; permission = last event `permission.requested`.
+        :trap: folder-trust prompt fires BEFORE events.jsonl exists
+        (pane only) -> reads NOLOG today.
+  - [X] 1.4 COMMITS/DIFF — `git -C <cwd> log --since=<started>` +
+        `git diff --stat`; cwd from the session's `session.start`.
+        :MEASURED: use `rev-list <headCommit>..HEAD` + `diff --shortstat
+        <headCommit>` (headCommit in session.start).  REPO-scoped, not
+        per-session: all agents commit as `root`; cj07 driver saw 4
+        (1 merge), none its own.  Per-session = future `Session:` trailer.
+
+* DONE Phase 2 — build [3/3]
+  - [X] 2.1 `bin/orch-collect.sh` + systemd timer (30s) -> JSON.
+        :DEVIATION: `bin/orch-collect.py`, not `.sh` -- every source is
+        JSON; in shell it is a jq pipeline per column (bin/ rule: Python
+        holds logic).  One box, no fan-out -> not a fleet.py verb.
+        Schema `bin/sessions.schema.json` (G1).  Units
+        `bin/orch-collect.{service,timer}` (static payload + 30s timer),
+        installed by `service-provision.sh` step 7b (R-REPEATABLE).
+        Output 0600 root in 0700 /run/orch (PRIVATE, 33-D3).
+        :ADDED_STATE: DEAD = lock present, pid not copilot (stale lock
+        after abort) -- previously read as its last log word (BUSY).
+        :MEASURED: 2026-09-26 deployed cj07 cj06 cj10 cj01 cj08 cj00 c16:
+        7/7 timer active/enabled, svc static, 7/7 payloads VALID.  Tick
+        0.09s warm on cj07 (incremental lserver index); cold first tick
+        189ms..2305ms (cj00, 281 reqs).  Timer re-fire awaited by
+        inotifywait MOVED_TO: 32s apart.
+  - [X] 2.2 `recipes.sh sessions`; split by tier if wide (fleet_ssh
+        "SPLIT BY TIER").
+        :DONE: recipe = `fleet-ssh.sh -R j='cat /run/orch/sessions.json'`
+        piped to `orch-collect.py --render` (no embedded Python in
+        shell).  One row per SESSION; a box with none still gets a row;
+        `(unreachable)` / `(no collector)` kept distinct.  NO tier split:
+        container tier holds 0 session dirs (MEASURED cj00/01/06/08/10),
+        so there is nothing to split.  Colour: STATE red on ERR/HITL,
+        yellow on DEAD; LSERVER red on DOWN or /STALE (file >90s);
+        HITL red when pending.
+        :MEASURED: 2026-09-26 full sweep: 13 boxes -> 12 session rows on
+        7 boxes, 5 unreachable, cj11 no collector.
+  - [X] 2.3 :test_tool: validate live payloads from 3 boxes against the
+        schema; mutation: kill lserver on one box -> its rows show the
+        error column go red within one tick.
+        :MEASURED: 2026-09-26, separate shells.
+        SCHEMA: live payloads from 7 boxes (cj00 cj01 cj06 cj07 cj08 cj10
+        c16) -> valid=7 invalid=0 (jsonschema 4.19.2).
+        MUTATION on c16: kill lserver node (pid 3396) -> next tick
+        (awaited: inotifywait MOVED_TO, 08:39:32Z) `lserver.up=false`;
+        `recipes.sh sessions` LSERVER cell = ESC[31m DOWN/0e (red).
+        Restored via /usr/local/sbin/wam-lserver-tmux -> READY HEALTHY,
+        next tick up=true, /v1/models 200.
+        HITL control: cj07 Phase-1 logs cut at the prompt event ->
+        ask_user 'pick red or blue?' and permission 'touch
+        /tmp/hitl35/perm.txt' both detected pending; full logs -> none.
+
+* Deliverable
+  fix.archive/session-telemetry.md — the column->source map and the
+  attribution decision with its measured error.
+
+* Open questions :interrupt:
+  - [X] 35-I1 If attribution needs an lserver change (per-slot header),
+        is patching L-server in scope?  Recommend: yes, additive header,
+        behind a flag.
+        :interrupt_TAKEN_AND_CLOSED: MOOT — 1.2 option (c) needs no
+        L-server change (0.000% error measured).

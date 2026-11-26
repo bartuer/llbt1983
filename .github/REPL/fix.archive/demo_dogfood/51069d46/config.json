@@ -1,0 +1,26 @@
+{
+ "id": "51069d46",
+ "topic": "playbook_rehearsal",
+ "chat": "19:meeting_NmE5YjEyMTgtMDA2OC00M2JkLWE5NWItMDk3MTU5NGJiNWE0@thread.v2",
+ "provider": "teams",
+ "tokenCmd": "/root/.copilot/skills/purl/bin/fleet-token.sh",
+ "presenter": "Bartuer Zhou",
+ "facts": "/workspace/chathook/.github/REPL/fix.archive/19.rehearsal/facts.md",
+ "room": "chathooks",
+ "toSession": "all",
+ "ingest": [
+  "--join-id",
+  "2280272814658672",
+  "--passcode",
+  "<redacted>"
+ ],
+ "speed": 1,
+ "conc": 2,
+ "gapMs": 2000,
+ "created": "2026-11-22T17:08:21.685Z",
+ "faq": "/workspace/faq",
+ "faqTrust": "good",
+ "faqMeeting": "playbook_rehearsal",
+ "rehearsal": true,
+ "operator": "c07_meeting_qa,cj02_teams_meeting_qa,cj07_teams_meeting_qa,c06_teams_meeting_qa,c12_teams_meeting_qa,cj09_teams_meeting_qa"
+}

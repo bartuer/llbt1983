@@ -1,0 +1,7 @@
+[wsl2]
+networkingMode=mirrored
+vmIdleTimeout=-1
+hostAddressLoopback=true
+
+[experimental]
+hostAddressLoopback=true

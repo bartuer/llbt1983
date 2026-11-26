@@ -1,0 +1,26 @@
+From 93004539e824685f5d92ebc1b32ea5c13f2c5195 Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bartuer@gmail.com>
+Date: Thu, 12 Nov 2026 14:57:03 +0000
+Subject: [PATCH 09/12] xlsx_js FG D4: new table column = add empty, name it,
+ fill body from body.rowCount
+
+Cluster plan 166 D4.  vs D3: office.js fail 27.0% -> 25.7%, ojs/case 3.47 -> 2.96 (-15%), pass 52.5/57.
+
+(cherry picked from commit cd6d7b5d5010420ffd2fe28d3ab4788b18c1450d)
+---
+ .../src/prompts/excel-interact-document/_failure-guidance.liquid | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+index b5c2342a83e..7c62360266d 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -6,4 +6,5 @@ These exact statements failed most often in earlier runs. Each failed call costs
+ - **Methods that do not exist.** `sheet.setTabColor()`: use `sheet.tabColor = '#1F3864'`. `sheet.getRow()`, `getColumn()`, `getColumns()`: use `sheet.getRange('3:3')` or `sheet.getRange('B:D')`. `range.getRowCount()`: use `rowCount` after `load`. `series.setCategoryNames()`: include the category column in the chart source range. `range.sort()`: use `range.sort.apply([{ key: 0, ascending: true }])`. `format.columnsAutoFit()`: use `format.autofitColumns()`.
+ - **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read. This fails: `src.load('values'); const rows = src.values;`. This works: `src.load('values'); await context.sync(); const rows = src.values;`. If data you read decides what you write, run the read and the write as one program with `await context.sync()` between them.
+ - **Core first, then optional formatting in its own guarded block.** Write the data, formulas, and any table or sheet the task asks for, then `await context.sync()`. Put cosmetic work that is not required by the task (fonts, fills, borders, column widths, chart styling, axis or series formatting, trendlines) after that sync, inside `try { ...; await context.sync(); } catch (e) { console.log('format skipped: ' + e.message); }`. A failed cosmetic statement then costs nothing: do not make another call to retry it.
++- **New table column.** Never pass a header-only array to `table.columns.add`: `table.columns.add(1, [['Name']])` fails. Add it empty and name it, then fill its body from the body's own size: `const col = table.columns.add(null, null, 'Name'); const body = col.getDataBodyRange(); body.load('rowCount'); await context.sync(); body.formulas = Array.from({ length: body.rowCount }, () => ['=[@Data]*2']);`. A structured reference such as `[@Data]` is the same for every row, so build each row from it rather than from a row number you computed.
+ </script_failure_guidance>
+-- 
+2.53.0
+

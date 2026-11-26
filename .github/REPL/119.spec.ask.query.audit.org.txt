@@ -1,0 +1,290 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 119 spec.ask.query.audit -- join plan assumptions (109-118) x bench records (askbench-eval) x code (prg ask, clean spec, bin2md); route fixes to bin2md or prg-ask; prove onx > offp where the 2-stream data model should pay
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-23T04:50Z (cj, cluster c27c3dfc, bin2md 3507446, prg-ask.sh 2358 lines)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 65 IDLE 16 DEAD 0 GONE 0|145 live/35 box`.
+  - Pipeline under audit (onx): bin2md --corpus -> clean spec (clean-spec.sh, 1 model call) -> bin2md --clean-spec
+    -> prg ask (intent -> plan -> SQL pick -> bin2md --query cells + prg-raw token stream) -> answer.schema.json
+    -> ctxcore (ASK, WRITE/apply) in OfficeAgent.  Baseline offp = the frontier model with python, no ask.
+  - Design bets, never measured as such: (B1) two streams (token stream rg/jq + cell stream SQL) beat one;
+    (B2) case.prg.db is built once and serves later asks (large folder, multi-turn), so its cost amortizes;
+    (B3) a clear contract per stage makes a failure attributable to ONE stage.
+  - Records that exist but were never read together:
+    - plans 109-118 (assumptions + :decision: / :rejected: lines), bin2md plans 11-15;
+    - case reviews: askbench-eval h4.case (28 review.md), h30.case (34), h110.case (34);
+    - debug: h30.debug (rca.md, 110.rca.md, 112.review.*, 114.code/cards, 115.*, 117.S.*, 117.D.*), h4.debug,
+      cihc.debug, h20.debug;
+    - archives: fix.archive/{110,111,112,113,114,115}.*.md, 81.prg-ask.sql-audit.md, 90.ask.shapes.md,
+      prg.ask.sql.pipeline.md, prg-ask.sql-skill-gap.md, prg-ask-model-intent-zero-tables.md.
+  - What the records already say (one line each; the audit must confirm or break them with a cite):
+    - 110/111: onx 28/34 vs offp 19/34 on h30c, n=1 per iteration; 4/7 gains cause-proven.
+    - 112: 0/14 h20 FAILs come from a wrong cross-file key; 8/14 = unfinished delivery/apply.
+    - 113: onx 17/19 vs offp 15.7/19, -13 % AIU, -18 % wall, after cutting post-apply requests.
+    - 114: offp never measures key overlap and never normalises keys; clean h20 lets every shortcut hold.
+    - 115: deterministic half holds (equality joins, 7/7 truth edges); the model spec did not pay (offp > onx).
+    - 117 S.4: 3/7 ceiling on h20a7 per round; remaining FAILs answer-level + agent-stop, not spec.
+    - 118 r0: hc3b offp 14/44, onx 12/44; intent.by = keyword 42/42; 8/43 asks a raw `SELECT t.*`.
+    - B2 evidence: only a same-cache control in fix.archive/99.next-wave.md (12.6 of 14.7 s saved = plan
+      cache).  No multi-turn bench and no N-asks-on-one-db bench exists -> B2 is UNMEASURED.
+  - Live owners (do not fork their files): 116 composite key (all TODO), 117 S.5/Z (c05_117_70c570, frozen
+    code for the holdout), 118 (room topic, all TODO), bin2md 14 (block split, period tokens), bin2md 15
+    (wide hang, room core, c07/c17 claimed).
+
+* Goal [5/6]
+  - [X] G1 Ledger: every assumption in plans 109-118 that a later fix depends on is ONE row
+        `id plan stage claim evidence_ref code_ref verdict` with verdict in {holds, broken, unmeasured} and
+        BOTH refs resolvable (askbench-eval path or file:line).  Checker 119-ledger.py rc 0.
+  - [X] G2 Per stage (ingest/type, join graph, spec, intent, plan, SQL, cells/budget, answer, ctxcore apply) a
+        verdict + the case ids that prove it, written to fix.archive/119.audit.md; B1, B2, B3 each answered
+        holds/broken/unmeasured with a number.
+  - [X] G3 Ranked fix list (top 6), each routed to bin2md OR prg-ask (never both), each with a model-free gate
+        that FAILs on HEAD; none edits a file owned by 116/117/118/bin2md 14-15.
+  - [X] G4 Top fixes landed (E): each gate PASS, skills/prg/test/*.sh + bin2md `make test` green, 115
+        assert-equality-join.sh + 117 assert-spec-adds.sh green, spec off byte-identical.
+        FINAL 18:20Z: prg fixes E.1-E.5 landed + green; OPEN on E.6 (bin2md emitsql FORM-pdf row table, cd18)
+        handed to the bin2md owner.
+        2026-10-24T09:10Z orch cj08_w3g7_orch: E.6 landed bin2md 8b5e40a (core e38471, cj11_14_a6fd1f); G4 MET.
+  - [ ] G5 Measured on odsp (F, Z): B2 multi-turn bench run (onx turn 2..3 wall/AIU vs offp); h20a7 + 12-case
+        holdout onx >= offp over 2 rounds, no r0 onx PASS lost.  Negative results are recorded, not hidden.
+        FINAL 18:20Z: measured, NOT MET -- B2 onx turn2-3 slower than offp (F); tune 0.57 vs 0.93 (Z);
+        holdout onx > offp (0.83/0.88 vs 0.64). Recorded in fix.archive/119.audit.md.
+        2026-10-24T12:50Z causes ranked in fix.archive/119.audit.md §G5 fail causes (no cross-turn store reuse = 120;
+        prg-raw 20 s timeout + SQL + model calls; tune gap cd12/cd18/cd25; 2 rounds too noisy).  Write-up sent to g8 cj09_w3g8_orch.
+        2026-10-24T15:31Z user go-ahead: re-measure in Phases R (B2) + S (tune/holdout), >= 4 rounds on HEAD; G5 flips
+        on R+S evidence only (finals above stand as the 2-round record).
+        FINAL 2026-10-24T19:10Z (S, 4 rounds, askbench-eval 8c4e338ca 119.S.md): NOT MET -- tune onx 17/28 0.61 vs offp
+        0.93; holdout clean onx 22/28 0.79 vs 0.64 (20/48 legs excluded as c07 C: full infra, repair 0d5fea).  R HALT
+        (no worker 2 h at slot cap; cannot flip G5 since tune fails).  Open causes stay with 120/115/116 (§G5 fail causes).
+
+  - [X] G6 Contract-leak sweep (Phase G): every honest producer signal in skills/prg/schema/*.json (truncated, cap,
+        kind=cite, over_budget, hint, rows_total, spec reject, dropped filter, shape miss) is either HONOURED by its
+        consumer (file:line that changes behaviour) or ONE broken ledger row with a model-free gate routed to its
+        owner.  Seed: sample-as-data (fix.archive/119.sample-as-data.md -> 115 S).
+        2026-10-24T15:26Z orch cj08_w3g7_orch: G MET -- ledger 119.G.tsv 19 rows (3 holds/7 broken/9 unmeasured),
+        119-ledger.py PASS 0 errors (needs OfficeAgent >= ae9957a for G-09 file:line); 7 broken rows routed
+        (w3g6 113/115/116 wave c74ce1, w3g1 118 wave 48751e).
+
+* Dependencies
+  - Plans 109-118 (cluster), bin2md 11-15; askbench-eval HEAD (ae-sync.sh pull).
+  - Grader: AL 5e6e0b26b af_grade (110/111 contract); offp frozen as in 117.
+  - 117 S.5 runs on frozen code: E lands only after 117 S.5 posts done, or pins its commit (ask c05_117_70c570).
+
+* Context
+  - User 2026-10-23 (condensed): onx is a general pipeline bin2md -> ask -> spec -> bin2md -> query -> answer
+    -> ctxcore that must beat offp.  The two streams + case.prg.db pay off on a large folder with many turns,
+    because the db serves future asks.  Clear contracts make problems easy to find; the components are
+    decoupled.  Reality is harsh; we learned from each debug.  Now audit carefully: put the plan assumptions,
+    the bench records and the implementation together.  Fixes flow back to bin2md or into prg-ask; focus on
+    plan, spec, query.
+  - Not in scope: grader changes, gold changes, re-running old benches to re-score them, ctxcore skill text
+    (113 owns it), OfficeAgent code.  Phase G only LISTS consumer gaps there (file:line); the fix goes to the owner.
+
+* Distribution (room audit; moved from core 2026-10-23T06:35Z)
+  - core tree superseded (moved to room audit): ROOT 20261023T045321Z-c645f4 superseded; D 20261023T045326Z-c5981f superseded; E 20261023T045326Z-cce70b superseded; F 20261023T045327Z-ca59c5 superseded; Z 20261023T045328Z-106081 superseded.
+  - core ROOT 20261023T045321Z-c645f4 (A/B/C done there).  Earlier roots 20261023T045202Z-caca53 superseded; 20261023T045253Z-3f4322 superseded.
+  - A, B, C are read-only shards, any box (0 model calls): one task per shard.
+  - D is ONE task (synthesis needs all shards).  E bin2md / E prg-ask are separate tasks.
+  - F and Z are odsp benches (R-BENCHPLACE: one shard per box, --needs '{"island":"odsp"}'; c08 cannot run offp).
+  - Workers write only their named output file(s), push askbench-eval with ae-sync.sh, post done --ref <sha>.
+    Workers never edit this plan.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool:
+  - (L) until green; post done --ref <sha> with the :test_tool: output
+
+* DONE Phase A -- assumption ledger + checker [4/4] DONE
+  :needs: {"tier":"wsl"}
+  :test_tool: python3 .github/skills/prg/bench/119-ledger.py askbench-eval/h30.debug/119.A.*.tsv
+  - [X] A.0 .github/skills/prg/bench/119-ledger.py: reads TSV `id plan stage claim evidence_ref code_ref verdict`;
+        rc 1 on an unknown stage/verdict, a missing evidence_ref path, or a code_ref file:line past EOF; prints
+        counts per stage x verdict.  Self-test on 3 good + 3 bad rows.  (The only code in A.)
+  - [X] A.1 shard 109-111 (agentic rubric, h30c climb, 34 reviews) -> h30.debug/119.A.109-111.tsv.
+  - [X] A.2 shard 112-114 (h20 split, wasting.fix, offp join code) -> h30.debug/119.A.112-114.tsv.
+  - [X] A.3 shard 115-118 + bin2md 12-15 (spec contract, composite key, hybrid k, hc3b, block split, wide)
+        orch verified 2026-10-23T05:40Z: A rows=89 errors=0 PASS (c15 6ceb7022); B rows=794 conflict_rows=138 PASS (c16 113ec8a3); C files=5 cites=277 PASS (c16 3b1fe3d8). Hybrid-k <-> bin2md 14 link = rows A3-12, A3-14.
+        -> h30.debug/119.A.115-118.tsv.  Include: "split blocks / composite edges reach the hybrid-k candidate
+        list" (bin2md 14 B.2/C.2 vs 117 S.3) and "spec only adds" (117).
+  Rule per row: a claim is an assumption a later decision RESTS on (a :decision: line, a gate threshold, a
+  "class X is the cause" claim), not a narrative sentence.  code_ref may be `-` only for verdict unmeasured.
+
+* DONE Phase B -- bench-record join [3/3] DONE
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: python3 .github/skills/prg/bench/119-ledger.py --evidence askbench-eval/h30.debug/119.B.*.tsv
+  Output one row per (case, arm, run) `case suite arm run verdict stage_of_failure class source_ref`, stage from
+  the A stage list.  Classes are copied from the review, not re-judged; where two reviews disagree keep both rows
+  and mark `conflict`.
+  - [X] B.1 h4.case (28) + h4.debug -> 119.B.h4.tsv.
+  - [X] B.2 h30.case + h110.case (34) + h30.debug rca.md, 110.rca.md -> 119.B.h30.tsv.
+  - [X] B.3 h20 (112.review, 113 traces, 114 cards, 115.D, 117.S.4/S.5, 117.D wide) + hc3b causes.tsv (118)
+        -> 119.B.h20.tsv.
+
+* DONE Phase C -- code audit per stage [5/5] DONE
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: python3 .github/skills/prg/bench/119-ledger.py --code askbench-eval/h30.debug/119.C*.md
+  Each shard writes 119.C<n>.md: for its stage, the contract (input, output, owner), what the code does
+  (file:line), where it departs from the contract or the plan's claim, and which B classes it can explain.
+  Every claim cites file:line at the audited sha.  No edits.
+  - [X] C.1 bin2md ingest/type/join graph: src/ table finder, typer (__num/__dt/__key), join.prg.jsonl, --clean-spec
+        apply, --query/--query-loop (bin2md 11-15 claims).
+  - [X] C.2 spec: clean-spec.sh, clean-spec-prompt.py, schema/validate.py, post-validator, cache key, prg-silo.sh
+        rebuild key.  Question: what does the spec add that join.prg.jsonl does not already give the plan?
+  - [X] C.3 ask intent + plan: prg-ask.sh intent (keyword fallback, 118 prefix), table pick (L676 "prefer these",
+        gcand L841-843), plan-on, plan-on-agg.jq, vexp, scope (13 C.2).  Question: why intent.by=keyword 42/42.
+  - [X] C.4 query + cells + budget: SQL emit/lint (107 rules), `SELECT t.*` paths, check() budget/cut,
+        over_budget path, answer.schema.json assembly.  Question: which path leads to 117's agent-stop.
+  - [X] C.5 token stream + db reuse (B1, B2): prg-raw.sh arms, answer/plan cache keys, what a 2nd ask on the
+        same OUT reuses (db, spec, plan cache, scope index) and what it rebuilds; ctxcore ask-*.js contract.
+
+* DONE Phase D -- synthesis: verdicts + ranked fix list [3/3] DONE
+  :needs: {"tier":"wsl"}
+  :after: A,B,C
+  :test_tool: python3 .github/skills/prg/bench/119-ledger.py askbench-eval/h30.debug/119.A.*.tsv && test -s .github/REPL/fix.archive/119.audit.md
+  - [X] D.1 Join A x B x C: per stage, FAIL count by class over all suites, the assumptions it breaks, the code it
+        sits in.  Flip each A row's verdict where B/C decide it.  B1/B2/B3 verdicts with numbers.
+  - [X] D.2 Ranked fix list (top 6) by (FAIL cases fixed across suites) / (lines touched); each row: route
+        bin2md|prg-ask, file, gate command that FAILs on HEAD, owner conflict check vs 116/117/118/bin2md 14-15.
+        A fix that belongs to an owned file is posted to that owner as a finding, not taken.
+  - [X] D.3 fix.archive/119.audit.md (<= 250 lines): stage table, B1-B3, broken assumptions, fix list, what we
+        stop believing.  Orch picks E items from D.2 and appends them below as E.1..E.n before posting E tasks.
+
+* DONE Phase E -- implement top fixes [2/2] DONE
+  :needs: {"tier":"wsl"}
+  :after: D
+  :test_tool: for t in .github/skills/prg/test/*.test.sh .github/skills/prg/test/assert-equality-join.sh .github/skills/prg/bench/assert-spec-adds.sh; do bash "$t" >/dev/null || { echo FAIL $t; exit 1; }; done; echo ALL PASS
+  - [X] E.bin2md the D.2 rows routed to bin2md, in /workspace/bin2md (master), each gate FAIL->PASS, make test green,
+        fleet binary per bin2md rules.  Post one finding to room audit per fix.
+  - [X] E.prg the D.2 rows routed to prg-ask, each gate FAIL->PASS; 117 assert-spec-adds.sh green; spec off
+        byte-identical (replay).  Lands after 117 S.5 done or on a branch it does not pin.
+  Orch 2026-10-23T06:45Z: D done c16_119_10cebe 3e97bfa0, verified (ledger rows=89 errors=0 PASS; 119.audit.md 99 lines).
+  E items from fix.archive/119.audit.md D.2 (each gate there must FAIL on HEAD 1dc10d52 first, then PASS):
+  - [X] E.1 prg-ask.sh:1444 over_budget plan path writes meta.hint (ask-fit.jq:22 contract).  Gate D.2 row 1.
+  - [X] E.2 prg-ask.sh:260/:1514 rewrite ASK/intent.json after model plan; intent.json .by == answer.json .intent.by.  Gate row 2.
+  - [X] E.3 prg-ask.sh:270 PCKEY includes sha(clean.spec.json).  Gate row 3.
+  - [X] E.4 prg-ask.sh:685 + jq/spec-hint.jq: whole k edges, g/n before the cut, cap >= 2000 B or edge-wise cut.  Gate row 4 (cd06 8/8).
+  - [X] E.5 clean-spec.sh:34/:90 spec cache key = sha(schema+join.prg.jsonl+prompt+model); rejected:true in meta + arm label.  Gate row 5.
+  - [X] E.6 (deferred to bin2md owner, c16 12:06Z) bin2md src/emitsql.c ~2863: FORM pdf holding a row table still emits CREATE TABLE (cd18).  Gate row 6; make test green.
+
+  Orch 2026-10-23T12:40Z: E done c16_119_c992b9 ref 632f27f5 (fixes 61544de6 E.1-E.4, 3afa93ef E.5; stale-test
+  updates 99f28dd8 bb645f9f 632f27f5).  :test_tool: re-run by orch on c15 @08ecd7b4: all PASS except clean-spec
+  (c15 lacks python xlsxwriter -> wide fixture gen; PASS on c16 @08ecd7b4) and ask-check (2 SKIP no-corpus rows
+  counted as non-PASS; env, not code).  E.6 bin2md emitsql FORM-pdf row table NOT landed: deferred to bin2md
+  owner, so E.bin2md and G4 stay open; Z proceeds on the prg fixes (cd18 flip expected unchanged).
+  Orch 2026-10-24T09:10Z (cj08_w3g7_orch, 122 P.4): E.6 done core 20261024T070753Z-e38471 by cj11_14_a6fd1f, bin2md
+  8b5e40a (src/pdf.c header-row adoption; gate row 6 FAIL a5a4d7b -> PASS).  Orch re-verified on cj08: installed
+  bin2md (fleet 30/31, c11 unreachable) --corpus on h20a7 cd18 LaneMasterLedgerDetails.pdf (md5 5c5c1b3e) ->
+  schema.prg.sql 2x CREATE TABLE, axis:row; bin2md origin/master 7856bea make test 15/15 PASS.  E.bin2md, G4 [X].
+
+* DONE Phase F -- measure B2: many asks on one large folder [2/2] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: D
+  :test_tool: python3 askbench-eval/h30.debug/119.F/report.py askbench-eval/h30.debug/119.F
+  - [X] F.1 suite: the 117 D wide case (wm100k) + one h20 aug folder, 3 follow-up questions each (written from the
+        existing gold, no new gold): onx vs offp, same session, 2 rounds.  Record per turn wall, AIU, model calls,
+        db/spec/plan cache hits.
+  - [X] F.2 verdict: turn 2..3 onx cost vs offp; B2 holds if onx turn>=2 wall and AIU are both lower AND PASS >=
+        offp.  Write 119.F.md.
+  Orch 2026-10-23T08:45Z: F done c07_119_c8c99c ae 5fb75fa3b, report.py rc 0 complete.  24 turns (2 arms x wide100k/cd24
+  x 2 rounds x 3 turns).  B2 FAILS: onx turn 2-3 wall 177.3s vs offp 151.2s (worse), AIU 5.27 vs 7.50 (better),
+  PASS 4/8 = 4/8.  Root: no prg db reuse across turns -- each send is a new conversation, built_fresh=1 on all
+  onx turns (reused=0 fresh=8), so the case.prg.db pay-off is never collected.  Side fix: 1b6b8004 set -e
+  regression (missing clean.prg.json failed every ask) fixed in cluster c48b33c3.
+
+* DONE Phase G -- contract-leak sweep: signal emitted, consumer ignores it [3/3] DONE
+  :needs: {"tier":"wsl"}
+  :test_tool: python3 .github/skills/prg/bench/119-ledger.py askbench-eval/h30.debug/119.G.tsv && test -s .github/REPL/fix.archive/119.sample-as-data.md
+  (Added 2026-10-24 by the w3g6 orch on user request: "we definitely need such audit findings".  0 model calls.)
+  - Seed row (broken): prg-ask capped-cite re-plan drops the agg; ctxcore writes the 4/3620-row cite with no
+    marker; SKILL.md:77 only says "N of M"; the model SUMIFS the sample (115.V2 3/4 onx legs, 120.Z wide100k 6/6
+    turns).  Write-up fix.archive/119.sample-as-data.md, fix = 115 Phase S.
+  - [X] G.1 producer map: for each field in skills/prg/schema/{answer,ask-plan,intent,...}.json that marks a
+        partial / capped / fallback / rejected result, list producer file:line and EVERY consumer file:line
+        (prg-ask jq, ask-*.js, ctxcore-officejs.js, ctxcore SKILL.md, bin2md emit).  Verdict per consumer:
+        honours (behaviour changes) / reports-only (count or log) / ignores.  One ledger row per reports-only
+        or ignores pair -> 119.G.tsv (same 7 columns, stage from the 9 stages).
+  - [X] G.2 bench hits: grep existing traces (h30.debug 115.*, 117.*, 119.F, 119.Z, 120.Z raw) for runs where the
+        signal was set AND the answer was wrong/agent-stop; attach the case ids as evidence_ref.  Unhit rows stay
+        unmeasured, not broken.  No new bench.
+  - [X] G.3 route: rank by hit count; each broken row gets ONE owner (115 S, 116, 118, 120, 113 ctxcore text,
+        bin2md) and a model-free gate that FAILs on HEAD; post a finding to that owner's orch.  Append the table to
+        fix.archive/119.audit.md §G.  Flip G6.
+  Orch 15:26Z: G done by c12_119_5a7778 (task 5a7778, askbench-eval 0a0a062cc, cluster 66166bc6 §G table);
+  test_tool re-run on cj08: 119-ledger TOTAL rows=19 errors=0 PASS, seed file present.  G.3 findings posted by orch
+  (worker did not): wave c74ce1 -> cj06_w3g6_orch, 48751e -> cj01_w3g1_orch.
+
+* ABORT Phase R -- G5 re-measure B2: 119.F multi-turn on HEAD (120 store), >= 4 rounds [0/2]
+  :ABORT_2026-10-31: superseded by 120 B2 (reuse 8/8, 128.1 s < offp 151.2 s); a re-run breaks the token rule (wave-orch.md@2d244c28).  See retro.100-142/cj08_w3g7_orch.md.
+  HALT 2026-10-24T19:10Z orch cj08_w3g7_orch: task cd3a93 NOWORKER 2 h (odsp boxes c01/02/05-08 at slot cap 5, c04 dark,
+  c00 dirty, c03 ro fs); S tune 0.61 vs 0.93 already decides G5 NOT MET, so R cannot flip it.  Re-open with B2 work in 120.
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: python3 askbench-eval/h30.debug/119.F/report.py askbench-eval/h30.debug/119.R
+  (Added 2026-10-24T15:31Z by orch cj08_w3g7_orch, user "go ahead" on the w3g8 offer core aba029.  Why: 119.F/Z and
+  120.Z ran 2 rounds (one flip = 0.07); 120 store reuse + 115 S + 116 E.1 landed since.)
+  - [ ] R.1 SENSE first and write to 119.R/run.log: cluster HEAD, bin2md >= 8b5e40a (host + officeagent-on),
+        OfficeAgent >= ae9957a, prg-cache store cleared once at start.  Copy 119.F/{multiturn.py,report.py,run.sh}
+        to askbench-eval/h30.debug/119.R unchanged; run BOTH arms (onx and offp) on the same box in the same
+        window, 4 rounds x 2 folders (wide100k, cd24) x 3 turns.
+  - [ ] R.2 report.py rc 0; write 119.R/README.md: turns 2-3 wall / AIU / PASS per arm with the per-round spread;
+        B2 holds if onx turn>=2 wall AND AIU are both lower AND PASS >= offp.  Negative results recorded, not hidden.
+
+* DONE Phase S -- G5 re-measure tune + holdout: onx at HEAD vs offp, >= 4 rounds [2/2] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: python3 askbench-eval/h30.debug/117.S/s4-classify.py askbench-eval/h119s.*
+  - [X] S.1 SENSE as R.1 (log to 119.S/run.log).  Copy 119.Z/{run.sh,all.sh,flips.py} to 119.S; spec arms only:
+        h20a7 tune 7 (/workspace/.h4/117S6/spec/h20a7, same ONLY list) and holdout 12 (/workspace/.h4/117S/hold/h20h12s),
+        --repeat 4, tags h119ss / h119shs.  done_when slots: askbench-eval/h119s.{1.ledger,2.debug,3.spec} as in Z.
+  - [X] S.2 119.S.md: PASS per arm per round, mean + spread vs frozen offp (0.93 tune / 0.64 holdout), r0 onx PASS
+        lost (vs 119.Z r1), per-case flips classed by the 119 stages + 119.G rows.  G5 verdict with numbers.
+  2026-10-24 c07: ALLDONE 18:44:51Z; askbench-eval 8c4e338ca, h30.debug/119.S.md.
+  Tune onx 3/7, 4/7, 4/7, 6/7 = 17/28 (0.607), below frozen offp 54/58 (0.931): G5 NOT MET.
+  Holdout clean onx 10/12, 7/9, 5/6, 0/1 = 22/28 (0.786), vs offp 63/98 (0.643);
+  excluded infra 0/3/6/11 (20 Errno 5/28, C: full, repair 0d5fea), not a balanced four-round win.
+  11 clean prior-r1 PASS losses; per-case 119 stages/G-row signals in 119.S/cases.tsv.
+  test_tool rc=0, 76 rows; report.py PASS 8 completed rounds / 76 final / 56 clean / 20 infra.
+  Shared plan-cache capture gaps are not proof of spec pruning; report records snapshot provenance.
+
+* DONE Phase Z -- integrate: E2E on odsp + archive [2/2] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: E,F
+  :test_tool: python3 askbench-eval/h30.debug/117.S/s4-classify.py askbench-eval/h119z.* && python3 .github/skills/prg/bench/119-ledger.py askbench-eval/h30.debug/119.A.*.tsv
+  - [X] Z.1 h20a7 + 117 holdout 12 + hc3b gate 8: onx at the E sha vs frozen offp, 2 rounds, one shard per box.
+        G5: onx >= offp, no r0 onx PASS lost; per-case flips explained by the 119 stage classes.
+  - [X] Z.2 fix.archive/119.audit.md final section (numbers, what held, what broke); askbench-eval + cluster pushed;
+        room audit finding.
+  Orch 18:20Z: Z done by c16_119_5ea9a1 (task 5ea9a1, ref b55106dd, askbench-eval 482307f3c); test_tool re-run
+  on c15: s4-classify rc=0, 119-ledger TOTAL rows=89 errors=0 PASS. Result: tune h20a7 onx 8/14 (0.57) vs
+  offp 0.93 -- G5 NOT met; holdout12 onx 0.83 spec / 0.88 nospec vs offp 0.64, wall 132s vs 181s.
+  hc3b gate 8 not run (118 HOLD). Losses: cd06/cd25 answer variance, cd10 over-budget picks (116 E.1),
+  cd27 model-plan raw LIMIT-10 dump on agg ask (118 B.1). Detail: fix.archive/119.audit.md.
+
+* Kiss review (2026-10-23, pre-post)
+  - A-C are reading, not running: 0 model calls, no new bench until F.  One checker script, no framework.
+  - Classes are copied from existing reviews; the audit adds stage + code cite, it does not re-judge.
+  - E is filled from D.2 by the orch: no speculative fix items before the evidence exists.
+  - F is the only new measurement, and it tests the bet nobody measured (B2).  Z reuses existing suites + classifier.
+  - G (2026-10-24): reading again, 0 model calls, no new bench; one more TSV on the same checker.  It collects and
+    routes; fixes stay with owners (no fork of 113/115/116/118/120 files).

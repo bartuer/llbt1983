@@ -1,0 +1,1066 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 13 service.provision — three services, born supervised
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :BRANCH: service.provision
+  :OWNS: bin/service-provision.sh · bin/service-up.sh ·
+         bin/lserver-supervise.{service,timer} · bin/fleet-token-install.sh ·
+         any NEW *.service / *.timer this plan adds
+  :DO_NOT_TOUCH: bin/service-ready.sh (plan 14 owns it) · bootstrap or
+         harness scripts · .github/skills/** · other NN.*.org.txt
+  :WHY — plan 14 owns the GATE and the repair paths; this plan owns the
+  things that create state.  One file, one owner, no merge conflict.
+
+* Goal [5/8]
+  A box is stage-2 PROVISIONED when all THREE services and ALL of their
+  supervision are installed by script — see
+  (link ".github/REPL/fix.archive/service.checklist.md" 0).
+
+  - [X] G1 The three services (lserver :11434, wwwrootsdx-mcp :47390,
+        fleet-token :11435) are installed by ONE provisioner run.
+        :CLOSED Phase 2, 2026-09-18.  One `service-provision.sh <box>` run
+        exits rc=0 with all three up; 5/5 measured :11434=1 :47390=1
+        :11435=1, fleet-token active+enabled.  The token server now also
+        arrives THROUGH the version gate (2.2) rather than around it.
+  - [X] G2 EVERY supervising unit and timer is installed by that same run —
+        the GOAL-2 defence is provisioned, not hand-placed.
+        :CLOSED Phase 1, 2026-09-18.  `service-provision.sh` step 7 installs
+        all five units + the watcher script; proved by deleting every one of
+        them on c03 and restoring 6/6 byte-identical in one run.
+  - [X] G3 Every unit is `is-enabled`, not merely `is-active`.
+        :CLOSED_2026-09-18 by Phase 3 — and PER UNIT, never as a set.
+        Two of the five cannot be `enabled` and are correct that way:
+        lserver-supervise.service is `static` (no [Install]) and
+        wwwrootsdx-mcp.service is `disabled` because its TIMER owns the
+        lifecycle.  A blanket demand would RED a correct box on 5/5.
+        :VERIFIED_INDEPENDENTLY (separate shell, not the provisioner's own
+        emit line): SUP_T / MCP_T / SOCK / TOK = enabled on 5/5.
+  - [X] G4 The two provisioners agree; there is no fact that only one of
+        them sets.
+  - [X] G5 Every fact this plan provisions is queryable in ONE fleet_ssh
+        line, so a reviewer never has to read a script to learn the state.
+  - [ ] G6 Every managed repo has a remote that ANSWERS, and the gate
+        asserts reachability rather than presence.
+        :ADDED_2026-09-19.  MEASURED: every `msradki` remote 401s fleet-wide
+        (TF401019) while `ardincubation` answers; `wwwrootsdx` has only the
+        former, so it has NO working remote on 5/5 and its fixes are
+        local-only.  `git remote -v` is the `service` question ("is it
+        configured"); `git ls-remote` is the `defend` question ("can it be
+        reached").  Only the first was ever asked.  See Phase 5.
+
+  - [ ] G7 Every alias the fleet uses is PROVISIONED and resolves to the
+        tier it names.
+        :ADDED_2026-09-19 on a user ruling: "add all wsl the devcontainer
+        means to it's officeagent container".  `grep -c "ssh/config"
+        bin/service-provision.sh` = **0** — the provisioner installs three
+        services and five units, then leaves the NAMES used to reach them
+        hand-placed.  MEASURED: `devcontainer` present on 1/5 distros
+        while the container it names runs on 5/5.  Same half-recovery
+        shape as :THE_HEADLINE_GAP below, one layer up.  See Phase 5.3.
+
+  - [ ] G7 THE SSH MESH CONFIG IS COMPLETE AND IDENTICAL ON EVERY
+        TIER — wsl, human and container — and it GROWS when a box joins.
+        :ADDED_2026-09-19 (user: "the .ssh/config inside the container is
+        so poor, almost nothing ... basically wsl and container should be
+        same, except the host - container pair, 5 box in mesh, both
+        container and wsl should have 15 + 1 ... and that could be grow
+        when more box join").
+        :MEASURED_2026-09-19 — NOT ONE TIER AGREES WITH ANOTHER:
+            BOX  WSL_HOSTS  HUMAN_HOSTS  CTR_HOSTS
+            c01  51         0            2
+            c02  36         0            1
+            c03  13         0            2
+            c04  13         0            2
+            c05  47         0            3
+        The human tier has NOTHING on 5/5, and no two WSL boxes match.
+        :THE_SHAPE_IS_15+1 — per box, `fleet.py sshconfig` already emits
+        mNNwsl/mNNwin (mesh) + cNNwsl/cNNwin/cNNu (relay) + cNN (container
+        :2222), i.e. 15 peer aliases for a 5-box fleet, PLUS the one local
+        pair: `devcontainer` from the distro, `host` from the container.
+
+  :STEM_SET_RULED_2026-09-19 — the 15 is THESE three stems, not six.
+  :USER_VERBATIM_2026-09-19: "do not need CNNu, mNNwsl, mNNwin, mNNctr"
+      KEEP  cNNwsl  cNNwin  cNN (the box's container, :2222)   = 3 x 5 = 15
+      DROP  cNNu  mNNwsl  mNNwin  mNNctr
+      PLUS  exactly ONE local pair -- `devcontainer` on the distro,
+            `host` inside the container.
+  :WHY_THE_DROPS_MATTER_AND_ARE_NOT_COSMETIC — `mNN*` is the MESH route
+  (10.30.x direct) and `cNN*` is the RELAY route; carrying both doubles
+  every stem and is most of why the configs measured 36..51 blocks.  One
+  route per peer is the target.  `cNNu` goes because the human tier has
+  NO config at all on 5/5, so nothing depends on it today.
+  :trap: DROPPING A STEM IS A BEHAVIOUR CHANGE, NOT A CLEANUP.  Anything
+  that dials `mNNwsl` breaks the moment the stem goes -- and the fleet_ssh
+  `broadcast` recipe DOES (it pushes over the mesh route for speed:
+  measured 25x vs the relay).  Grep for the stems before removing them,
+  and keep the mesh route wherever it is load-bearing.
+        :MEASURED_DEPENDENCY_BEFORE_DROPPING — `mNNwsl` is NOT unused:
+      bin/fleet-fanout.sh   6 call sites (rsync bulk over the mesh route)
+      recipes.sh broadcast  same route, "relay 7.820s vs direct 0.308s, 25x"
+  `recipes.sh reduce` does NOT depend on it (it dials `fleet-ips.json` IPs
+  directly), so the exposure is the FANOUT path only.
+  :SO_THE_RULING_IS_SCOPED_TO_THE_CONFIG_WE_GENERATE, not a repo-wide
+  removal: emit the 15 + 1, and keep whatever `fleet-fanout.sh` needs to
+  dial or convert it to IPs FIRST.  Dropping the stem while six call sites
+  still name it turns a 25x fast path into `Could not resolve hostname` on
+  every bulk copy -- and that failure reads as a dead peer.
+  :MUST_BE_GENERATED_NOT_COPIED — "grows when a box joins" is the
+        requirement, so the inventory is the source of truth and a
+        hand-edited config is the bug.
+        (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+        :WORKED_BY Phase 6 below.
+  :THE_HEADLINE_GAP_IS_CLOSED_2026-09-18 — kept below as the record of what
+  was wrong.  `grep -c lserver-supervise bin/service-provision.sh` = **10**;
+  step 7 is the install, Phase 1 is the proof.
+
+  :THE_HEADLINE_GAP — `lserver-supervise.{service,timer}`,
+  `wwwrootsdx-mcp.{service,timer}` and `tmux-sock-watch.service` were
+  installed BY HAND on c01-c05.  `grep -c lserver-supervise` returns **0**
+  in every provisioner.  A sixth box provisioned today gets the three
+  services and NONE of the retry/boot machinery — exactly the
+  half-recovery plan 06 Phase 7 spent itself closing.
+
+* Dependencies
+  - Stage 1 green (plans 11/12).  `service-ready.sh` exits 3 "cannot tell"
+    when it is not, and that is correct — do not read it as a service fault.
+  - `.github/REPL/fix.archive/service.checklist.md` — the fact table.
+  - Plan 06 is the HISTORY; this plan is its provisioning arm.
+
+* Context
+  :THE_THREE_SERVICES_LIVE_ON_THREE_DIFFERENT_tmux_SERVERS, and this is the
+  commonest source of a false RED at this tier:
+
+      lserver          ROOT's socket        sudo l-server-tmux status
+      wwwrootsdx-mcp   explicit -S sock     ssh cNNu 'tmux -S ~/.local/state/wwwrootsdx/tmux.sock ls'
+      fleet-token      systemd, no tmux     systemctl status fleet-token
+
+  A tmux server is per-user (`/tmp/tmux-<uid>/`); `cNNwsl` logs in as ROOT
+  while `cNNu` is the human.  `ssh cNNwsl && tmux ls` shows ONE of three.
+
+  :MEASURED_2026-09-18 — fleet-token is the model to copy.  It is the only
+  one of the three that is `active` AND `enabled` on 5/5 from a scripted
+  install, with a bundle at `archive/tserver.tar.gz` unpacked to
+  `/opt/fleet-token`.  The other two are hand-placed units.
+
+  :TWO_PROVISIONERS_WITH_DIVERGENT_COVERAGE — `service-provision.sh` is the
+  step-based one actually used; `service-up.sh` carries facts it never
+  calls (e.g. `loginctl enable-linger` at service-up.sh:120, enabled on
+  c04/c05 only).  That divergence is the RULE-12 class again.
+
+* DONE Phase 1 — provision the defence, not just the services [4/4] DONE
+  :GOAL_G2.  This is the phase that closes the headline gap.
+
+  :CLOSED_2026-09-18.  All three units now install from ONE new step 7 in
+  `service-provision.sh` (`grep -c lserver-supervise` = **0 -> 10**).
+  DESTRUCTIVE TEST, c03: all five unit files + the watcher script deleted
+  and the three guards disabled; one provisioner run restored **6/6
+  byte-identical** and c03 then matched the untouched c04 control exactly.
+  No box was left with a unit removed.  Per-box rows (R-FLEET), 5/5:
+
+      BOX  LS.TIMER        MCP.TIMER       SOCKWATCH       LS.SVC  MCP.SVC   STRAYS
+      c01  active/enabled  active/enabled  active/enabled  static  disabled  0
+      c02  active/enabled  active/enabled  active/enabled  static  disabled  0
+      c03  active/enabled  active/enabled  active/enabled  static  disabled  0
+      c04  active/enabled  active/enabled  active/enabled  static  disabled  0
+      c05  active/enabled  active/enabled  active/enabled  static  disabled  0
+
+  :trap: **`is-enabled` IS NOT UNIFORMLY `enabled` HERE, AND MUST NOT BE.**
+  Two of the five units are PAYLOADS, not guards, and reading their state
+  as the `disabled`-beside-`active` finding would fail a correct box
+  forever.  `lserver-supervise.service` has no `[Install]` section, so it
+  is **static** and `enable` on it fails outright; `wwwrootsdx-mcp.service`
+  stays **disabled** because its timer's `OnBootSec=90s` already owns the
+  boot path and enabling it too adds a second starter racing the first for
+  the same tmux socket.  The assertion is therefore PER-UNIT.
+
+  - [X] 1.1 INSTALL `lserver-supervise.{service,timer}` from
+        `service-provision.sh`.
+        :test_tool: on a box where the units are deliberately removed,
+        one provisioner run restores both, and
+        `systemctl is-enabled lserver-supervise.timer` = `enabled`.
+        :kiss: the unit files exist in `bin/` — this is an install step,
+        not new supervision design.
+        :DONE — step 7 ships both; restored on the wiped c03 and
+        `active/enabled` on 5/5.  The `.service` reads `static`, which is
+        correct (see the phase trap), not a gap.
+
+  - [X] 1.2 INSTALL `wwwrootsdx-mcp.{service,timer}` the same way.
+        :WHY — it gained a timer only AFTER a real VM restart brought
+        :47390 back as 0 with nothing on the box to start it.  That
+        lesson must be in the provisioner or the next box repeats it.
+        :test_tool: same shape as 1.1.
+        :DONE — timer `active/enabled` 5/5 after the wipe-and-restore;
+        :47390 still `LISTEN` on 5/5, so the install did not disturb the
+        running service it exists to bring back.
+
+  - [X] 1.3 INSTALL `tmux-sock-watch.service`.
+        :test_tool: `systemctl is-active tmux-sock-watch` and
+        `is-enabled`, on 5/5, after a provisioner run.
+        :note: this is the trap armed for plan 06 item 7.1 — it FIRED for
+        real 2026-09-17T02:35Z without naming a culprit.  Provisioning it
+        keeps the trap armed on new boxes; it does not close 7.1.
+        :DONE — `active/enabled` 5/5.  The unit is HALF the fact: it
+        ExecStart's `/usr/local/sbin/tmux-sock-watch.sh`, which step 7
+        also installs, and that script needs `inotify-tools` — MEASURED
+        ABSENT from `bin/packages.bootstrap.txt`, so a rebuilt box would
+        have taken the unit and failed it at exec: a unit file present, a
+        trap unarmed.  Added to step 1's apt list, the step that owns apt.
+
+  - [X] 1.4 REAP THE STRAY WATCHERS `KillMode=process` LEAVES BEHIND.
+        :FOUND_BY_1.3, not planned — provisioning the unit exposed it.
+        MEASURED 2026-09-18: c03 carried **3** live `inotifywait` against
+        **1** on every other box, two dating from restarts the day before.
+        `KillMode=process` is load-bearing (it stops the unit reaping the
+        tmux server) but it also means `systemctl stop` kills ONLY the
+        ExecStart bash — the `inotifywait` it pipes into is orphaned and
+        keeps running.  Every restart silently adds a watcher, all writing
+        the SAME log, so 7.1's evidence gets DUPLICATED and one delete
+        looks like several.  Step 7 now `pkill`s by name before restart.
+        :test_tool: induce it (`systemctl restart` twice), then one
+        provisioner run must return to exactly one watcher.
+        :DONE — induced 2 watchers on c02, one run -> 1, strays 0 on 5/5.
+        :trap: **THE CGROUP DOES NOT DISCRIMINATE AND THE WRONG TEST
+        REPORTS A CLEAN `0`.** The obvious stray test — "is it outside the
+        unit's cgroup" — is wrong: an orphan reparents to PID 1 but STAYS
+        IN THE CGROUP it was forked into.  On c02 that test scored
+        `strays=0` while `systemd-cgls` listed BOTH watchers under the
+        unit.  Only the c04 positive control (1 watcher) caught the false
+        clean.  **`PPid` is the fact that changes**; the cgroup is not.
+        :trap: and do NOT count watchers in total — `pgrep -c` right after
+        `systemctl start` RACES, because `inotifywait` is the unit's
+        GRANDCHILD via the pipeline.  A healthy c03 reported `watchers=0`
+        for an instant.  R-AWAIT forbids sleeping that off and there is no
+        need: a STRAY already exists by definition, so counting strays
+        cannot race a start.  That is why the emitted field is `strays=`.
+
+* DONE Phase 2 — one provisioner, no divergence [4/4] DONE
+  :GOAL_G1_and_G4.
+
+  - [X] 2.1 RECONCILE `service-provision.sh` and `service-up.sh` — every
+        fact one sets, the other sets or defers to.
+        :first_probe: diff the fact lists.  Start with `linger`, the known
+        drift (c04/c05 only).
+        :test_tool: `loginctl show-user bazhou -p Linger` = `Linger=yes`
+        on 5/5 after the provisioner alone.
+        :must_not: do not merge the two scripts to fix this — they run on
+        different tiers.  Make the FACT SET identical, not the file.
+        :DONE_2026-09-18 — new step **3b** in `service-provision.sh` sets
+        the HUMAN's facts.  The two files stay separate (:must_not: obeyed);
+        only the FACT SET was made to match.  Measured before -> after:
+
+            linger      c01 no  c02 no  c03 no  c04 yes c05 yes  ->  5/5 yes
+            dockergrp   c01 yes c02 no  c03 no  c04 no  c05 no   ->  3/5 *
+
+        \* c04/c05 deliberately NOT written: plan 14 holds c05 for a reboot
+        test and c04 as its control this session.  See the cross-plan TODO
+        at the end of this phase — the SCRIPT is fixed, so one provisioner
+        run closes them whenever plan 14 releases the boxes.
+
+        :WHY_STEP_3b_AND_NOT_LATER — linger must precede steps 4+5, which
+        create the tmux servers; set afterwards it leaves the services this
+        very run started in a scope that dies at the next logout.
+
+        :first_probe: found a SECOND divergence of the same class, by
+        auditing rather than by a failure: `service-up.sh:103` puts the
+        human in the `docker` group and this script did not.  Docker binary
+        and group present on 5/5, `bazhou` a member on **c01 only**.  Its
+        symptom is already in the repo contract — a fan-out probe run as
+        the human reports `images=0` everywhere while root sees them fine.
+        The images are there; the PRINCIPAL is wrong, and it reads as a
+        failed pull.
+
+        :trap: **A BOX WITHOUT LINGER DOES NOT REPORT `Linger=no`** — the
+        probe FAILS: "Failed to get user: User ID 1000 is not logged in or
+        lingering", on stderr, with no `Linger=` in it anywhere.  A check
+        grepping for `Linger=no` therefore finds nothing and scores the
+        unset box as "not the no case, so fine".  Match `Linger=yes`
+        POSITIVELY; anything else, failure included, is the unset case.
+        :trap: group membership is read AT LOGIN — a probe reusing an open
+        ssh ControlMaster scores `dockergrp=0` right after the fix landed.
+        Re-dial before believing it.
+
+  - [X] 2.3 THE PROVISIONER WAS KNOCKING OVER THE SERVICE IT THEN GRADED.
+        :FOUND_BY_2.1, not planned.  Step 4's `chown -R bazhou:bazhou
+        /workspace/lserver` is NOT a no-op when the owner already matches:
+        it issues a chown syscall per file regardless, rewriting ctime on
+        ~4.5k inodes.  MEASURED 2026-09-18 on c01, sampling :11434 once a
+        second — **70/70 UP idle, 6/70 DOWN with the provisioner running**,
+        isolated to THAT ONE LINE, which alone reproduced a 4-6s drop.
+        Step 4 then checks the port 8s later, so the script reported
+        `p11434=0` for an outage IT HAD JUST CAUSED: a self-inflicted red
+        indistinguishable from a broken service.  Fixed by chowning only
+        what is genuinely mis-owned (`find ! -user … -exec chown … +`);
+        both trees were already 100% correct, so the healthy case is now
+        zero syscalls, which is what "idempotent" was supposed to mean.
+        Same fix applied to step 5's wwwrootsdx chown.
+        :test_tool: sample :11434 every 1s across a full provisioner run.
+        :DONE — c01 **60/60 UP** during a complete run (was 6/70 down), and
+        the run now exits **rc=0** where it previously exited 1.
+        :trap: THE CONTROL IS WHAT MADE THIS READABLE.  c02 under the
+        identical run never dropped, and idle c01 never dropped — so
+        "the fleet is flaky" and "my probe is wrong" were both excluded
+        before any code was touched.  A single failing sample on c01 alone
+        would have been dismissed as transient; it was dismissed as
+        transient once already this session.
+
+  - [X] 2.4 CROSS-PLAN: apply the step-3b facts to c04/c05.
+        :BLOCKED_BY_CONCURRENCY, not by code — plan 14 holds c05 for a
+        reboot test and c04 as its control, so this session deliberately
+        did not write to them.  The provisioner is already correct; this
+        needs no edit, only a run: `bash bin/service-provision.sh c04 c05`.
+        :test_tool: `id -nG bazhou | grep -cw docker` = 1 on 5/5.
+        :DONE_2026-09-18 — the concurrency hold was released when both
+        plan agents finished, and the run needed no code change, exactly
+        as this item predicted.  MEASURED BEFORE:
+            c01 1 · c02 1 · c03 1 · c04 **0** · c05 **0**
+        `bash bin/service-provision.sh c04 c05` -> exit 0, and AFTER:
+            dockergrp 1 on 5/5 · linger yes 5/5 · units 5/5 on 5/5
+        The provisioner also reported per box `lstimer=active/enabled
+        mcptimer=active/enabled sockwatch=active/enabled strays=0`, so
+        the Phase-1 defence installed cleanly on the two boxes that had
+        been held out.
+        :THE_BASELINE_IS_THE_EVIDENCE — measuring 0-on-c04/c05 BEFORE the
+        run is what makes the after-value mean something.  A sweep that
+        only shows 1 on 5/5 cannot distinguish "the provisioner worked"
+        from "it was already true".
+
+  - [X] 2.2 THE TOKEN SERVER INSTALLS FROM THE BUNDLE, and REFUSES older
+        code.
+        :WHY — `/opt/fleet-token` runs `CACHE_MARGIN_MS` while three
+        boxes' checkouts still carry the `60_000` bug.  The OBVIOUS
+        repair — installing from the box's own clone — silently
+        REGRESSES it.
+        :test_tool: point the installer at a deliberately older tree; it
+        must refuse with a named reason, not install.
+        :trap: a version check that compares mtime is not a version check.
+        Compare the committed SHA or an embedded version constant.
+        :DONE_2026-09-18 — gate added to `fleet-token-install.sh`, ordering
+        `RELEASE.json`'s committed SHA via `git merge-base --is-ancestor`.
+        mtime is never consulted (it says when a file was WRITTEN, not which
+        code it is: a fresh checkout of ancient code has a NEW mtime, and
+        this bundle deliberately preserves old ones with `cp -p`).
+
+        :THE_REAL_BUG_WAS_ORDERING, not the comparison.  The installer
+        untarred STRAIGHT INTO `$ROOT`, so by the time any check could run
+        the live server had already been overwritten — **a refusal that
+        happens after the clobber is not a refusal.**  Now it unpacks to a
+        staging dir, gates, and only then promotes.  Proven: after a REFUSE,
+        the installed commit is unchanged and no staging dir leaks.
+
+        :AND_THE_PROVISIONER_WALKED_PAST_IT.  Step 6 did exactly the same
+        thing — `tar xzf … -C /opt/fleet-token && bash …install.sh` — so the
+        bundle overwrote the server BEFORE the installer it then invoked
+        could object.  The gate would have been dead code on the only path
+        that actually runs it.  Step 6 now hands the installer the BUNDLE.
+
+        :7_CASES, refusals AND the things that must still get through —
+        a gate that refuses everything is worthless:
+          1 older -> REFUSE "OLDER", rc=1, running copy untouched
+          2 upgrade old->new         -> installs
+          3 same commit (idempotent) -> installs
+          4 fresh box, nothing there -> installs
+          5 FLEET_TOKEN_ALLOW_DOWNGRADE=1 -> installs, and says so
+          6 unknown commit -> REFUSE "UNDECIDABLE" (fails CLOSED)
+          7 unrelated history -> REFUSE, not silently allowed
+        End-to-end on c03: `/opt/fleet-token` advanced to the driver's HEAD
+        and still MINTS — `token_len=2515` against the c04 control's 2511.
+        A bound port is not a working server, so the mint is the assertion.
+
+        :trap: **FAILING CLOSED FIRED ON EVERY REAL BOX, AND IT WAS RIGHT.**
+        The box's own clone cannot order the commits: we commit HERE, then
+        provision, so the box is behind and knows neither ordering.  MEASURED
+        on c03 — installed c66615c, incoming 3091b7c, clone at 8b3d90d ->
+        UNDECIDABLE -> refuse.  The fix is NOT to weaken the gate: the
+        DRIVER's repo has the full history, so step 6 proves descent HERE and
+        passes the override only when proven.  The box keeps its fail-closed
+        default for anyone running the installer by hand.
+
+* TODO CROSS-PLAN — handed to plan 14, which owns bin/service-ready.sh [0/3]
+  Recorded here, NOT written into 14.service.repair.org.txt: that doc is
+  plan 14's and it is executing RIGHT NOW (:DO_NOT_TOUCH:).  These are
+  findings from this session that land on the GATE, which 14 owns.
+
+  - [ ] X1 THE GATE MUST NOT DEMAND A BLANKET `enabled`.  Of the five
+        supervision units, only the three GUARDS are enable-able;
+        `lserver-supervise.service` is **static** (no `[Install]`) and
+        `wwwrootsdx-mcp.service` is deliberately **disabled** (its timer's
+        `OnBootSec=90s` already owns boot; enabling it adds a second
+        starter racing the first for the same tmux socket).  A blanket
+        `is-enabled`=enabled check REDS a correctly provisioned box on
+        5/5, and a check that cries wolf gets deleted.  Grade per-unit.
+        Provisioner-side assertion to mirror: `service-provision.sh` step 7.
+
+  - [ ] X2 GRADE THE MINT, NOT THE PORT, FOR :11435.  Checklist gap 2 says
+        the gate does not grade :11435 at all.  When it is added, note that
+        a bound socket is not a working server — the provisioner already
+        pays for this distinction elsewhere.  MEASURED 2026-09-18:
+        `curl -s -m 90 http://127.0.0.1:11435/token/ado | wc -c` = 2515 on
+        c03, 2511 on c04.  `/health` is `{"status":"ok","port":11435}`.
+        :trap: `/token` is NOT the endpoint — it returns
+        `{"error":"not found","endpoints":["/health","/token/ado"]}`,
+        which is a 200-shaped answer that scores as "server up, mint
+        broken" if matched loosely.
+
+  - [ ] X3 A STRAY-WATCHER COLUMN IS WORTH A GATE ROW.  `KillMode=process`
+        orphans `inotifywait` on every restart, so the 7.1 trap silently
+        accumulates duplicate writers to one log (c03 carried 3).  The
+        provisioner now reaps them, but the GATE is what would notice
+        drift between runs.  Use PPid, not the cgroup — an orphan
+        reparents to PID 1 but STAYS IN THE CGROUP, so the cgroup test
+        reports a clean 0 on a box that has the defect.
+
+* DONE Phase 2b — G4's LAST FACT: supervision is DEFERRED, not divergent [1/1] DONE
+  :ADDED_2026-09-18 by the G4 check, which did not pass on inspection.
+  :MEASURED — the two provisioners' fact sets after 2.1:
+
+      script                 linger  dockergrp  supervise
+      service-provision.sh   2       10         **10**
+      service-up.sh          2       6          **0**
+
+  linger and dockergrp now MATCH (that was 2.1's work).  Supervision does
+  not, and `grep -n 'supervise|timer' bin/service-up.sh` confirms it never
+  installs a unit at all.
+
+  :WHY_THIS_IS_NOT_AUTOMATICALLY_A_BUG — G4's wording is "every fact one
+  sets, the other sets OR DEFERS TO", and 2.1's own ruling was "make the
+  FACT SET identical, not the file", because the two run on different
+  tiers.  A deliberate deferral satisfies G4; an UNEXAMINED gap does not,
+  and the two are indistinguishable from the outside.  That is the whole
+  reason this item exists rather than a flipped goal.
+
+  - [X] 2b.1 DECIDE and RECORD: does `service-up.sh` install supervision,
+        or defer to `service-provision.sh` in writing?
+        :recommend: DEFER, and say so in service-up.sh's header.  It runs
+        as the HUMAN over `bash -s` on one box and brings services UP;
+        unit installation is root-tier, fleet-wide, idempotent work that
+        `service-provision.sh` step 7 already does correctly (units 5/5).
+        Duplicating it would be two writers for one fact — the exact
+        divergence class 2.1 was opened to close.
+        :must_not: do NOT merge the two scripts.  They run on different
+        tiers; 2.1 settled that already.
+        :test_tool: `grep -c 'defers to service-provision' bin/service-up.sh`
+        = 1, AND `bash bin/service-provision.sh <box>` still reports
+        `units=5/5` — i.e. the deferral is written down and the thing it
+        defers to still works.
+        :THEN_G4_IS_TRUE_BY_INSPECTION and can be flipped with the
+        deferral cited, not assumed.
+        :DONE_2026-09-18 — took the :recommend: (DEFER).  Wrote a :SCOPE:
+        block into bin/service-up.sh's header naming the five units, the
+        script that owns them, and the TWO structural reasons (tier: this
+        runs as the HUMAN against one box, unit install is root-tier and
+        fleet-wide; one-writer-per-fact: duplicating it would recreate
+        the divergence class 2.1 closed, which is how linger drifted to
+        2/5 unnoticed).
+        :test_tool: BOTH halves measured:
+            grep -c 'defers to service-provision' bin/service-up.sh  -> 1
+            bash bin/service-provision.sh c03 -> exit 0,
+              supervise units=5/5 lstimer=active/enabled
+              mcptimer=active/enabled sockwatch=active/enabled strays=0
+            bash -n bin/service-up.sh -> OK
+        :THE_HEADER_ALSO_REDIRECTS_THE_READER — it ends by naming the
+        symptom ("services run but nothing brings them BACK") and the
+        script to run instead, because the person who lands in the wrong
+        file is exactly the person who cannot tell these two apart.
+
+* DONE Phase 2c — the BROKEN-under-a-live-pane dead end [3/3] DONE
+  :HANDED_OVER_BY_PLAN_14_item_3.6, 2026-09-18.  Plan 14 owns the GATE and
+  correctly refused to edit a provisioned artifact; this plan owns
+  `wam-lserver-tmux`, so the repair belongs here.
+
+  :FOUND_UNPROMPTED_ON_c01 — not induced.  c05 was that session's mutation
+  target and c04 its control; c01 was neither, and the new gate columns
+  caught it in passing.  That is the strongest kind of find: a check that
+  reports a fault nobody was hunting.
+
+  :THE_SHAPE — the node process died while its tmux pane SURVIVED:
+
+      tmux_pid unchanged · sessions=1 panes=1 · listeners=0 socket_ok=1
+
+  `wam-lserver-tmux` classifies that BROKEN and then REFUSES to repair.
+  `stale_socket_reclaim` handles the MIRROR IMAGE (a live server behind a
+  stale socket), so nothing covers this one, and the 5-minute timer
+  re-derives the same refusal forever.
+
+  :IT_IS_THE_2026-09-16_SEVEN-HOUR_SHAPE_WITH_ONE_MERCY — the supervisor
+  exits 1 rather than 0, so `systemctl is-failed` WOULD catch it if
+  anything asked.  Nothing asks.
+
+  - [X] 2c.1 TEACH the supervisor this edge, or make the refusal LOUD.
+        :MEASURED_REPAIR (plan 14, on the real fault):
+          `runuser -u bazhou -- tmux kill-session -t =lserver`
+        converts BROKEN into ABSENT, which the supervisor DOES handle ->
+        `READY HEALTHY`.  So the fix is one classification, not new
+        recovery machinery.
+        :recommend: teach it, the way `stale_socket_reclaim` taught it the
+        other shape — same file, same idiom, one more branch (kiss rung 2:
+        the mechanism already exists).  If that is rejected, the fallback
+        is to make the refusal loud enough that the timer's exit 1 reaches
+        a human.
+        :trap: do NOT `pkill -f` over ssh.  MEASURED by plan 14: the
+        pattern matches the ssh session's OWN command line and kills your
+        connection mid-repair.  Use `tmux kill-session -t =lserver` (the
+        `=` is an exact-name match, not a prefix).
+        :test_tool: induce it on a box you own — kill the node PID, LEAVE
+        the pane — then wait on the timer's own completion signal (never
+        `sleep N`, R-AWAIT) and require `bin/service-ready.sh <box>` to
+        return READY with no hand steps.
+        :writeup: `.github/REPL/fix.archive/lserver-listener-dies-under-a-live-pane.md`
+        :INDUCTION_RECIPE_PROVEN_2026-09-18 (plan 14's 3.5 arm (b), on
+        c05 with c04 as control) — you no longer have to wait for this
+        fault to happen by itself:
+
+            pid=$(ss -lntp | grep ':11434 ' | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+            kill -9 "$pid"        # leave the PANE alive; that is the point
+
+        Reproduces it exactly, every time:
+            wam-lserver-tmux -> STATE BROKEN ... listeners=0 socket_ok=1
+                                ERROR refusing to modify a mixed or
+                                ambiguous L-server state
+            systemctl start lserver-supervise.service -> **rc=1**
+            gate: LSERVER=BROKEN P11434=NO COMPL=DOWN -> GAP exit 1
+        And the repair returns it: `tmux kill-session -t =lserver` ->
+        CREATED -> READY HEALTHY -> gate exit 0.
+        :SO_2c.1_NOW_HAS_ITS_OWN_TEST_ARM — induce, run the timer, and
+        require READY with NO hand steps.  Before this recipe the item
+        could only be verified by waiting for a spontaneous failure.
+        :trap: `kill -9` the LISTENER's pid, not the tmux server.  Killing
+        the tmux server (`tmux kill-server`) does NOT reproduce it —
+        MEASURED: lserver is detached, survives, and the gate correctly
+        stays green.  The fault needs the pane ALIVE and the node DEAD.
+
+        :DONE_2026-09-18 — took the :recommend: and TAUGHT it, the way
+        `stale_socket_reclaim` taught the mirror image: same file, same
+        idiom, one more branch.  No new recovery machinery — killing the
+        empty session converts BROKEN into ABSENT, and the ABSENT path
+        (exercised on every cold start) rebuilds it.
+        :THE_WHOLE_CHAIN,_UNATTENDED, from /var/log/wam-lserver-tmux.log
+        on c01 — the box where this fault was originally FOUND:
+            STATE BROKEN ... listeners=0 socket_ok=1
+            RECLAIM dead-service-under-a-live-pane -> killing empty session
+            STATE ABSENT
+            CREATED session=lserver
+            READY HEALTHY            (3 seconds, zero hand steps)
+            unit rc=0  (was rc=1)  ·  gate c01 READY  ·  c04 never moved
+        :NARROW_BY_CONSTRUCTION, and TESTED for it.  Two conditions must
+        BOTH hold: nothing listening on $PORT, and our session reachable
+        BY EXACT NAME on our own socket.  A stranger cannot make that
+        pair — if one held the port, listeners would be 1.
+            healthy box            -> RECLAIM count 5->5 (did not fire)
+            stranger on :11434     -> RECLAIM count 5->5 (did not fire)
+        The reclaim stays dormant in every case it does not own, which is
+        the property `stale_socket_reclaim`'s own header demands ("do NOT
+        widen this test").
+        :BOTH_HALVES_OF_R-REPEATABLE, and the second one needed a patch
+        rather than an edit.  `/usr/local/sbin/wam-lserver-tmux` is
+        GENERATED by `L-server/scripts/install-tmux-service.sh`, which
+        ships inside `archive/lserver.tar.gz` and lives in ANOTHER repo
+        (dev.azure.com/MSRADKI/Excel/_git/wam) this plan does not own.
+        Editing the generated file alone is undone by the next bundle
+        install — "fixed the box, not the script", with the script
+        fighting back.  So:
+            bin/patches/wam-dead-pane-reclaim.func   the verified function
+            bin/patches/apply-dead-pane-reclaim.sh   idempotent applier
+            service-provision.sh   applies it AFTER the installer runs
+        MEASURED on 5/5: taught=1 wired=1 syntax=ok.
+        :IDEMPOTENCE_MEASURED_TWICE — a second provisioner run reports
+        `dead-pane-patch: already present` and rewrites nothing.
+        :THE_SEQUENCING_TRAP_I_HIT — the first c01 run silently skipped
+        the patch because the script was committed on the DRIVER but not
+        yet pulled ON THE BOX, so the `[ -x ... ]` guard was false and the
+        step no-opped with exit 0.  A provisioning step gated on a file
+        the box may not have yet fails SILENTLY and reads as success.
+        Pull first, then provision.
+
+  - [X] 2c.2 UPSTREAM the reclaim into `install-tmux-service.sh`.
+        :WHY — the patch above is correct but is a SECOND writer of a file
+        another repo generates.  Every bundle release re-opens the window
+        between install and patch, and a box provisioned by an older
+        cluster checkout gets the bundle's version with no reclaim.
+        :WHERE — `L-server/scripts/install-tmux-service.sh` in
+        dev.azure.com/MSRADKI/Excel/_git/wam.  NOT this repo, so this item
+        is a hand-off, not a code change here.
+        :test_tool: after an upstream release, a box provisioned from the
+        NEW bundle has `dead_pane_reclaim()` BEFORE the patch step runs —
+        i.e. `apply-dead-pane-reclaim.sh` reports "already present" on a
+        box it has never patched.
+        :THEN_DELETE_THE_PATCH — bin/patches/ exists only until upstream
+        carries it.  A patch that outlives its upstream fix becomes the
+        thing nobody dares remove.
+
+        :DONE_2026-09-18 — and the HAND-OFF WAS NOT NEEDED.  The item
+        assumed another repo meant another team; measured instead, the
+        `wam` checkout is present on the boxes, clean, on master, and
+        pushable with the fleet's own credential.  An assumed boundary is
+        still an assumption — one probe dissolved it.
+        :THE_FILE_WAS_NOT_THE_ONE_THIS_ITEM_NAMED.
+        `scripts/install-tmux-service.sh` (96 lines) does not EMIT the
+        supervisor; line 70 `install`s it verbatim from
+        `L-server/wsl-tmux-service.sh`.  That is the real upstream source
+        and the one that changed.  Patching the generator would have
+        edited a file that only copies.
+        :UPSTREAM_COMMIT: `cd24a02` -> rebased -> pushed
+        `912b157..a7e591b` on dev.azure.com/MSRADKI/Excel/_git/wam.
+        Rebase was clean: 4 commits behind, ZERO touching our file.
+        :test_tool_RESULT — exactly the criterion this item wrote:
+            reinstalled from scripts/install-tmux-service.sh -> rc=0
+            deployed supervisor carries dead_pane_reclaim()  -> 1, wired 1
+            apply-dead-pane-reclaim.sh -> "already present", rc=0
+        i.e. the patch is now a NO-OP on a box it never patched.
+        :AND_THE_UPSTREAM_VERSION_ACTUALLY_WORKS, which the text check
+        alone does not prove.  Induced the fault on c02, whose supervisor
+        came from the GENERATOR, not from the patch:
+            RECLAIM -> ABSENT -> CREATED -> READY HEALTHY, unit rc=0
+        :DELETING_bin/patches/_IS_NOT_YET_SAFE — it is guarded by the
+        BUNDLE, not by the repo.  `archive/lserver.tar.gz` still ships the
+        pre-fix `wsl-tmux-service.sh`, so a box provisioned from the
+        bundle gets the old file and the patch is what saves it.  Opened
+        as 2c.3 rather than done here, because rebuilding the bundle is a
+        release action with its own verification.
+
+  - [X] 2c.3 REBUILD `archive/lserver.tar.gz` from the fixed upstream,
+        THEN delete `bin/patches/`.
+        :WHY_NOT_YET — 2c.2 fixed the REPO; the bundle is a frozen copy
+        and still carries the old `wsl-tmux-service.sh`.  Until it is
+        rebuilt, `bin/patches/` is load-bearing for every bundle install.
+        :ORDER_MATTERS_AND_IS_NOT_OPTIONAL: rebuild the bundle -> verify a
+        bundle install alone carries the reclaim -> only THEN remove the
+        patch and its provisioner step.  Removing the patch first leaves
+        a window where a fresh box has no reclaim at all.
+        :test_tool: on a box provisioned from the NEW bundle with the
+        patch step REMOVED, induce the fault (kill the :11434 pid, leave
+        the pane) and require READY with no hand steps.
+        :kiss: a patch that outlives its upstream fix becomes the thing
+        nobody dares remove — but deleting it early is worse.
+
+        :DONE_2026-09-18 — the ORDER was followed exactly, and the middle
+        step is the one that made deletion safe rather than hopeful.
+        1. REBUILT via the upstream's own `scripts/make-release.sh` from
+           commit a7e591b (NOT a hand-rolled tar):
+               RELEASE_OK version=1.0.0 files=3768
+           Delivered driver<-c02 over the MESH, md5 95b96a05 both ends;
+           `bin/bundle-verify.sh` -> OK (own .git 22, .github 209, 4412
+           entries), so the ship-.git rule survived the rebuild.
+        2. VERIFIED A BUNDLE INSTALL ALONE CARRIES IT, on c03, with the
+           patch NEVER run.  To make that honest I first STRIPPED the
+           reclaim from c03's deployed supervisor, so the box genuinely
+           started pre-fix:
+               stripped      -> reclaim=0 wired=0
+               bundle install-> rc=0, reclaim=1 wired=1
+        3. PROVED IT BEHAVES, not just that the text is present — induced
+           the fault on that same bundle-only box:
+               unit rc=0 · RECLAIM -> ABSENT -> CREATED -> READY HEALTHY
+        4. ONLY THEN deleted `bin/patches/` and its provisioner step.
+        :REGRESSION_CHECKED_AFTER_DELETION — `service-provision.sh c03`
+        exits 0 with `units=5/5`, no patch references remain, and the
+        fleet reads reclaim=1 wired=1 on 5/5 with the gate green 5/5.
+        :WHY_STEP_2_WAS_NOT_OPTIONAL — c03 already HAD the reclaim from
+        the earlier hand-patch.  Installing over it would have shown
+        reclaim=1 and proved nothing at all: the bundle and the patch
+        produce identical text.  Stripping first is what separates "the
+        bundle delivered it" from "it was already there".
+
+* DONE Phase 3 — enabled, not merely active [2/2] DONE
+  :GOAL_G3.
+
+  - [X] 3.1 EVERY unit this plan installs is `enable`d in the same step
+        that installs it.
+        :DONE_2026-09-18 — fresh provisioner run on 5/5, then VERIFIED in a
+        separate shell rather than trusting the run's own emit line:
+            BOX  SUP_T    MCP_T    SOCK     TOK
+            m01  enabled  enabled  enabled  enabled     (5/5 identical)
+        The provisioner already enables in the SAME step that installs
+        (service-provision.sh step 7), so this was an assertion, not a fix.
+        :GRADED_PER_UNIT_PER_X1, not blanket.  Of the five supervision
+        units only three are enable-able; `lserver-supervise.service` is
+        `static` (no [Install]) and `wwwrootsdx-mcp.service` is
+        deliberately `disabled` (its timer's OnBootSec already owns boot;
+        enabling both races for one tmux socket).  A blanket
+        is-enabled=enabled check would RED a correctly provisioned box on
+        5/5 -- X1 names this and it was obeyed:
+            lssvc=static  mcpsvc=disabled   <- both EXPECTED, not findings
+        :run_output: units=5/5 lstimer=active/enabled mcptimer=active/enabled
+        sockwatch=active/enabled strays=0, on every box.
+        :test_tool: a fresh provisioner run, then
+        `systemctl is-enabled <unit>` for every unit in the checklist.
+        Accept: `enabled` for all; a `disabled` beside a green `active`
+        is the finding, not a pass.
+        :trap: `is-active` is not `is-enabled`, and the gap is INVISIBLE
+        until a reboot.  Both must be asserted.
+        :DONE_2026-09-18 — satisfied, but THE ITEM'S WORDING WAS WRONG and
+        that is the finding.  "EVERY unit ... is enabled" is not
+        achievable and demanding it would RED a correct box on 5/5.
+        MEASURED, identical on all five:
+            lserver-supervise.timer    enabled
+            lserver-supervise.service  **static**
+            wwwrootsdx-mcp.timer       enabled
+            wwwrootsdx-mcp.service     **disabled**
+            tmux-sock-watch.service    enabled
+            fleet-token.service        enabled
+        :THE_TWO_NON-ENABLED_UNITS_ARE_BOTH_CORRECT, for DIFFERENT reasons,
+        and the distinction matters because one is impossible and the
+        other is a choice:
+          - lserver-supervise.service has NO [Install] section (measured
+            grep -c = 0), so `static` is the only value systemd can
+            report.  It CANNOT be enabled.
+          - wwwrootsdx-mcp.service HAS [Install] (= 1), so `disabled` is
+            deliberate: the TIMER owns its lifecycle.  Enabling the
+            service too would give one fact two owners.
+        Both are payloads of a timer, and the TIMER is what must be
+        enabled -- verified firing: next run 4min 39s, last 20s ago.
+        :test_tool_RESULT: a fresh `service-provision.sh c04` reports
+            units=5/5 lstimer=active/enabled mcptimer=active/enabled
+            sockwatch=active/enabled lssvc=static mcpsvc=disabled strays=0
+        exit 0.  The provisioner ALREADY encodes this (line 348, and the
+        acceptance pattern at 454 expects exactly lssvc=static and
+        mcpsvc=disabled), so no code change was needed -- only the
+        measurement that proves the shape is INTENDED rather than drift.
+        :THIS_IS_X1_ARRIVING_FROM_THE_OTHER_DIRECTION.  X1 warned the GATE
+        must not demand a blanket `enabled`; the same is true of this
+        item, for the same reason.  Grade PER UNIT, never as a set.
+
+  - [X] 3.2 LOGROTATE for `/var/log/fleet-token.log`.
+        :DONE_2026-09-18 — and the item was RIGHT TO EXIST for a reason it
+        does not state: the stanza was already present and CORRECT on 5/5,
+        and *** NOTHING IN bin/ INSTALLED IT ***.  `grep -rn logrotate
+        bin/*.sh` returned nothing, so every copy was hand-placed and a
+        SIXTH box would rotate nothing.  That is precisely the defect this
+        plan's Main Loop names ("a unit placed by hand on five boxes is
+        exactly the defect this plan exists to remove"), and it is
+        invisible because the hand-placed copies pass every check.
+        :FIXED_IN_THE_PROVISIONER — service-provision.sh step 6b writes the
+        stanza and then GRADES THE ARTIFACT: logrotate must PARSE it and
+        `copytruncate` must survive.
+        :TWO_SESSIONS_WROTE_THIS_STAGE_INDEPENDENTLY and the OTHER one is
+        kept, because it carries a trap this one measured nothing about:
+        *** `su root syslog` IS ALSO REQUIRED. *** /var/log is root:syslog
+        775, and logrotate REFUSES a log whose parent dir is
+        group-writable unless told which user/group to rotate as --
+        "skipping ... because parent directory has insecure permissions".
+        The config PARSES and the log is simply never rotated, so
+        `parses=ok` alone does NOT prove rotation works.  That is a third
+        false green beyond the two below, and it is why their version won.
+        :test_tool_RUN_AGAINST_A_REAL_ABSENCE, per the Main Loop, not a
+        warm box: `rm -f /etc/logrotate.d/fleet-token` on m05 -> REMOVED,
+        then one provisioner run:
+            m05  logrotate  installed parses=ok copytruncate=yes
+        Idempotent re-run says `present`, not `installed`.  Independent
+        re-read on 5/5: parses=ok, copytruncate=yes.
+        :trap_HONOURED: `copytruncate` is required, not a preference -- the
+        server holds the fd open, so a rename-based rotation leaves it
+        writing to the OLD INODE.  The live path then reports a reassuring
+        8K while the rotated file grows without bound.
+        :kiss: no unit, no timer, no new mechanism -- logrotate's own timer
+        already runs fleet-wide.        :test_tool: `logrotate -d /etc/logrotate.d/fleet-token` parses,
+        and the stanza uses `copytruncate`.
+        :trap: `copytruncate` is REQUIRED here — the server holds the fd
+        open (`append:`), so a rename-based rotation silently keeps
+        writing to the old inode.
+        :kiss: prevention, not an incident — the log is 4.0K today.
+        :DONE_2026-09-18 — shipped in `service-provision.sh` as step 6b
+        (a BOX policy, not part of the tserver bundle, for the same reason
+        the units live in the provisioner and not in the payload).
+        MEASURED BEFORE: config ABSENT on 5/5, log 8.0K, logrotate binary
+        present on 5/5.  AFTER, on 5/5:
+            parses=ok  copytruncate=1  su=1  skipped=0
+        :THE_`su`_DIRECTIVE_WAS_THE_REAL_WORK, and its absence does NOT
+        look like a permissions problem.  MEASURED on c03: the config
+        PARSED fine, yet logrotate answered
+            error: skipping "/var/log/fleet-token.log" because parent
+            directory has insecure permissions
+        /var/log is root:syslog 775 (the Ubuntu default), and logrotate
+        refuses any log under a group-writable dir unless told which
+        user/group to rotate as.  So the stanza would have existed,
+        parsed, and NEVER ROTATED -- a silent no-op that every "is the
+        config there?" probe reports as healthy.
+        :WHICH_IS_WHY_`skipped=0`_IS_IN_THE_TEST.  Checking that the file
+        parses is not enough; the only honest assertion is that logrotate
+        does not SKIP the log.  That one column is the difference between
+        "configured" and "will actually rotate".
+        :must_not: do NOT chmod /var/log to satisfy this.  That is a
+        system-wide change to please one stanza, and syslog needs the
+        write bit it would remove.
+        :A_REGRESSION_I_CAUSED_AND_CAUGHT — the first cut used `ssh $SSHO`,
+        a variable this script does not define, so step 6b died with
+        `SSHO: unbound variable` and the run exited 1 BEFORE supervision.
+        The file's own idiom is `timeout "$T" ssh "${SSH_OPTS[@]}"`.
+        Copying a neighbouring step's call shape beats inventing one.
+
+* DONE Phase 4 — every provisioned fact is queryable in ONE line [2/2] DONE
+  :GOAL_G5.  A fact a reviewer cannot query has to be taken on trust, and
+  trust is what produced the hand-placed units in the first place.
+
+  - [X] 4.1 WRITE the one-line probe for every unit this plan installs.
+        :DONE_2026-09-18 — SIX units, not five: the five supervision units
+        plus `fleet-token.service`, which this plan also installs (step 6)
+        and which the item's own five-unit phrasing omits.
+        :trap_HONOURED — the REAL names were read off a box before the
+        probe was written, never guessed:
+            systemctl list-units --all "lserver*" "wwwrootsdx*" \
+                                       "tmux-sock*" "fleet-token*"
+          -> fleet-token.service · lserver-supervise.{service,timer}
+             tmux-sock-watch.service · wwwrootsdx-mcp.{service,timer}
+        That is what the item warns about: `fleet-token-server` returns
+        `not-found` on 5/5, a clean uniform FALSE "nothing supervises it".
+
+        THE PROBE (two calls -- `active` and `enabled` are different
+        questions, and X1 says grade PER UNIT, never as a set):
+
+          .github/skills/fleet_ssh/fleet-ssh.sh -b m01,m02,m03,m04,m05 \
+            lstmr='systemctl is-active  lserver-supervise.timer' \
+            lstmr_en='systemctl is-enabled lserver-supervise.timer' \
+            mcptmr='systemctl is-active  wwwrootsdx-mcp.timer' \
+            mcptmr_en='systemctl is-enabled wwwrootsdx-mcp.timer' \
+            sock='systemctl is-active  tmux-sock-watch.service' \
+            sock_en='systemctl is-enabled tmux-sock-watch.service'
+
+          .github/skills/fleet_ssh/fleet-ssh.sh -b m01,m02,m03,m04,m05 \
+            tok='systemctl is-active  fleet-token.service' \
+            tok_en='systemctl is-enabled fleet-token.service' \
+            lssvc_en='systemctl is-enabled lserver-supervise.service' \
+            mcpsvc_en='systemctl is-enabled wwwrootsdx-mcp.service' \
+            mint='timeout 90 curl -s --max-time 80 http://127.0.0.1:11435/token/ado | wc -c'
+
+        MEASURED 5/5, identical on every box:
+            LSTMR/LSTMR_EN      active / enabled
+            MCPTMR/MCPTMR_EN    active / enabled
+            SOCK/SOCK_EN        active / enabled
+            TOK/TOK_EN          active / enabled
+            LSSVC_EN            static      <- EXPECTED (no [Install])
+            MCPSVC_EN           disabled    <- EXPECTED (its timer owns boot)
+            MINT                2511-2516   <- a real token, not a port
+
+        :X1_OBEYED — `static` and `disabled` are printed as VALUES, not
+        folded into a pass/fail.  A blanket is-enabled=enabled check would
+        RED a correctly provisioned box on 5/5, and a check that cries
+        wolf gets deleted.
+        :X2_OBEYED — the last column grades the MINT, not the port.  ~2.5k
+        of token is the proof; a bound socket is not a working server, and
+        `/token` (no `/ado`) returns a 200-shaped
+        {"error":"not found",...} that would score as "up" if matched
+        loosely.
+        :must_not_HONOURED — `.github/skills/**` was NOT edited; the probe
+        lines live here, in this doc.
+        :test_tool: one `fleet-ssh.sh` invocation renders active+enabled
+        for all five units, one row per box, no `(unreachable)`:
+          `fleet-ssh.sh sup='systemctl is-active lserver-supervise.timer' \`
+          `  supen='systemctl is-enabled lserver-supervise.timer' ...`
+        :must_not: this plan does NOT own `.github/skills/**`.  Put the
+        probe LINES in this doc; do not edit the recipe file.
+        :trap: probe the unit's REAL name.  `fleet-token.service` vs
+        `fleet-token-server` returned `inactive`/`not-found` on 5/5 this
+        session — a clean, uniform, entirely FALSE "nothing supervises
+        this".  Confirm with `/proc/<pid>/cgroup` when a column is
+        uniformly red.
+
+  - [X] 4.2 RECORD those probes beside their rows in
+        `fix.archive/service.checklist.md`.
+        :DONE_2026-09-18 — new section "The probes — copy-pasteable, per
+        unit", placed directly under the facts table it annotates.
+        :WHAT_THE_QUERY_COLUMN_DID_NOT_DO — it already said WHETHER a fact
+        is queryable (`yes` / `not in the gate`), which is not the same as
+        saying HOW.  A reader who wanted the line still had to open a
+        provisioner, which is the trust the item's :GOAL_G5: objects to.
+        The section carries the lines themselves plus the healthy VALUES.
+        :carries_the_two_traps_with_it, because a probe without its trap
+        is how the next reader re-earns the lesson: the real-unit-name
+        trap (`fleet-token-server` -> not-found on 5/5, a uniform FALSE
+        negative) and the per-unit rule (`static`/`disabled` are correct
+        values, not failures).
+        :and_the_MINT_rule from X2 — `/token` without `/ado` returns a
+        200-shaped {"error":"not found"} that scores as "up" if matched
+        loosely, so the healthy value is ~2.5k of TOKEN, not a port.
+        :test_tool: every `Q=yes` row in the checklist carries a
+        copy-pasteable probe; a reader never has to open a provisioner to
+        learn what a fact looks like when healthy.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the PROVISIONER.  A unit placed by hand on five boxes is exactly
+      the defect this plan exists to remove
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :A_GREEN_SERVICE_TABLE_IS_NOT_EVIDENCE_OF_DEFENCE.  `service` asks "is it
+  up right now"; `defend` asks "when it dies, does it come back with nobody
+  watching".  Those two diverged for SEVEN HOURS on 2026-09-16 — every port
+  green on 5/5 while the lserver session was unreachable on 5/5.  This plan
+  is judged by the second question.
+
+* TODO Phase 5 — configured is not reachable: remotes that answer, aliases that resolve [1/3]
+
+  :ADDED_2026-09-19 after a fleet measurement.  This is the same shape as
+  the plan's own defence rule above: `git remote -v` answers "is it
+  configured", which is the `service` question.  "Can it be reached" is the
+  `defend` question, and nothing asked it.
+  (link ".github/REPL/fix.archive/msradki-remotes-are-dead-fleet-wide.md" 1)
+
+  MEASURED 2026-09-19, 5/5 identical:
+      BOX  WSDX_REMOTE  CLUSTER_REMOTE
+      c01  msradki      msradki,origin
+  and EVERY msradki remote 401s, for every repo, on this identity:
+      git ls-remote origin  HEAD  -> ab47054   OK   (ardincubation)
+      git ls-remote msradki HEAD  -> TF401019       (MSRADKI)
+  `cluster` survives because `origin` answers.  `wwwrootsdx` has NO
+  ardincubation remote, so it has NO working remote at all — which is why
+  its 2026-09-18 fixes are still local-only on 5/5 boxes.
+
+  - [ ] 5.1 THE GATE ASSERTS REACHABILITY, NOT PRESENCE.
+        Add to `bin/service-ready.sh` a column per managed repo that runs
+        `git ls-remote <remote> HEAD` with a hard timeout, not `git remote -v`.
+        :must_not: DO NOT grade on "a remote exists".  A configured remote
+        that 401s is WORSE than none: every sweep reports it present, the
+        repo looks backed up, and it fails only at push time — possibly days
+        after the commits that needed saving.
+        :trap: ONE WORKING REMOTE HIDES A BROKEN SIBLING.  Grade PER REMOTE.
+        `cluster` has two and has been half-broken invisibly.
+        :trap: `TF401019` says "does not exist OR you do not have
+        permissions" and here it is the SECOND.  Read as "does not exist" it
+        sends you to re-derive a URL that is already byte-correct.  The
+        disambiguator is the REST API: if it lists the repo, the URL is
+        right and the failure is ACCESS.
+        :REVISED_2026-09-19 BY THE 5.2 RULING — "unreachable" is NOT the
+        same as "broken", and the gate must not conflate them.
+        :USER_VERBATIM_2026-09-19: "yes msradki keep disable project"
+        MSRADKI is disabled BY DECISION, so its TF401019 is expected and a
+        gate that reddens on it cries wolf on 5/5 forever — which is how a
+        sweep stops being read at all.
+        The grading rule is therefore:
+          RED    the repo has NO remote that answers  (the real fault)
+          green  at least one answers; disabled ones are listed, not scored
+        :must_not: DO NOT grade "every remote answers".  That would fail
+        every box permanently for a deliberate configuration.
+        :trap: THIS IS STILL NOT "at least one exists" — the presence
+        check is what missed the fault.  The rule is at least one
+        ANSWERS, with the others shown so a silent second breakage is
+        still visible.
+        :test_tool: `bin/service-ready.sh` is RED on a repo where no
+        remote returns a sha, green when one does, and PRINTS the per-remote
+        state either way so a disabled remote and a newly-broken one can
+        still be told apart by eye.
+
+  - [X] 5.2 EVERY MANAGED REPO HAS AT LEAST ONE REACHABLE REMOTE.
+        :frontier_TAKEN_AND_CLOSED_2026-09-19 — route (b).
+        :USER_VERBATIM_2026-09-19: "yes msradki keep disable project"
+
+        The two routes were:
+        (a) fix the MSRADKI grant for `bazhou@microsoft.com`;
+        (b) mirror to `ardincubation/Succinct` and add a second remote.
+
+        :THE_RULING_KILLS_(a), IT DOES NOT DEFER IT.  MSRADKI is a
+        DISABLED PROJECT BY DECISION, so TF401019 there is CORRECT
+        BEHAVIOUR, not a fault to repair.  That inverts what the gate must
+        say about it: a DEAD msradki is the EXPECTED state and must never
+        be graded as a red cell to chase.  Every earlier note in this plan
+        that reads "fix the grant" is superseded by this line.
+        :must_not: DO NOT re-derive the MSRADKI URL, DO NOT re-test its
+        reachability hoping for a change, and DO NOT file it as a blocker.
+        It is off on purpose.
+        :AND_KEEP_THE_REMOTE.  Disabled is not deleted — the remote stays
+        as the upstream of record so provenance survives and a future
+        re-enable needs no archaeology.  Plan 14 item 4.2's "additive
+        only, never delete" rule is what this ruling confirms.
+
+        DONE 2026-09-19, route (b), measured 5/5:
+            BOX  MSRADKI  ORIGIN  HEAD
+            c01  DEAD     OK      a4ed6e2
+        `DEAD` in that table now reads "disabled, as intended" rather than
+        "broken" — the column stays because the two are indistinguishable
+        without this ruling, and a future reader needs to see both.
+        :test_tool: `git ls-remote <remote> HEAD` returns a sha on 5/5 for
+        every repo the fleet is expected to push — satisfied by `origin`.
+
+  - [ ] 5.3 THE `devcontainer` ALIAS IS PROVISIONED, NOT HAND-PLACED.
+        USER RULING 2026-09-19: "add all wsl the devcontainer means to
+        it's officeagent container".  On every WSL distro,
+        `ssh devcontainer` must reach THAT box's own `officeagent-dev`
+        container on loopback :2222 — a SELF route, identical fleet-wide.
+        :WHY_THIS_PLAN — `grep -n "ssh/config" bin/service-provision.sh`
+        returns **0**: the provisioner installs three services and five
+        units but never writes an ssh config, so this alias is hand-placed
+        exactly like the units Phase 1 spent itself scripting.  This is
+        the SAME half-recovery shape as :THE_HEADLINE_GAP above.
+        :MEASURED_2026-09-19 — capability present on 5/5, alias on 1/5:
+        #+begin_src
+        box     container_on_2222  devcontainer_block  loopback dial
+        m01wsl  1                  0                   Azure Linux 3.0
+        m02wsl  1                  0                   Azure Linux 3.0
+        m03wsl  1                  0                   Azure Linux 3.0
+        m04wsl  1                  0                   Azure Linux 3.0
+        m05wsl  1                  1                   `ssh devcontainer` OK
+        #+end_src
+        So a box provisioned today gets the container and NO way to name
+        it — the failure is `Could not resolve hostname`, which reads
+        like a dead container rather than an absent alias.
+        :kiss: rung 2 — `bin/fleet-mesh-keys.sh` ALREADY renders this
+        block and already scps the file to every distro.  Do not add a
+        step to `service-provision.sh`; make the mesh generator the owner
+        (plan 07 item 7.1c) and have this plan's gate ASSERT the result.
+        :trap: TWO WRITERS, ONE FILE — and a duplicate `Host` block LEAKS
+        rather than loses.  ssh merges per KEYWORD, so a second block
+        donates any option the first omitted.  That is what broke
+        `ssh devcontainer` on the helix distro (a stray `ProxyJump
+        helixwsl` routed a loopback dial through the sv relay).  Grade
+        with the alias-level dup check, not the line-level one that
+        ships today — see plan 07 items 7.1b/7.1d.
+        :test_tool: after a provision run, from each distro:
+          ssh <box> 'ssh -o BatchMode=yes devcontainer "cat /etc/os-release|head -1"'
+        Accept: 5/5 Microsoft Azure Linux, `ssh -G devcontainer` shows
+        port 2222 and NO proxyjump, and the alias-level dup check on
+        ~/.ssh/config prints nothing on 5/5.
+        :DONE_BY_HAND_2026-09-19, PROVISIONING STILL OPEN — 5/5 green via
+        (link "/workspace/cluster/bin/ssh-devcontainer-fix.sh" 1), but a
+        repair script run once is not a provisioner.  The item closes when
+        a provision run produces this on a box that never had it.
+        :AND_THE_RETURN_LEG_IS_A_SEPARATE_FACT.  `ssh host` FROM the
+        container (172.17.0.1:2200, nx.rsa) is NOT provisioned either and
+        fails for different reasons — see plan 15 Phase 4, which owns it.
+        Do not fold them: this side is a distro config file that survives
+        `docker rm -f`; that side is container-layer state that does not.
+
+* Phase 6 — the ssh mesh config is GENERATED onto every tier [0/2]
+
+  :ADDED_2026-09-19, pairs with plan 14 Phase 5 (the repair) and plan 15
+  Phase 6 (the container tier).  This plan owns the DISTRO tiers.
+  (link ".github/REPL/fix.archive/ssh-mesh-config-is-not-uniform.md" 1)
+
+  - [ ] 6.1 THE PROVISIONER WRITES THE CONFIG, FOR ROOT **AND** THE HUMAN.
+        `grep -n "ssh/config" bin/service-provision.sh` returns **0** — the
+        provisioner installs three services and five units and never writes
+        an ssh config, so the mesh is hand-distributed exactly like the
+        units Phase 1 spent itself scripting.
+        :MEASURED the human tier is EMPTY on 5/5
+        (`/home/bazhou/.ssh/config` does not exist), so every `-t u` hop
+        that appears to work is riding root's config or an explicit
+        `-i`/`-p`.  That is why `recipes.sh service` needs `-t u` quirks.
+        :kiss: rung 2 — `fleet.py sshconfig` ALREADY renders the whole
+        block set from the inventory.  Do not re-implement it; call it and
+        install the output to BOTH homes.
+        :must_not: DO NOT hand-copy one box's config to the others.  The
+        requirement is that it GROWS when a box joins, so the inventory is
+        the source of truth; a copied file is stale the day box 6 arrives.
+        :test_tool: after a provision run, `grep -c '^Host '` is the SAME
+        number on root and the human on 5/5 — today it is 13/36/47/51 and
+        0/0/0/0/0.
+
+  - [ ] 6.2 THE GATE COUNTS THE BLOCKS PER TIER.
+        :must_not: DO NOT grade by dialling one alias.  `ssh m03wsl`
+        working from c02 says nothing about c03, whose config has 13 blocks
+        to c02's 36 — a single successful hop is not the measurement.
+        :trap: `grep -c '^Host '` counts LINES, not aliases (`Host c01
+        c01ctr` is one line, two names).  It is an exact block count and a
+        lower bound on aliases; compare like with like across tiers.
+        :test_tool: `bin/service-ready.sh` shows the per-tier block count
+        and REDs when root and human disagree on a box.

@@ -1,0 +1,109 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 137 wave6 beat cloud 6.1 per kind (assert, ojs, plan) on x2
+#+STARTUP: overview
+
+* ABORT SUPERSEDED 2026-10-29 by 137.wave6.beat.cloud61.assert.ojs.org.txt (c00_wave, 551fc8ee)
+  Same user request, same number.  The other plan has the stronger evidence: hs46, office-bench_1 and pig10 read back
+  an EMPTY workbook (grounding files not staged); office-bench_1 is a regression, not variance as said below.
+  Do not post this file with room plan; G9 (cj10) only watches the other plan's phases in topic.
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-10-29
+  "I remember in previous seperate run Office.js beat cloud 6.1 and rule assert hope beat cloud 6.1 lets
+   analyse the full run case by according org, /org_plan update self plan with feasible next wave 6 improvment"
+  Owner: cj10_w3g9_orch (wave-3 G9).  Room: topic.  Backup orch: c00_wave.
+
+* MEASURED 2026-10-29T02:40Z (cj10, authoring box)
+  - cli -r header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 96 IDLE 2 DEAD 0 GONE 0|221 live/37 box".
+  - Bench-ready 30/31 after the w5final R-ALLBOX sync (c00_wave); helix is not a bench box.
+  - Live orchs: cj01..cj09_w3g1..8_orch, cj10_w3g9_orch (this plan), c00 repair_orch (c00_wave).
+    No live session's WORK names 137.  Plans 131-136 are DONE/climb-done (other groups; read only).
+  - Groups to join, not create: room `topic` (phases), room `wave` (headline report).
+
+* Context -- W5 FINAL case by case
+  (link "/workspace/EAEval_Codebase/report/w5.final.md" 0)
+  (link "/workspace/EAEval_Codebase/report/w5.final.cases.tsv" 0)
+  Iter rbcb09.w5final.onx.r1 (cj06, 2026-10-29 00:40-02:05Z), 161 cases, 0 ERROR, x1 only.
+  vs cloud 6.1 (146 cases with cloud): all 111 vs 107.2 (+3.8) -- the overall goal is met.
+
+  | kind   |  n | cloud61 | final | gap  | best separate run                        |
+  |--------+----+---------+-------+------+------------------------------------------|
+  | assert | 43 |   40.7  |  39   | -1.7 | 134 D2 r2 46/49 (.939 vs .946)           |
+  | ojs    | 43 |   35.3  |  35   | -0.3 | 135 G3 x2 40,38/45 delta +.039 beat=yes  |
+  | plan   | 60 |   31.2  |  37   | +5.8 | --                                       |
+  User's memory is right for ojs (135 G3, report/w5.ojs.bench.md:120): the FINAL x1 37/45 is inside the
+  G3 CI [-.062,+.147] -> single-run variance, not a regression.  Assert never beat (best .939 < .946).
+
+  Losses where cloud >= .5 and the FINAL fails (the only cases that move the gap):
+  | kind   | case                     | cloud | d1b   | note (source)                                                  |
+  |--------+--------------------------+-------+-------+----------------------------------------------------------------|
+  | assert | office-bench_1           | 1.0   | FAIL  | PASS/PASS in 134 D2 -> FINAL variance                          |
+  | assert | hi-sheet-v2-grounding_46 | .5    | FAIL  | 0/2 every run; ctxcore apply copies source formulas -> 14 #DIV/0 |
+  | assert | pdf-image-grounding_10   | 1.0   | FAIL  | DROPPED by user (bin2md cannot read images)                    |
+  | ojs    | ids-queries_34           | 1.0   | ERROR | was evaluator ERROR in d1b; PASS r2 in 135 G1                   |
+  | ojs    | moonshot-basic_115       | 1.0   | ERROR | check wants freezePanes A1; agent freezes B2 (135:219)         |
+  | ojs    | formula-hard-bench_61    | 1.0   | FAIL  | LOOKUP table % display '0.1'/'0.00' (135:196-199)              |
+  | ojs    | collection-coverage_28   | .5    | FAIL  | flaky: chart built from whole table, Time became a series      |
+  | plan   | moonshot-basic_11        | 1.0   | FAIL  | out of reach: needs enterprise search (136:147)                |
+  | plan   | moonshot-basic_8         | .75   | FAIL  | agent flip (136:162, PASS in other runs)                       |
+  | plan   | moonshot-basic_170/173   | .6/.5 | FAIL  | consistent real miss (136:169)                                 |
+  | plan   | moonshot-basic_51        | .8    | FAIL  | DROPPED: harness strips webextension parts (136:191)           |
+  | plan   | soylent-v1_741           | .5    | FAIL  | consistent model miss (136:191)                                |
+  Regressions vs d1b: ojs collection-coverage_87 (flaky, 135:193), plan moonshot-basic_23 (cloud .29).
+  assert analyze-data_350 fails every run but cloud is 0 -> no gap.
+
+  Reading: the plan lead is real (+5.8); ojs is at parity with ~3 reachable cases (ids34 ms115 fhb61);
+  assert gap is 1 variance case (ob1) + 1 real case (hs46).  The cheapest lever is x2 + paired CI (variance),
+  then hs46, ms115, fhb61.
+
+* ABORT Goal [0/2]
+  - [ ] A W6 x2 full RBCB on synced pins where EACH kind's mean pass rate >= cloud 6.1 (assert >= .946,
+        ojs >= .822, plan >= .519), dropped cases excluded (pdf-image-grounding_10, moonshot-basic_51).
+  - [ ] Paired bootstrap CI vs cloud per kind and overall in report/w6.final.md; overall CI lo > 0.
+
+* ABORT Phase A -- assert: hs46 apply + variance cases [0/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] A.1 hs46: ctxcore --apply at a different origin must rebase (not copy) grounding-sheet formulas
+        (cause: report/w5.assert.bench.md:109,123; OA f9d40b6 was the first try, 0/2 in D).
+        Generic fix in the ctxcore writer; no case id in code.
+  - [ ] A.2 x2 on hs46, office-bench_1, analyze-data_107/415, formula-hard-bench_65 at the A.1 pins.
+    :test_tool: grep -E '^W6A: .* hs46=2/2 ob1=2/2' /workspace/EAEval_Codebase/report/w6.assert.bench.md
+
+* ABORT Phase B -- ojs: the 3 reachable cloud-1.0 losses [0/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] B.1 ms115 (freeze at A1 when asked to freeze the header row/col origin) and fhb61 (keep % number
+        format when writing a LOOKUP table) -- one generic rule each in the OA ojs prompt/ctxcore FMT;
+        ids34 needs no fix (PASS in G1 r2) -- only re-measure.
+  - [ ] B.2 x2 on ms115, fhb61, ids34, cc28, cc87 at the B.1 pins; no L4 regression on the G1 PASS set.
+    :test_tool: grep -E '^W6B: .* ms115=2/2 fhb61=2/2' /workspace/EAEval_Codebase/report/w6.ojs.bench.md
+
+* ABORT Phase Z -- integrate / E2E: W6 x2 full run vs cloud per kind [0/2]
+  :after: A,B
+  - [ ] Z.1 R-ALLBOX sync to the latest pins (c00_wave), then askbench-eval x2 full RBCB on 6 lanes.
+  - [ ] Z.2 report/w6.final.md with per-kind mean vs cloud and paired CI; post the headline to room wave.
+    :test_tool: grep -E '^W6Z: assert=.* ojs=.* plan=.* beat_all_kinds=yes' /workspace/EAEval_Codebase/report/w6.final.md
+
+* KISS
+  - Plan kind gets no phase: +5.8 lead, its losses are out of reach (ms11) or consistent model misses
+    (ms170/173, sv741) with no generic fix found in 136.  Z guards it.
+  - No separate variance phase: x2 in Z IS the variance fix (the FINAL was x1).
+  - No new infra phase: FINAL had 0 ERROR; ms115/ids34 ERROR rows were d1b-era.

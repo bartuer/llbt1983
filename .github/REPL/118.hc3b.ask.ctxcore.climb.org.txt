@@ -1,0 +1,130 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 118 hc3b.ask.ctxcore.climb -- climb onx on the hc3b gate (spec block-pick, cached formulas, agg SQL, DIRECT route) from EAEval_Codebase report/hc3b.handoff.md
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-22 (EAEval_Codebase plan 02 Z: report/hc3b.handoff.md, report/hc3b.causes.tsv, src/hc3b_causes.py)
+  - Suite: CopilotDatasets shared-tests/test/hc3b @ 0cee91c, 44 CD cases (S5.<cid>.q1) picked from 3 benches by plan 02.
+  - r0 baseline (02 D, judged CD graders gpt-6.1-sol x3, PASS >= 0.8): offp 14/44, onx 12/44.
+  - 32 onx misses, by cause:
+    - spec missing 12;
+    - not-a-DB-problem (should be DIRECT) 8;
+    - SQL wrong 6;
+    - join wrong 3;
+    - grader 2;
+    - infra 1.
+  - intent.by = keyword on 42/42 asks.  The harness prefix "Use ctxcore (ASK, then WRITE) to answer from the
+    attached files." adds 8 d=0 terms.  8/43 asks are a raw `SELECT t.*` dump.
+  - Number: 116 = composite.key.fanout.guard and 117 = spec.hill.climb are taken, so this plan is 118.
+    The join class (finbench_205/216) belongs to 116.  This plan consumes 116's fix; it does not redo it.
+
+* RESUMED 2026-10-24 (122 U.3, orch cj01_w3g1_orch) -- was HALT 2026-10-23 (user, orch c00)
+  :USER_VERBATIM_2026-10-23: "hold 118 hc3b.ask.ctxcore.climb because we have another round of bench mining in room candidate"
+  - (was) Every phase HALT; no 118 task posted.
+  - Resume: when the room `candidate` bench-mining round finishes, re-check the hc3b gate case list (G1/G2) against
+    its output, then flip HALT -> TODO and post the phases.
+  - MEASURED 2026-10-24 07:05Z resume check (EAEval_Codebase d0daad221b, plan 03 Goal [4/4] DONE):
+    - report/ask_candidates.tsv (42 rows, 14 KEEP -> plan 121): 0/10 of the G1 gate + G2 controls appear.  No overlap,
+      so 118 and 121 climb disjoint case sets (121 = af03 keep-14, 118 = hc3b gate).
+    - data/feasible.tsv (03 triage, 1173 cases) covers 5/10: finbench:77/56/61/216 class UNSURE (rule ASK_SPEC,
+      llm DIRECT_FORMULA); moonshot-basic:138 DIRECT_FORMULA.  collection-coverage/analyze-data/formula-sof are not
+      in the 03 universe.  -> 03's llm says DIRECT_FORMULA on all 5 overlapping gate asks: B.2 (DIRECT route) and
+      the 121 A.3 live-formula delta are the likely movers; C.1 records which.
+    - Gate list unchanged.  HALT -> TODO; phases post to room candidate (122 P.3), progress posts there too.
+
+* Goal [2/4] DONE -- G1 3/8 NOT MET, G3 lost 3 NOT MET (c118, Phase C; archived fix.archive/118.hc3b.climb.md @536e9b07); follow-up plan = c00/user
+  - [ ] G1 hc3b gate (report/hc3b.handoff.md Z2), onx only:
+        finbench_77 finbench_56 finbench_61 collection-coverage_50 collection-coverage_6 moonshot-basic_138
+        analyze-data_70 finbench_216 -> >= 4/8 PASS (r0 0/8).
+  - [X] G2 controls formula-sof_3 and collection-coverage_19 stay PASS.
+  - [ ] G3 full hc3b onx >= r0 offp 14/44 (r0 onx 12/44); no r0 onx PASS lost.
+  - [X] G4 intent.by != keyword on >= 6/8 gate asks.  0 raw `SELECT t.*` dumps on the agg/rank gate asks
+        (moonshot-basic_138, analyze-data_70).
+
+* Dependencies
+  - EAEval_Codebase report/hc3b.handoff.md (deltas 1-6), report/hc3b.causes.tsv, src/hc3b_judge.py (grader),
+    src/hc3b_table.py (table).
+  - plan 116 (composite key + fan-out) for finbench_216; plan 117 spec contract.  Do not fork their files.
+  - bin2md (cached formula values on ingest, delta 3).
+
+* Distribution (room candidate, 122 P.3; was topic)
+  - Lane ghe, wsl boxes for A/B; odsp boxes for C (hc3b onx shards, R-BENCHPLACE).  Workers never edit this plan.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool: + neighbouring gates (115 assert-equality-join.sh, 116 assert-no-fanout.sh)
+  - (L) until green; flip, commit, `room -c candidate post progress "118 <wi> [X] ..."`
+
+* DONE Phase A -- clean-spec deltas (0 model calls) [3/3] (b0af256b)
+  :needs: {"tier":"wsl"}
+  - [X] A.1 (handoff delta 1) prg-ask intent: strip the harness ASK/WRITE prefix before term extraction.
+        Test: replay intent on the 8 gate utterances; no d=0 prefix term remains.
+  - [X] A.2 (handoff delta 2) spec block pick by first-column row label for transposed/model blocks.
+        Test: the picks for finbench_61/111/93/94 contain the asked labeled row.
+  - [X] A.3 (handoff delta 3) ingest reads the cached value of formula cells.  An all-0 numeric column from
+        formula cells warns in check.json.  Test: the finbench_77 case.prg.db ebitda column != 0 (3808..).
+  - :test_tool: skills/prg/test/*.sh green + the 3 replays above.
+
+* DONE Phase B -- SQL-gen + route deltas [2/2] (060dbe47)
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] B.1 (handoff delta 4) agg/compare/rank asks never emit `SELECT t.* LIMIT n`.  They emit
+        GROUP BY <asked dim> ORDER BY ... LIMIT k, or the comparison filter.
+        Test: moonshot-basic_138, analyze-data_70, moonshot-basic_103 SQL.
+  - [X] B.2 (handoff delta 6) ctxcore skill early exit: a commanding verb (pivot / chart / trendline /
+        named range / format / create N tables) with no measure term -> "not a data ask -> officejs".
+        Test: collection-coverage_50/6/34/71/8 exit early; the 2 controls are untouched.
+  - :test_tool: replay prg ask on the 10 gate+control asks (0 model calls for intent/SQL).
+
+* DONE Phase C -- measure on hc3b [2/2] (EAEval 86bda28c40)
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: B
+  - [X] C.1 onx gate run (8 + 2 controls), graded with EAEval src/hc3b_judge.py -> G1, G2, G4.
+  - [X] C.2 full hc3b onx run, graded with src/hc3b_judge.py, table from src/hc3b_table.py -> G3.
+        Then re-run src/hc3b_causes.py to see which causes moved.
+  - :test_tool: the gate table (case, r0 onx, new onx, cause) pasted here; the controls PASS.
+  - MEASURED 2026-10-24 (c04_118_eb6c09, tag c118, onx gpt-6.1-sol, Phase B 060dbe47; EAEval report/hc3b.c118.md,
+    c118.causes.tsv, subset/hc3b.c118.grade.jsonl @86bda28c40; verified by orch against grade.jsonl):
+    | case                   | r0 onx | c118 onx  | r0 cause |
+    | finbench_77            | F      | F .13     | spec     |
+    | finbench_56            | F      | F .07     | spec     |
+    | finbench_61            | F      | F .16     | spec     |
+    | collection-coverage_50 | F      | PASS      | direct   |
+    | collection-coverage_6  | F      | PASS      | direct   |
+    | moonshot-basic_138     | F      | F 0       | sql      |
+    | analyze-data_70        | F      | PASS      | sql      |
+    | finbench_216           | F      | F .65     | join     |
+    | ctl formula-sof_3      | P      | PASS      |          |
+    | ctl collection-cov_19  | P      | PASS      |          |
+    Full onx 14/44 (r0 onx 12, offp 14) but lost finbench_174, collection-coverage_62, finbench_125; gained
+    ad70, cc50, cc6, cc8, mb103.  Causes moved: direct 3/8, sql 2/6, spec 0/12, join 0/3.
+
+* DONE Phase Z -- archive [1/1] (536e9b07)
+  :after: C
+  - [X] Z.1 fix.archive/118.hc3b.climb.md: which delta moved which case, measured vs estimated.
+
+* Kiss review (2026-10-22, pre-execution)
+  - The gate is 8 + 2 controls, onx only.  r0 offp is the bar (113 OFFP BASELINE style); offp is not re-run.
+  - The grader (analyze-data_415, finbench_57) and infra (collection-coverage_55) classes are out of scope.
+    They go to the rubric owners / 100.bench.infra.
+  - The join fix is 116's.  This plan only measures it on finbench_216.

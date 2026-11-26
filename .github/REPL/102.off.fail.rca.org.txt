@@ -1,0 +1,262 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 102 off.fail.rca -- why the vanilla (off) lane fails 23/28 in h4.s{1..4}.pairwise; per-case RCA by a 28-session swarm
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-15 (orch c05_topology_optimize) -- (link "fix.archive/102.off.fail.rca.md")
+  - Source: plan 101 (link "101.S1-S4.pairwise.demo.org.txt"); iters h4.s{1..4}.pairwise.{off,onx}.r1, gpt-6-sol.
+  - Latency wall_s (median / p90 / max): off 66.2 / 141.7 / 246.8 (5/28 PASS);
+    onx 105.8 / 201.3 / 336.3 (26/28 PASS).  Off PASS median is 139.8 and off FAIL median is 62.2,
+    so off is "faster" because it gives up.
+  - Root cause: the off lane gets NO companion files.  The user.message has 0 attachments, there is no ctxcore skill,
+    and it sees only the open workbook (blank for S2/S3).  Onx reads them through the ctxcore pointer
+    (link "/workspace/ssg_agent/.github/skills/ssg-sim/wserver_leg.py" 12900) CTXCORE_POINTER lines 321-332.
+  - First-pass taxonomy of the 23 off FAILs (regex on the final message + tool trace):
+    | class | n  | meaning                                                |
+    |-------+----+--------------------------------------------------------|
+    | A     | 16 | companion missing, disclosed (asks for an upload)      |
+    | B     |  3 | companion missing, silent (answers from partial data)  |
+    | C     |  4 | inputs present, wrong answer (fair head-to-head)       |
+  - Off tools: bash 0-8 (find/ls hunts), officejs 1-6, skill 0-2; no ctxcore/sql/bin2md.
+  - Gold: /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/h4-28/cases/<S>/<case>/gold.json
+
+* MEASURED 2026-10-15 (orch) -- Phase C/Z result
+  - bin/h4-off-rca.py --check-all -> 28/28 OK; --summary -> {A:16, B:3, C:4, PASS:5}.  The totals equal the first pass;
+    the S2 pair swapped (9072 -> PASS, 2061 -> A).  c06/c08/c09 each ran their case twice.
+  - Scan askbench-eval/h4.rca/102.off.r1/scan.jsonl (bin/h4-off-scan.py): 31/31 runs scanned, forbidden = 0.
+    4 of 6 off PASS runs leaked (they read the case's own files/ from host /workspace/datasets: c06 9072, c09 2061, c10 4031, c15 S3-3508).
+    Only 1 FAIL leaked (c00 CIH-04, class C).  The other FAILs ran 0-6 commands and never reached their inputs.
+  - G3 is decided by the user (kiss): no upload WI and no jail WI.  Paste the full path of each input file into the off prompt,
+    which is plan 101 Phase H arm `offp`.  Then post-scan into h4.rca/102.offp.r1 (forbidden must stay 0) and redo this RCA on offp.
+  - 2026-11-01 plan 148 A.1: bin/h4-off-rca.py removed (retro rank 11); restore with `git show e86e5a3c:bin/h4-off-rca.py`.
+
+* DONE Goal [3/3]
+  - [X] G1 28 h4.case/<case>/off.rca.md, each confirming or correcting the first-pass rc against gold.json
+        (bin/h4-off-rca.py --check-all -> 28/28 OK).
+  - [X] G2 fix.archive/102.off.fail.rca.md section 3 holds the confirmed counts (bin/h4-off-rca.py --summary).
+  - [X] G3 The decision to deliver companion files on the off lane (wserver_leg) is posted as a hitl in core.
+        It is a bench-design change, so the user decides.
+
+* Dependencies
+  - askbench-eval checkout with h4.debug/s?.pairwise.off.r1 and h4.case/ (ae-sync.sh pull).
+  - CopilotDatasets checkout (gold.json); cluster bin/h4-off-rca.py (the checker).
+
+* Distribution (swarm, room core, orch c05_topology_optimize)
+  - C01..C28 are one :parallel_group: wave, 1 case per session, read-only on traces, 0 bench calls.
+  - Model split (as in plan 98, capacity-weighted): 21 phases tagged [ghe gpt-5.6-sol]
+    (GHE, per-box account), 7 tagged [sub dev-gpt56-sol] (every 4th; Substrate pool, rpm cap 41).
+    Launch with the tag's model.  If Substrate 429 > 5%, run the next launches on GHE.
+  - Orch loop: tick 10 min.  For each child, run its --check, flip [X], post the verdict.  A claim with no commit
+    for 30 min gets a re-post.  Never 2 runners per case.
+
+* RCA template (applies to C01..C28)
+  h4.case/<case>/off.rca.md, <= 80 lines, sections in this order:
+  1. # Off trace -- off-lane verdict, wall_s, calls; tools called in order (bash cmds, officejs ops, skills);
+     which case files the agent could see vs case.json .files.
+  2. # Root cause -- one line `rc: A|B|C|PASS` (A companion-missing-disclosed, B companion-missing-silent,
+     C inputs-present-wrong-answer, PASS), then 2-5 lines of why, citing events.jsonl / response.json.
+  3. # Gold check -- what gold.json expects and where the off answer diverged (cell/value), or why it passed.
+  4. # Lessons -- 1-3 bullets: would the case pass if the files were delivered?  What would vanilla still miss?
+  Write only off.rca.md; commit + push in askbench-eval (ae-sync.sh push); post done --ref <sha>.
+
+* DONE Phase C01 -- off RCA S1__CIH-04 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C01.1 read h4.debug/s1.pairwise.off.r1/S1__CIH-04/ + h4.case/S1__CIH-04/{case.json,review.md} + gold.json;
+    write h4.case/S1__CIH-04/off.rca.md per the RCA template.  First-pass rc: C.inputs-found-wrong-answer.
+  - :test_tool: bin/h4-off-rca.py --check S1__CIH-04
+
+* DONE Phase C02 -- off RCA S1__CIH-07 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C02.1 read h4.debug/s1.pairwise.off.r1/S1__CIH-07/ + h4.case/S1__CIH-07/{case.json,review.md} + gold.json;
+    write h4.case/S1__CIH-07/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S1__CIH-07
+
+* DONE Phase C03 -- off RCA S1__soc-17-2081.00_task-1366_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C03.1 read (no off debug dir: PASS row; use the ledger + h4.case) + h4.case/S1__soc-17-2081.00_task-1366_v1/{case.json,review.md} + gold.json;
+    write h4.case/S1__soc-17-2081.00_task-1366_v1/off.rca.md per the RCA template.  First-pass rc: PASS.
+  - :test_tool: bin/h4-off-rca.py --check S1__soc-17-2081.00_task-1366_v1
+
+* DONE Phase C04 -- off RCA S1__soc-17-2112.01_task-16378_v1 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C04.1 read h4.debug/s1.pairwise.off.r1/S1__soc-17-2112.01_task-16378_v1/ + h4.case/S1__soc-17-2112.01_task-16378_v1/{case.json,review.md} + gold.json;
+    write h4.case/S1__soc-17-2112.01_task-16378_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S1__soc-17-2112.01_task-16378_v1
+
+* DONE Phase C05 -- off RCA S1__soc-19-1032.00_task-203_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C05.1 read h4.debug/s1.pairwise.off.r1/S1__soc-19-1032.00_task-203_v1/ + h4.case/S1__soc-19-1032.00_task-203_v1/{case.json,review.md} + gold.json;
+    write h4.case/S1__soc-19-1032.00_task-203_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S1__soc-19-1032.00_task-203_v1
+
+* DONE Phase C06 -- off RCA S1__soc-43-6014.00_task-20280_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C06.1 read h4.debug/s1.pairwise.off.r1/S1__soc-43-6014.00_task-20280_v1/ + h4.case/S1__soc-43-6014.00_task-20280_v1/{case.json,review.md} + gold.json;
+    write h4.case/S1__soc-43-6014.00_task-20280_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S1__soc-43-6014.00_task-20280_v1
+
+* DONE Phase C07 -- off RCA S2__soc-11-9072.00_task-21415_cv-be521f30 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C07.1 read h4.debug/s2.pairwise.off.r1/S2__soc-11-9072.00_task-21415_cv-be521f30/ + h4.case/S2__soc-11-9072.00_task-21415_cv-be521f30/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-11-9072.00_task-21415_cv-be521f30/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-11-9072.00_task-21415_cv-be521f30
+
+* DONE Phase C08 -- off RCA S2__soc-11-9179.01_task-20317_v1 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C08.1 read h4.debug/s2.pairwise.off.r1/S2__soc-11-9179.01_task-20317_v1/ + h4.case/S2__soc-11-9179.01_task-20317_v1/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-11-9179.01_task-20317_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-11-9179.01_task-20317_v1
+
+* DONE Phase C09 -- off RCA S2__soc-13-1023.00_task-1153_cv-cffb8073 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C09.1 read h4.debug/s2.pairwise.off.r1/S2__soc-13-1023.00_task-1153_cv-cffb8073/ + h4.case/S2__soc-13-1023.00_task-1153_cv-cffb8073/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-13-1023.00_task-1153_cv-cffb8073/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-13-1023.00_task-1153_cv-cffb8073
+
+* DONE Phase C10 -- off RCA S2__soc-17-2061.00_task-7393_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C10.1 read h4.debug/s2.pairwise.off.r1/S2__soc-17-2061.00_task-7393_v1/ + h4.case/S2__soc-17-2061.00_task-7393_v1/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-17-2061.00_task-7393_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-17-2061.00_task-7393_v1
+
+* DONE Phase C11 -- off RCA S2__soc-19-4031.00_task-1538_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C11.1 read (no off debug dir: PASS row; use the ledger + h4.case) + h4.case/S2__soc-19-4031.00_task-1538_v1/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-19-4031.00_task-1538_v1/off.rca.md per the RCA template.  First-pass rc: PASS.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-19-4031.00_task-1538_v1
+
+* DONE Phase C12 -- off RCA S2__soc-25-4031.00_task-1702_v1 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C12.1 read h4.debug/s2.pairwise.off.r1/S2__soc-25-4031.00_task-1702_v1/ + h4.case/S2__soc-25-4031.00_task-1702_v1/{case.json,review.md} + gold.json;
+    write h4.case/S2__soc-25-4031.00_task-1702_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S2__soc-25-4031.00_task-1702_v1
+
+* DONE Phase C13 -- off RCA S3__S3-18618-lccr012-2023 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C13.1 read h4.debug/s3.pairwise.off.r1/S3__S3-18618-lccr012-2023/ + h4.case/S3__S3-18618-lccr012-2023/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-18618-lccr012-2023/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-18618-lccr012-2023
+
+* DONE Phase C14 -- off RCA S3__S3-19573-fl-hotel [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C14.1 read h4.debug/s3.pairwise.off.r1/S3__S3-19573-fl-hotel/ + h4.case/S3__S3-19573-fl-hotel/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-19573-fl-hotel/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-19573-fl-hotel
+
+* DONE Phase C15 -- off RCA S3__S3-21830-seller-de-growing [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C15.1 read h4.debug/s3.pairwise.off.r1/S3__S3-21830-seller-de-growing/ + h4.case/S3__S3-21830-seller-de-growing/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-21830-seller-de-growing/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-21830-seller-de-growing
+
+* DONE Phase C16 -- off RCA S3__S3-3508-tx-hail-ay2023 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C16.1 read (no off debug dir: PASS row; use the ledger + h4.case) + h4.case/S3__S3-3508-tx-hail-ay2023/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-3508-tx-hail-ay2023/off.rca.md per the RCA template.  First-pass rc: PASS.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-3508-tx-hail-ay2023
+
+* DONE Phase C17 -- off RCA S3__S3-7371-wtg12-outage [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C17.1 read h4.debug/s3.pairwise.off.r1/S3__S3-7371-wtg12-outage/ + h4.case/S3__S3-7371-wtg12-outage/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-7371-wtg12-outage/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-7371-wtg12-outage
+
+* DONE Phase C18 -- off RCA S3__S3-7380-fac1050-w44 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C18.1 read h4.debug/s3.pairwise.off.r1/S3__S3-7380-fac1050-w44/ + h4.case/S3__S3-7380-fac1050-w44/{case.json,review.md} + gold.json;
+    write h4.case/S3__S3-7380-fac1050-w44/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S3__S3-7380-fac1050-w44
+
+* DONE Phase C19 -- off RCA S4__p54-consulting-bench-65 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C19.1 read h4.debug/s4.pairwise.off.r1/S4__p54-consulting-bench-65/ + h4.case/S4__p54-consulting-bench-65/{case.json,review.md} + gold.json;
+    write h4.case/S4__p54-consulting-bench-65/off.rca.md per the RCA template.  First-pass rc: C.single-input-wrong-answer.
+  - :test_tool: bin/h4-off-rca.py --check S4__p54-consulting-bench-65
+
+* DONE Phase C20 -- off RCA S4__p54-finbench-169 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C20.1 read (no off debug dir: PASS row; use the ledger + h4.case) + h4.case/S4__p54-finbench-169/{case.json,review.md} + gold.json;
+    write h4.case/S4__p54-finbench-169/off.rca.md per the RCA template.  First-pass rc: PASS.
+  - :test_tool: bin/h4-off-rca.py --check S4__p54-finbench-169
+
+* DONE Phase C21 -- off RCA S4__p54-finbench-170 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C21.1 read h4.debug/s4.pairwise.off.r1/S4__p54-finbench-170/ + h4.case/S4__p54-finbench-170/{case.json,review.md} + gold.json;
+    write h4.case/S4__p54-finbench-170/off.rca.md per the RCA template.  First-pass rc: C.single-input-wrong-answer.
+  - :test_tool: bin/h4-off-rca.py --check S4__p54-finbench-170
+
+* DONE Phase C22 -- off RCA S4__p54-supply-chain-bench-123 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C22.1 read h4.debug/s4.pairwise.off.r1/S4__p54-supply-chain-bench-123/ + h4.case/S4__p54-supply-chain-bench-123/{case.json,review.md} + gold.json;
+    write h4.case/S4__p54-supply-chain-bench-123/off.rca.md per the RCA template.  First-pass rc: C.single-input-wrong-answer.
+  - :test_tool: bin/h4-off-rca.py --check S4__p54-supply-chain-bench-123
+
+* DONE Phase C23 -- off RCA S4__soc-15-1241.00_task-18983_v2 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C23.1 read h4.debug/s4.pairwise.off.r1/S4__soc-15-1241.00_task-18983_v2/ + h4.case/S4__soc-15-1241.00_task-18983_v2/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-15-1241.00_task-18983_v2/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-15-1241.00_task-18983_v2
+
+* DONE Phase C24 -- off RCA S4__soc-15-2051.02_task-16274_v2 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C24.1 read h4.debug/s4.pairwise.off.r1/S4__soc-15-2051.02_task-16274_v2/ + h4.case/S4__soc-15-2051.02_task-16274_v2/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-15-2051.02_task-16274_v2/off.rca.md per the RCA template.  First-pass rc: B.companion-missing-silent.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-15-2051.02_task-16274_v2
+
+* DONE Phase C25 -- off RCA S4__soc-17-2111.00_task-21880_v2 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C25.1 read h4.debug/s4.pairwise.off.r1/S4__soc-17-2111.00_task-21880_v2/ + h4.case/S4__soc-17-2111.00_task-21880_v2/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-17-2111.00_task-21880_v2/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-17-2111.00_task-21880_v2
+
+* DONE Phase C26 -- off RCA S4__soc-19-2041.00_task-1520_v1 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C26.1 read h4.debug/s4.pairwise.off.r1/S4__soc-19-2041.00_task-1520_v1/ + h4.case/S4__soc-19-2041.00_task-1520_v1/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-19-2041.00_task-1520_v1/off.rca.md per the RCA template.  First-pass rc: A.companion-missing-disclosed.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-19-2041.00_task-1520_v1
+
+* DONE Phase C27 -- off RCA S4__soc-19-2043.00_task-18618_v3 [ghe gpt-5.6-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C27.1 read h4.debug/s4.pairwise.off.r1/S4__soc-19-2043.00_task-18618_v3/ + h4.case/S4__soc-19-2043.00_task-18618_v3/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-19-2043.00_task-18618_v3/off.rca.md per the RCA template.  First-pass rc: B.companion-missing-silent.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-19-2043.00_task-18618_v3
+
+* DONE Phase C28 -- off RCA S4__soc-19-4061.00_task-12969_v1 [sub dev-gpt56-sol]
+  :needs: {"tier":"wsl","llm":true}
+  - [X] C28.1 read h4.debug/s4.pairwise.off.r1/S4__soc-19-4061.00_task-12969_v1/ + h4.case/S4__soc-19-4061.00_task-12969_v1/{case.json,review.md} + gold.json;
+    write h4.case/S4__soc-19-4061.00_task-12969_v1/off.rca.md per the RCA template.  First-pass rc: B.companion-missing-silent.
+  - :test_tool: bin/h4-off-rca.py --check S4__soc-19-4061.00_task-12969_v1
+
+* DONE Phase Z -- integrate: confirmed taxonomy into fix.archive + off-lane hitl
+  :needs: {"tier":"wsl","llm":true}
+  - [X] Z.1 run bin/h4-off-rca.py --summary, then update section 3 of fix.archive/102.off.fail.rca.md
+    (counts + corrections) and flip Goal G1/G2.
+  - [X] Z.2 post a hitl in core asking whether to deliver the companion files on the off lane
+    (wserver_leg attachments) and rerun h4.s*.pairwise.off.  G3.
+  - :test_tool: bin/h4-off-rca.py --check-all
+
+* DONE Phase O -- redo the RCA on the fair offp rerun (plan 101 H.4-H.6)
+  - [X] O.1 scan h4.offp28.offp.r1 -> askbench-eval/h4.rca/102.offp.r1/scan.jsonl: 28/28, forbidden 0
+  - [X] O.2 map old class -> offp verdict, read final answers of the 11 offp FAILs -> fix.archive 3.2
+        - A 12/16 flipped to PASS, B 0/3, C 1/4, old PASS 4/5 (finbench-169 stopped before writing)
+        - the 10 remaining fair FAILs read their inputs and answered wrong or incomplete: a capability gap
+  - verified by orch: fair gap onx 26/28 vs offp 17/28 = +9 (raw off overstated it by +12)

@@ -1,0 +1,359 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 20 cross.region.transfer.box — retire a box in one region, raise one in another
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Goal [2/5]
+  Move fleet capacity from a low-value region to a preferred one — e.g.
+  retire `CI01` (centralindia) and raise `C17` (southeastasia) — WITHOUT
+  losing a box to a failed create, and without discovering a quota wall
+  after the delete.
+
+  :THE_USER'S_FRAMING_WAS "deallocate in one region, then reregister in
+  another".  That is the right SHAPE and the wrong MECHANISM, and the
+  difference is the whole risk this plan manages — see :NOT_A_MOVE below.
+
+  - [X] G1 THE TARGET REGION IS PROVEN SUPPORTED BY THE PROJECT, from the
+        API rather than from the fact that boxes happen to live there.
+  - [X] G2 QUOTA IS PROVEN SUFFICIENT **IN THE TARGET REGION**, before
+        anything is deleted — NOW ON BOTH LEDGERS, and the answer it
+        returns for this transfer is NO.
+        :REOPENED_2026-09-20 — was [X] on the vCPU ledger (free=232).  The
+        real create then failed on a DIFFERENT limit the plan never named:
+        per-user-per-project BOX COUNT, ODSP 10/10.  "Quota" is not one
+        number, and G2 is not satisfied until BOTH ledgers are checked.
+        See 2.1-bis.  `fleet.py quota` should grow the count ledger so
+        this cannot be missed again (added as 1.3).
+  - [ ] G3 THE NEW BOX EXISTS AND IS REACHABLE — a create that returns 200
+        and yields no ssh is a failure, not a success.
+  - [ ] G4 THE OLD BOX IS RETIRED ONLY AFTER G3, and its inventory row is
+        removed in the same change that adds the new one.
+  - [ ] G5 THE WHOLE THING IS ONE SCRIPT (R-REPEATABLE), because box 18
+        will want it again and a transcript is re-derived wrong.
+
+* Dependencies
+  MEASURED 2026-09-19 unless noted.
+
+  | thing              | state                                              |
+  |--------------------+----------------------------------------------------|
+  | `bin/fleet.py`     | speaks ARM; `token` verb works (token cached)      |
+  | ARM token          | minted via `az` on SSH_HOST's WINDOWS side         |
+  | ODSP project       | sub `8a29c34d-…`, rg `project-5276`, loc westus3   |
+  | create/delete verb | **DOES NOT EXIST** in fleet.py — Phase 3 adds it   |
+  | quota verb         | **DOES NOT EXIST** — Phase 1 adds it               |
+
+  :trap: `fleet.py` HAS NO CREATE AND NO DELETE TODAY.  Its verb list is
+  ls/live/pools/projects/check/token/restart/start/run/log/ssh/provision/
+  pssh/sshconfig/meshconfig/ip/prun/image/buildprereq/deliver/tunnel/
+  nosleep.  Every verb is read-or-operate on an EXISTING box.  This plan
+  adds the two that change the fleet's SHAPE, which is a different blast
+  radius: a wrong `restart` costs minutes, a wrong `delete` costs a box.
+
+* Context
+
+  :NOT_A_MOVE — THERE IS NO TRANSFER PRIMITIVE, AND QUOTA IS PER
+  SUBSCRIPTION **AND** PER REGION.
+  :CORRECTED_2026-09-19 by item 1.1's own output.  This section first said
+  "per-region", which is half the truth and the misleading half: each
+  PROJECT has its own ledger in the SAME region --
+      southeastasia  ODSP 44312 · OfficeAIPlatform 24360 · Sydney 3736
+  So "does southeastasia have room" is not a well-formed question.  "Does
+  ODSP have room in southeastasia" is, and it is the only one that gates
+  this transfer.
+  MEASURED, and this is the fact that reshapes the operation:
+  #+begin_src
+  southeastasia  general_i_v2  used=44080  limit=44312  free=232
+  centralindia   general_i_v2  used=17552  limit=18392  free=840
+  #+end_src
+  Deallocating CI01 returns its cores to **centralindia**, where they are
+  already plentiful, and adds NOTHING to southeastasia.  So the operation
+  is a DELETE plus an INDEPENDENT CREATE, and only the target region's
+  free quota gates it.  "Free the source first" is not just unnecessary,
+  it is actively wrong: it destroys a working box to buy headroom in the
+  wrong ledger.
+
+  :THE_TARGET_REGION_IS_SUPPORTED, asked of the API rather than inferred:
+  `ODSP` carries **23 pools**, including
+  #+begin_src
+  SPO_southeastasia  sku=Prod_ODSP_Image-AMD-SKU-32
+  SPO_centralindia   sku=Prod_ODSP_Image-INT-SKU-1ES
+  #+end_src
+  So the transfer is a POOL CHANGE WITHIN ONE PROJECT — no new project, no
+  new subscription, no access request.  That is the cheapest possible
+  shape and it is why this plan is small.
+  (link ".github/REPL/fix.archive/inventory.tsv" 0)
+
+  :trap: THE TWO POOLS ARE NOT THE SAME SKU, so this is an UPGRADE and not
+  a like-for-like move:
+  #+begin_src
+  CI01  general_i_16c64gb2048ssd_v2   16 vCPU   64 GB
+  C01   general_i_32c128gb2048ssd_v2  32 vCPU  128 GB
+  #+end_src
+  Quota is counted in vCPU, so the new box costs **32**, not 16.  With 232
+  free that is 7 boxes of headroom — sufficient for one, and NOT the
+  unlimited budget "we have quota" suggests.  Re-measure before each run;
+  another team shares this ledger.
+
+  :THE_NEXT_NAME_IS_C17.  southeastasia currently holds C01-C16 (ODSP
+  C01-C08, OfficeAIPlatform C09-C13, Sydney C14-C16).  The naming scheme
+  is positional, and `bin/fleet.py sshconfig` emits a Host block for every
+  box the scheme predicts — so a gap or a duplicate is not cosmetic, it
+  silently changes what the fleet tools believe exists.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the SCRIPT and the fleet — a box fixed by hand that the script
+      cannot re-create is a box lost on the next transfer (R-REPEATABLE)
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :ORDER_IS_A_SAFETY_PROPERTY_HERE, not a preference.  Phase 2 (create)
+  runs BEFORE Phase 4 (delete) so that a create failure costs nothing.
+  Reversing them turns a quota surprise into a destroyed box with no
+  replacement — the one outcome this plan exists to prevent.
+
+* DONE Phase 1 — prove the region and the quota, BEFORE touching anything [3/3] DONE
+
+  - [X] 1.1 ADD A `quota` VERB TO fleet.py.
+        It must report per-region usage for the SKU family the target pool
+        uses, because that is the number that gates the create.
+        #+begin_src sh
+        GET .../subscriptions/<sub>/providers/Microsoft.DevCenter/
+            locations/<region>/usages?api-version=2024-02-01
+        #+end_src
+        :must_not: DO NOT report a single fleet-wide figure.  Quota is
+        PER REGION and per SKU family; a summed number hides the only
+        region that matters and is exactly the R-FLEET failure this repo
+        already forbids for box tables.
+        :trap: `general_i_v2` IS A FAMILY, NOT A SKU.  Both the 16c and
+        the 32c definitions draw on it, so a 32-core box costs 32 against
+        a limit shared with every other size.  Reading "1 box free" from a
+        box COUNT is wrong; the unit is vCPU.
+        :test_tool: `fleet.py quota --region southeastasia` prints
+        used/limit/free, and free changes when a box is created — a
+        constant number is a cached lie.
+        :DONE_2026-09-19.  It DISCRIMINATES, which is the acceptance:
+        #+begin_src
+        ODSP  centralindia   free=840   boxes32=26
+        ODSP  southeastasia  free=232   boxes32=7
+        #+end_src
+        :AND_IT_CORRECTED_MY_OWN_MODEL — quota is per SUBSCRIPTION, not
+        per region as the plan first said.  Each project has its OWN
+        ledger in the same region (ODSP 44312, OfficeAIPlatform 24360,
+        Sydney 3736 in southeastasia).  So "does southeastasia have
+        room" is not a question; "does ODSP have room in southeastasia"
+        is.
+        :trap: ARM RETURNS **502 Bad Gateway** WITH NO User-Agent.  urllib
+        sends `Python-urllib/3.x`, which management.azure.com rejects,
+        while curl gets 200 from the SAME url with the SAME token in the
+        same second.  Isolated by A/B: auth-only -> 502, auth+UA -> 200.
+        A 502 reads as "the service is down" and sends you to check Azure
+        status; it was OUR header.
+
+  - [X] 1.2 ASSERT THE TARGET POOL EXISTS IN THE TARGET PROJECT.
+        :WHY_NOT_INFER_IT_FROM_RUNNING_BOXES — a region with boxes in it
+        proves the region WORKED once; it does not prove the pool is still
+        there, still enabled, or still on the SKU you expect.  Ask the
+        project's `pools` endpoint.
+        :MEASURED_2026-09-19 — `SPO_southeastasia` present,
+        `sku=Prod_ODSP_Image-AMD-SKU-32`.
+        :test_tool: the pool appears in
+        `GET .../projects/ODSP/pools` with a non-Dummy image; a
+        `Dummy-Image` definition (as `SPO_japaneast` and `SPO_eastasia`
+        carry) means the pool is a PLACEHOLDER and a create against it
+        will not yield a usable box.
+        :DONE_2026-09-19 — asked the project's own pools endpoint, 23
+        pools, and the target is real:
+            SPO_southeastasia  sku=Prod_ODSP_Image-AMD-SKU-32
+        :AND_THE_DUMMY_CHECK_EARNED_ITSELF — `SPO_eastasia` and
+        `SPO_japaneast` in the SAME project carry `Dummy-Image`.  A
+        transfer aimed at either would pass a naive "the pool exists"
+        test and yield an unusable box.
+
+  - [X] 1.3 `quota` MUST REPORT THE BOX-COUNT LEDGER TOO, not just vCPU.
+        :DONE_2026-09-20 — and it DISCRIMINATES, which is the acceptance:
+        #+begin_src
+        ODSP southeastasia general_i_v2  used=44048 limit=44312 free=264 boxes32=8
+        ODSP (per-user)    devbox_count  used=10    limit=10    free=0   boxes32=0
+        #+end_src
+        The two ledgers DISAGREE (8 boxes of room vs 0) and the second is
+        the one that binds.  This verb would have refused the create that
+        2.1-bis discovered the hard way.
+        :counted_from_v_live (boxes that EXIST) so Hibernated CI01/CI02
+        still consume slots; `PROJECT_BOX_LIMIT` is a named constant
+        carrying its provenance, overridable per project.
+        :free_moved_232->264_between_runs, which also satisfies 1.1's
+        "a constant number is a cached lie" check.
+        :WHY — 1.1 reported free=232 vCPU and the create failed anyway on
+        `DevBoxUsageExceeded` at 10/10 boxes.  A quota verb that answers
+        "there is room" when there is not is worse than no verb, because
+        it is trusted.  Two independent ledgers gate a create:
+        - vCPU per subscription+region+SKU family  (1.1 has this)
+        - BOX COUNT per user per project           (missing)
+        :test_tool: `fleet.py quota --region southeastasia` prints an
+        ODSP row showing 10/10 boxes, and the row must DISAGREE with the
+        vCPU row's verdict — that disagreement is the whole point.
+        :trap: the count is of boxes that EXIST, not boxes that are
+        Running.  CI01/CI02 are Hibernated and still consume 2 of ODSP's
+        10.  Grading on power state would report 8 and re-approve a
+        create that fails.
+
+* HALT Phase 2 — create the NEW box first [2/4]
+
+  - [X] 2.1 ADD A `create` VERB.
+        :DONE_2026-09-20 — `fleet.py create --project --pool
+        {--box|--region}`, on the dataplane via host_sh exactly as the
+        `:trap:` demanded.  `az devcenter dev dev-box create` exists as a
+        first-class command, so the hand-rolled PUT the item sketched was
+        not needed.
+        :NAME_DERIVATION_IS_MAX+1_OVER_THE_REGION, not a row count, and
+        both failure modes the `:must_not:` names were mutation-tested:
+        - sparse fleet (drop C05) still yields C17, not C16;
+        - ODSP owns 8 southeastasia rows, so a per-project count would
+          yield C09 — which belongs to OfficeAIPlatform.
+        The prefix is read FROM the rows (southeastasia=C, centralindia=CI)
+        rather than hardcoded, so a new region names itself.
+        :duplicate_guard_PROVEN — `create --box C05` refuses.
+
+  - [X] 2.1-bis :REFUTED: THE QUOTA PHASE 1 MEASURED IS NOT THE ONE THAT
+        GATES THE CREATE.  The real create failed:
+        #+begin_src
+        ERROR: (DevBoxUsageExceeded) Creating the Dev Box would exceed the
+        project-level limits for the user.  Current usage: 10. Limit: 10.
+        #+end_src
+        Phase 1 measured vCPU family quota and found free=232 (7 boxes of
+        room) — that number is TRUE and IRRELEVANT.  The binding limit is a
+        **per-user, per-project BOX COUNT**, which no `usages` endpoint in
+        Phase 1 reported.  Confirmed independently by counting `fleet.py
+        live`: ODSP = 10 boxes (C01-C08 + CI01, CI02).
+        :SO_PHASE_1's_OWN_TRAP_WAS_HALF_RIGHT — it warned "the unit is
+        vCPU, not a box count" to stop me reading room from a count.  Both
+        limits exist; vCPU was simply not the one that binds here.
+        :AND_THIS_INVERTS_THE_PLAN'S_SAFETY_ORDER — see 2.2.
+
+  - [ ] 2.2 BLOCKED BY 2.1-bis — CREATE-BEFORE-DELETE IS UNACHIEVABLE
+        FOR THIS PARTICULAR TRANSFER, and the reason is structural rather
+        than a quota that will clear on its own.
+        The plan's safety property is "create first, so a failure costs
+        nothing".  That property assumes the source box and the target box
+        draw on DIFFERENT ledgers.  Here they do not: CI01 (source) and
+        C17 (target) are BOTH in project ODSP, and the binding limit is
+        per-user-per-PROJECT.  So the source must be released before the
+        target can exist — the exact order 4.1's `:must_not:` forbids.
+        :NOT_SOLVED_BY_DEALLOCATE — CI01 is already Hibernated and still
+        occupies a slot; the count is of boxes that EXIST, so only a
+        `delete` returns the slot.  Deallocate frees compute, not count.
+        :OPTIONS (measured, for the ruling recorded below):
+        a) delete CI01, then create C17 — the transfer as asked, but
+           irreversibly destroys CI01's disk with no rollback;
+        b) create C17 in a DIFFERENT project (OfficeAIPlatform holds 6
+           boxes, its own ledger) — non-destructive, but lands a 16c box
+           off the SPO_southeastasia pool the other five share;
+        c) abandon the create; the fleet already has C06/C07/C08 Running
+           in southeastasia on the target pool.
+        :interrupt_RAISED_AND_UNANSWERED — user unavailable; asked and
+        got "work autonomously".  Per exec_plan's ladder the tie-break is
+        then REVERSIBILITY, and (a) is the only irreversible option on the
+        board: deleting CI01 destroys its disk with no rollback, to gain a
+        box in a region where THREE already run on the target pool.
+        :DECISION_TAKEN — (c) STAND DOWN the create.  Recorded rather than
+        guessed, and cheap to revisit: the `create` verb is built, tested
+        and committed, so executing the transfer later is one command plus
+        a delete, not a re-derivation.
+        :WHAT_WOULD_CHANGE_THE_RULING — any ONE of:
+        - CI01 confirmed disposable (then (a) is a 2-command transfer);
+        - the target being a project with slack, e.g. OfficeAIPlatform at
+          6 boxes (then (b), non-destructive, but 16c off a different
+          pool than the other five);
+        - ODSP's project box limit raised above 10 (then no delete is
+          needed at all and create-before-delete works as the plan
+          intended).
+        :NOT_A_FAILURE_OF_THE_PLAN — the plan's job was to stop a delete
+        from happening before the create was known to work.  It did
+        exactly that: the wall was hit by a create attempt that cost
+        nothing, instead of by a delete that would have cost a box.
+
+  - [ ] 2.2-original THE NEW BOX IS REACHABLE, NOT MERELY CREATED.
+        :WHY_THIS_IS_A_SEPARATE_ITEM — a 200 from the create API means the
+        request was accepted.  This repo's whole stage ladder exists
+        because "the API said yes" and "the box answers ssh" are different
+        claims, and the second one is the product.
+        :test_tool: `fleet.py sshconfig` regenerated, then
+        `ssh c17wsl hostname` answers.  Stage 1 of the readiness ladder
+        (`recipes.sh base`) shows a row for it.
+
+* HALT Phase 3 — provision it to parity [0/1]
+  :BLOCKED_BY_2.2 — there is no new box to provision.  NOTE: plan 21
+  provisions C06 (southeastasia, already Running on the target pool),
+  which is the SAME ladder this phase would run.  If the intent was
+  capacity in southeastasia rather than CI01's retirement specifically,
+  plan 21 already delivers it.
+
+  - [ ] 3.1 RUN THE EXISTING PROVISIONERS; DO NOT HAND-BUILD.
+        The fleet already has stage 1/2/3 provisioners and this plan must
+        not grow a fourth path.
+        :kiss: rung 1 — call `bin/provision-wsl.sh`,
+        `bin/service-provision.sh`, `bin/container-up.sh` in that order.
+        Everything this session fixed (tmux scroll, ssh mesh, ASR
+        exclusion, credential helper) is already inside them.
+        :test_tool: `recipes.sh stages` shows the new box green on all
+        three, and `bin/asr-probe.sh` + `harness-ctr` include its row.
+
+* HALT Phase 4 — retire the OLD box, last [0/2]
+  :BLOCKED_BY_2.2 — do not execute while the ruling is (c) stand down.
+  The delete here is the irreversible half of the transfer.
+
+  - [ ] 4.1 DEALLOCATE OR DELETE — AND THEY ARE NOT THE SAME THING.
+        :frontier: MEASURED distinction that must be decided per run:
+        - `Deallocated` (the state CI07-CI14 are already in) keeps the box
+          and its disk; it stops billing compute but **still holds quota
+          in its region**.
+        - `delete` frees the quota and destroys the disk.
+        :recommend: DELETE only after Phase 2 and 3 are green, because
+        that is what actually returns capacity.  If the intent is merely
+        "stop paying", `Deallocated` is already the fleet's normal resting
+        state for 8 of the 14 CI boxes and needs no plan at all.
+        :must_not: DO NOT delete before 2.2 passes.  A create that fails
+        on quota or image after the delete leaves the fleet one box down
+        with no rollback — the source box is gone.
+
+  - [ ] 4.2 THE INVENTORY CHANGES IN ONE COMMIT.
+        Remove the old row and add the new one together, so no state
+        exists in which `sshconfig` emits a block for a box that is gone
+        or misses one that exists.
+        :trap: `fleet.py sshconfig` EMITS FROM THE SCHEME, not from
+        liveness — SKILL.md records 16 stems for 4 live boxes, padding
+        every sweep with 12 dead rows.  A half-updated inventory is
+        therefore not a cosmetic problem: it makes every later fleet table
+        wrong in a way that looks like a fleet outage.
+        :test_tool: `fleet.py ls` count matches the inventory row count,
+        and `recipes.sh base` shows no `(unreachable)` row for a box that
+        was deliberately removed.
+
+* HALT Phase 5 — one script, so box 18 is a re-run [0/1]
+  :BLOCKED_BY_2.2 — premature to script a transfer whose safety order
+  is still unresolved.  The script must encode delete-before-create for
+  the same-project case, which is exactly the ruling that is open.
+
+  - [ ] 5.1 FOLD PHASES 1-4 INTO `bin/box-transfer.sh <from> <to-region>`.
+        :WHY — the fleet grew from 4 boxes to 31 and will grow again; a
+        transfer performed by hand is re-derived wrong by the next reader,
+        which is this repo's standing injury (R-REPEATABLE).
+        :must_not: it must REFUSE to proceed when quota is insufficient or
+        the pool is a `Dummy-Image` placeholder, rather than creating a
+        box that cannot work.  Fail closed: the expensive failure here is
+        a destroyed source box.
+        :test_tool: run it with `--dry-run` against a region with
+        insufficient quota and it exits non-zero naming the number; run it
+        for real and the fleet gains a working box and loses the old one.

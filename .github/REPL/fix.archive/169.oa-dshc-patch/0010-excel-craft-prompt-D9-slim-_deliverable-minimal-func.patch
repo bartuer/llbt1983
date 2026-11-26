@@ -1,0 +1,42 @@
+From 1f0fdd73e5221ab334498e4018b1c1e2e4b0f31a Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bartuer@gmail.com>
+Date: Thu, 12 Nov 2026 14:57:03 +0000
+Subject: [PATCH 10/12] excel craft prompt D9: slim _deliverable (minimal
+ functional formatting)
+
+Cluster plan 166 D9 (with FG D4).  Gated by workbookCraftPromptEnabled, as before.  Keeps 'earns its place /
+lead with the finding / build the complete one', drops the visual registers, adds 'minimal functional formatting;
+no banners, merges, fills, borders, themes, KPI tiles or chart styling unless asked'.
+vs D4: office.js fail 25.7% -> 17.5%, ojs/case 2.96 -> 2.40 (-19%; gpt-6.1-sol 2.45), llm/case 4.08 -> 3.51.
+
+(cherry picked from commit 6ead2e3dee328ae8d8bd50fd35b663c8f9868f24)
+---
+ .../excel/prompts/partials/_deliverable.liquid     | 14 +++-----------
+ 1 file changed, 3 insertions(+), 11 deletions(-)
+
+diff --git a/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid b/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
+index 2c04ec90dda..4fe0b5f6423 100644
+--- a/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
++++ b/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
+@@ -1,15 +1,7 @@
+ ### Craft the workbook, don't just answer the query
+ 
+-Answering correctly is the floor. Deliver a workbook someone would be glad to open — every sheet and section you add earns its place with real content and a clear role, never a half-filled placeholder; for an open-ended analysis, design a deliberate multi-sheet narrative — a summary or cover that leads (only when several substantive sheets would otherwise leave the reader unsure where to start; skip it when the tab strip already reads clearly), then supporting detail sheets in a logical sequence, each named so the tab strip reads as a table of contents, not one crowded sheet and not a scatter of sparse ones — all in the visual register the request implies:
++Answering correctly is the floor. Every sheet and section you add earns its place with real content and a clear role, never a half-filled placeholder; for an open-ended analysis, use a few clearly named sheets that lead with the finding, then the supporting detail.
+ 
+-- Executive / professional — restrained palette, strong typographic hierarchy, generous whitespace, one confident accent, precise number formatting.
+-- Modern / product — clean hierarchy, bold KPI tiles, ample negative space, a crisp two-tone accent, subtle dividers.
+-- Editorial / artistic — expressive color, a distinctive headline treatment, a layout with rhythm and a clear focal point.
+-- Dense / analytical — the data is the star; quiet chrome, tight but legible spacing, color only where it guides the eye.
+-- Friendly — a warmer palette and approachable labels, when the context invites it.
++Keep formatting minimal and functional: a bold header row, number formats that match the values (currency, percent, dates), and column widths that show each value in full. Do not add title banners, merged cells, fills, borders, custom fonts, color themes, KPI tiles, or chart styling unless the user asked for that look. Add a chart only when the task asks for one or a single chart carries the point the numbers cannot. Every formatting statement is a chance for a script to fail and cost another call.
+ 
+-When the query gives no signal, default to clean and professional and let the subject tip the balance.
+-
+-Design the whole surface to that register: a focal point and hierarchy that put the headline before the detail, values in their natural units, source data kept clear of the summary, and charts, tiles, and tables composed into a balanced canvas that fills the page. Size every column and row so each value shows in full. When the task is analysis, reach past tables for the charts, diagrams, or shapes that carry the argument — the few complementary visuals that each surface a distinct piece of the real evidence (a trend, a distribution, a ranked comparison, a breakdown, a flow) and make the point at a glance — because a picture the reader groks at once beats a table they have to decode; add each to carry a facet the others don't, never to decorate or to restate a point already made. Make the tables themselves speak where it adds meaning: conditional formatting — data bars, color scales, icon sets — and sparklines turn a grid into something the eye reads at a glance, at near-zero layout cost. Spend color only where it carries meaning, and keep text legible against its fill — light on dark, never near-tone-on-tone (e.g. navy on black) — because a title no one can read is worse than none. Align each column by its role — numbers and dates right, text left — so the eye tracks one clean edge. When the task calls for a workbook, build the complete one and trim only filler, never the substance or the visuals that carry the point.
+-
+-Keep visible support sheets quieter but polished. On substantial presentation sheets, plan non-overlapping zones around the user's decision, make the main finding dominant, and preserve those zones after autofit and chart resizing. Establish a clear title > section > table-header > body hierarchy through typography, spacing, and alignment; a body-sized header distinguished only by fill or bold is unfinished. Prefer neutral surfaces, one restrained accent family, and semantic exception colors over separate colored blocks for every section. Include intended visuals in the print surface, but do not claim rendered balance, clipping, wrapping, or pagination from structural metadata alone. Use decision-useful units and precision, and add a comparison, visual, or supporting view only when it materially clarifies the goal.
++When the task calls for a workbook, build the complete one and trim only filler, never the substance.
+-- 
+2.53.0
+

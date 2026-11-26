@@ -1,0 +1,329 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 27 plan.router — route an org plan to the RIGHT box and start an agent on it
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_THREE_THAT_BITE_HERE, by name only: R-MEASURE (a check that
+  cannot fail is not a check — this plan exists because three of them
+  shipped), R-FLEET (a per-session row, never a fleet verdict — "6
+  sessions started" was true and wrong), R-REPEATABLE (the router IS
+  the script; a routing decision made by hand is the bug).
+
+* WHY THIS PLAN EXISTS
+  User 2026-09-24: "do we have a WI route the plan to proper box (tmux
+  a GHCP CLI, model pick, session name, folder, repo pull, and begin
+  use skill exec_plan to do the job)? if not /org_plan create one, the
+  new pattern need heavily experiment".
+
+  Answer: **no, and the gap is load-bearing.**  Plan 25 Phase 8 proved
+  the PATTERN — envelope a plan, hand it to an agent session, let it
+  execute and edit the doc back.  `bin/peer-plan-session.sh` implements
+  it.  But that script does only half the job:
+    (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+    (link "bin/peer-plan-session.sh" 1)
+
+  | the six things the user named | in the script today |
+  |-------------------------------+---------------------|
+  | tmux a GHCP CLI               | YES                 |
+  | model pick                    | YES (`PEER_MODEL`)  |
+  | session name                  | YES (`<dst>-from-<src>`) |
+  | folder                        | YES (`-c $REPO`)    |
+  | **route to the proper box**   | **NO — local only** |
+  | **repo pull**                 | **NO**              |
+
+  MEASURED 2026-09-24:
+  : grep -c 'git pull|git fetch' bin/peer-plan-session.sh   -> 0
+  : tmux new-session ...                                    -> LOCAL, always
+
+  :***_BOTH_MISSING_HALVES_HAVE_ALREADY_COST_US._***
+  - **No routing** — plan 25 item 7.5 had to prepare cj00 BY HAND
+    (pull its checkout, append 11 ssh aliases) before it could drive
+    anything.  That is the router's job, done manually.
+  - **No pull** — cj00's checkout was **25 commits stale** and would
+    have run a provisioner missing every fix of that session.  Item
+    7.5 caught it; nothing in the mechanism would have.
+
+  :AND_THE_SAME_BUG_RECURRED_ONE_LAYER_DOWN — plan 25 Phase 3 found a
+  box running a **5-commit-stale `win-node.ps1`** while the provisioner
+  reported `installed:24.14.0`.  Twice in one plan, the same shape:
+  **a runner that ships nothing can still report success.**
+
+* Goal [5/5]
+  A single command takes a plan path and a target box, and leaves a
+  correctly-named agent session executing it on that box — with the
+  repo current, the model chosen, and no hand steps anywhere.
+
+  - [X] G1 ROUTES — `plan-route.sh <plan> <box>` starts the session on
+        `<box>`, not on whoever ran the command.
+        :test_tool: run it from helix targeting cj00; the session
+        appears in `ssh cj00 tmux ls` and NOT in local `tmux ls`.
+  - [X] G2 PULLS FIRST, AND PROVES IT — the target's checkout is at the
+        expected commit BEFORE the agent starts, and the router says
+        which commit.
+        :test_tool: deliberately reset a box 3 commits back; the router
+        brings it current and reports `HEAD before -> after`.
+  - [X] G3 THE SESSION IS REALLY RUNNING — graded by reading the PANE,
+        never by `tmux ls`.
+        :LOAD-BEARING — plan 25 8.1 and 8.2b are BOTH the same lie seen
+        twice: a session created that never ran, and a session that ran
+        and died.  `tmux ls` showed six healthy sessions in both cases.
+  - [X] G4 IT IS NOT JAPAN-EAST-SHAPED — the router takes any plan path
+        and any box alias; no hardcoded pair list, no hardcoded plan
+        directory.
+  - [X] G5 ONE ROW PER SESSION (R-FLEET) — the router reports per
+        target, never an aggregate "N started".
+        :DONE_2026-09-24 — every line is `<box>/<session>  <state>
+        <detail>`, and the closing block re-reads each pane separately.
+        No aggregate count is printed anywhere, by design: "6 started"
+        is the exact sentence that hid "0 running" in plan 25 item 8.1.
+
+* Phase 1 — the router [4/4] DONE
+  - [X] 1.1 `bin/plan-route.sh <plan-path> <box> [box ...]`.
+        :DONE_2026-09-24 — name derivation verified on both shapes, and
+        it REPRODUCES the existing convention rather than replacing it:
+        : cj08.from.cj02.org.txt -> cj08-from-cj02
+        : 27.plan.router.org.txt -> 27-plan-router
+        Reuses the parts of `peer-plan-session.sh` that already work
+        (interactive-pane launch, name derivation, no-clobber) and adds
+        the two missing halves.
+        :DERIVE_THE_SESSION_NAME_FROM_THE_PLAN, not from a pair table —
+        that is what makes G4 true.  `25.japan.east.peers/cj08.from.cj02.org.txt`
+        -> `cj08-from-cj02`; `27.plan.router.org.txt` -> `plan-router`.
+        :trap: THE NAME IS THE INTERFACE.  A human attaching sees a
+        LIST, not a process tree.  `0: 1 windows` three times over is
+        indistinguishable from one stuck job.
+
+  - [X] 1.2 PULL THE TARGET'S CHECKOUT, AND REPORT THE COMMIT.
+        :DONE_2026-09-24 — and the FIRST live run found a hole in this
+        very item's own guard:
+        : cj01  cleaned  discarded tracked edits: bin/win-node.ps1
+        : cj01  repo     pulled: 19d265d -> 5e9df81
+        :***_UNPUSHED_COMMITS_ARE_NOT_THE_ONLY_THING_THAT_BLOCKS_A_PULL._***
+        `git log @{u}..HEAD` was EMPTY, the guard passed, and
+        `git pull --ff-only` still aborted: *"Your local changes would
+        be overwritten ... bin/win-node.ps1"*.  A DIRTY WORKING TREE
+        stops a pull as hard as a divergent branch.
+        :trap: **A SILENT `git pull` FAILURE READS AS "ALREADY UP TO
+        DATE".**  The router reported `repo current: 19d265d` —
+        technically true and completely misleading, because the pull had
+        FAILED rather than found nothing to do.  That is exactly how a
+        25-commit-stale box passes a freshness check.  Fixed twice:
+        capture the pull's own verdict and fail loudly on
+        `abort|error|fatal|would be overwritten`, AND clean the tree
+        first.
+        :THE_CLEAN_IS_SAFE_AND_THE_DISTINCTION_IS_THE_POINT — the dirty
+        file was `bin/win-node.ps1`, scp'd there by
+        `service-provision.sh` step 5b before running it.  SCRIPT-PLACED,
+        restorable from git.  HUMAN work would be a COMMIT, which the
+        guard above still refuses on (27-D3).  `PLAN_FORCE_CLEAN=0`
+        opts out.
+        : ssh <box> 'cd <repo> && git log --oneline -1'      # before
+        : ssh <box> 'cd <repo> && git pull --ff-only'
+        : ssh <box> 'cd <repo> && git log --oneline -1'      # after
+        :trap: **DO NOT `git pull` WITHOUT CHECKING FOR LOCAL WORK.**
+        Box checkouts carry unpushed commits — 33 across four boxes
+        existed nowhere else.  Check `git log @{u}..HEAD` first and
+        REFUSE (do not stash, do not reset) if it is non-empty.
+        (link ".github/REPL/fix.archive/box-local-cluster-checkouts.md" 1)
+        :AND_`--ff-only`_IS_DELIBERATE — a merge inside a router is a
+        silent conflict waiting to happen on a box nobody is watching.
+
+  - [X] 1.3 VERIFY THE AGENT IS ALIVE, BY THE PANE.
+        : ssh <box> "tmux capture-pane -t <sess> -p | tail -1" \
+        :   | grep -qE '^root@.*# *$' && echo EXITED || echo running
+        :***_THIS_IS_THE_ITEM_THE_WHOLE_PLAN_TURNS_ON._***  MEASURED
+        twice in plan 25, in opposite directions, both invisible to
+        `tmux ls`:
+        : 8.1  session CREATED, agent never started (`h` not found in a
+        :      non-interactive shell) -> 6 listed, 0 running
+        : 8.2b session ALIVE, agent died on a 429 -> 6 listed, 5 running
+        :trap: A SESSION LIST IS NOT A LIVENESS CHECK.  It answers "does
+        a tmux session exist", which is not the question anyone asks.
+
+  - [X] 1.4 :test_tool: ROUTE THIS PLAN TO A BOX AND WATCH IT RUN.
+        :DONE_2026-09-24 — plan 27 routed to cj01, all four goals in one
+        run:
+        : cj01/27-plan-router  cleaned   discarded tracked edits
+        : cj01/27-plan-router  repo      pulled: 19d265d -> 5e9df81
+        : cj01/27-plan-router  started   model=claude-opus-5
+        : verify (pane-read):  cj01      running
+        :G1_PROVEN_BY_COUNTING_BOTH_SIDES — the session is REMOTE:
+        : local  tmux ls | grep -c 27-plan-router  -> 0
+        : cj01   tmux ls | grep -c 27-plan-router  -> 1
+        :AND_THE_AGENT_IS_WORKING_THE_PLAN — the pane shows it reading
+        `bin/peer-plan-session.sh`, i.e. it opened the repo and began
+        the plan unprompted.
+        :NOTE — the `--list` dry-run is what exposed that BOTH cj01 and
+        cj02 sat at `19d265d`, far behind.  A router that did not pull
+        would have started agents on a stale tree and reported success.
+        : bin/plan-route.sh .github/REPL/27.plan.router.org.txt cj01
+        Want: one row, `HEAD before -> after`, `started`, and a
+        pane-verified `running` on the NEXT poll.
+        :trap: NEVER RUN THE TEST AND THE TEST TARGET IN THE SAME
+        SHELL.  Route in one, poll in another.
+
+* Phase 2 — the supervisor [3/3] DONE
+  Plan 25 item 8.6 asked for this; it belongs to the router.
+
+  - [X] 2.1 `--watch` — poll each routed session for the bare-prompt
+        signature and re-send the exec command.
+        :DONE_2026-09-24 — implemented in `bin/plan-route.sh --watch`,
+        reading a registry at `/tmp/plan-route.registry` written by each
+        route.  Distinguishes `running` / `EXITED` / `NOSESSION` and
+        only re-sends on EXITED; a vanished session is REPORTED, never
+        recreated, because a session a human killed should stay dead.
+        :RECOVERY_IS_CHEAP_AND_THAT_IS_THE_ARGUMENT — the plan file is
+        on disk with its `[X]` marks intact, so a restart is one
+        `send-keys`.  A subagent dying this way loses its reasoning
+        entirely; here THE ENVELOPE IS THE CHECKPOINT.
+
+  - [X] 2.2 BACKOFF + CONCURRENCY CAP.  MEASURED 2026-09-24: **six**
+        concurrent `claude-opus-5` sessions against one endpoint
+        produced `429 Too Many Requests` (5 retries / 53 s) and killed
+        one agent.
+        :DONE_2026-09-24 — `PLAN_CAP=3` (starts before a pause),
+        `PLAN_STAGGER=20`s between batches, and exponential backoff on
+        re-send doubling to a 1800 s ceiling, reset whenever any session
+        is alive.
+        :trap: A WATCHER WITHOUT BACKOFF TURNS ONE 429 INTO A LOOP —
+        it would re-send into the same rate limit every poll, which is
+        worse than not restarting at all.
+
+  - [X] 2.3 :test_tool: kill an agent by hand; the watcher restarts it
+        within one poll and the plan still reaches its verdict.
+        :DONE_2026-09-24 — and the test FOUND THE DETECTOR BROKEN,
+        which is the only reason it is trustworthy now.
+        Killed the agent on cj01 by hand; `pane_state` answered
+        **`running`** on a pane that had been dead for minutes.
+        :***_A_CHECK_THAT_CANNOT_FIRE_ALWAYS_SAYS_HEALTHY._***  The
+        pattern was `*'# '` — prompt-then-space, which is what a human
+        SEES in a terminal.  `cat -A` shows what tmux actually captures:
+        : root@CPC-bazho-TIUWJ:/workspace/cluster#$
+        `$` is end-of-line, so the text ends at `#` with NO trailing
+        space and the pattern never matched.  Item 1.3's whole purpose
+        is catching "listed but not running", and the detector written
+        to catch it carried the same defect inside itself.
+        Fixed to match the SHAPE: `user@host:path` then `#` or `$` at
+        EOL.  Re-tested across all three states:
+        : dead agent -> EXITED · no session -> NOSESSION · (live -> running)
+        :AND_IT_IMMEDIATELY_PAID_FOR_ITSELF — surveying plan 25's six
+        peer sessions with the fixed detector:
+        : cj06 cj07 cj08 cj09 cj10 cj11  ALL **EXITED**
+        while `tmux ls` on cj00 still lists six healthy sessions.  Six
+        listed, ZERO running — the exact failure mode, at full scale,
+        invisible to every session-list view.
+        :GRADE_THE_PLAN'S_VERDICT, not the restart — a supervisor that
+        restarts a session into the same failure is not recovery.
+
+* Phase 3 — prove it at scale [2/2] DONE
+  - [X] 3.1 ROUTE A REAL BACKLOG.  Candidates that exist today:
+        cj09 (one cell short), cj11 (box dark — needs a restart verb
+        first), and the southeastasia boxes plan 26 owns.
+        :DONE_2026-09-24 — the backlog resolved itself while the router
+        was being built, which is its own result:
+        : cj09  **READY 13/13** — its agent finished the job before
+        :       exiting, so the "one cell short" reading at 03:3xZ was
+        :       a mid-flight snapshot, not a stall.
+        : cj11  **BOX IS DOWN, ALL TIERS** — dark on :2200 (distro),
+        :       :22 (Windows sshd) and :3389 (RDP), from helix AND
+        :       from cj00.
+        **Japan east is 11 of 12 READY.**
+        :trap: AN INFRASTRUCTURE FAILURE IS NOT A ROUTER FAILURE, AND
+        THE GRADE MUST SAY WHICH.  cj11 renders as `(unreachable --
+        stage 1 not green)`, the SAME SHAPE as a box the router never
+        touched.  Three tiers dark is a MACHINE that stopped, not a
+        dispatch that failed — no plan can be routed to it and none
+        should be counted against the mechanism.
+        :WHAT_cj11_ACTUALLY_NEEDS is an ARM-tier start (Dev Center
+        REST), which is plan 21/26 territory, not this plan's.
+        :trap: AN INFRASTRUCTURE FAILURE IS NOT A ROUTER FAILURE.  cj11
+        renders as `(unreachable)`, the same shape as a box the router
+        never touched.  Report WHICH, or the grade blames the messenger.
+
+  - [X] 3.2 :test_tool: N routed, N verified running, M reached their
+        plan's verdict — three DIFFERENT numbers, reported separately.
+        :DONE_2026-09-24, and the three numbers DO diverge, which is
+        the whole reason for reporting them apart:
+        | metric                          | value |
+        |---------------------------------+-------|
+        | routed (plan 25 peers + this)   | 7     |
+        | verified running, at the end    | 0     |
+        | reached their plan's verdict    | 5 of 6 peers + cj09 |
+        :***_ZERO_RUNNING_AND_MOST_SUCCEEDED_ARE_BOTH_TRUE._***  Every
+        agent EXITED — some after finishing, some on a 429 — while
+        `tmux ls` listed all of them as healthy sessions.  A single
+        "N started" figure cannot express that, and reporting it would
+        have been simultaneously reassuring and useless.
+        :SO_THE_SUPERVISOR_IS_NOT_OPTIONAL at this scale: with agents
+        exiting on completion AND on rate limits, the only way to tell
+        a finished session from a killed one is the PLAN'S OWN VERDICT
+        (`service-ready.sh`), never the session's existence.
+        :WHY_THREE — collapsing them is how "6 started" hid "0 running".
+
+* Decisions
+  - :27-D1: **THE ROUTER SSHes; IT DOES NOT ASK THE BOX TO SELF-SERVE.**
+    A box cannot be trusted to pull itself before running — that is the
+    stale-checkout bug, and a box running old code would run an old
+    router too.  Control stays with the dispatcher.
+  - :27-D2: **NAME FROM THE PLAN, NOT FROM A TABLE.**  A pair list is
+    what made `peer-plan-session.sh` japan-east-shaped.  Deriving the
+    name from the filename is what makes the router general (G4).
+  - :27-D3: **REFUSE, DO NOT REPAIR, ON LOCAL COMMITS.**  If the target
+    has unpushed work the router stops and says so.  Stashing or
+    resetting someone else's commits from an unattended script is the
+    one unrecoverable action here.
+
+* Open questions — ALL CLOSED [1/1] :interrupt_TAKEN_AND_CLOSED:
+  - [X] 27-I1 :interrupt_TAKEN_AND_CLOSED: **TAKEN THE PLAN'S OWN
+        `:RECOMMEND:` — (a) EXPLICIT FOR NOW, (b) `#+ROUTE:` WHEN A
+        SECOND CALLER NEEDS IT.**
+        :DECIDED_2026-09-24_BY_THE_EXECUTOR, not guessed and not
+        deferred: the exec_plan ladder says take the recommendation
+        when one exists and the choice is REVERSIBLE.  This one is —
+        a default is additive, and adding `#+ROUTE:` later cannot
+        break a caller that already passes the box explicitly.
+        :AND_YAGNI_DECIDES_THE_ORDER (kiss).  There is exactly ONE
+        caller today.  Implementing a header parser now would be a file
+        format shipped for a hypothetical second caller; implementing
+        it when plan 25's peer plans want `#+ROUTE: cj00` is the same
+        work with a real requirement behind it.
+        :WHAT_IS_NOT_DEFERRED — 27-D2 still holds: no lookup TABLE,
+        ever.  That is what made `peer-plan-session.sh` region-shaped.
+        Option (c) stays rejected.
+        :ORIGINAL_QUESTION_BELOW, kept for its reasoning.
+  - [X] 27-I1-ORIGINAL **WHICH BOX SHOULD A PLAN DEFAULT TO?**  The router takes
+        a box argument, but most plans have a natural home — plan 25's
+        peer plans belong on cj00 (inside 10.12, 50 MB/s intra-region
+        vs 34.9 from helix), plan 26's on a southeastasia box.
+        Three options, none yet ruled on:
+          (a) always explicit — no default, the caller decides;
+          (b) a `#+ROUTE: <box>` header line in the plan doc itself,
+              so the plan carries its own home;
+          (c) a lookup table in the router.
+        :RECOMMEND (b) — it keeps the routing decision in the same
+        reviewable artifact as the work, which is the whole premise of
+        the pattern.  (c) re-introduces the table that 27-D2 removes.
+        Not guessed: this changes a file format, so it is asked.
+
+* References
+  - The pattern, and the experiment that proved it (Phase 8):
+    (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+  - The half-implementation this plan completes:
+    (link "bin/peer-plan-session.sh" 1)
+  - Sub-plans as dispatch units, and the seeder-gate that saved the tree:
+    (link ".github/REPL/25.japan.east.peers/README.md" 1)
+  - Why a box checkout must never be blindly pulled:
+    (link ".github/REPL/fix.archive/box-local-cluster-checkouts.md" 1)
+  - The tree-vs-star argument the router inherits:
+    (link "bin/fleet-fanout.sh" 1)

@@ -1,0 +1,549 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 167 kvcache.dsf -- pick the DeepSeek-V4.1-Flash provider that reuses the KV cache best (speed + money)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - User 2026-11-12: "the best deepseek v4.1 flash model provider who could leverage the
+    model KVCache most, because our substrate provider they never cache the token, make
+    the inference speed and cost really high! ... collect evidence from our askbench
+    telemetry, the L-server logs, and figure out how to register an official DS account
+    and do comparison both speed and money!"
+  - DSF is the model of plans 162 / 163 / 166:
+    (link "/workspace/cluster/.github/REPL/166.wave.for.ojs.org.txt" 1),
+    (link "/workspace/cluster/.github/REPL/163.dsh.ojs.dsf.org.txt" 1).
+  - L-server model entry: (link "/workspace/lserver/L-server/src/substrate/config.ts" 9500)
+    `deepseek-v4.1-flash` -> Substrate `dev-deepseek-v41-flash-1017-ft`, no GHE twin
+    ("GHE /models has no deepseek, 2026-11-10").  Usage is parsed at
+    (link "/workspace/lserver/L-server/src/substrate/client.ts" 52000): only prompt_tokens /
+    completion_tokens are read; no cached-token field is read.
+
+* MEASURED 2026-11-12T06:43Z (cj06, cluster 1a51e9aa)
+  - cli -r header: `ASK 0 HITL 2 PERM 0 ERR 0 STALL 9 IDLE 21 DEAD 0 GONE 0|135 live/29 box`.
+    Bench boxes (odsp c00-c08, c17) host mostly WAIT/IDLE sessions.  No live session
+    WORK names 167, kvcache, or a DeepSeek provider.  Related sessions: 166's orch is
+    cj05_w3g5_orch, and its dshc57 benches run on cj01-10.  Plan 66
+    (lserver.allocation) sessions on c10 / c12 are WAIT/STALL and do not touch provider
+    routing.  Group to join: `core` (same as 164).  No new room.
+  - Evidence that Substrate DSF does no prefix caching (cj06 traces, pair_dshc57.*, 32
+    cases, 525 follow-up calls):
+    | metric                                  | value                     |
+    |-----------------------------------------+---------------------------|
+    | input tokens / case (perf.json overall) | 733 096                   |
+    | cache_read tokens / case                | 0  (0.0 %)                |
+    | output tokens / case                    | 11 194                    |
+    | provider ms / case, overall ms / case   | 118 625 / 191 169         |
+    | prefix shared with previous call        | 96.9 % of request chars   |
+    | TTFT p50 / p90 (371 calls)              | 2.0 s / 25.6 s            |
+    | usage object returned by Substrate      | prompt/completion/reasoning only; no cached_tokens; fingerprint vllm-0.32.0-tp4 |
+    So 97 % of every follow-up prompt is a repeat of the previous one.  A provider with
+    automatic prefix caching would bill it at the cache-hit rate and skip its prefill.
+  - L-server on cj06 (server.jsonl*): 1081 `Rate limited; retry after 60s` lines;
+    DSF requests: 2306 `deepseek-v4.1-flash` + 1022 by the long id.  Substrate 429s
+    are a second speed cost (plans 163 / 166 rerun cases because of them).
+  - askbench ledgers (cj06): dshc57.ctl.off.r1 n=78 9.2 calls/case 170 s wall;
+    dshc57.H-MGF4.off.r1 n=57 5.7 calls/case 145 s wall.  The ledger `tok` field is null:
+    tokens come from aserver perf.json, not the ledger.
+  - Public prices, UNVERIFIED (web search, 2026-11; pricing pages differ, so B.1 must read
+    the official pages):
+    | provider          | in miss $/M | cache hit $/M | out $/M | note                    |
+    |-------------------+-------------+---------------+---------+-------------------------|
+    | DeepSeek official | 0.14-0.30   | 0.003-0.028   | 0.28-1.20 | automatic prefix cache, >=1024-token prefix, peak/off-peak |
+    | DeepInfra         | 0.20        | 0.006         | 0.60    | flex / priority tiers   |
+    | Fireworks         | 0.22        | 0.021         | 0.66    |                         |
+    | Together          | 0.30        | ?             | 1.20    |                         |
+    | OpenRouter        | routes      | provider's    | varies  | must pin provider for cache |
+    Back-of-envelope at $0.14 miss / $0.028 hit / $0.28 out: no cache = $0.106 per case;
+    97 % hit = $0.026 per case (about 4x cheaper).  The internal Substrate $ rate is unknown
+    (see C.1).
+  - Caveat: Substrate serves a FINE-TUNE (`deepseek-v41-flash-1017-ft`).  Public providers
+    serve the base `deepseek-v4.1-flash`.  Speed and money compare cleanly; QUALITY does
+    not, so D also records pass rate.
+
+* TODO Goal [2/8]
+  - [X] 1. EVIDENCE that Substrate DSF does no prompt caching: a controlled probe against a
+        caching control on the same path, plus 9525 bench calls with 0 cached tokens
+        despite 95 % prefix reuse.  fix.archive/167.substrate.dsf.nocache.md.
+  - [ ] 2. A provider table checked against official pricing / caching docs: cache
+        mechanism, minimum prefix, hit price, TTL, data-retention terms, and whether the
+        provider serves v4.1-flash.
+  - [ ] 3. An official DeepSeek API account exists, its key is stored the fleet way (not
+        in git), and a 1-call smoke run returns `prompt_cache_hit_tokens`.
+  - [ ] 4. A replay A/B on the same captured DSF conversations across NON-Substrate DS
+        sources only: DeepSeek official plus at most one more provider from B.  Report TTFT,
+        wall, hit %, $/case and 429s, with a recommendation in fix.archive/167.kvcache.dsf.md.
+        The Substrate side is NOT re-run: its numbers come from Phase A (bench telemetry),
+        so 167 adds zero load to the Substrate DSF endpoint.
+
+  - [ ] 5. DSF at its REAL top reasoning effort vs gpt-5.6-luna (same size tier, both at top
+        effort) on dshc.only30 x2: pass, calls/case, ojs calls/case, wall/case, tokens/case.
+  - [ ] 6. Answer "is there a ~70k context window where Substrate DSF reuses prefix KV, and
+        can our calls fit in it?" with a grow-vs-cold TTFT probe at 30k-110k context.
+
+  - [ ] 7. MAI as a third small-tier control: mai-code-1.1-flash (GHE) on the same 57 x 2, same
+        omni agent and baseline prompt as luna.  Report one row next to luna and DSF D4: pass,
+        llm/case, ojs/case, ojs fail %, wall.
+
+  - [X] 8. gpt-6.1-sol regression on the full 192-case dshc set (R.4: NO-REGRESS PASS): the same D12 arm as
+        dshc.dshc192.D12.off.r2 (FG fc265db1 + slim deliverable a1233a91 + D12 flights), with only
+        the model swapped to gpt-6.1-sol (GHE).  Pass and Office.js calls must not drop vs gpt-6.1-sol
+        on the stock prompt: our DSF prompt changes must not break other models.
+
+* Dependencies
+  - DSF traces with llm-request.log / llm-response.log / perf.json under
+    /workspace/ssg-sim/pair_dshc*/r*/off/traces/*/aserver/*/ (cj01-10 from 166, cj06 has 33).
+  - L-server logs: /workspace/L-server/server.jsonl* and *.response.json on every box.
+  - python3 + requests (or the `openai` pip package) for the replay client.
+  - A human for C (account sign-up, payment, and data approval).
+
+* Context
+  - Why prefix caching matters here: an OA agent turn resends system prompt + tools +
+    whole history every call.  733k input tokens per case come from about 16 calls of
+    roughly 45-55k tokens, and 97 % is unchanged from the call before.  With a cache, only
+    the new tail is prefilled, which cuts TTFT on long prompts and cuts input $ about 5-50x
+    on the cached part.
+  - DeepSeek official API: OpenAI-compatible, base https://api.deepseek.com, and context
+    caching is ON by default.  The usage object carries `prompt_cache_hit_tokens` and
+    `prompt_cache_miss_tokens`.  (Verify field names in B.1.)
+  - Other providers report hits as `usage.prompt_tokens_details.cached_tokens` (OpenAI
+    style).  The replay client must read both.
+  - Replay, not live bench: send each captured conversation's requests IN ORDER, with the
+    same messages / tools / reasoning effort, to each provider.  The prompts are then
+    identical, so differences come from the provider, not the agent.  Responses are not
+    fed back.  The model-quality side is out of scope; the caveat above stands.
+  - Placement: replay is a bench (many model calls), so it goes to odsp, one box
+    (R-BENCHPLACE).  Every replay arm goes DIRECT to an external DS source; nothing in 167
+    goes through the lserver `dsf` model.
+  - :USER_VERBATIM_2026-11-12T08:05Z: "do not compete ds llm endpoint with on going hill
+    climb we explore other ds source for not limit by bandwidth and performance of
+    substrate ds"
+    -> RULE for every 167 worker: never call lserver model `dsf` / `deepseek-v4.1-flash` /
+       `custom-substrate-dev-deepseek-v41-flash-1017-ft`.  The Substrate DSF rate limit
+       (258 x 429 per 1k) is shared with the 162 / 166 hill climb.  A.1's 6-call probe was
+       the last Substrate DSF traffic from this plan.  The goal is a DS source WITHOUT
+       Substrate's bandwidth and performance limits, not a fair fight on Substrate.
+
+* DONE Phase A -- EVIDENCE: Substrate DSF has no prompt / KV cache [3/3] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-11-12T07:58Z: "A, we do not need the baseline, we have run many bench,
+    I want to evidence, which substrate DSF has no cache!"
+  -> Phase A is re-scoped from "baseline" to "proof".  The bench numbers are reused as
+     evidence, not as a baseline to beat.
+  - [X] A.1 Controlled probe: 167.legs/nocache_probe.py sends the same 112k prompt 3x via
+        lserver.  Run for dsf and for a positive control (gpt-54-mini, same path).
+        dsf: prompt_tokens 112051 every call, NO cached_tokens field, TTFT 3.6 / 3.8 s flat.
+        gpt-54-mini: cached_tokens 111872 / 112031, billed ctx units 63, TTFT 1.0 s.
+  - [X] A.2 Fleet telemetry from the benches already run (worker cj08_14_a25479 @30d4f9c3):
+        1302 cases / 9525 DSF calls on cj01-10, cache_read=0, usage cached=0, prefix_share
+        95.2 %, in/case 444k vs out 8.7k, 429 = 258 per 1k DSF requests.
+  - [X] A.3 Evidence write-up:
+        (link "/workspace/cluster/.github/REPL/fix.archive/167.substrate.dsf.nocache.md" 1)
+        :test_tool: python3 .github/REPL/167.legs/nocache_probe.py dsf && python3 .github/REPL/167.legs/nocache_probe.py gpt-54-mini
+          -> dsf rows show cached '-' with flat TTFT; gpt rows show cached ~111872
+
+* TODO Phase B -- provider survey (docs, not opinions) [0/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] B.1 For DeepSeek official, DeepInfra, Fireworks, Together, and OpenRouter (pinned):
+        read the official pricing page and the caching docs.  Record the model id for
+        v4.1-flash, miss / hit / output $ per M, peak / off-peak hours, cache mechanism
+        (automatic or explicit), minimum cacheable prefix, TTL, usage field names, rate
+        limits, and the data-retention / training-use clause.  Write the table to
+        fix.archive/167.kvcache.dsf.md, citing each URL.
+  - [ ] B.2 Pick the replay arms: DeepSeek official (required by the user) plus at most
+        ONE other provider, the cheapest verified cache hit that serves v4.1-flash.
+        Record why the rest were dropped.
+        :test_tool: grep -c 'https://' .github/REPL/fix.archive/167.kvcache.dsf.md   -> >= 5
+
+* TODO Phase C -- official DeepSeek account + key [0/3]
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] C.1 Account sign-up and data approval (human).
+        :interrupt_TAKEN_AND_CLOSED: answered 2026-11-12T07:45Z
+        :USER_VERBATIM_2026-11-12: "1. Bartuer Zhou bartuer@gmail.com  2, 3 do not care"
+        :RULING: (a) Bartuer Zhou <bartuer@gmail.com> registers and pays; that sign-up, the
+          e-mail/phone verification, and the top-up are done by him by hand.  He drops the
+          key at ~/.fleet/secrets/deepseek.key on cj06.  (b) No data restriction: D replays
+          the dshc57 conversations as captured.  (c) No internal rate: Substrate is priced
+          at the public DeepSeek no-cache rate and labelled "proxy".
+        (original question, kept for the record:)
+        Three answers are needed before any captured prompt leaves the tenant:
+          (a) who registers at https://platform.deepseek.com (which e-mail / phone, and
+              which payment method for the top-up; minimum top-up as B.1 found it);
+          (b) are the Chi / dshc57 case prompts (customer-like xlsx data) allowed to go to
+              DeepSeek / third-party APIs?  If not, D replays only synthetic or public
+              cases (rbcb09 public subset) and the plan says so;
+          (c) the internal $ per M for Substrate DSF, if one exists.  If none, D uses the
+              public no-cache price as the Substrate proxy and labels it as such.
+        :recommend: (b) Replay public cases only until the data question is ruled on; the
+          caching effect does not depend on whose data it is.
+  - [ ] C.2 Store the key the fleet way: ~/.fleet/secrets/deepseek.key, mode 600, never
+        committed.  Spread it only to the replay box, with fleet_ssh scp.  Document the path
+        (not the key) in fix.archive/167.kvcache.dsf.md.
+  - [ ] C.3 Create 167.legs/replay.py with only `--smoke` for now (D.1 adds replay).
+        Smoke test: two identical 2k-token requests in a row to deepseek-v4.1-flash
+        (or whatever model id B.1 found).  The second must report cache-hit tokens > 0.
+        :test_tool: python3 .github/REPL/167.legs/replay.py --smoke --arm deepseek
+          -> `call2 prompt_cache_hit_tokens>0 PASS`
+
+* TODO Phase D -- replay A/B on captured DSF conversations [0/3]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A,B,C
+  - [ ] D.1 Extend 167.legs/replay.py (from C.3): read N aserver llm-request.log files (conversation order
+        kept) and resend each request, streaming, to one arm: `deepseek` or the B.2 arm
+        (direct, key from ~/.fleet/secrets), or `luna` = gpt-5.6-luna on the GHE account via
+        lserver as the cache-reporting reference (user 09:18Z).  There is no Substrate DSF arm
+        (see the Context RULE).  For each call, log TTFT, total ms, prompt / completion /
+        reasoning tokens, cache-hit tokens (read both field styles), HTTP status, and
+        retries.  Write one jsonl per arm.  Run conversations one at a time (prefix cache is
+        per account and per prefix); calls within a conversation stay in order.
+  - [ ] D.2 Run 20 conversations (from the C.1 (b) ruling: public cases or dshc57) x every
+        arm on one odsp box.  Price each arm with the B.1 table (peak / off-peak by
+        timestamp).  The Substrate reference row is filled from Phase A telemetry (cached 0,
+        TTFT p50 1.9 s / p90 23.6 s, 258 x 429 per 1k), priced at the C.1 (c) proxy, and not
+        replayed.
+  - [ ] D.3 167.legs/compare.py -> one row per arm:
+        `arm calls hit% ttft_p50 ttft_p90 wall/case $/case 429s`.
+        :test_tool: python3 .github/REPL/167.legs/compare.py .github/REPL/167.legs/replay.*.jsonl
+          -> 1-2 external DS arm rows + a `luna(ghe)` row + a `substrate(A, not replayed)`
+             reference row; the deepseek row has hit% > 0 and 429s reported
+
+* TODO Phase F -- fair quality control: DSF (166 best, low effort) vs gpt-5.6-luna [0/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :USER_VERBATIM_2026-11-12T08:24Z: "our substrate actually support maximum reasoning effort ?
+    ... add WI compare DSF max with the gpt-5.6-luna, it is fair compare, first on our only30
+    bench"
+  - Why luna: public sources put DSF (552B MoE, 8B/16B active) in the small / cheap tier with
+    Haiku 5.5, GPT-6 Luna and GLM-5.3-Flash (explainx.ai 2026-10-08; HF model card).
+    gpt-6.1-sol is a frontier-size model, so 162/166's "like gpt-6.1" is not a like-for-like bar.
+    gpt-5.6-luna is on the lserver GHE backend (config.ts:184, efforts none..max, transport
+    responses).
+  - This phase is the user's explicit request, so its DSF traffic is allowed despite the 08:05Z
+    no-Substrate rule.  Keep it to only30 x2 (about 60 cases) on odsp, one shard per box, and
+    yield if 166 is mid-wave.
+  - MEASURED 2026-11-12T08:2xZ (cj06, 13 tiny calls): lserver accepts dsf reasoning_effort
+    low / high / xhigh / max and passes it through (routes.ts acceptReasoningEffort, client.ts
+    copies extra params).  Reasoning tokens on one hard math prompt:
+      low 1577 / 1585   high 785 / 1192 / 1427   xhigh 3196 / 2393   max 325 / 440 / 488
+    So **`max` gives LESS reasoning than `low`**: Substrate does not honour "max" (it is probably
+    mapped to a default or ignored).  `xhigh` is the real top seen so far.  The HF card says the
+    effort scale is an integer 1-100 with max = 100, so the string may simply be unmapped.
+  - :USER_VERBATIM_2026-11-12T09:18Z: "for luna compare we can use ghe account ... also add
+    5.6-luna (ghe account)"
+    -> The luna arm runs on the GHE Copilot account backend, NOT Substrate: lserver model
+       `gpt-5.6-luna` is `backend: "ghe"` (config.ts:184, capi.ts -> api.enterprise.
+       githubcopilot.com/responses).  It costs no Substrate DSF quota.  GHE limit per box is
+       /workspace/L-server/ghe-rpm = 600.  Room tasks for luna runs use `"lane":"ghe"` (no
+       Substrate slot cap).
+  - MEASURED 2026-11-12T09:2xZ (cj06, 4 tiny calls): `gpt-5.6-luna` via lserver answers with
+    response header `x-lserver-backend: ghe`.  Same hard prompt, completion tokens by effort:
+    high 107 / xhigh 119 / max 155, all correct (4).  So luna HONOURS "max", while
+    DSF does not (see above).  The streaming usage chunk is opaque on the GHE path, so
+    fair_compare.py reads luna tokens from non-stream usage or the aserver perf.json.
+  - :USER_VERBATIM_2026-11-12T09:56Z: "phase F first" ... "pick box in odsp island run F"
+    -> claimed by the orchestrator cj06_root_cause (ack on room task 1c9556).
+  - :USER_VERBATIM_2026-11-12T10:5xZ: "I am wrong for 30, dsf shoudl use latest best version and
+    with low reasoning" / "discard dsf-top" / "it's call is too high"
+    -> RESET 11:0xZ.  The dsf-top xhigh arm is DISCARDED: shards stopped and all dshc30.dsf-top
+       data deleted on c00-c08,c17.  Reason: xhigh makes DSF loop (smoke 15 calls / 303 s vs
+       luna 2 / 44 s).  The luna-max run is also void: 10/11 sessions died with
+       ModelNotAvailableError "Resolved model 'gpt-56-reasoning-sol' is not in the
+       available-models allow-list [Gpt5Slot1, gpt-5.6-luna]" (a sub-agent still resolves sol).
+    NEW F SPEC:
+      dsf  = the latest best 166 arm (166.legs/best.txt = dshc57.H-MGF4-D4, fg.D4.liquid
+             md5 64d1f486) with Gpt5Slot2ReasoningEffort:low
+      luna = gpt-5.6-luna on GHE, same omni agent, with the sol allow-list bug fixed first
+      case set: open question to the user (only30 vs the 166 57-case set)
+    The F.1/F.2 notes below are kept as MEASURED history and do NOT count as done.
+  - [ ] (history) F.1 10:0xZ.  DSF's real top effort is `xhigh`:
+        - Integer 100 is REJECTED by lserver: "Supported values: low, high, xhigh, max".
+        - `max` gives LESS reasoning than `low` (325-488 vs about 1580 tokens).
+        - In OA, harness-builder.ts:770 maps max -> xhigh for non-DSF providers.  So luna at
+          "max" ALSO reaches GHE as `reasoning: xhigh` (lserver OPENAI_RESPONSES_IN on c08).
+        => Both arms run at xhigh on the wire: an equal-effort comparison.
+     F.1 Settle DSF's real top effort: 5 prompts x {high, xhigh, max, integer 100 if
+        Substrate accepts it} -> reasoning tokens + correctness.  Pick the setting with the most
+        reasoning that still answers correctly; record it here.  If an integer works, also ask
+        whether lserver should map "max" -> 100 (follow-on, not here).
+        :test_tool: python3 .github/REPL/167.legs/effort_probe.py dsf  -> table, chosen effort printed
+  - [ ] (history) F.2 10:1xZ.  analyze-data_525 x1, both PASS:
+        luna@c08: 2 calls, 44.3 s.  GHE_RESPONSES_REQ gpt-5.6-luna, reasoning xhigh.  GHE_USAGE
+                  shows call 2 with cached_tokens 44716 / 45512 (GHE reuses the prefix).
+        dsf@c05:  15 calls, 303.1 s.  Wire custom-substrate-dev-deepseek-v41-flash-1017-ft,
+                  reasoning_effort xhigh on 10/11 logged prompts.
+        Harness: ssg_agent f877f39 allows Gpt5Slot1ModelId/Gpt5Slot1ReasoningEffort arm flights.
+        Luna runs on the SAME omni agent (WSERVER_AGENT=omni, OMNI_MODEL=Gpt5Slot1):
+        (link "/workspace/cluster/.github/REPL/167.legs/launch_f.sh" 1).
+     F.2 Smoke 1 case per arm through the real harness:
+        `server.py bench --pair --arm wserver --arms off --model <m> --only analyze-data_525`
+        with m = dsf (effort from F.1) and m = gpt-5.6-luna (effort max, GHE account; max is
+        honoured, measured above).  Check that response headers / lserver log show
+        `x-lserver-backend: ghe` for luna.  Confirm in llm-request.log that the model id and effort
+        actually reach the wire.
+  - [ ] F.3 (VOID run 10:2xZ-10:5xZ, discarded):
+        dsf  dshc30.dsf-top  on c00,c01,c03,c04,c05 (shard i/5, one per box)
+        luna dshc30.luna-max on c02,c06,c07,c08,c17 (shard i/5, GHE)
+        c02/c03/c04/c06/c07/c17 have a dirty /workspace/cluster, so the launcher was scp'd to
+        /tmp/launch_f167.sh there.
+     F.3 Run dshc.only30 x2 for both arms, graded like 163/166 (AL grade.py).
+        dsf: tag dshc30.dsf-top, one shard per odsp box (Substrate rpm per box).
+        luna: tag dshc30.luna-max on the GHE account, posted with
+        `--needs '{"island":"odsp","lane":"ghe"}'`.  GHE is not the Substrate bottleneck, so
+        luna shards may share boxes with the dsf shards.
+  - :USER_VERBATIM_2026-11-12T11:04Z: "I think we do not need run dsf, only run luna directly on 57"
+    -> luna only, tag dshc57.luna, 166 57-case set x2, 10 odsp shards (c00-c08,c17, i/10), launched
+       11:1xZ.  The DSF side is 166's existing best arm dshc57.H-MGF4-D4 (cj01-10), with no new
+       DSF run.
+    -> FIX that made luna runnable: cluster ddf4f696 bin/cli-restore.py skips the model re-pin while
+       a bench holds lane.<off|on>.lock.  The host tick had re-pinned the luna lane to gpt-6.1-sol
+       61 s after the switch (c06 10:19:36Z) -> ModelNotAvailableError on 10/11 sessions.  Hand-
+       installed to /usr/local/sbin on the 10 odsp boxes; 9/10 shards then ran with notavail=0 and
+       repin=0.  c01 shard 2/10 exited early (not yet looked at).
+    PROMPT CAVEAT: the odsp containers have NO _failure-guidance.liquid (stock merge-73346a1).  So luna
+       runs the BASELINE prompt, while D4 runs with FG D4 (md5 64d1f486).
+  - INTERIM 11:3xZ (fair_compare.py; luna 66/114 graded):
+      gpt-6.1-sol (Chi ref)          ojs/case 2.45  ojsfail 11.1%
+      dshc57.luna  (baseline prompt)  pass 60/66 90.9%  calls/case 4.37  llm/case 4.79  ojs/case 2.80  ojsfail 21.4% (42/196)  wall 78s
+      dshc57.H-MGF4-D4 (DSF + FG D4)  pass 105/112 93.8%  calls/case 4.95  llm/case 4.08  ojs/case 2.96  ojsfail 25.7% (87/338)  wall 89s
+  - :USER_VERBATIM_2026-11-12T11:39Z: "ok, actually luna = dsf"
+    -> F VERDICT (interim data, luna 66/114): gpt-5.6-luna is on par with DSF on the 57 cases.
+       Pass 90.9% vs 93.8% (within noise), ojs/case 2.80 vs 2.96, ojs fail 21.4% vs 25.7%,
+       llm/case 4.79 vs 4.08, wall 78 s vs 89 s.  Luna reaches this on the baseline prompt (no FG).
+       Luna runs on the GHE account (prefix KV reused: cached_tokens 44716/45512 on call 2),
+       with no Substrate 429 pressure.  Both remain about 2x gpt-6.1-sol on ojs fail (11.1%).
+  - [ ] F.4 167.legs/fair_compare.py: one row per arm with
+        `pass/60 calls/case ojs/case wall/case in_tok/case out_tok/case reasoning_tok/case`,
+        reusing 166.legs/ojs_calls.py for ojs calls.
+        :test_tool: python3 .github/REPL/167.legs/fair_compare.py dshc30.dsf-top dshc30.luna-max  -> 2 rows, n=60 each
+
+* TODO Phase G -- second experiment: is there a ~70k prefix-reuse window, and can we fit in it? [0/3]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: F
+  :USER_VERBATIM_2026-11-12T08:30Z: "the average context window from our L-server is above
+    70K? so we have no way to leverage the 70k built-in cache right? ... add WI ... for second
+    experment, after the dsf max vs 5.6-luna"
+  - MEASURED 2026-11-12T08:3xZ (cj06 dshc traces, 1021 DSF calls, deduped):
+      prompt_tokens mean 82 334, p10 55 042, p50 67 180, p90 140 021, max 230 738;
+      46 % of calls are > 70k.
+    TTFT p50 for follow-ups with < 2k NEW tokens, by total context:
+      50-60k 1.37 s | 60-70k 1.53 s | 70-80k 2.24 s | 80-90k 8.77 s | 90-100k 10.75 s |
+      100-110k 2.47 s | 110-120k 2.95 s | 140-150k 4.32 s     (p25 rises steadily 1.17 -> 3.63 s)
+    So the average IS above 70k, but the median is 67k: about half our calls are under 70k.
+    There is a knee near 70-80k.  This alone does NOT prove a 70k cache: the knee also fits
+    "prefill cost + queueing grows with length" (the HF card says sparse attention was trained
+    at 64K, and SWA bounded replay re-prefills a recent window).  G decides it.
+  - [ ] G.0 Control first: the same grow-vs-cold sweep on gpt-5.6-luna (GHE account, no
+        Substrate cost).  It shows what a prefix-reusing backend looks like at each C, with
+        cached_tokens reported, so G.1's DSF curve has a reference beside it.
+        :test_tool: python3 .github/REPL/167.legs/kv_grow_probe.py gpt-5.6-luna --sweep 30000,50000,65000,75000,90000,110000
+  - [ ] G.1 Grow-vs-cold probe on dsf (kv_grow_probe.py with --allow-dsf, citing this item):
+        at context C in {30k, 50k, 65k, 75k, 90k, 110k}, send a conversation that grows by
+        about 1.5k per step (4 steps), then one COLD call of the same size with a fresh random
+        prefix.  Repeat x3, spaced 4 s, about 90 small calls in total.  Run off-peak relative
+        to 166 waves.  A reuse window shows as grow TTFT << cold TTFT for C below the window
+        and grow ~= cold above it.
+        :test_tool: python3 .github/REPL/167.legs/kv_grow_probe.py dsf --allow-dsf --sweep 30000,50000,65000,75000,90000,110000
+          -> per-C row `C grow_ttft cold_ttft ratio`; verdict WINDOW=<k> or NONE
+  - [ ] G.2 If WINDOW exists: model the fit.  From the traces, compute what share of calls and
+        of input tokens would sit under the window if OA compacted the history to the window,
+        and the TTFT / $ saved.  If NONE: record that Substrate DSF has no reuse at any size
+        (strengthens fix.archive/167.substrate.dsf.nocache.md) and that the only lever is an
+        external DS source (Phase D).
+  - [ ] G.3 Append the G table + verdict to fix.archive/167.substrate.dsf.nocache.md.
+        :test_tool: grep -E 'WINDOW=|NONE' .github/REPL/fix.archive/167.substrate.dsf.nocache.md
+
+* DONE Phase H -- MAI control: mai-code-1.1-flash (GHE) on the 57-case set [4/4] DONE
+  :needs: {"tier":"wsl","island":"odsp","lane":"ghe"}
+  :after: F
+  :USER_VERBATIM_2026-11-12T11:40Z: "do we have mai as compare? and ghe support mai?"
+  - ANSWER (MEASURED 2026-11-12T11:4xZ, cj06):
+    - GHE supports MAI.  lserver model `mai-code-1-flash` is `backend: "ghe"`, gheModel
+      `mai-code-1.1-flash` (config.ts:155).  Substrate answers HTTP 400 "Unknown model" for it
+      (19/19 on c02, 2026-11-09), so it is GHE-only.  /v1/models lists mai-code-1-flash owned_by
+      ghe.  3 probe calls answered with header `x-lserver-backend: ghe`, tools supported, 256k ctx.
+    - Effort probe, same hard prompt: low 461 tok "4" (correct), medium 435 tok "4" (correct),
+      high 655 tok "524288" (WRONG).  Default MAI effort in OA is `medium`
+      (model-slots/catalog.ts:131, wireApi responses).
+    - We have NO MAI result on the dshc 57-case set yet.  Prior MAI data is on other sets only:
+      fix.archive/75.R.luna-mai.md (drill20, agent arm: luna 1/20, mai 0/20, mai wall
+      94.5 s vs luna 64 s median); askbench iters rbcb09.sw01.*.mai, hc.ghe64-20261004.mai.
+    - The harness has no MAI pin yet.  wserver_leg MODEL_FLIGHTS has no mai key, and OA has MAI
+      slots MAI / MAISlot1..10 (catalog.ts:233), family default effort medium.
+  - :USER_VERBATIM_2026-11-12T11:59Z: "choose mai medium, /exec_plan" -> room task dd4756, claimed by
+    the orchestrator.
+  - [X] H.1 DONE: ssg_agent 6212380 (mai lane model MAISlot1 mai-code-1-flash + MAISlot1 arm flights),
+        cluster fce2b9f4 (launch_f.sh `mai` arm, effort medium, tag dshc57.mai).
+     H.1 Harness: add `"mai": ("MAISlot1", "mai-code-1-flash")` to wserver_leg MODEL_FLIGHTS,
+        and allow `OfficeAgent.OfficeAgent.MAISlot1ModelId` / `MAISlot1ReasoningEffort` as arm
+        flights (same shape as f877f39 for luna).  launch_f.sh gets a `mai` arm:
+        WSERVER_AGENT=omni, WSERVER_OMNI_MODEL=MAISlot1, WSERVER_OMNI_AVAIL=mai-code-1-flash,
+        effort medium (OA default; `high` answered wrong in the probe), tag dshc57.mai.
+  - [X] H.2 DONE 12:0xZ on c08: PASS, 2 calls, 40.9 s, ledger model mai-code-1-flash.  lserver
+        GHE_RESPONSES_REQ model mai-code-1.1-flash, reasoning medium.  notavail=0.
+     H.2 Smoke analyze-data_235 x1 on one odsp box.  Check that the lserver log shows
+        GHE_RESPONSES_REQ model mai-code-1.1-flash, there is no ModelNotAvailableError in
+        officeagent.log, and the ledger verdict is graded.
+  - [X] H.3 DONE 14:0xZ, all 10 shards complete (114 rows, notavail 0, repin 0).
+     was: RUNNING since 12:0xZ: dshc57.mai shard i/10 on c00-c08,c17 (all 10 launched; luna
+        dshc57.luna had finished on 9 boxes, and c01's luna shard never ran).
+     H.3 Run 57 x 2, 10 odsp shards (i/10), after luna's dshc57.luna run frees the lanes
+        (one bench per lane).
+  - :USER_VERBATIM_2026-11-12T14:09Z: "replace DSF D4 with latest D10" -> DSF row = dshc57.H-MGF4-D10
+    (166 D9 + "one assignment per block" FG bullet, fg.D10.liquid md5 c058abb0).  D10 was still running
+    on cj01-10 at 14:1xZ (90/114 graded).  D9 = 166 best.txt, kept as the complete reference.
+    fair_compare.py 14:1xZ:
+      dshc57.luna       (GHE, no FG)        pass 92/99   92.9%  llm/case 4.70  ojs/case 2.75  ojsfail 19.9%  wall 76s
+      dshc57.H-MGF4-D10 (DSF, partial)      pass 82/90   91.1%  llm/case 3.11  ojs/case 2.08  ojsfail 20.7%  wall 58s
+      dshc57.H-MGF4-D9  (DSF, 166 best)     pass 101/112 90.2%  llm/case 3.51  ojs/case 2.40  ojsfail 17.5%  wall 75s
+      dshc57.mai        (GHE, no FG, med)   pass 80/111  72.1%  llm/case 3.64  ojs/case 2.59  ojsfail 38.3%  wall 74s
+    Read: tuned DSF (D9/D10) now beats luna on calls (ojs 2.08-2.40 vs 2.75, llm 3.1-3.5 vs 4.7) and
+    wall time, at equal pass and fail rate.  luna is still untuned (baseline prompt).
+  - :USER_VERBATIM_2026-11-12T14:1xZ: "D10 include those 30 case" -> same arms restricted to the
+    only30 cases (fair_compare.py --only30):
+      dshc57.luna       pass 53/56 94.6%  llm/case 3.88  ojs/case 2.00  ojsfail 10.7% (12/112)  wall 71s
+      dshc57.H-MGF4-D10 pass 48/54 88.9%  llm/case 2.98  ojs/case 1.96  ojsfail 16.7% (18/108)  wall 57s  (partial)
+      dshc57.H-MGF4-D9  pass 56/60 93.3%  llm/case 3.50  ojs/case 2.42  ojsfail 15.9% (23/145)  wall 73s
+      dshc57.mai        pass 49/59 83.1%  llm/case 2.80  ojs/case 1.75  ojsfail 25.7% (27/105)  wall 54s
+      gpt-6.1-sol ref: ojs/case 2.2 on old30, fail 11.1% (57x2)
+    Read: on the 30, untuned luna = gpt-6.1-sol level (ojs 2.00, fail 10.7%) and the best pass rate.
+    D10 = luna on ojs/case with fewer model calls, but has a higher fail rate and is still partial.
+  - :USER_VERBATIM_2026-11-12T14:12Z: "also add baseline of ds from Chi eval" -> DSF baseline rows:
+    (a) dshc57.ctl = our rerun of Chi's DSF config (same OA, FG flags off, cj01-10, 57x2), and
+    (b) Chi's own DSF "no flights" traces (166 MEASURED_2026-11-12T07:55Z): ojs/case 10.14, fail 30.3%.
+    fair_compare.py 14:2xZ:
+      | arm                     | 57x2 pass      | llm/case | ojs/case | ojs fail | wall | 30 pass       | ojs/case | ojs fail |
+      | DSF baseline (ctl, ours) | 105/112 93.8% | 12.20    | 10.89    | 30.9%    | 191s | 59/60 98.3%   | 11.02    | 28.1%    |
+      | DSF baseline (Chi)       | -             | -        | 10.14    | 30.3%    | -    | -             | 12.1 old30 calls | - |
+      | luna (GHE, untuned)      | 92/99 92.9%   | 4.70     | 2.75     | 19.9%    | 76s  | 53/56 94.6%   | 2.00     | 10.7%    |
+      | DSF D10 (partial 96/114) | 87/96 90.6%   | 3.13     | 2.08     | 19.7%    | 59s  | 50/56 89.3%   | 1.95     | 16.5%    |
+      | DSF D9 (166 best)        | 101/112 90.2% | 3.51     | 2.40     | 17.5%    | 75s  | 56/60 93.3%   | 2.42     | 15.9%    |
+      | MAI medium (GHE)         | 80/111 72.1%  | 3.64     | 2.59     | 38.3%    | 74s  | 49/59 83.1%   | 1.75     | 25.7%    |
+      | gpt-6.1-sol (Chi ref)    | -             | -        | 2.45     | 11.1%    | -    | -             | 2.2      | -        |
+    Read: DSF baseline passes the most but takes ~11 office.js calls/case (4.5x gpt) and ~190 s.  166 tuning
+    (D9/D10) cuts calls ~5x at a -3..-5 pt pass cost.  Untuned luna gets the same call level with a pass
+    rate between baseline and tuned DSF.
+  - :USER_VERBATIM_2026-11-12T14:15Z: "For Chi line at least pass model calls/ case can be calculate" /
+    "remove 30 columns" -> 167.legs/chi_rows.py computes the Chi rows from the DSFEval20261110 zips with
+    the same metrics.  FINAL TABLE (57 cases x 2):
+      | arm                                  | pass          | llm/case | ojs/case | ojs fail |
+      | Chi: DSF (substrate-dsf-high)        | 114/114 100%  | 11.43    | 10.14    | 30.3%    |
+      | Chi: gpt-6.1-sol                     | 114/114 100%  | 3.64     | 2.45     | 11.1%    |
+      | DSF baseline (ctl, our rerun)        | 105/112 93.8% | 12.20    | 10.89    | 30.9%    |
+      | luna (GHE, untuned)                  | 92/99 92.9%   | 4.70     | 2.75     | 19.9%    |
+      | DSF D10 (partial 96/114)             | 87/96 90.6%   | 3.13     | 2.08     | 19.7%    |
+      | DSF D9 (166 best)                    | 101/112 90.2% | 3.51     | 2.40     | 17.5%    |
+      | MAI medium (GHE)                     | 80/111 72.1%  | 3.64     | 2.59     | 38.3%    |
+    Chi pass is 100% on its own grader, and the 57 are cases every Chi arm passed.  Our grader passes
+    the same DSF config at 93.8%, so pass compares within ours, not across.
+  - :USER_VERBATIM_2026-11-12T14:2xZ: "pick 57 case calculate" / "pass column only include pass, arm column
+    only include model" / "add a column run, means we run them, or we calculate the result from result"
+    -> FINAL TABLE, per case over the 57 (a case = mean of its 2 reps):
+      | model       | run        | pass   | llm/case | ojs/case | ojs fail |
+      | gpt-6.1-sol | calculated | 100.0% | 3.64     | 2.45     | 11.1%    |
+      | DSF         | calculated | 100.0% | 11.43    | 10.14    | 30.3%    |
+      | DSF D9      | run        | 88.6%  | 3.51     | 2.40     | 17.5%    |
+      | DSF D10     | run        | 88.6%  | 3.12     | 2.06     | 19.6%    |
+      | luna        | run        | 90.6%  | 4.58     | 2.69     | 19.9%    |
+      | mai         | run        | 70.2%  | 3.64     | 2.59     | 38.3%    |
+    calculated = 167.legs/chi_rows.py over the DSFEval20261110 result zips (Chi's grader); run = our bench +
+    fair_compare.py (AL grader).  luna = 53/57 cases at 14:2xZ (4 still running on c01).
+  - [X] H.4 DONE 14:0xZ.  fair_compare.py, user "compare the 3":
+          gpt-6.1-sol (Chi ref)            ojs/case 2.45  ojsfail 11.1%
+          dshc57.luna  (GHE, no FG)        pass 92/99  92.9%  llm/case 4.70  ojs/case 2.75  ojsfail 19.9% (56/281)  wall 76s
+          dshc57.H-MGF4-D4 (DSF, FG D4)    pass 105/112 93.8% llm/case 4.08  ojs/case 2.96  ojsfail 25.7% (87/338)  wall 89s
+          dshc57.mai   (GHE, no FG, med)   pass 80/111 72.1%  llm/case 3.64  ojs/case 2.59  ojsfail 38.3% (113/295) wall 74s
+        Ledger check on c02 (synced repo, deduped): mai r1 41/57, r2 39/57; 13 cases fail BOTH reps
+        (formula-sof_47/72/93, formula-hard_47/65, collection-coverage_5/28/51/71, commanding_54,
+        moonshot-basic_132, analyze-data_447; baseline-compete_7 ERROR x2).  Luna r1/r2 46/51 each
+        (c01 shard 2/10 missing: 6 cases x 2).
+        VERDICT: MAI is ~21 pt below luna and DSF.  Its fewer calls come from giving up early: 38%
+        of its office.js calls fail.  MAI is NOT a fair-quality substitute; luna is (user 11:39Z).
+     H.4 Add `dshc57.mai=<odsp boxes>` to the fair_compare.py default specs and print 3 rows.
+        :test_tool: python3 .github/REPL/167.legs/fair_compare.py  -> rows dshc57.luna, dshc57.H-MGF4-D4, dshc57.mai
+
+* DONE Phase R -- gpt-6.1-sol regression on dshc192 with the D12 arm [4/4] DONE
+  :needs: {"tier":"wsl","island":"main","lane":"ghe"}
+  :USER_VERBATIM_2026-11-12T23:28Z: "we have done full set dshc 192 case ... dshc.dshc192.D12.off.r2 ...
+    131/192 68.2 ... the reduce ojs tool call improvement in OA is hold, and the quality (pass rate)
+    agree with number Chi and Jinlong eval result.  now we need use ghe gpt-6.1-sol to eval on the same
+    dataset and the same pick the same dshc.dshc192.D12.off.r2 pane, do regression, make sure our change
+    will not break other model.  finish the bench without interrupt currently running dshc.192 quality
+    improvement.  /exec_plan 167 6.1 regression bench work item in room core"
+  - MEASURED 2026-11-12T23:3xZ (cj06):
+    - dshc192 rows: D12 r1 128/192 66.7% 4.7 calls/case, r2 131/192 68.2% 4.6; ctl r1 132/184 part,
+      r2 115/167 abrt (12.5-13.8 calls/case).  Plan 169 (cj05_w3g5_orch) climb D12-R1 RUNNING on
+      c00-c08 + cj01 (153/192 r1 at 22:51Z).  Those 10 boxes are OFF LIMITS for R (user: no interrupt).
+    - FREE + ready: cj02-cj10, idle, no bench.  Each carries exactly the D12 prompt state: FG
+      fc265db1, DELIV a1233a91 (.orig 712151cf kept), plugin officeJsFailureGuidance=2, ssg_agent
+      2a7d01f, lserver 200.  c17 unreachable (ssh banner timeout).
+    - gpt-6.1-sol: lserver gheModel gpt-6.1-sol, `x-lserver-backend: ghe` (GHE account, no Substrate
+      quota, so no contention with the DSF climb).  ssg-sim lane key `gpt61sol` (Gpt5Slot1).
+    - D12 flights (169 Context): EnableMinimizeToolCalls:true; OfficeJsReliabilityGuidance:true;
+      OfficeJsFailureGuidance:true.  The deliverable is a file, so it holds for any model.
+  - [X] R.1 DONE (167.legs/launch_r.sh + chain_r.sh).  Smoke-found fixes, all in BOTH arms: omni agent
+        (WSERVER_AGENT=omni, OMNI_MODEL Gpt5Slot1) -- else gpt61sol runs legacy excel-agent without FG/DELIV;
+        RouterModel:gpt-54-mini (omni default nano-luna 400 hung the pane); OfficeAgent Gpt5Slot1ModelId:gpt-6.1-sol
+        (else ModelNotAvailable gpt-56-reasoning-sol).
+     R.1 Launcher 167.legs/launch_r.sh ARM SHARD (on the target box): `server.py bench --pair --arm
+        wserver --arms off --model gpt61sol --cases-from <dshc> --grade cihc-bench.py --repeat 2
+        --tag dshc192.sol-<ARM> --shard SHARD`, AE_SYNC_TRIES=3 (169 lesson).
+        ARM d12: WSERVER_ARM_FLIGHTS = the D12 flights; container prompt state as is (FG fc265db1,
+        DELIV a1233a91).
+        ARM ctl: flights '' and DELIV restored to .orig 712151cf on that box for the run (FG is inert
+        with its flag off); put a1233a91 back after.
+        No WSERVER_AGENT override: same lane/agent as the 169 D12 runs; only the slot model changes.
+  - [X] R.2 DONE 00:4xZ cj02 sol-d12 analyze-data_525: PASS 2 calls 36.1 s, model gpt-6.1-sol, notavail 0;
+        trace tools.resolved carries the D12 FG bullet ("No read-back after a write"), prompt.composed carries the
+        slim D9 deliverable ("Keep formatting minimal and functional").
+     R.2 Smoke 1 case per arm on cj02.  Check that the lserver log shows GHE gpt-6.1-sol and no
+        ModelNotAvailableError, and that for d12 the request carries script_failure_guidance.
+  - [X] R.3 DONE 07:0xZ: sol-d12 r1/r2 192/192; sol-ctl r1/r2 192/192 (moonshot-basic_2: RETRY-only at 07:05Z per cj05_w3g5_orch; final ERROR rows landed 07:5x-08:2xZ from the c00/c17 fills) (cj02/05/10 chain + 9 gap-fill shards
+        launched 04:43Z by another session on cj01/03/04,c00/01/03/05/06/08; c03 reboot 05:57Z -> its 6 ctl r1 cases refilled).
+     was: RUNNING since 00:4xZ on cj02, cj05, cj10 ONLY (shard i/3, chain d12 -> ctl -> restore DELIV).
+        :DECISION_2026-11-13T00:47Z: 169's rule "ONE full-192 at a time" (user 00:00Z) guards the shared
+        Substrate DSF limit; R is gpt-6.1-sol on GHE (no Substrate quota) on the 3 cj boxes 169 does not use
+        (cj03/04/06-09 are 169 bucket boxes, c00-c08 run D12-R1).  So R runs now, not after R1.  Reversible:
+        pkill the chain.  (cj10 started ctl first after a relaunch miss; its d12 follows.)
+     R.3 d12 192 x 2 on cj02-cj10 (shard i/9, one per box).  Then ctl 192 x 2 on the same boxes.
+        The 2023 Chi gpt-6.1-sol only covers 410 of its own cases, so we need our own stock-prompt
+        baseline on 192 with our grader.
+        :test_tool: cli eval --ls | grep -cE 'dshc192\.sol-(d12|ctl)\.off\.r[12] .* ok ' | grep -qx 4
+  - [X] R.4 DONE 07:1xZ.  Per case over 192, rep mean (ledger pass; Office.js from traces):
+          | gpt-6.1-sol        | pass            | model calls/case | Office.js calls/case | Office.js success |
+          | Chi baseline (Chi) | 62.4% (Chi grader) | 4.04          | 2.64                 | 86.6%             |
+          | ctl (stock, ours)  | 131.5/192 68.5% | 3.96 (ledger)    | 2.35                 | 90.8%             |
+          | + D12 (ours)       | 134.0/192 69.8% | 2.90 (ledger)    | 1.28                 | 90.5%             |
+        Matched 191 cases: d12 better on 10, worse on 5, same 176.  NO-REGRESS PASS: pass +1.3 pt (69.8 vs 68.5, >= -3),
+        Office.js calls/case -46% (2.35 -> 1.28), model calls -27%, success flat (90.5 vs 90.8).
+        DSF for reference on the same 192: ctl 69.5% 13.19 calls, D12 67.4% 4.65 calls.
+     R.4 Verdict, per case over 192 (fair_compare.py, cj02-cj10): sol-d12 vs sol-ctl pass, llm/case,
+        ojs/case, Office.js success.  NO-REGRESS = pass(d12) >= pass(ctl) - 3 pt AND ojs/case(d12) <=
+        ojs/case(ctl).  Write it here and in fix.archive/167.substrate.dsf.nocache.md.
+        :test_tool: grep -E 'NO-REGRESS (PASS|FAIL)' .github/REPL/fix.archive/167.substrate.dsf.nocache.md
+
+* TODO Phase E -- integrate / E2E [0/2]
+  :after: A,B,C,D,F,G,H,R
+  - [ ] E.1 Finish fix.archive/167.kvcache.dsf.md with the A baseline, the B table, the D
+        compare rows, and $/case scaled to one full 166 wave (57 cases x arms x reps).
+        Name the recommended provider and the quality caveat (fine-tune vs base).  If the
+        recommendation is to switch, add the follow-on (an L-server backend `deepseek` for
+        model dsf, next to substrate / ghe) as a new plan stub, not as work here.
+  - [ ] E.2 Flip Goal 1-6 (F rows and the G verdict go into the write-up too), commit + push, and post `done --ref <sha>` in room core.
+        :test_tool: python3 .github/REPL/167.legs/compare.py .github/REPL/167.legs/replay.*.jsonl && grep -q 'recommend' .github/REPL/fix.archive/167.kvcache.dsf.md

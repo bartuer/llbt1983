@@ -1,0 +1,222 @@
+{"i": 0, "ts": "11:35:44", "sp": "Bartuer Zhou", "text": "现在能收到语音了吗", "class": "question", "to_assistant": true, "confidence": 0.85, "ms": 2527}
+{"i": 1, "ts": "11:37:03", "sp": "Bartuer Zhou", "text": "对把这个继承一个bug，就是停会了以后就不要反复去订阅了。", "class": "bug", "to_assistant": true, "confidence": 0.86, "ms": 3273}
+{"i": 2, "ts": "11:37:28", "sp": "chaochao", "text": "What?", "class": "unrelated", "to_assistant": false, "confidence": 0.85, "ms": 2257}
+{"i": 3, "ts": "11:37:29", "sp": "Bartuer Zhou", "text": "好，可以开始了。", "class": "command", "to_assistant": true, "confidence": 0.78, "ms": 2540}
+{"i": 4, "ts": "11:37:30", "sp": "chaochao", "text": "哎呀，太难用了这个。", "class": "bug", "to_assistant": false, "confidence": 0.78, "ms": 3069}
+{"i": 5, "ts": "11:37:32", "sp": "Bartuer Zhou", "text": "啊，那你。", "class": "unrelated", "to_assistant": false, "confidence": 0.86, "ms": 2666}
+{"i": 6, "ts": "11:37:34", "sp": "chaochao", "text": "它必须必须是无痕，无痕才行，这个链接，哎哟。", "class": "bug", "to_assistant": false, "confidence": 0.82, "ms": 2630}
+{"i": 7, "ts": "11:37:37", "sp": "Bartuer Zhou", "text": "哎，对，哎，是的，所以否则的话他会用你个msa什么什么之类的。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 2371}
+{"i": 8, "ts": "11:37:42", "sp": "chaochao", "text": "对对就不行。", "class": "unrelated", "to_assistant": false, "confidence": 0.8, "ms": 3561}
+{"i": 9, "ts": "11:37:44", "sp": "Bartuer Zhou", "text": "嗯，我在那个里面。", "class": "demo", "to_assistant": false, "confidence": 0.62, "ms": 2764}
+{"i": 10, "ts": "11:37:45", "sp": "chaochao", "text": "太难用了。", "class": "unrelated", "to_assistant": false, "confidence": 0.68, "ms": 4977}
+{"i": 11, "ts": "11:38:02", "sp": "chaochao", "text": "对。", "class": "unrelated", "to_assistant": false, "confidence": 0.86, "ms": 2270}
+{"i": 12, "ts": "11:37:48", "sp": "Bartuer Zhou", "text": "啊，它已经开始接受你的嗯命令了，但是它不是一个bug fix。我说明一下，这个太难用了，意思是说呃，邀请外部的人进来的时候需要用无痕浏览器啊，不必把这个东西寄成一个bug。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 1897}
+{"i": 13, "ts": "11:38:08", "sp": "Bartuer Zhou", "text": "你能看到吗?", "class": "question", "to_assistant": false, "confidence": 0.93, "ms": 2891}
+{"i": 14, "ts": "11:38:10", "sp": "chaochao", "text": "看不到。", "class": "unrelated", "to_assistant": false, "confidence": 0.88, "ms": 3969}
+{"i": 15, "ts": "11:38:12", "sp": "Bartuer Zhou", "text": "你能看到屏幕吗?", "class": "question", "to_assistant": false, "confidence": 0.99, "ms": 1698}
+{"i": 16, "ts": "11:38:13", "sp": "chaochao", "text": "not.", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2003}
+{"i": 17, "ts": "11:38:15", "sp": "Bartuer Zhou", "text": "呃，你能看到我这儿的屏幕吗?", "class": "question", "to_assistant": false, "confidence": 0.99, "ms": 1628}
+{"i": 18, "ts": "11:38:17", "sp": "chaochao", "text": "嗯，可以。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1825}
+{"i": 19, "ts": "11:38:22", "sp": "Bartuer Zhou", "text": "然后我们现在就开始了。", "class": "demo", "to_assistant": false, "confidence": 0.93, "ms": 1919}
+{"i": 20, "ts": "11:38:24", "sp": "chaochao", "text": "但是input我看不到。", "class": "bug", "to_assistant": false, "confidence": 0.76, "ms": 2807}
+{"i": 21, "ts": "11:38:29", "sp": "chaochao", "text": "啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.93, "ms": 1983}
+{"i": 22, "ts": "11:38:27", "sp": "Bartuer Zhou", "text": "我没有，我没有input的我，我对他，他直接就capture了我的语音。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2197}
+{"i": 23, "ts": "11:38:33", "sp": "chaochao", "text": "你看不到这个。", "class": "bug", "to_assistant": false, "confidence": 0.62, "ms": 3519}
+{"i": 24, "ts": "11:38:36", "sp": "Bartuer Zhou", "text": "嗯，你看不到你，你你你我的屏幕上你能看到什么?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 1958}
+{"i": 25, "ts": "11:38:40", "sp": "chaochao", "text": "看到有个对话框。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 4153}
+{"i": 26, "ts": "11:38:43", "sp": "Bartuer Zhou", "text": "只有个对话框。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 1911}
+{"i": 27, "ts": "11:38:45", "sp": "chaochao", "text": "对呀。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1885}
+{"i": 28, "ts": "11:38:46", "sp": "Bartuer Zhou", "text": "然后写个coding。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 2325}
+{"i": 29, "ts": "11:38:48", "sp": "chaochao", "text": "对。", "class": "unrelated", "to_assistant": false, "confidence": 0.91, "ms": 2222}
+{"i": 30, "ts": "11:38:52", "sp": "Bartuer Zhou", "text": "看见他，那那你的那个chat窗口，你把它打开。", "class": "command", "to_assistant": false, "confidence": 0.89, "ms": 2280}
+{"i": 31, "ts": "11:38:59", "sp": "chaochao", "text": "OK.", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1808}
+{"i": 32, "ts": "11:39:03", "sp": "chaochao", "text": "哦。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1817}
+{"i": 33, "ts": "11:39:08", "sp": "Bartuer Zhou", "text": "现在明白了吗?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 1968}
+{"i": 34, "ts": "11:39:12", "sp": "chaochao", "text": "哦，刚才是在chat里面是不是?", "class": "question", "to_assistant": false, "confidence": 0.96, "ms": 1576}
+{"i": 35, "ts": "11:39:14", "sp": "Bartuer Zhou", "text": "对，然后我的菜的窗口你看不到是吧?", "class": "question", "to_assistant": false, "confidence": 0.98, "ms": 1936}
+{"i": 36, "ts": "11:39:19", "sp": "Bartuer Zhou", "text": "好。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2174}
+{"i": 37, "ts": "11:39:18", "sp": "chaochao", "text": "看到了，但你那个没有更新啊，没有实时的。", "class": "bug", "to_assistant": false, "confidence": 0.95, "ms": 2015}
+{"i": 38, "ts": "11:39:23", "sp": "Bartuer Zhou", "text": "我这个是是有实时的，就是你这个可能有点慢，对。", "class": "demo", "to_assistant": false, "confidence": 0.95, "ms": 1793}
+{"i": 39, "ts": "11:39:29", "sp": "Bartuer Zhou", "text": "我，我现在我我也有一个，另外一个也是加进来的，我就能看见。", "class": "demo", "to_assistant": false, "confidence": 0.92, "ms": 2378}
+{"i": 40, "ts": "11:39:41", "sp": "chaochao", "text": "嗯，看到看到这个chat窗口了。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 1444}
+{"i": 41, "ts": "11:39:45", "sp": "Bartuer Zhou", "text": "啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.88, "ms": 1593}
+{"i": 42, "ts": "11:39:45", "sp": "chaochao", "text": "但是没有你，你说那个效果是实时的呀，边说边输入input这个。", "class": "bug", "to_assistant": false, "confidence": 0.79, "ms": 4058}
+{"i": 43, "ts": "11:39:52", "sp": "Bartuer Zhou", "text": "啊，实时的，呃，实时的这个窗口你看不到，我这有个实时的窗口，就是呃，它它我我这边能看见它捕捉到我的语音，然后你会看到它大概延时1 5秒钟就会。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2278}
+{"i": 44, "ts": "11:40:06", "sp": "Bartuer Zhou", "text": "被，就是我的一个listener就能抓到他，然后你就会看见这些说的话。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1884}
+{"i": 45, "ts": "11:40:13", "sp": "chaochao", "text": "哦。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 1807}
+{"i": 46, "ts": "11:40:15", "sp": "Bartuer Zhou", "text": "好，我们现在开始啊。", "class": "demo", "to_assistant": false, "confidence": 0.9, "ms": 2276}
+{"i": 47, "ts": "11:40:18", "sp": "Bartuer Zhou", "text": "然后我。我在这里输入一个，嗯，start。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1712}
+{"i": 48, "ts": "11:40:23", "sp": "Bartuer Zhou", "text": "就是我给我给你先呃切换一下屏幕哈。", "class": "demo", "to_assistant": false, "confidence": 0.86, "ms": 2497}
+{"i": 49, "ts": "11:40:28", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1868}
+{"i": 50, "ts": "11:40:42", "sp": "Bartuer Zhou", "text": "现现在share我的mac。", "class": "demo", "to_assistant": false, "confidence": 0.91, "ms": 1479}
+{"i": 51, "ts": "11:40:46", "sp": "Bartuer Zhou", "text": "这个能看见吗?", "class": "question", "to_assistant": false, "confidence": 0.96, "ms": 2211}
+{"i": 52, "ts": "11:40:48", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 2181}
+{"i": 53, "ts": "11:40:49", "sp": "Bartuer Zhou", "text": "好，然后就是这个东西，它的后端呢是一个这样的东这样的玩意儿。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2260}
+{"i": 54, "ts": "11:41:06", "sp": "Bartuer Zhou", "text": "如果我到这个东西的后端，然后。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 1767}
+{"i": 55, "ts": "11:41:15", "sp": "Bartuer Zhou", "text": "它里面有很多很多。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 2544}
+{"i": 56, "ts": "11:41:19", "sp": "Bartuer Zhou", "text": "哇，我这我这边已经开始start了我给你看一下它start的窗口对。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1792}
+{"i": 57, "ts": "11:41:29", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1879}
+{"i": 58, "ts": "11:41:32", "sp": "chaochao", "text": "哦。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 1659}
+{"i": 59, "ts": "11:41:29", "sp": "Bartuer Zhou", "text": "我们，我们先不试上这个，先试上这个。", "class": "demo", "to_assistant": false, "confidence": 0.8, "ms": 2773}
+{"i": 60, "ts": "11:41:33", "sp": "Bartuer Zhou", "text": "再下我这个windows的轻度。", "class": "demo", "to_assistant": false, "confidence": 0.64, "ms": 2252}
+{"i": 61, "ts": "11:41:44", "sp": "Bartuer Zhou", "text": "你现在能看见我windows屏幕吗?", "class": "question", "to_assistant": false, "confidence": 0.96, "ms": 2723}
+{"i": 62, "ts": "11:41:47", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 2175}
+{"i": 63, "ts": "11:41:49", "sp": "Bartuer Zhou", "text": "然后。", "class": "demo", "to_assistant": false, "confidence": 0.61, "ms": 3178}
+{"i": 64, "ts": "11:41:51", "sp": "Bartuer Zhou", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.86, "ms": 1782}
+{"i": 65, "ts": "11:42:05", "sp": "chaochao", "text": "现在啥也看不见啊，现在啥也看不见。", "class": "bug", "to_assistant": false, "confidence": 0.86, "ms": 3316}
+{"i": 66, "ts": "11:41:53", "sp": "Bartuer Zhou", "text": "然后你你你看他现在在测试我的这个东西是是这个这个这个work book是O K的，然后他就会在这个远程的机器上叫C 0 1启动一个。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1851}
+{"i": 67, "ts": "11:42:09", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 1809}
+{"i": 68, "ts": "11:42:08", "sp": "Bartuer Zhou", "text": "现在看不见，等一会儿能看见了。", "class": "demo", "to_assistant": false, "confidence": 0.92, "ms": 1811}
+{"i": 69, "ts": "11:42:13", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1767}
+{"i": 70, "ts": "11:42:22", "sp": "Bartuer Zhou", "text": "你现在能看见这个这这个C 01上的workbook吗?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 2113}
+{"i": 71, "ts": "11:42:31", "sp": "chaochao", "text": "对一个sheet啊，可以看到啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.93, "ms": 1560}
+{"i": 72, "ts": "11:42:29", "sp": "Bartuer Zhou", "text": "就是你，你应该能看见一个一个excel的对不对?然后它它左边已经开始输入了，它就问了一个问题。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 2519}
+{"i": 73, "ts": "11:42:40", "sp": "Bartuer Zhou", "text": "这个问题就是说我有个文件夹，然后你你从这文件夹里这些文件里边能不能。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 4143}
+{"i": 74, "ts": "11:42:47", "sp": "Bartuer Zhou", "text": "抽取出来一个政策建议，跟那个原来那个政策建议差不多的，然后核查这些政策建议的来源数据和事实，然后这个这个东西就开始做了，我们我们就等他开始做哈，他他会一步一步的做，然后你我。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2682}
+{"i": 75, "ts": "11:43:03", "sp": "Bartuer Zhou", "text": "给你看一下它后面的这个。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 1592}
+{"i": 76, "ts": "11:43:04", "sp": "chaochao", "text": "他怎么知道在啥时候断呢?", "class": "question", "to_assistant": false, "confidence": 0.95, "ms": 2649}
+{"i": 77, "ts": "11:43:24", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2041}
+{"i": 78, "ts": "11:43:26", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2198}
+{"i": 79, "ts": "11:43:07", "sp": "Bartuer Zhou", "text": "呃，它做了一部分，然后它做不下去了，它就会断，它断了以后呢，然后你看，我现在把这个东西放大一点啊，就是我在这个windows机器上操作，你能看到右边那个panel已经出来一个出来一", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1869}
+{"i": 80, "ts": "11:43:25", "sp": "Bartuer Zhou", "text": "然后它大概就会遵循这样的这样的步骤，就是说我先得到数据源是吧，然后数据源其实对这个例子来说就是一个folder啊，然后我得到数据源呢，下一步我就是我要啊判断一下用户的。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1699}
+{"i": 81, "ts": "11:43:41", "sp": "Bartuer Zhou", "text": "意图是什么?然后他判断用户意图的方式呢，就是把用户的这个意图给他翻译成一一大堆term，然后到这个原原文件里面去找，然后他从这些意图里面找找到一些相关的文档，然后。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1639}
+{"i": 82, "ts": "11:43:57", "sp": "Bartuer Zhou", "text": "嗯，然后他就会做一个叫ingest的工作，ingest的工作跟intent的区别是ingest其实是做数据的ingest，也就是说他把这些文章里面长得像表格或者就是表格的东西给拿出", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1513}
+{"i": 83, "ts": "11:44:25", "sp": "chaochao", "text": "可是。", "class": "unrelated", "to_assistant": false, "confidence": 0.62, "ms": 2198}
+{"i": 84, "ts": "11:44:27", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 1835}
+{"i": 85, "ts": "11:44:14", "sp": "Bartuer Zhou", "text": "在6个文件里面找到了2 8个像表格的东西，然后这2 8个像表格的东西里面有2 6 0 0个数据点啊，然后这2 6 0 0个数据点就会变成呃2 5个column。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1840}
+{"i": 86, "ts": "11:44:29", "sp": "Bartuer Zhou", "text": "嗯，然后这二五column之间又会有一些foreign的key，那，那，那它就会用这foreign key来给它做连表查询，然后它做完这个数据库的表以后呢，啊，在这个键表的速度很快", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1959}
+{"i": 87, "ts": "11:44:44", "sp": "Bartuer Zhou", "text": "会有一个query，query呢分成两部分，一个是token stream，一个是sales stream，这些term的就是token stream，就是说在那些文本里面查，然后", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 3359}
+{"i": 88, "ts": "11:45:00", "sp": "Bartuer Zhou", "text": "select的这个查询语序就是在这个建好的数据库的表上，然后查询出来一些数据，然后它根据这些查询出来的数据呢，它就会得到一个基本上正确的数据的answer，然后这个数据的answe", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1702}
+{"i": 89, "ts": "11:45:16", "sp": "Bartuer Zhou", "text": "它会把它变成一个可以往excel里面插入的commits，其实就是一些code，一些office js code，然后这些office js code呢就会被提交到左边这个呃exc", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1840}
+{"i": 90, "ts": "11:45:34", "sp": "chaochao", "text": "你咋没插进去啊?", "class": "bug", "to_assistant": false, "confidence": 0.79, "ms": 2461}
+{"i": 91, "ts": "11:45:48", "sp": "chaochao", "text": "哦。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1685}
+{"i": 92, "ts": "11:45:34", "sp": "Bartuer Zhou", "text": "这些spreadsheet它正在做，对它它的执行要等等等一段时间，然后然后你就会看到左边这个这个数据表就会更新了，然后有一些有一些东西就会**进来了，对。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2535}
+{"i": 93, "ts": "11:46:06", "sp": "chaochao", "text": "啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 1642}
+{"i": 94, "ts": "11:45:49", "sp": "Bartuer Zhou", "text": "呃，看你你看见了他已经他已经把那个原文件里面的，他可能是个word，他可能是个pdf，他可能是各种各样的东西，然后他就给他搞了一个表，然后这个表哦，他你看底下他其实搞了好几个表，然", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2053}
+{"i": 95, "ts": "11:46:06", "sp": "Bartuer Zhou", "text": "然后然后然后他就分析了说我在这个工作上建了15条啊，可以推出来的analyze，就是最终最终可以推出来的政策建议，它基本上就是根据前面的东西，根据测算，根据项目什么东西，然后。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2117}
+{"i": 96, "ts": "11:46:22", "sp": "Bartuer Zhou", "text": "呃呃，一步一步的你看它，它现在你能看到三个工作表啊，呃，然后然后到这一步呢，我们就有一个呃，有一个小小的结论啊，这个结论就会呃出呈现呈现成这个样子，就是你看。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2354}
+{"i": 97, "ts": "11:46:53", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2042}
+{"i": 98, "ts": "11:46:39", "sp": "Bartuer Zhou", "text": "对，大概给你一个说呃呃总结，然后呃工作表的改动，然后这个呢就结束了。这个的结束呢，我们的这个这个聊天的对话框里面就是。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1433}
+{"i": 99, "ts": "11:46:54", "sp": "Bartuer Zhou", "text": "你看见蓝线对话框里面的更新了嘛，就是它其实也也会有个总结的表，然后会给你附上两个文件，一个是一个是就是咱们刚才看见这个panel的截图。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1862}
+{"i": 100, "ts": "11:47:08", "sp": "Bartuer Zhou", "text": "这个时候你你会看到，哎，还有一个东西也开始跑了，它不叫这个，它不叫这个车库，它叫scout，这个scout是一个是一个什么呢?我，我把这个scout给你打开，这个scout是这个东", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1717}
+{"i": 101, "ts": "11:47:32", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 2376}
+{"i": 102, "ts": "11:47:34", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1957}
+{"i": 103, "ts": "11:47:23", "sp": "Bartuer Zhou", "text": "嗯，它是要干一件什么样的事情呢?就是你知道最近有一个非常火的模型叫G 1位吗?你知道这个东西吗?然后嗯，然后它。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 1825}
+{"i": 104, "ts": "11:47:37", "sp": "Bartuer Zhou", "text": "啊，我我我我总是拖错，我我在我在这个，我也拖不动，就是说。", "class": "bug", "to_assistant": false, "confidence": 0.79, "ms": 2639}
+{"i": 105, "ts": "11:47:58", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2245}
+{"i": 106, "ts": "11:47:45", "sp": "Bartuer Zhou", "text": "呃，有这一位这个模型，然后呃，肯定是有很多人都想在上面做工作，然后你就可以想象呃，有很多那个呃，比方说上有很多项目是吧，然后上有很多paper。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2023}
+{"i": 107, "ts": "11:48:01", "sp": "Bartuer Zhou", "text": "然后呢，我们就做一个非常大规模的下载，我们到github上去找啊，排名比较靠前的这些项目，给大家下载大概四五十个，就是我们会clone四五十个repo，然后我们也到archive上", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1661}
+{"i": 108, "ts": "11:48:17", "sp": "Bartuer Zhou", "text": "也给他搞下来四五十个，然后我们把这一大堆东西啊，好几万个文件都download下来以后呢，呃就是他前前面你看的话就他他在他在后台做，当然我我有catch了，就是要不然这个这个过程会", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1690}
+{"i": 109, "ts": "11:48:32", "sp": "Bartuer Zhou", "text": "呃，它下载了以后有9个文件夹，呃，4170个文件啊，然后。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1741}
+{"i": 110, "ts": "11:48:36", "sp": "chaochao", "text": "这之前下过的，是吗?", "class": "question", "to_assistant": false, "confidence": 0.99, "ms": 1794}
+{"i": 111, "ts": "11:48:49", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.95, "ms": 1755}
+{"i": 112, "ts": "11:48:40", "sp": "Bartuer Zhou", "text": "对，之前下过了，如果其实我也可以并行的下了，但是它就是个时间的问题，就是你的下载的总量除以你的网络带宽的对，然后下载了这么多file以后呢，要干一件什么事情呢，就是要给这两个数据源", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1600}
+{"i": 113, "ts": "11:48:57", "sp": "Bartuer Zhou", "text": "就是说你有很多source code，然后你想看同样同时看很多project，同时看50个project，呃github上的repo，然后你又同时看50个paper，但是学术界和工", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1990}
+{"i": 114, "ts": "11:49:27", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1796}
+{"i": 115, "ts": "11:49:14", "sp": "Bartuer Zhou", "text": "他们不是那么overlap，也就是说在工业界最热的那些project，就是大家下载最多的打星最多的，他可能在学术上没有什么研究的价值，就是不是那么受追捧，但是有可能就是。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2034}
+{"i": 116, "ts": "11:49:29", "sp": "Bartuer Zhou", "text": "学术界的一个什么很好的idea，比方说transformer啊，他他写出来了，呃，他非常有价值，他值得去做，但是他其实肯定也是有一定难度的，也就是说在某一个时间段之内并没有一个非常", "class": "demo", "to_assistant": false, "confidence": 0.95, "ms": 1577}
+{"i": 117, "ts": "11:49:45", "sp": "Bartuer Zhou", "text": "然后赶紧去那个把那个paper给实现了，所以这里面你就会观察到一种gap，也就是说我们实际上想找的是什么呢?我们把所有的paper列出来，然后根据这些paper的嗯。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1641}
+{"i": 118, "ts": "11:50:00", "sp": "Bartuer Zhou", "text": "热度ranking，然后把所有的report列出来，然后我们给它做一个交集，我们去找那些paper。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2220}
+{"i": 119, "ts": "11:50:10", "sp": "Bartuer Zhou", "text": "很有意思，然后，呃，研究或者引用的人很多，但是。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1993}
+{"i": 120, "ts": "11:50:15", "sp": "Bartuer Zhou", "text": "没有。", "class": "demo", "to_assistant": false, "confidence": 0.77, "ms": 2200}
+{"i": 121, "ts": "11:50:17", "sp": "Bartuer Zhou", "text": "什么在这上面工作，我们的这个假假定是这样，就是说如果一个很快出来了，然后有很多心有很多人，可能它的实现就是一个非常popular的东西，但是呢，它不是特别呃特别长远。", "class": "demo", "to_assistant": false, "confidence": 0.93, "ms": 1752}
+{"i": 122, "ts": "11:50:34", "sp": "Bartuer Zhou", "text": "那如果一个paper有价值，它可能就短时间内不会有一个非常好的实现，但是它一定会有一个填补空白的机会，就好像呃，我我们知道有puda了，然后有有python了，有numpy了，就会", "class": "demo", "to_assistant": false, "confidence": 0.87, "ms": 2767}
+{"i": 123, "ts": "11:50:49", "sp": "Bartuer Zhou", "text": "用python downpy去把它跟cuda这些连起来，然后就会有呃text flow还有high torch，然后我们就从这个gap里面找到哪一些topic，实际上我们可以去立一", "class": "demo", "to_assistant": false, "confidence": 0.92, "ms": 2019}
+{"i": 124, "ts": "11:51:05", "sp": "Bartuer Zhou", "text": "到github上去做一个新的项目，就是这个研究就是要干这件事情。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2459}
+{"i": 125, "ts": "11:51:11", "sp": "chaochao", "text": "うん。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 5738}
+{"i": 126, "ts": "11:51:11", "sp": "Bartuer Zhou", "text": "就它的数据量是massive，就是非常非常多的数据就是这都不算source code啊，然后它的分析呢其实是比较简单的，只不过数据量。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1617}
+{"i": 127, "ts": "11:51:21", "sp": "Bartuer Zhou", "text": "然后这是呃，你看这，你看你，你可以看到你，你在那个里的里面会看到，比方说这个sc ot它已经完成第二步了，然后对每个对每一个，对每一个都要做一个什么什么东西对。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1757}
+{"i": 128, "ts": "11:51:39", "sp": "Bartuer Zhou", "text": "好，呃，这是，这是第二个，呃，那第三个呢，第三个我给你看一下是。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1962}
+{"i": 129, "ts": "11:51:45", "sp": "chaochao", "text": "你第二个的这个实现的是啥?你，你比如说你demo的实现的是啥?比如说。", "class": "question", "to_assistant": false, "confidence": 0.99, "ms": 1938}
+{"i": 130, "ts": "11:51:52", "sp": "Bartuer Zhou", "text": "是是一个分析的结论。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1759}
+{"i": 131, "ts": "11:51:55", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.95, "ms": 1633}
+{"i": 132, "ts": "11:51:56", "sp": "Bartuer Zhou", "text": "就是对这个topic这个model，然后我实际研究了很多report，实际研究了很多paper，然后我综合起来大概有这么一百个最strong的数据源。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2127}
+{"i": 133, "ts": "11:52:22", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 1924}
+{"i": 134, "ts": "11:52:26", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 2078}
+{"i": 135, "ts": "11:52:12", "sp": "Bartuer Zhou", "text": "然后得出来一个结论，我们的研究方向，我们的工程的发力的方向大概应该是什么样子，然后这样子不就有一个决策的基础嘛，对吧，就是你你你你也想学会这个东西，你你应该做一个什么是吧?", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2104}
+{"i": 136, "ts": "11:52:27", "sp": "Bartuer Zhou", "text": "好。", "class": "unrelated", "to_assistant": false, "confidence": 0.87, "ms": 2294}
+{"i": 137, "ts": "11:52:29", "sp": "Bartuer Zhou", "text": "然后这个让让它去render啊，这个我我们可以再看三个例子。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 1974}
+{"i": 138, "ts": "11:52:35", "sp": "Bartuer Zhou", "text": "第三个例子呢，这个例子，呃。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 3324}
+{"i": 139, "ts": "11:52:42", "sp": "Bartuer Zhou", "text": "这个例子，我们管它叫硅谷银行。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2093}
+{"i": 140, "ts": "11:53:04", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 1734}
+{"i": 141, "ts": "11:52:48", "sp": "Bartuer Zhou", "text": "把这个表放大点哈，这个我们往前往前回一点哈，这个很简单就是说你知道有个硅谷银行吗，就是它是诶，一个一个银行，这个银行2 0 2 3年的时候倒闭了。", "class": "demo", "to_assistant": false, "confidence": 0.86, "ms": 2450}
+{"i": 142, "ts": "11:53:06", "sp": "Bartuer Zhou", "text": "然后那个起始的问题就一句话说，硅谷银行倒闭了，是吧?", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 2220}
+{"i": 143, "ts": "11:53:10", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 1682}
+{"i": 144, "ts": "11:53:11", "sp": "Bartuer Zhou", "text": "它为什么倒闭，你能把这些相关的财务数据都下载了，然后从这些公开的美联储的什么，嗯，还有这个银行业的标准的这些数据源里面爬下来的这些数据，然后从这些数据当中。", "class": "demo", "to_assistant": false, "confidence": 0.88, "ms": 2923}
+{"i": 145, "ts": "11:53:29", "sp": "Bartuer Zhou", "text": "找到他为什么破产的原因呢?啊，你通过分析这些数据，找到他为什么破产原因呢?那首先就是说要找到找到这些数据啊，然后你去想办法各种各样的search，然后在search基础上再sear", "class": "demo", "to_assistant": false, "confidence": 0.95, "ms": 2026}
+{"i": 146, "ts": "11:53:46", "sp": "Bartuer Zhou", "text": "他也是找到很多数据源。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2491}
+{"i": 147, "ts": "11:53:50", "sp": "Bartuer Zhou", "text": "然后有很多推理，然后这这就是它找到数据源，然后找到数据源以后，它就会的这个这个数据，嗯。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2441}
+{"i": 148, "ts": "11:54:00", "sp": "Bartuer Zhou", "text": "能往群里面发一个这三个呃demo的简介吗?中文简介最好直接能在聊天里面看的那种啊，或者发一个。", "class": "command", "to_assistant": true, "confidence": 0.94, "ms": 1849}
+{"i": 149, "ts": "11:54:15", "sp": "Bartuer Zhou", "text": "嗯，可能我发的这这个东西你其实看不了。", "class": "bug", "to_assistant": true, "confidence": 0.76, "ms": 3040}
+{"i": 150, "ts": "11:54:20", "sp": "Bartuer Zhou", "text": "因为它它一发，它就发到one drive上，one drive你你登录不了。", "class": "demo", "to_assistant": false, "confidence": 0.83, "ms": 5045}
+{"i": 151, "ts": "11:54:26", "sp": "Bartuer Zhou", "text": "你像这些文件你都是看不了的，就旁边那些什么还有呃，好让让他去做，让他去做，然后。", "class": "demo", "to_assistant": true, "confidence": 0.73, "ms": 3240}
+{"i": 152, "ts": "11:54:36", "sp": "Bartuer Zhou", "text": "我们把这个。", "class": "demo", "to_assistant": false, "confidence": 0.66, "ms": 2355}
+{"i": 153, "ts": "11:54:39", "sp": "Bartuer Zhou", "text": "焦点给它转移到这个地方来。", "class": "demo", "to_assistant": false, "confidence": 0.86, "ms": 2232}
+{"i": 154, "ts": "11:55:00", "sp": "Bartuer Zhou", "text": "你现在能看见我的这个panel吗?", "class": "question", "to_assistant": false, "confidence": 0.86, "ms": 2823}
+{"i": 155, "ts": "11:55:06", "sp": "chaochao", "text": "可以。", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 2287}
+{"i": 156, "ts": "11:55:22", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1851}
+{"i": 157, "ts": "11:55:08", "sp": "Bartuer Zhou", "text": "啊，然后现在这个panel的作用呢，就是它混合了三个来源，就是三三种意图，第一个就是你可能在这里面去问一个问题，然后你可以在这里面直接。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2418}
+{"i": 158, "ts": "11:55:25", "sp": "Bartuer Zhou", "text": "发出一个命令啊，你也可以在这里面直接记录一个bug，然后就让它在后端实时的改这个bug。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1672}
+{"i": 159, "ts": "11:55:36", "sp": "chaochao", "text": "啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1699}
+{"i": 160, "ts": "11:55:36", "sp": "Bartuer Zhou", "text": "你看，比方说。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1662}
+{"i": 161, "ts": "11:55:38", "sp": "Bartuer Zhou", "text": "我注意到你刚才呃捕捉到了一个无法共享的嗯bug，但其实这个问题是解决不了的，我们没有必要把它当成一个bug来记录。", "class": "bug", "to_assistant": true, "confidence": 0.79, "ms": 3335}
+{"i": 162, "ts": "11:56:20", "sp": "Bartuer Zhou", "text": "你能把现在这个session开始以后，后台记录的bug数量列出来吗?它们应该出现在计划178里。", "class": "command", "to_assistant": true, "confidence": 0.98, "ms": 2345}
+{"i": 163, "ts": "11:56:39", "sp": "Bartuer Zhou", "text": "还有最近post的这个zip，它应该有一个下载的二维码呀，为什么下载的二维码没有出现呢?", "class": "bug", "to_assistant": true, "confidence": 0.94, "ms": 2814}
+{"i": 164, "ts": "11:56:53", "sp": "Bartuer Zhou", "text": "就是我现在看到的这个C 5 A 6 1. z ip，它旁边应该出现一个微信文件传输助手的Q R。", "class": "bug", "to_assistant": true, "confidence": 0.97, "ms": 2055}
+{"i": 165, "ts": "11:57:05", "sp": "Bartuer Zhou", "text": "这个功能应该是计划180完成的，我们没有集成吗?", "class": "question", "to_assistant": true, "confidence": 0.88, "ms": 2695}
+{"i": 166, "ts": "11:57:20", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1705}
+{"i": 167, "ts": "11:57:25", "sp": "Bartuer Zhou", "text": "先不要去fix这个二维码集成的问题，先把刚才那个zip文件的微信文件传输助手qr code发到聊天里面来。", "class": "command", "to_assistant": true, "confidence": 0.98, "ms": 1959}
+{"i": 168, "ts": "11:57:52", "sp": "Bartuer Zhou", "text": "就是我在这个地方。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 2178}
+{"i": 169, "ts": "11:57:56", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1917}
+{"i": 170, "ts": "11:57:55", "sp": "Bartuer Zhou", "text": "发的任何问题，然后它实际上到后台都会被转发。我，我，我来share一下屏幕啊。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 2533}
+{"i": 171, "ts": "11:58:20", "sp": "chaochao", "text": "嗯。", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 2051}
+{"i": 172, "ts": "11:58:10", "sp": "Bartuer Zhou", "text": "你，你，你看他，你看下这这这一大群嘛，这一大群就说他会接收到，呃，你，你现在看下我的窗口是吧。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 2195}
+{"i": 173, "ts": "11:58:21", "sp": "Bartuer Zhou", "text": "就是这个东西它会接收到呃信息，然后它把它发到一个群里面，然后这个系统呢分成快和慢两部分就是它首先会马上capture一个问题，然后它说好我收到这个问题了，然后它会往。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1652}
+{"i": 174, "ts": "11:58:36", "sp": "Bartuer Zhou", "text": "往后发，往后发，发到我的这个叫C 0 7里面，然后他是一个，他负责把这些问题分发到这些，比方说你现在看见这六个窗口之一。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1844}
+{"i": 175, "ts": "11:58:51", "sp": "Bartuer Zhou", "text": "我现在在这里问他一个问题。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2020}
+{"i": 176, "ts": "11:58:54", "sp": "chaochao", "text": "其实更多不止这六个是吧?你们的三十台机器吗?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 1976}
+{"i": 177, "ts": "11:58:56", "sp": "Bartuer Zhou", "text": "对对对，嗯，当然这六个其实也够了。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 2966}
+{"i": 178, "ts": "11:59:16", "sp": "Bartuer Zhou", "text": "我只能用这个办法了。", "class": "demo", "to_assistant": false, "confidence": 0.77, "ms": 1800}
+{"i": 179, "ts": "11:59:18", "sp": "chaochao", "text": "你那个是李刚的那个数据吗?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 2005}
+{"i": 180, "ts": "11:59:21", "sp": "Bartuer Zhou", "text": "不是刚才那个是你的，你说的话。", "class": "demo", "to_assistant": false, "confidence": 0.85, "ms": 2542}
+{"i": 181, "ts": "11:59:24", "sp": "chaochao", "text": "不是我说你那什么房产的那个。", "class": "question", "to_assistant": false, "confidence": 0.84, "ms": 2874}
+{"i": 182, "ts": "11:59:27", "sp": "Bartuer Zhou", "text": "哦，对房产税理纲数据。", "class": "demo", "to_assistant": false, "confidence": 0.86, "ms": 2299}
+{"i": 183, "ts": "11:59:29", "sp": "chaochao", "text": "这李刚的问题吗?", "class": "question", "to_assistant": false, "confidence": 0.89, "ms": 2575}
+{"i": 184, "ts": "11:59:32", "sp": "Bartuer Zhou", "text": "呃，李刚其实他就写了一个什么呃报告，然后我我让他把那个报告的原始文件发给我，然后我把它的那个题目再给他做一遍，看看能不能生成一个同样的报告。", "class": "demo", "to_assistant": false, "confidence": 0.88, "ms": 2221}
+{"i": 185, "ts": "11:59:48", "sp": "chaochao", "text": "然后呢，效果怎么样?", "class": "question", "to_assistant": false, "confidence": 0.98, "ms": 1972}
+{"i": 186, "ts": "11:59:50", "sp": "Bartuer Zhou", "text": "效果就是都能验证，但是它里面会会缺失一些东西，就是数据没有对齐啊，然后没有收集准啊之类的。", "class": "demo", "to_assistant": false, "confidence": 0.93, "ms": 2047}
+{"i": 187, "ts": "12:00:00", "sp": "chaochao", "text": "啊。", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1792}
+{"i": 188, "ts": "12:00:14", "sp": "chaochao", "text": "快点演示，一会儿我还要回家陪丹丹练琴呢。", "class": "unrelated", "to_assistant": false, "confidence": 0.95, "ms": 2748}
+{"i": 189, "ts": "12:00:18", "sp": "Bartuer Zhou", "text": "好嘞，基本上就演示完了。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 2046}
+{"i": 190, "ts": "12:00:26", "sp": "Bartuer Zhou", "text": "然后我，我再给你演示的这个东西我我我管它叫，呃，什么呢?就是editor不应该包含cli的聊天窗口，应该聊天窗口里面有一个editor。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1692}
+{"i": 191, "ts": "12:00:45", "sp": "Bartuer Zhou", "text": "那你，你明白了吗?", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 1896}
+{"i": 192, "ts": "12:00:52", "sp": "Bartuer Zhou", "text": "你，你现在能看见那个qr code吗?在那个聊天室里。", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 1619}
+{"i": 193, "ts": "12:00:59", "sp": "chaochao", "text": "That.", "class": "unrelated", "to_assistant": false, "confidence": 0.72, "ms": 2091}
+{"i": 194, "ts": "12:01:03", "sp": "chaochao", "text": "哎呀，这垃圾生成速度更快了。", "class": "bug", "to_assistant": false, "confidence": 0.72, "ms": 3352}
+{"i": 195, "ts": "12:01:09", "sp": "chaochao", "text": "Hey.", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1538}
+{"i": 196, "ts": "12:01:12", "sp": "Bartuer Zhou", "text": "我们的那个qr code呢?为什么没有贴到聊天里来?", "class": "bug", "to_assistant": true, "confidence": 0.76, "ms": 4764}
+{"i": 197, "ts": "12:01:31", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1880}
+{"i": 198, "ts": "12:01:23", "sp": "Bartuer Zhou", "text": "你看哈，比方说我我随便找一个，呃，假设我想在这个里面在这个里面输入哈，这个C 12 teams这个这个里面输入，然后。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2221}
+{"i": 199, "ts": "12:01:33", "sp": "Bartuer Zhou", "text": "我把它最大化了以后，然后这里面也也有些东西啊。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1834}
+{"i": 200, "ts": "12:01:38", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 1460}
+{"i": 201, "ts": "12:01:43", "sp": "Bartuer Zhou", "text": "对，然后他给你的回复是长话短说，关键结果先，嗯，就应该应该也快跑完了，然后嗯，你在这个里面，你其实可以打开一个，就是你，他是打开。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 3167}
+{"i": 202, "ts": "12:01:59", "sp": "Bartuer Zhou", "text": "然后他他发现我的这个机器上面并没有一个emacs的server在跑，所以他会先启动一个emacs server。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1550}
+{"i": 203, "ts": "12:02:15", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.94, "ms": 2018}
+{"i": 204, "ts": "12:02:06", "sp": "Bartuer Zhou", "text": "然后它启动了一个以后，呃，就进入了一个文件，这个文件其实就是那个那个输入文件，所以现在呢，我就可以。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1454}
+{"i": 205, "ts": "12:02:17", "sp": "Bartuer Zhou", "text": "然后说对。", "class": "demo", "to_assistant": false, "confidence": 0.71, "ms": 1639}
+{"i": 206, "ts": "12:02:23", "sp": "Bartuer Zhou", "text": "你看，这就是我的那些呃，什么对。", "class": "demo", "to_assistant": false, "confidence": 0.86, "ms": 1730}
+{"i": 207, "ts": "12:02:36", "sp": "Bartuer Zhou", "text": "这就是我经常干的事情，对。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 1645}
+{"i": 208, "ts": "12:02:40", "sp": "Bartuer Zhou", "text": "我说，你，你来汇报一下这个这个文件的进度。", "class": "command", "to_assistant": true, "confidence": 0.83, "ms": 2944}
+{"i": 209, "ts": "12:02:45", "sp": "Bartuer Zhou", "text": "就相当于你可以用这个编辑器把你操作系统上任何的command line都给它加进去。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1739}
+{"i": 210, "ts": "12:02:53", "sp": "Bartuer Zhou", "text": "你，你还记得以前我，我跟你说过这个这个东西吗?", "class": "question", "to_assistant": false, "confidence": 0.92, "ms": 2257}
+{"i": 211, "ts": "12:02:57", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 1653}
+{"i": 212, "ts": "12:03:12", "sp": "Bartuer Zhou", "text": "就我在这里运行一个东西，然后它把会把运行结果贴到这个上下文里面，然后它贴到这上下文里面，其实很多你就能给它呃指出以前的。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1985}
+{"i": 213, "ts": "12:03:25", "sp": "Bartuer Zhou", "text": "我，我也可以这样的，我跑到这个shell里面去是吧啊，然后。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1929}
+{"i": 214, "ts": "12:03:40", "sp": "Bartuer Zhou", "text": "就比方说他说cg零九这个机器已经挂了，是吧，我就可以这样。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1636}
+{"i": 215, "ts": "12:04:00", "sp": "Bartuer Zhou", "text": "就相当于你把一个事实给拉到它的上下文里面来了，对吧?", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1941}
+{"i": 216, "ts": "12:04:06", "sp": "chaochao", "text": "Mhm.", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1785}
+{"i": 217, "ts": "12:04:06", "sp": "Bartuer Zhou", "text": "它需要的就是大量的这种fact data，然后你只有通过一个编辑器，你才能很方便的去access你的文件系统，access你的文件系统，然后你才能把整个system的informa", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1480}
+{"i": 218, "ts": "12:04:30", "sp": "Bartuer Zhou", "text": "啊，他现在是疯狂不停的在跑。", "class": "bug", "to_assistant": false, "confidence": 0.76, "ms": 4021}
+{"i": 219, "ts": "12:04:34", "sp": "Bartuer Zhou", "text": "我们现在。", "class": "demo", "to_assistant": false, "confidence": 0.68, "ms": 2187}
+{"i": 220, "ts": "12:04:37", "sp": "Bartuer Zhou", "text": "这个三个playbook已经运行了多少了?", "class": "question", "to_assistant": true, "confidence": 0.88, "ms": 6181}
+{"i": 221, "ts": "12:04:42", "sp": "Bartuer Zhou", "text": "从开始运行到现在，过了多长时间啊?", "class": "question", "to_assistant": true, "confidence": 0.92, "ms": 1655}

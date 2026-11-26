@@ -1,0 +1,407 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 98 h4.28.case.review -- one review per case from the 5 best h4.28 runs
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-14T05:10Z (c05_67_idle)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 27 IDLE 1 DEAD 0 GONE 0|94 live/34 box"
+  - no live session names plan 98 or h4.case; group `core` exists
+    (dispatched c00wsl, backup c03wsl): JOIN it, no new group.
+  - h4.28 iters with >= 26/28 PASS (the review inputs, newest first):
+    | iter      | model           | pass  | run hosts |
+    |-----------+-----------------+-------+-----------|
+    | 97ga      | gpt-6-sol       | 27/28 | 24        |
+    | 96k6a     | gpt-6-sol       | 27/28 | 24        |
+    | 96k7a     | gpt-6-sol       | 26/28 | 24        |
+    | 95o1i     | claude-opus-5-5 | 26/28 | 4         |
+    | 95o2      | claude-opus-5-5 | 25/28 | 3         |
+  - h4.debug/<iter>/ today holds FAIL rows only (1-3 cases per iter).
+  - models for the review swarm (user 2026-10-14): lserver `dev-gpt56-sol`
+    and ghe `gpt-5.6-sol`, both answer `reply ok` (measured), split
+    half/half so neither endpoint 429s.
+
+* Goal [11/11]
+  - [X] every case of the 5 iters collected (PASS too) and organised by case
+        in askbench-eval/h4.case/<scen>__<case>/
+  - [X] 28 case reviews: the query, how ask+ctxcore (officejs) solved it,
+        what the tries teach
+  - [X] taxonomy + stat over the 28 reviews (h4.case/README.md)
+  - [X] fix.archive write-up; askbench-eval and cluster pushed
+  - [X] CIH-04/07 brief + README count their ask/sql/officejs (Phase F)
+  - [X] README: short name + 5 tag columns; case.json carries unique .name (G)
+  - [X] README.jsonl for prg/jq sort/rank/aggregate (H)
+  - [X] c03_wserver asked to title wwwrootsdx cases "<id> <short name>" (I)
+  - [X] c07 rows refilled into h4.case after c07 is back (J)
+  - [X] plan 99/100 h4.28 runs (z99a z99b z99fa z99fb z100za) added to h4.case (K)
+
+* Context
+  :USER_VERBATIM_2026-10-14:
+    "I find /workspace/askbench-eval/h4.debug/97ga.onx.r1/S4__p54-finbench-170
+    debug information collection like this is pretty good for understand the
+    case, recently we have lots of success bench on h4.28, can we use the same
+    script, but not only collect the failed, but orgnise by case, then from 4
+    to 5 runs have a high level summary on describe the case query, how we
+    figure out the solution by ask+ctxcore and what we learn from those
+    solution tries, all 26 case has full 5 step ask and ctxcore officejs
+    record, but CIH04 and 07 only build the prg artifacts, never use ask,
+    what we prepared above is for a case review/expand and we start from the
+    taxtonomy analyse from bench data"
+  - Collector: .github/skills/askbench/cihc/debug-collect.py `--all` already
+    collects PASS rows (82 D.1).  Rows are collected on the box whose
+    hostname is the `@host` of the row's `run`.
+  - Per collected dir: row.json, <stem>.response.json/.stream.jsonl (the
+    agent's final reply), traces/aserver/<sid>/events.jsonl, session.json,
+    prg/files-*/ask/<qid>/{summary.md,intent.json,NN.sql,answer*.json,
+    officejs/w-NNN.js}, prg/files-*/plan-cache.  Case query + gold:
+    /workspace/.h4/h4/**/cases/<scen>/<case>/case.json (`query`).
+
+* DONE Phase A -- collect every row of the 5 iters (0 model calls)
+  - verified 05:40 (orch): 97ga=28 96k6a=27 96k7a=27 95o1i=21 95o2=28; every gap is a c07 row (unreachable, MISSING per spec)
+  - [X] A.1 debug-collect.py: add `--iter ITER` (repeatable, exact ledger
+    iter) so `--iter-prefix h4. --all` touches only the 5 iters.
+  - [X] A.2 fleet_ssh on every run host (hostname -> box via fleet-ips.json
+    .regions[].hostnames; 24 hosts): `debug-collect.py --all --iter-prefix h4.
+    --out h4.debug --iter h4.97ga.onx.r1 --iter h4.96k6a.onx.r1 --iter
+    h4.96k7a.onx.r1 --iter h4.95o1i.onx.r1 --iter h4.95o2.onx.r1`, then
+    ae-sync.sh push.  Unreachable box (c07) -> its rows MISSING, not a block.
+  - :test_tool: for i in 97ga 96k6a 96k7a 95o1i 95o2; do ls -d
+    ~/askbench-eval/h4.debug/$i.onx.r1/*/ | wc -l; done -> each >= 26
+
+* DONE Phase B -- organise by case (0 model calls)
+  :after: A
+  - [X] B.1 bin/h4-case-review.py (one file, stdlib): --stat, --build,
+    --check CASE (review.md has the 5 sections + a `tags:` line, <= 120
+    lines, cites >= 1 existing file), --check-all, --taxonomy (Phase D).
+  - [X] B.2 bin/h4-case-review.py --build: h4.case/<scen>__<case>/
+    case.json (query, files, class), <iter> -> ../../h4.debug/<iter>/<case>
+    symlinks, brief.md: one row per iter (verdict, wall_s, calls, model,
+    #ask, #sql, #officejs, formula hit, final reply first line).
+  - :test_tool: bin/h4-case-review.py --stat -> 28 dirs, each brief.md
+    with >= 4 iter rows
+
+* Distribution (swarm, user 2026-10-14)
+  - Phases C01..C28 are one :parallel_group: wave; any box, main or odsp
+    (0 bench calls, read + write markdown).  Up to 28 sessions at once.
+  - Model = capacity-weighted, not odd/even (user 05:15; `cli llm`):
+    Substrate is ONE fleet-wide pool, rpm cap 41, shared with every other
+    session (7 busy at 05:15); GHE is a per-BOX account, >= 600 rpm/box
+    (lserver 17 G0.3).  So 28 x ~1-3 rpm belongs on GHE, spread over boxes:
+    - 24 workers `h gpt-5.6-sol` (GHE via lserver, telemetry kept), <= 2 per box
+      so each box's GHE account carries <= 2 sessions;
+    - 4 workers `h dev-gpt56-sol` (Substrate, spills to GHE itself when gated),
+      only while `cli llm` rpm < 30/41;
+    - re-balance at each tick: Substrate 429% > 5% -> next launches GHE only.
+  - Orch loop (c05_67_idle, backup c02_93_orchbak): tick 10 min; per child
+    run its --check, flip [X], post verdict; a claim with no commit for 30
+    min -> pane-read, restart once, then re-post; never 2 runners per case.
+  - Launch: orch-slot.sh / plan-route.sh slot start with PLAN_MODEL set, or the
+    room dispatcher wakes joined sessions in `core`.
+
+* Review template (applies to C01..C28)
+  review.md, <= 120 lines, sections in this order:
+  1. Query -- what the user asks, the input files/sheets, what "right" is
+     (gold.json).
+  2. Solution path -- the ask steps (intent -> ingest -> sql -> answer)
+     and the ctxcore officejs writes that produced the result; cite files
+     as <iter>/prg/.../NN.sql.
+  3. Tries -- one row per iter: verdict, model, calls, wall_s, what
+     differed (SQL shape, write strategy, mistake).
+  4. Lessons -- what generalises (query pattern, ask feature used, failure
+     mode avoided); 3-6 bullets.
+  5. Taxonomy -- one line `tags: domain=.. op=.. shape=.. ask=.. risk=..`
+     (Phase D parses it).
+  Read-only on h4.debug; write only review.md; commit + push in
+  askbench-eval (ae-sync.sh push); post done --ref <askbench-eval sha>.
+
+* DONE Phase C01 -- review S1/CIH-04
+  :after: B
+  - [X] C01.1 read ~/askbench-eval/h4.case/S1__CIH-04/ (5 iter dirs + brief.md); write
+    h4.case/S1__CIH-04/review.md per the Review template.
+  - prg-only case (no ask): describe the prg artifacts built and why ask never ran;
+    skip the ask/officejs sections, keep Query + Lessons.
+  - :test_tool: bin/h4-case-review.py --check S1__CIH-04
+
+* DONE Phase C02 -- review S1/CIH-07
+  :after: B
+  - [X] C02.1 read ~/askbench-eval/h4.case/S1__CIH-07/ (5 iter dirs + brief.md); write
+    h4.case/S1__CIH-07/review.md per the Review template.
+  - prg-only case (no ask): describe the prg artifacts built and why ask never ran;
+    skip the ask/officejs sections, keep Query + Lessons.
+  - :test_tool: bin/h4-case-review.py --check S1__CIH-07
+
+* DONE Phase C03 -- review S1/soc-17-2081.00_task-1366_v1
+  :after: B
+  - [X] C03.1 read ~/askbench-eval/h4.case/S1__soc-17-2081.00_task-1366_v1/ (5 iter dirs + brief.md); write
+    h4.case/S1__soc-17-2081.00_task-1366_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S1__soc-17-2081.00_task-1366_v1
+
+* DONE Phase C04 -- review S1/soc-17-2112.01_task-16378_v1
+  :after: B
+  - [X] C04.1 read ~/askbench-eval/h4.case/S1__soc-17-2112.01_task-16378_v1/ (5 iter dirs + brief.md); write
+    h4.case/S1__soc-17-2112.01_task-16378_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S1__soc-17-2112.01_task-16378_v1
+
+* DONE Phase C05 -- review S1/soc-19-1032.00_task-203_v1
+  :after: B
+  - [X] C05.1 read ~/askbench-eval/h4.case/S1__soc-19-1032.00_task-203_v1/ (5 iter dirs + brief.md); write
+    h4.case/S1__soc-19-1032.00_task-203_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S1__soc-19-1032.00_task-203_v1
+
+* DONE Phase C06 -- review S1/soc-43-6014.00_task-20280_v1
+  :after: B
+  - [X] C06.1 read ~/askbench-eval/h4.case/S1__soc-43-6014.00_task-20280_v1/ (5 iter dirs + brief.md); write
+    h4.case/S1__soc-43-6014.00_task-20280_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S1__soc-43-6014.00_task-20280_v1
+
+* DONE Phase C07 -- review S2/soc-11-9072.00_task-21415_cv-be521f30
+  :after: B
+  - [X] C07.1 read ~/askbench-eval/h4.case/S2__soc-11-9072.00_task-21415_cv-be521f30/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-11-9072.00_task-21415_cv-be521f30/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-11-9072.00_task-21415_cv-be521f30
+
+* DONE Phase C08 -- review S2/soc-11-9179.01_task-20317_v1
+  :after: B
+  - [X] C08.1 read ~/askbench-eval/h4.case/S2__soc-11-9179.01_task-20317_v1/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-11-9179.01_task-20317_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-11-9179.01_task-20317_v1
+
+* DONE Phase C09 -- review S2/soc-13-1023.00_task-1153_cv-cffb8073
+  :after: B
+  - [X] C09.1 read ~/askbench-eval/h4.case/S2__soc-13-1023.00_task-1153_cv-cffb8073/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-13-1023.00_task-1153_cv-cffb8073/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-13-1023.00_task-1153_cv-cffb8073
+
+* DONE Phase C10 -- review S2/soc-17-2061.00_task-7393_v1
+  :after: B
+  - [X] C10.1 read ~/askbench-eval/h4.case/S2__soc-17-2061.00_task-7393_v1/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-17-2061.00_task-7393_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-17-2061.00_task-7393_v1
+
+* DONE Phase C11 -- review S2/soc-19-4031.00_task-1538_v1
+  :after: B
+  - [X] C11.1 read ~/askbench-eval/h4.case/S2__soc-19-4031.00_task-1538_v1/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-19-4031.00_task-1538_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-19-4031.00_task-1538_v1
+
+* DONE Phase C12 -- review S2/soc-25-4031.00_task-1702_v1
+  :after: B
+  - [X] C12.1 read ~/askbench-eval/h4.case/S2__soc-25-4031.00_task-1702_v1/ (5 iter dirs + brief.md); write
+    h4.case/S2__soc-25-4031.00_task-1702_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S2__soc-25-4031.00_task-1702_v1
+
+* DONE Phase C13 -- review S3/S3-18618-lccr012-2023
+  :after: B
+  - [X] C13.1 read ~/askbench-eval/h4.case/S3__S3-18618-lccr012-2023/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-18618-lccr012-2023/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-18618-lccr012-2023
+
+* DONE Phase C14 -- review S3/S3-19573-fl-hotel
+  :after: B
+  - [X] C14.1 read ~/askbench-eval/h4.case/S3__S3-19573-fl-hotel/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-19573-fl-hotel/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-19573-fl-hotel
+
+* DONE Phase C15 -- review S3/S3-21830-seller-de-growing
+  :after: B
+  - [X] C15.1 read ~/askbench-eval/h4.case/S3__S3-21830-seller-de-growing/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-21830-seller-de-growing/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-21830-seller-de-growing
+
+* DONE Phase C16 -- review S3/S3-3508-tx-hail-ay2023
+  :after: B
+  - [X] C16.1 read ~/askbench-eval/h4.case/S3__S3-3508-tx-hail-ay2023/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-3508-tx-hail-ay2023/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-3508-tx-hail-ay2023
+
+* DONE Phase C17 -- review S3/S3-7371-wtg12-outage
+  :after: B
+  - [X] C17.1 read ~/askbench-eval/h4.case/S3__S3-7371-wtg12-outage/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-7371-wtg12-outage/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-7371-wtg12-outage
+
+* DONE Phase C18 -- review S3/S3-7380-fac1050-w44
+  :after: B
+  - [X] C18.1 read ~/askbench-eval/h4.case/S3__S3-7380-fac1050-w44/ (5 iter dirs + brief.md); write
+    h4.case/S3__S3-7380-fac1050-w44/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S3__S3-7380-fac1050-w44
+
+* DONE Phase C19 -- review S4/p54-consulting-bench-65
+  :after: B
+  - [X] C19.1 read ~/askbench-eval/h4.case/S4__p54-consulting-bench-65/ (5 iter dirs + brief.md); write
+    h4.case/S4__p54-consulting-bench-65/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__p54-consulting-bench-65
+
+* DONE Phase C20 -- review S4/p54-finbench-169
+  :after: B
+  - [X] C20.1 read ~/askbench-eval/h4.case/S4__p54-finbench-169/ (5 iter dirs + brief.md); write
+    h4.case/S4__p54-finbench-169/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__p54-finbench-169
+
+* DONE Phase C21 -- review S4/p54-finbench-170
+  :after: B
+  - [X] C21.1 read ~/askbench-eval/h4.case/S4__p54-finbench-170/ (5 iter dirs + brief.md); write
+    h4.case/S4__p54-finbench-170/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__p54-finbench-170
+
+* DONE Phase C22 -- review S4/p54-supply-chain-bench-123
+  :after: B
+  - [X] C22.1 read ~/askbench-eval/h4.case/S4__p54-supply-chain-bench-123/ (5 iter dirs + brief.md); write
+    h4.case/S4__p54-supply-chain-bench-123/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__p54-supply-chain-bench-123
+
+* DONE Phase C23 -- review S4/soc-15-1241.00_task-18983_v2
+  :after: B
+  - [X] C23.1 read ~/askbench-eval/h4.case/S4__soc-15-1241.00_task-18983_v2/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-15-1241.00_task-18983_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-15-1241.00_task-18983_v2
+
+* DONE Phase C24 -- review S4/soc-15-2051.02_task-16274_v2
+  :after: B
+  - [X] C24.1 read ~/askbench-eval/h4.case/S4__soc-15-2051.02_task-16274_v2/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-15-2051.02_task-16274_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-15-2051.02_task-16274_v2
+
+* DONE Phase C25 -- review S4/soc-17-2111.00_task-21880_v2
+  :after: B
+  - [X] C25.1 read ~/askbench-eval/h4.case/S4__soc-17-2111.00_task-21880_v2/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-17-2111.00_task-21880_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-17-2111.00_task-21880_v2
+
+* DONE Phase C26 -- review S4/soc-19-2041.00_task-1520_v1
+  :after: B
+  - [X] C26.1 read ~/askbench-eval/h4.case/S4__soc-19-2041.00_task-1520_v1/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-19-2041.00_task-1520_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-19-2041.00_task-1520_v1
+
+* DONE Phase C27 -- review S4/soc-19-2043.00_task-18618_v3
+  :after: B
+  - [X] C27.1 read ~/askbench-eval/h4.case/S4__soc-19-2043.00_task-18618_v3/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-19-2043.00_task-18618_v3/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-19-2043.00_task-18618_v3
+
+* DONE Phase C28 -- review S4/soc-19-4061.00_task-12969_v1
+  :after: B
+  - [X] C28.1 read ~/askbench-eval/h4.case/S4__soc-19-4061.00_task-12969_v1/ (5 iter dirs + brief.md); write
+    h4.case/S4__soc-19-4061.00_task-12969_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --check S4__soc-19-4061.00_task-12969_v1
+
+* DONE Phase D -- taxonomy + stat
+  :after: C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24,C25,C26,C27,C28
+  - [X] D.1 bin/h4-case-review.py --taxonomy: parse the 28 `tags:` lines ->
+    h4.case/README.md: case table (scen, query 1-liner, tags, pass x/5,
+    median wall/calls) + counts per tag + cross-case lessons.
+  - :test_tool: bin/h4-case-review.py --check-all -> 28 OK, README has 28 rows
+
+* DONE Phase E -- integrate / E2E
+  :after: D
+  - [X] E.1 .github/REPL/fix.archive/98.h4.28.case.review.md: method,
+    taxonomy table, top lessons, links to h4.case/; push cluster +
+    askbench-eval.
+  - :test_tool: git -C /workspace/askbench-eval log -1 --stat | grep h4.case
+
+* DONE Phase F -- CIH-04/07 prg-key format compat (user 2026-10-14) [3/3]
+  :after: E
+  MEASURED (c05_67_idle): user saw "CIH04/07 only build prg, never use ask".
+  Wrong -- ask ran in 9/9 available iters (CIH-07 95o1i row missing, c07 down):
+  | case/iter      | prg key           | ask | sql | officejs |
+  | CIH-04 95o2    | CIH-04-276036305  | 1   | 4   | 1        |
+  | CIH-04 97ga    | files-2277653601  | 1   | 4   | 0        |
+  | CIH-07 96k7a   | CIH-07-1654170882 | 1   | 4   | 1        |
+  | p54-finbench-170 (5 iters) | files-2668771752 | 1 | 2 | 2 |
+  Cause: prg-silo.sh keys OUT = prg/<basename DIR>-<cksum>. p54/microcosmo
+  folders are named `files` -> files-<n>; CIH folders were named by case id
+  (95o1i..96k7a) -> CIH-04-<n>.  bin/h4-case-review.py, bin/eval-ls.py glob
+  only prg/files-*/ask, and h4-case-review counts asks by summary.md (absent
+  in 95o2).  So brief.md shows #ask=0 for 4 CIH iters.  Runtime is fine;
+  the reader is not.  Other readers (h4-steps6.py, prg/p54-steps.py) are p54-only.
+  - [X] F.1 bin/h4-case-review.py + bin/eval-ls.py: glob prg/*/ask/*/ (skip
+        *.lock); count an ask by intent.json OR any NN.sql, not summary.md
+        :test_tool: grep -n 'files-\*' bin/h4-case-review.py bin/eval-ls.py  -> empty
+  - [X] F.2 rerun --build (review.md untouched) + --taxonomy; ae-sync.sh push
+        :test_tool: for c in CIH-04 CIH-07; do grep -E '^\| 9[5-7]' /workspace/askbench-eval/h4.case/S1__$c/brief.md; done
+                    -> every present iter #ask>=1; bin/h4-case-review.py --check-all OK=28
+  - [X] F.3 (cluster 1854ab00, askbench-eval b369fb3c1: CIH-04 ask 5/5, CIH-07 4/4 present, check-all OK=28) fix.archive/98.h4.28.case.review.md: "prg key = <folder>-<cksum>" note
+
+* DONE Phase G -- README short name + 5 tag columns (user 2026-10-14) [2/2]
+  :after: F
+  :USER_VERBATIM_2026-10-14: "expand tail -1 line of review.md taxtonomy into
+  5 column: domain, op, shape, ask, risk, also add a short name column ... 3 to
+  5 words, _ linked name is okay, then we can update the case.json with uniq
+  case name"
+  - [X] G.1 (cluster 5d449cd3) case.json gets "name" (3-5 words, _ linked, unique); --build keeps
+        an existing name; taxonomy() emits | case | name | query | domain | op
+        | shape | ask | risk | pass | wall | calls |
+        :test_tool: jq -r .name /workspace/askbench-eval/h4.case/*/case.json | sort -u | wc -l  -> 28
+  - [X] G.2 (askbench-eval 215368648: names 28 uniq, rows 28, check-all OK=28) rerun --taxonomy, --check-all OK=28; ae-sync.sh push
+        :test_tool: grep -c '^| S' /workspace/askbench-eval/h4.case/README.md -> 28
+
+* DONE Phase H -- README.jsonl (user 2026-10-14) [1/1]
+  :after: G
+  - [X] H.1 (5d449cd3/215368648: jq -s length=28; group_by domain = 21 groups) --taxonomy also writes h4.case/README.jsonl, one object per case:
+        case name class query domain op shape ask risk pass total
+        median_wall_s median_calls
+        :test_tool: jq -s 'length' README.jsonl -> 28;
+                    jq -s 'group_by(.domain)|map({d:.[0].domain,n:length,pass:(map(.pass)|add)})' README.jsonl
+
+* DONE Phase I -- wwwrootsdx title (user 2026-10-14) [1/1]
+  :after: G
+  - [X] I.1 (repair desire 20261014T074703Z-f212c9 to c03_wserver; c03_wserver is joined in repair, not core) kiss: title = "<case id> <short name>" read from case.json .name
+        (no new field elsewhere); room -c core post desire --to c03_wserver
+        :test_tool: room -c core read --all | grep c03_wserver | tail -1
+
+* DONE Phase J -- refill c07 rows when c07 is back [1/1]
+  :after: G
+  :blocked: c07 dark (ssh 10.30.5.72:2200 timeout 2026-10-14), under repair
+  :unblocked: c07 up 07:45Z; core task 20261014T074558Z-b09417 claimed by c07_98_b09417
+  :done: c07_98_b09417 rows h4.debug 39c9cb91c; c05 rebuild + 24 Tries rows filled from row.json askbench-eval 6c7af3fe5; test_tool empty, --check-all OK=28
+  MISSING today (9): CIH-07 95o1i; soc-43-6014 95o1i 96k6a 96k7a;
+  soc-17-2061 95o1i; S3-19573 95o1i; S3-7380 95o1i; p54-supply-chain-123
+  95o1i; soc-19-2041 95o1i.
+  - [X] J.1 copy those run dirs from c07 into h4.debug/<iter>/, rerun --build
+        + --taxonomy; refresh the 6 reviews' Tries if a new row changes them
+        :test_tool: for d in /workspace/askbench-eval/h4.case/S*; do for i in 95o1i 95o2 96k6a 96k7a 97ga; do [ -e $d/$i.onx.r1/row.json ] || echo MISSING $d $i; done; done -> empty
+
+* DONE Phase K -- add the plan 99/100 h4.28 runs (user 2026-10-15) [3/3]
+  :after: J
+  :USER_VERBATIM_2026-10-15: "more h4.28 bench after plan 99, 100 let's /exec_plan
+  98 again add new running info into the /workspace/askbench-eval/h4.case in room core"
+  MEASURED 07:58Z (c05_67_idle): full-28 gpt-6-sol runs since 97ga:
+  | iter   | pass  | note                                   |
+  | z99a   | 26/28 | plan 99 A/B                            |
+  | z99b   | 26/28 | plan 99 A/B                            |
+  | z99fa  | 25/28 | plan 99 C.1 readback fail-closed       |
+  | z99fb  | 27/28 | plan 99 final (155 calls, re-ask loops)|
+  | z100za | 28/28 | plan 100 F readback = telemetry        |
+  28 run hosts (c03..cj11 + c10 c11 c13 cj03 cj05 new in z100za); c03 back 07:38Z.
+  - [X] K.1 (27/28 each; c12 dark -> 5 rows MISSING; 31-way parallel push lost
+        untracked dirs on 7 boxes, a serial rerun fixed it) collect: on each run host `debug-collect.py --all --iter-prefix h4.
+        --out h4.debug --iter h4.<i>.onx.r1` x5, then ae-sync.sh push
+        :test_tool: for i in z99a z99b z99fa z99fb z100za; do ls -d
+        ~/askbench-eval/h4.debug/$i.onx.r1/*/ | wc -l; done -> each 28 (gap = dark box, MISSING)
+  - [X] K.2 (askbench-eval 890be6a5a; check-all OK=28 README_ROWS=28) bin/h4-case-review.py ITERS += the 5 (newest first); --build, --taxonomy
+        (pass x/10); each review.md Tries gets 5 row-only lines (verdict, calls, wall,
+        readback applies) -- prose untouched
+        :test_tool: bin/h4-case-review.py --check-all -> OK=28 README_ROWS=28;
+                    grep -c 'z100za' h4.case/*/brief.md | grep -vc ':1$' -> 0
+  - [X] K.3 (README '## Per iteration (98 K)'; per-case pass now x/<rows>) README cross-case: per-iter pass/median wall/calls table; push both repos;
+        room -c core post progress
+

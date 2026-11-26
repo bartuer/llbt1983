@@ -1,0 +1,223 @@
+{
+  "kind": "askbench.iter1.class-taxonomy",
+  "measured": "2026-10-03",
+  "plan": "74.prg.ask.loop",
+  "iter": "iter1",
+  "prg_sha": "1d308cc",
+  "grade_sha": "75a02b6",
+  "source": "cj09:/workspace/askbench-eval/iter1/ledger.jsonl (merged, triaged)",
+  "doc": ".github/REPL/fix.archive/askbench-iter1-eval-cost-passrate-taxonomy.md",
+  "totals": {
+    "questions": 3148,
+    "cases": 1079,
+    "pass": 548,
+    "fail": 2574,
+    "error": 26,
+    "pass_rate": 0.174,
+    "questions_per_case": {
+      "3": 1013,
+      "2": 43,
+      "1": 23
+    },
+    "case_folders_on_cj09": 1000
+  },
+  "why_legend": {
+    "pass": "graded PASS",
+    "join-miss": "gold needs >=2 tables; prg-ask answered from one or joined wrong partner",
+    "pick-miss": "right table picked plus decoys (over-pick) or wrong table",
+    "filter-miss": "right tables, wrong WHERE/aggregate",
+    "grader-suspect": "grader issue (wrong-score/verdict/gold), not prg"
+  },
+  "grade_rule_legend": {
+    "single-source": "per-file recall 0 on a needed file",
+    "unrelated": "extra cells cited",
+    "miss": "a specific gold cell (jN) missed",
+    "grade-l2": "grade-l2 empty/invalid -> ERROR",
+    "prg-ask": "prg-ask timeout/fail -> ERROR"
+  },
+  "why_totals": {
+    "pass": 548,
+    "join-miss": 1346,
+    "pick-miss": 1103,
+    "filter-miss": 98,
+    "grader-suspect": 53
+  },
+  "sub_totals": {
+    "pick-miss/over-pick": 959,
+    "pick-miss/other": 144,
+    "join-miss/single-source": 256,
+    "join-miss/other": 1090,
+    "grader-suspect/wrong-score": 26,
+    "grader-suspect/wrong-verdict": 16,
+    "grader-suspect/wrong-gold": 11
+  },
+  "classes": [
+    [
+      {
+        "class": "negative",
+        "n": 739,
+        "cases": 739,
+        "pass": 124,
+        "why": {
+          "filter-miss": 19,
+          "grader-suspect": 11,
+          "join-miss": 319,
+          "pass": 124,
+          "pick-miss": 266
+        },
+        "grade_rule": {
+          "grade-l2": 3,
+          "miss": 24,
+          "single-source": 319,
+          "unrelated": 269
+        },
+        "pass_rate": 0.168
+      },
+      {
+        "class": "multi-file",
+        "n": 700,
+        "cases": 680,
+        "pass": 69,
+        "why": {
+          "grader-suspect": 8,
+          "join-miss": 393,
+          "pass": 69,
+          "pick-miss": 230
+        },
+        "grade_rule": {
+          "grade-l2": 4,
+          "miss": 19,
+          "prg-ask": 1,
+          "single-source": 324,
+          "unrelated": 283
+        },
+        "pass_rate": 0.099
+      },
+      {
+        "class": "agg",
+        "n": 574,
+        "cases": 554,
+        "pass": 131,
+        "why": {
+          "filter-miss": 28,
+          "grader-suspect": 14,
+          "join-miss": 195,
+          "pass": 131,
+          "pick-miss": 206
+        },
+        "grade_rule": {
+          "grade-l2": 6,
+          "miss": 23,
+          "prg-ask": 2,
+          "single-source": 188,
+          "unrelated": 224
+        },
+        "pass_rate": 0.228
+      },
+      {
+        "class": "join",
+        "n": 494,
+        "cases": 448,
+        "pass": 93,
+        "why": {
+          "filter-miss": 31,
+          "grader-suspect": 11,
+          "join-miss": 170,
+          "pass": 93,
+          "pick-miss": 189
+        },
+        "grade_rule": {
+          "grade-l2": 6,
+          "miss": 16,
+          "prg-ask": 1,
+          "single-source": 142,
+          "unrelated": 236
+        },
+        "pass_rate": 0.188
+      },
+      {
+        "class": "norm-join",
+        "n": 449,
+        "cases": 395,
+        "pass": 97,
+        "why": {
+          "filter-miss": 15,
+          "grader-suspect": 7,
+          "join-miss": 170,
+          "pass": 97,
+          "pick-miss": 160
+        },
+        "grade_rule": {
+          "grade-l2": 2,
+          "miss": 16,
+          "prg-ask": 1,
+          "single-source": 136,
+          "unrelated": 197
+        },
+        "pass_rate": 0.216
+      },
+      {
+        "class": "xtype",
+        "n": 192,
+        "cases": 149,
+        "pass": 34,
+        "why": {
+          "filter-miss": 5,
+          "grader-suspect": 2,
+          "join-miss": 99,
+          "pass": 34,
+          "pick-miss": 52
+        },
+        "grade_rule": {
+          "miss": 16,
+          "single-source": 72,
+          "unrelated": 70
+        },
+        "pass_rate": 0.177
+      }
+    ]
+  ],
+  "analysis": [
+    {
+      "rank": 1,
+      "target": "pick-miss/over-pick",
+      "n": 959,
+      "share": 0.305,
+      "finding": "recall often already 1; FAIL comes from unrelated cells of sibling sheets (e.g. t10707v1/c1: 20 month tables, 990 unrelated cells)",
+      "fix": "cap pick to top-k per workbook/sheet family"
+    },
+    {
+      "rank": 2,
+      "target": "multi-file join-miss",
+      "n": 393,
+      "finding": "lowest class pass rate 0.099; key is a doc<->table mention, not an FK, so the shared-ID partner finder does not fire",
+      "fix": "use join.prg.jsonl sub-floor pairs + .prg.md term hits as partners"
+    },
+    {
+      "rank": 3,
+      "target": "join-miss/single-source",
+      "n": 256,
+      "finding": "partner exists but not selected; exact-key ON under-matches",
+      "fix": "widen ON (norm/prefix/alias/code column)"
+    },
+    {
+      "rank": 4,
+      "target": "negative",
+      "n": 739,
+      "finding": "largest class, pass 0.168; fails by answering instead of abstaining",
+      "fix": "abstain rule when no table covers the asked entity"
+    },
+    {
+      "rank": 5,
+      "target": "grader-suspect",
+      "n": 53,
+      "finding": "grader-side",
+      "fix": "route to grader owner; exclude from prg tuning"
+    }
+  ],
+  "notes": [
+    "pass rate by class: agg .228 > norm-join .216 > join .188 > xtype .177 > negative .168 > multi-file .099",
+    "per-shard pass .115-.244 on identical code: judge fixes on pooled 3148, not one shard",
+    "eval was keyword-intent only (PRG_ASK_NO_MODEL=1): every PASS is deterministic tooling; re-eval ~67m wall, zero model calls; freeze the question set (mining cost ~2h30m under shared 429 RPM)"
+  ]
+}

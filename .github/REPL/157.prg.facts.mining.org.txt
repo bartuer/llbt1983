@@ -1,0 +1,125 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 157 prg facts mining -- prg-ask mines facts.csv from prose sources, and fetches more with purl when the evidence is thin
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-09 (c07 field session c07_main)
+  - "the mining facts step is general? if so we should plan to add it to the intent step of prg-ask"
+  - "if mining in artefacts is not enough, then we need purl to bring in more grounding files as artefacts"
+  - Parent: chathook plan 07 (link "/workspace/chathook/.github/REPL/07.dogfood.workflow.org.txt" 0), phases B+C.
+
+* MEASURED 2026-11-09T05:10Z (c07 container officeagent-on)
+  - cli -r header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 22 IDLE 0 DEAD 0 GONE 0|79 live/13 box`.  No live WORK names
+    157, facts.csv or prg-ask intent.  Only c07 chathook_07odsp is near (plan 06 Z, chathook).
+  - Precedent (manual, this session): /workspace/garage_work -- 16 prose sources (5 doc, 5 docx, 3 pdf, 1 txt,
+    1 md, 1 xlsx) about parking-space policy.  A hand-written build_csv.py turned them into data/{sources,facts,
+    projects,city_benchmark,city_classification,recommendations}.csv (facts.csv 74 rows:
+    fact_id,source_id,topic,subject,metric,value,value_hi,unit,period,quote); `bin2md --corpus data/` -> case.prg.db;
+    ask+ctxcore then derived the policy numbers from SQL over those tables.  Without facts.csv the db held only
+    the one xlsx + text blobs: the numbers inside prose were not queryable.  => mining is GENERAL for any corpus
+    whose numbers live in prose (doc/docx/pdf/md/txt/eml), not specific to the garage case.
+  - prg-ask.sh today (2898 lines): 106 T.3 intent fetch at :157-175 (`purl intent "$Q" | purl each` when the
+    QUESTION names a source); the 1. intent stage at :271 (model slots term/task); a "coverage" add at :1083
+    (adds db tables to the plan) -- no step reads prose into rows, and no step fetches when the corpus lacks the
+    asked subject.
+  - `bin2md --corpus` skips dot-dirs (MEASURED: tmp/.m/f.csv not indexed, tmp/m/g.csv indexed) -> mined CSVs go
+    to a VISIBLE `facts/` subdir of the corpus so the same build picks them up.
+  - lserver http://host.docker.internal:11434/v1/models = 200 from the container; prg-llm.sh `--tool-schema`
+    forces a schema-conforming reply (the only model call site, by contract).
+
+* DONE Goal [3/3]
+  :decision: mining is a prg-ask pre-step, keyed by the corpus build (sha of the prose sidecars), cached; it writes
+             CSVs, never touches the planner.  The planner sees facts.csv as one more table -- no new answer path.
+  :rejected: a separate "mine" skill called by the field -- every ask on a prose corpus needs it; the field would
+             have to know when.  :rejected: rows inside case.prg.db directly -- CSV is the bin2md input contract,
+             human-diffable, and bundles (chathook 07 F) carry it as-is.
+  - [X] G1 `prg-ask.sh DIR Q` on a prose-only corpus with numbers in the text writes DIR/facts/facts.csv
+        (schema schema/facts.schema.json, every row cites source path + quote) and rebuilds case.prg.db once;
+        a 2nd ask on the same build reuses it (0 model calls for mining, `mine: cached` on stderr).
+  - [X] G2 When the asked subject has < PRG_MINE_MIN (1; 158 C.2) supporting rows, prg-ask runs ONE purl round
+        (`purl intent` on the gap terms | `purl each`) into DIR, re-mines the new files only, and answer.json
+        `.grounding` = {rows, sources, fetched:[...], gaps:[...]} -- the gaps list is what a human still must supply.
+  - [X] G3 Replay the garage case: prg-ask on /workspace/upload/garage_of_real_estate_research (no hand CSVs)
+        yields >= 40 facts rows and the R1a/R1b ratios (0.8-1.0, 1.0-1.2 per hh) cite >= 2 sources each.
+
+* DONE Phase 0 -- authoring [1/1]
+  - [X] 0.1 Plan authored from the c07 garage precedent + prg-ask inventory (this commit).
+
+* DONE Phase A -- facts schema + miner [3/3]
+  :needs: {"tier":"wsl"}
+  :test_tool: bash .github/skills/prg/test/prg-mine.test.sh
+  - [X] A.1 schema/facts.schema.json: rows {fact_id, source (corpus-relative path), topic, subject, metric, value
+        (number), value_hi, unit, period, quote (<= 200 chars, verbatim substring of the source sidecar)}.
+        The garage facts.csv header is the reference; source_id -> path so no sources.csv is needed.
+  - [X] A.2 prg-mine.sh DIR [--files LIST]: for each prose sidecar (*.prg.md of doc/docx/pdf/md/txt/eml, not
+        tables) chunk <= 12 KB, prg-llm.sh --tool-schema facts.schema.json (parallel, PRG_MINE_JOBS), drop rows
+        whose quote is not a substring of the chunk (no invented numbers), write DIR/facts/facts.csv + a
+        DIR/facts/.mine.json {built, files:{path:sha}} cache key.  prg-llm rc 3 (no model) -> skip, rc 0.
+  - [X] A.3 test/prg-mine.test.sh: fixture of 2 small .md with 5 known numbers, fake prg-llm (PRG_LLM_CMD) that
+        returns 6 rows incl. one with a made-up quote -> 5 rows kept; 2nd run -> `mine: cached`, 0 calls.
+
+* DONE Phase B -- wire into prg-ask intent step [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: bash .github/skills/prg/test/prg-mine.test.sh && bash .github/skills/prg/test/ask-check.test.sh
+  - [X] B.1 prg-ask.sh after the 106 T.3 block (DIR settled), before `1. intent`: if DIR has prose sidecars and
+        PRG_ASK_MINE != 0 -> prg-mine.sh DIR (only files whose sha changed); new rows -> one `bin2md --corpus`
+        rebuild (the existing build path).  Stderr `mine: N rows (M new files)` / `mine: cached`.
+  - [X] B.2 Env doc line in the usage JSON (PRG_ASK_MINE, PRG_MINE_JOBS); SKILL.md one paragraph.
+
+* DONE Phase C -- thin evidence -> one purl round [2/2]
+  :needs: {"tier":"wsl"}
+  :after: B
+  :test_tool: bash .github/skills/prg/test/prg-mine.test.sh gap
+  - [X] C.1 After the plan's SQL runs: count facts rows matching the intent terms (subject/topic LIKE).  < PRG_MINE_MIN
+        and PRG_ASK_INTENT != 0 -> `purl intent "<terms> <topic>" | purl each` into DIR (same session files dir as
+        106 T.3), prg-mine on the new files, re-run the plan once.  Never more than one round per ask.
+  - [X] C.2 answer.json `.grounding` {rows, sources, fetched, gaps}: gaps = intent terms still < MIN rows -- the
+        field turns this into the "further data collection tasks" list (the garage PDF section 补充数据收集任务).
+
+* DONE Phase Z -- integrate: garage replay [1/1]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A,B,C
+  - [X] Z.1 Copy /workspace/upload/garage_of_real_estate_research to a tmp dir (no data/, no facts/), run
+        `prg-ask.sh TMP "按户型面积段给出新建住宅车位配比建议区间，并给出依据"`; record rows, sources per R1a/R1b,
+        .grounding.gaps, wall time, model calls here.  Push; post `done --ref <sha>` in core.
+        :test_tool: jq '.grounding' answer.json; csvstat-free check: `wc -l TMP/facts/facts.csv` >= 41.
+        :MEASURED: worker c07_12_056d5e f4aa49af (max_tokens 512 truncated facts JSON); orch c07_main re-replay
+                   2026-11-09: rc0 244 s, facts.csv 349 lines, purl fetched 7, grounding rows 158 / 7 sources / gaps [];
+                   R1a 0.8-1.0 and R1b 1.0-1.2 per hh each cited by 6 sources.  2 files still fail mining (empty reply).
+  - Regression scope (2026-11-09): rbcb is orthogonal (1 prose case of 161); open gap = no prose A/B bench.
+    (link "fix.archive/prg-mine.regression.scope.md" 0)
+
+* Purpose -- search first, mine second (2026-11-09T08:12Z, c00_wave)
+  - USER VERBATIM: "mining like search the recall problem actually can be fix by prg search on prg.md, by expand
+    term to cover the long tail 'facts', mine is a way to convert the abvious data and facts in paragraph (token
+    stream) but not in table into fact/data to cell stream"
+  :decision: two problems, two tools.  RECALL (is the fact anywhere?) = prg-raw over *.prg.md with EXPANDED terms --
+             model-free, ~0.5 s.  SHAPE (the number must be a cell for SQL: sum/compare/ratio across sources) =
+             prg-mine token stream -> facts.csv cell stream.  Mining is not a recall fix.
+  - MEASURED (prg-ask.sh @ d03f976b): no stage expands terms -- intent slots are "content words as written" (:304),
+    the keyword fallback `scan("[a-z0-9]+")` (:312) yields 0 terms for a CJK question; mining gate (:232) is
+    "any prose sidecar exists", not "search missed" or "numeric task".
+  - Follow-up (coherence of prg / purl / ask / mine / bin2md): (link "158.prg.pipeline.audit.org.txt" 0)
+  - VERDICT (158 Z, cluster @ 54dfc1ce): recall fixed by ONE expanded term list (alias + CJK 2-grams, 554ebd9d);
+    garage A/B: mine0 24 s / 1 call vs mine1 242 s / 38 calls, same R1a/R1b cited -> PRG_ASK_MINE default 0 (opt-in),
+    PRG_MINE_MIN=1.  (link "fix.archive/prg.pipeline.verdict.md" 0) (link "fix.archive/prg-mine.prose.ab.md" 0)

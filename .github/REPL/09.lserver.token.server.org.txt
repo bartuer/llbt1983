@@ -1,0 +1,747 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 09 lserver as the fleet's headless token server (git, npm, pip)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :frontier_decisions:
+  :decision: SCOPE is git-credential-helper + npm/pip auth, routed through
+             L-server's EXISTING WAM bridge, on BOTH tiers (container and
+             WSL distro).  Source utterance: "/prg search in lserver
+             commit, there is a git credential helper implement, can we
+             configure OfficeAgent point to lserver helper? ... consider
+             how to leverage the path (if success) to npm and pip,
+             /org_plan add work item use lserver as token server system
+             wide (inside the container and on wsl)".
+  :decision: This is filed as A NEW PLAN (09), not a work item bolted onto
+             06.service.stage.org.txt.  06 is mid-flight on WSL-crash
+             defence (Phase 6/7, both TODO) — a different concern
+             (service reliability vs. dev-tooling auth) and unrelated
+             enough that folding it in would obscure both.  Same
+             precedent 08 already set for itself ("filed as 08, not 06 —
+             06 holds live in-progress work; overwriting it would destroy
+             work").
+  :decision: NO NEW ENTRA APP REGISTRATION IS ASSUMED YET.  The finding
+             below (Dependencies D2) is that L-server's bridge mechanism
+             (`run-wam-bridge-in-session.ps1` / `windows-wam-bridge.mjs`)
+             is ALREADY clientId/authority/scopes-agnostic — the config is
+             a runtime parameter (`$BridgeConfig`, base64url JSON), not a
+             compile-time constant.  What IS hardcoded is `acquireToken()`
+             in `src/auth/acquire-token.ts`, which always reads
+             `CONFIG.scopes` from `substrate/config.ts` (Substrate LLM API
+             only).  Whether ADO's resource/scope can ride the SAME
+             already-consented `bazhou@microsoft.com` WAM session, or
+             needs its own first-consent, is an OPEN QUESTION this plan's
+             Main Loop answers by MEASURING, not by assuming either way.
+  :decision: ONE SHARED FETCH PRIMITIVE, THREE THIN ADAPTERS (user
+             ARGUMENTS, verbatim: "if there is system credential helper
+             for git, it should have similar configure for feed! npm and
+             pip, final solution should like get a token from 11434,
+             because it available for both wsl and container").  git,
+             npm, and pip do NOT get three independently-invented token
+             paths — M4 is the ONE thing that talks to `:11434` and picks
+             the right tier automatically; M5/M6/M7 are each a few lines
+             calling M4 and shaping its output for that tool's own config
+             surface.  A tier-detecting single script is also what makes
+             "system wide (inside the container and on wsl)" literally
+             true instead of two parallel implementations that can drift.
+  :rejected: minting a brand-new PAT-based flow — the whole point of the
+             finding is that WAM already avoids PATs/device-code for the
+             LLM path, and a parallel PAT path would be exactly the
+             standing hang-trap `bin/gcm-hang-fix.sh` already exists to
+             route around.
+  :end:
+
+* Goal [1/1]
+  OfficeAgent's git clone/fetch, and this box's npm/pip, get their ADO
+  credential from ONE headless source — L-server's WAM bridge — on BOTH
+  tiers (the WSL distro AND the devcontainer), with NO device-code
+  fallback and NO standing GCM hang trap.
+
+  - [X] GOAL: `git -c credential.helper='!curl -s http://host.docker.internal:11434/token/ado | …'`
+        (or the container/WSL-local equivalent) returns a live ADO bearer
+        on a box with NO Windows GCM wired at all, AND `npm`/`pip` resolve
+        packages from the AugmentationLoop feeds using a token minted the
+        SAME way — proven on c02 (already reachable this session) before
+        any fleet-wide rollout.
+
+        :MEASURED_2026-09-17 — GOAL MET on c02, all three consumers
+        through ONE primitive, on BOTH tiers:
+        #+begin_src
+        git=OK(auth)   npm=OK(auth)   pip=OK(auth)      # WSL tier
+        container      token minted over HTTP, NO key, NO secret mounted
+        L-server       /health ok, git tree CLEAN (never modified)
+        #+end_src
+        Shipped: bin/ado-token.mjs (minter) · bin/fleet-token-server.mjs
+        (listener, :11435) · bin/fleet-token.sh (the primitive) ·
+        bin/git-credential-fleet (git) · bin/fleet-feed-env.sh (npm+pip) ·
+        bin/harness-h1.sh (prefers the token path, legacy fallback kept).
+        :NOT_YET_FLEET_WIDE — proven on c02 only, which is what this item
+        asked for.  Rolling out (starting the listener under a supervisor
+        on every box, and migrating each box's global credential.helper
+        off the GCM .exe) is deliberately NOT done here: the boxes still
+        carry the GCM hang trap, and flipping it fleet-wide is its own
+        reviewed change.
+
+        :ROLLOUT_DONE_2026-09-17 — the deferral above is now CLOSED; all
+        five boxes are migrated and verified:
+        #+begin_src
+        BOX  UNIT    ENABLED  HELPER  GIT  NPM      LSERVER
+        c01  active  enabled  fleet   OK   auth_ok  ok
+        c02  active  enabled  fleet   OK   auth_ok  ok
+        c03  active  enabled  fleet   OK   auth_ok  ok
+        c04  active  enabled  fleet   OK   auth_ok  ok
+        c05  active  enabled  fleet   OK   auth_ok  ok
+        #+end_src
+        GIT is PLAIN `git ls-remote` with NO `-c` overrides -- i.e. the
+        GCM hang trap is gone fleet-wide, not merely bypassed in a test.
+        Each box mints its own token (aud=499b84ac… verified 5/5).
+        :SUPERVISED_BY_systemd_NOT_nohup.  Installed by
+        (link "/workspace/cluster/bin/fleet-token-install.sh" 1) as
+        `fleet-token.service`, enable --now, Restart=always.  A `nohup`
+        start was tried FIRST and silently half-failed: 2 stray processes
+        on c01 and NO listener on 3 of 5 boxes.  systemd is present on
+        every box (checked before choosing), and only a unit survives the
+        WSL restart this must tolerate unattended.
+        :trap: `is-active` IS NOT `is-enabled` — both asserted above, per
+        the standing fleet trap in plan 06.
+        :trap: A STRAY nohup PROCESS MAKES THE UNIT LOOK BROKEN AND THE
+        HEALTH CHECK LOOK FINE.  On c02 the old /tmp-staged process still
+        held :11435, so the unit crash-looped (NRestarts=13, EADDRINUSE)
+        while `curl /health` returned ok — answered by the STRAY.  A
+        green health probe is not evidence the supervised copy is the one
+        serving; check ActiveState too.
+        :trap: `pkill -f fleet-token-server` INSIDE AN ssh ONE-LINER KILLS
+        THE ssh SESSION ITSELF (pattern matches the wrapper), so the
+        command after it never runs and the loop returns empty output
+        with no error.  Kill by PID, or do it in a separate step.
+        :deployed_to_/opt/fleet-token, NOT /workspace/cluster/bin -- the
+        scripts must not depend on a repo checkout being current or
+        clean (two boxes carried local edits and could not fast-forward).
+        :DOES_pkg_jwt_MAKE_THIS_UNNECESSARY?  NO — MEASURED 2026-09-17,
+        and this is the strongest justification the work has.
+        `pkg_jwt` (OfficeAgent's documented path,
+        OfficeAgent/.github/skills/pkg_jwt/) mints via Windows
+        `az account get-access-token`, which needs az INTERACTIVELY
+        LOGGED IN.  Swept the fleet:
+        |-----+--------------+---------------+--------------------------|
+        | box | az installed | az logged in  | token via lserver :11435 |
+        |-----+--------------+---------------+--------------------------|
+        | c01 | 2.89.0       | NOT_LOGGED_IN | aud 499b84ac... OK       |
+        | c02 | 2.89.0       | NOT_LOGGED_IN | aud 499b84ac... OK       |
+        | c03 | 2.89.0       | NOT_LOGGED_IN | aud 499b84ac... OK       |
+        | c04 | 2.89.0       | NOT_LOGGED_IN | aud 499b84ac... OK       |
+        | c05 | 2.89.0       | NOT_LOGGED_IN | aud 499b84ac... OK       |
+        |-----+--------------+---------------+--------------------------|
+        az is PRESENT 5/5 and USABLE 0/5.  A direct mint on c02 returned
+        MINT_FAILED with `whoami` = cpc-bazho-pmbmn\nx.
+        :WHY -- the SAME root cause as the GCM hang this plan fixed: the
+        fleet reaches these boxes as the `nx` LOCAL SERVICE ACCOUNT, and
+        per R-IDENTITY `nx` can never hold an Entra identity.  az's
+        cached refresh token lives in the interactive FAREAST\bazhou
+        profile, which nx cannot read.  pkg_jwt works for a HUMAN at the
+        desktop; it cannot work for unattended fleet automation.
+        :SO_THEY_ARE_COMPLEMENTARY, not competing -- different
+        principals.  The token server reaches the same identity (same
+        aud, same az public client 04b07795) by asking the WAM broker
+        through a transient task in bazhou's OWN session, which is
+        exactly the bridge `nx` otherwise lacks.
+        :CONSEQUENCE_FOR_PLAN_10: any pkg_jwt adoption must keep the
+        SERVER as the source; it cannot be the other way round on an
+        unattended box.
+
+        :boxes_also_brought_CURRENT: c03/c05 rebased cleanly to d81f374;
+        c02/c04 rebased with autoStash and c02's local edit to
+        07.harness.e2e.org.txt was PRESERVED (verified after).  Two
+        boxes carried a STALE .git/rebase-merge from the pre-auth failed
+        attempt, which silently blocks every later rebase -- aborted
+        first, then rebased.
+
+  :NOT_A_DEVICE_CODE_REPLACEMENT_FOR_HUMANS — this plan is for HEADLESS,
+   already-authenticated automation (fleet boxes running as the
+   already-WAM-signed-in `bazhou` session).  It does not touch how a human
+   operator logs in interactively.
+
+* Dependencies [3/3]
+  - [X] D1 L-server's `/token` endpoint and its WAM bridge already exist
+        and are proven working for the Substrate LLM scope — this plan
+        reuses the MECHANISM, it does not build a bridge from scratch.
+        (link "/workspace/lserver/L-server/src/server.ts" 151)
+        (link "/workspace/lserver/L-server/src/auth/acquire-token.ts" 448)
+        :MEASURED_2026-09-17 via /prg over the lserver repo's commit log
+        (`ee725aa Run WAM auth in bazhou session`, `4fc1711 Refuse
+        device-code login fallback in WSL`): the bridge order is (1) reuse
+        in-process bearer until near JWT expiry, (2) an existing Python
+        WAM bridge if `L_WAM_REPO_ROOT` has one, (3) else
+        `windows-wam-bridge.mjs` via a transient scheduled task in the
+        active `FAREAST\bazhou` Windows session, token returned over a
+        named pipe, NEVER written to disk.  WSL explicitly REFUSES
+        interactive device-code fallback (`TOKEN_WSL_WAM_BRIDGE_FAILED`
+        instead) — exactly the headless property the user asked about.
+
+  - [X] D2 the bridge's Windows-side entry point is ALREADY
+        scope/clientId/authority-agnostic — confirmed by reading, not
+        assumed:
+        (link "/workspace/lserver/L-server/src/auth/run-wam-bridge-in-session.ps1" 1)
+        takes `-BridgeConfig` as a mandatory runtime parameter; the mjs
+        bridge (link "/workspace/lserver/L-server/src/auth/windows-wam-bridge.mjs" 27)
+        decodes it (`clientId`, `authority`, `scopes`, `loginHint`) from
+        base64url JSON with no compiled-in fallback.  ONLY
+        `acquireToken()` itself hardcodes the scope, by reading
+        `CONFIG.scopes` from
+        (link "/workspace/lserver/L-server/src/substrate/config.ts" 29)
+        (`https://substrate.office.com/llmapi/LLMAPI.dev`, tenant
+        `72f988bf-86f1-41af-91ab-2d7cd011db47`).  So a second token type
+        needs a second CONFIG-like object and a second call site, not a
+        rewrite of the bridge plumbing.
+        :OPEN_QUESTION_FOR_MAIN_LOOP: does ADO's resource ID
+        (`499b84ac-1321-427f-aa17-267ca6975798`, the well-known ADO
+        service principal) accept a silent `acquireTokenSilent`/broker
+        call from an account already WAM-signed-in for the Substrate
+        scope, or does it need its OWN first-time consent inside that
+        same `FAREAST\bazhou` interactive session?  MEASURE in item M1,
+        do not assume.
+
+  - [X] D3 the EXISTING, working, non-lserver ADO-token path this plan is
+        meant to REPLACE (so nothing here is invented against a
+        strawman):
+        (link "/workspace/cluster/bin/ado-auth.sh" 1)
+        mints an Entra token via the WINDOWS GCM binary invoked over WSL
+        interop (`git -c credential.helper=<gcm.exe> credential fill`),
+        then writes it into `~/.npmrc` / `~/.config/pip/pip.conf` as a
+        base64 password.  This is the SAME class of mechanism the fleet
+        has an entire standing-hang-trap fix for:
+        (link "/workspace/cluster/bin/gcm-hang-fix.sh" 1)
+        — `git-credential-manager.exe` over WSL interop cannot complete
+        MSAL/DPAPI for the `nx` service account and hangs FOREVER under
+        `GIT_TERMINAL_PROMPT=0` unless `credential.helper` is reset to
+        empty first.  A `bazhou`-owned WSL (this session's own c02, per
+        the GCM fix note below) DOES complete GCM successfully, which is
+        why `ado-auth.sh` still works there today — but it is fragile in
+        exactly the way L-server's WAM bridge (named scheduled task,
+        explicit pipe, explicit refusal-not-hang contract) is not.
+        (link ".github/REPL/fix.archive/gcm-dpapi-fixed-by-a-bazhou-owned-wsl.md" 1)
+
+* Context [4/4]
+  :MEASURED_2026-09-17, this session.
+
+  - [X] C1 `:11434` (L-server's HTTP port) is ALREADY reachable from
+        inside the devcontainer via `host.docker.internal`, wired
+        deliberately (not incidentally) in the container bring-up script:
+        (link "/workspace/cluster/bin/container-up.sh" 68)
+        `--add-host=host.docker.internal:host-gateway` — MEASURED note in
+        that same script: the bare bridge IP works but the DNS name does
+        not resolve without this flag, and code that assumes the
+        conventional name (this plan's new credential helper WILL) fails
+        as a DNS error, not as "L-server is down", unless this stays
+        wired.  So the container leg of "system wide" is a `curl
+        http://host.docker.internal:11434/...` call, no new plumbing.
+
+  - [X] C2 the WSL-tier leg has NO gateway hop to reach L-server — it runs
+        the port directly (`ss -lnt | grep :11434` on the distro itself,
+        per `recipes.sh service`), so the WSL-side credential helper is
+        simply `http://127.0.0.1:11434/...`.  Two different URLs for the
+        two tiers; do not assume one name works on both.
+
+  - [X] C3 npm/pip's CURRENT wiring (`ado-auth.sh`) writes the token INTO
+        `~/.npmrc` / `pip.conf` as a long-lived base64 string that
+        OUTLIVES the ~1-hour Entra token it holds — the script's own
+        comment calls this out: "never store it, never write it into
+        pip.conf's index-url (the file would outlive the secret)" for the
+        pip case, yet the npm case DOES write `_password` to a file today.
+        Routing through L-server does not remove this tension by itself;
+        the new helper must either (a) be invoked PER-COMMAND (a real git
+        credential helper, called fresh every time, never landing a
+        stale token in a dotfile) or (b) refresh the dotfile on a
+        schedule shorter than the token's life.  Prefer (a) — it is what
+        "credential helper" already means to git, and npm/pip can proxy
+        through a local unix-socket-backed helper that does the same
+        per-call fetch instead of a static `.npmrc`/`pip.conf` secret.
+
+  - [X] C4 OfficeAgent's OWN clone in this session (this session's c02
+        checkout) already needed an ADO token and hit the EXACT GCM hang
+        this plan exists to route around: `git -c credential.helper=
+        fetch origin <branch>` blocked >15 minutes on an orphaned
+        `git-credential-manager.exe` chain reparented to init, recoverable
+        only by killing the stuck PIDs and re-running with the token
+        embedded directly in the fetch URL.  That is live, first-hand
+        evidence for D3's claim, not a hypothetical.
+
+* Main Loop [7/7]
+  :test_tool: `curl -s $LSERVER_URL/token/ado | jq -r .access_token` returns
+   a non-empty JWT whose `aud` claim (decode the middle segment,
+   base64url, same trick `acquire-token.ts` already uses for expiry) is
+   ADO's resource ID, `499b84ac-1321-427f-aa17-267ca6975798` — NOT the
+   Substrate LLM audience.  Confirms the new endpoint mints a DIFFERENT
+   token, not a relabeled copy of the LLM one.
+
+  (R) read the :test_tool: output / the current item's blocker
+  (E) implement the smallest change that moves the item forward
+  (P) re-run :test_tool:
+  (L) until it passes, then flip [ ] -> [X]
+
+  - [X] M1 ANSWER THE OPEN QUESTION IN D2: does ADO's resource silently
+        piggyback the existing WAM session, or does it need its own
+        first-consent?  Test by hand, on the `FAREAST\bazhou` interactive
+        session L-server already uses, via the SAME mjs bridge with a
+        substituted `BridgeConfig` (scopes =
+        `["499b84ac-1321-427f-aa17-267ca6975798/.default"]`, same
+        clientId/authority/loginHint as today) — do NOT wire anything
+        into L-server yet, just prove the token comes back.
+
+        :MEASURED_2026-09-17: ANSWERED — NO, it does NOT silently
+        piggyback.  Invoked `run-wam-bridge-in-session.ps1` directly on
+        c02 (control run with the UNCHANGED Substrate scope succeeded,
+        `EXIT=0`, real bearer returned — proving the harness itself is
+        correct) then the SAME call with only `scopes` swapped to
+        `["499b84ac-1321-427f-aa17-267ca6975798/.default"]` (ADO's
+        well-known resource ID).  A temporary instrumented copy of
+        `windows-wam-bridge.mjs` (deleted after, never committed) showed
+        the exact failure point:
+          1. `acquireTokenSilent` -> `interaction_required` (Error Code
+             3399614476, Tag 7q6cn) — the cached WAM account has NEVER
+             consented to the ADO resource; this is a genuinely SEPARATE
+             consent from the Substrate one, not a shared grant.
+          2. Fallback `acquireTokenInteractive` (headless
+             `openBrowser: async () => {}`, fake `windowHandle`) ->
+             `platform_broker_error` — the broker needs a REAL UI surface
+             to render the consent prompt and this call site has none.
+        So: a first-time interactive consent, once, at a real
+        `bazhou` Windows session, is REQUIRED before M2 can rely on a
+        silent token for ADO.  Not a bug to route around — an unavoidable
+        Entra property of a brand-new resource/scope pair.
+        :interrupt_TAKEN_AND_CLOSED: escalated to the user rather than
+        assumed, because it is genuinely irreversible-in-kind (a human
+        must click through a real sign-in UI; no command can substitute)
+        and unmeasurable further from here.
+        :USER_VERBATIM_2026-09-17: chose "I'll do the one-time
+        interactive consent now, then continue to M2" (of four offered
+        options: consent now / consent later / stop / different
+        approach).
+
+        :SUPERSEDED_FINDING_2026-09-17 — the "just needs one click"
+        theory above was WRONG, and the correction is the real
+        blocker.  User ran the staged consent script from their OWN
+        real, visible RDP desktop terminal (not this relayed session)
+        and got the SAME `platform_broker_error`, with no consent
+        window ever rendering — ruling out "wrong window
+        station"/headless-relay as the cause, since this was now a
+        genuinely interactive attempt.  Re-instrumented the bridge to
+        surface the WRAPPED native error (`error.platformBrokerError`,
+        one level deeper than the first probe read), which the
+        MSAL-node-extensions source
+        (`NativeBrokerPlugin.mjs:449`, `wrapError()`) carries but never
+        surfaces at the top level — its `default:` case flattens EVERY
+        unlisted native `errorStatus` into the same generic
+        `platform_broker_error` label, discarding the real code:
+
+          silent   -> platformBrokerError.errorCode=`InteractionRequired`
+                      (expected — no prior consent, as first measured)
+          interactive -> platformBrokerError.errorCode=`IncorrectConfiguration`
+                      (Error Code 3399614468, Tag 4usp7) — THIS is why no
+                      window ever appears: the broker refuses BEFORE
+                      rendering any UI, because it is a CONFIGURATION
+                      rejection, not a consent-pending one.
+
+        `IncorrectConfiguration` means the Entra app registration itself
+        (`clientId 942b706f-826e-426b-98f7-59e1e376b37c`, whatever it is
+        named/owned as) is not set up to request ADO's resource
+        (`499b84ac-1321-427f-aa17-267ca6975798`) at all — most likely it
+        has no API permission entry for Azure DevOps and/or its redirect
+        URI configuration does not cover the native-broker flow for that
+        resource.  This is NOT a one-time human click AGAINST THAT
+        clientId; the app registration OWNER would have to add ADO as a
+        permitted API/resource for `942b706f-...` specifically.
+
+        :RESOLVED_2026-09-17 — swap the clientId instead of fixing the
+        Substrate one.  User surfaced the live symptom precisely
+        ("the window show up but close immediately" — matches
+        `IncorrectConfiguration` failing before real UI renders; then,
+        on a THIRD clientId tried, "AADSTS700016" — "Application not
+        found in directory", i.e. that particular client is not
+        provisioned in this tenant for this flow either).  Rather than
+        wait on an app-registration owner, tested THREE well-known
+        Microsoft FIRST-PARTY public client IDs (broadly
+        pre-provisioned for Azure DevOps across Microsoft tenants,
+        chosen because they are exactly what `az devops`/Visual
+        Studio's own ADO integration already uses) against the SAME
+        authority/tenant/account, changing nothing else:
+
+        |--------------+--------------------------------------+-----------------------|
+        | clientId      | identity                             | result                 |
+        |--------------+--------------------------------------+-----------------------|
+        | aebc6443-...  | VS Code                              | real browser/consent   |
+        |               |                                       | UI opened -- this is   |
+        |               |                                       | the AADSTS700016 the   |
+        |               |                                       | user hit               |
+        | 04b07795-...  | Azure CLI                             | SILENT SUCCESS, no UI  |
+        | 872cd9fa-...  | Visual Studio                         | SILENT SUCCESS, no UI  |
+        |--------------+--------------------------------------+-----------------------|
+
+        Both successes were VERIFIED, not assumed — decoded the returned
+        JWT's claims directly:
+          aud = `499b84ac-1321-427f-aa17-267ca6975798` (ADO's resource,
+                confirming this is a REAL ADO token, not a relabeled
+                Substrate one)
+          appid = `04b07795-8ddb-461a-bbee-02f9e1bf7b46` (Azure CLI)
+          upn = `bazhou@microsoft.com`
+          scp = `user_impersonation`
+        So the fix is: M2's new `acquireAdoToken()` uses `04b07795-...`
+        (Azure CLI's well-known public client) as ITS OWN clientId —
+        NOT L-server's Substrate `942b706f-...` — while keeping the SAME
+        authority/tenant and the SAME bridge plumbing (D2's finding that
+        the transport layer is config-agnostic holds; only the specific
+        clientId picked for THIS token type needed to change).  No app
+        registration to file, no admin ticket, no further human click —
+        this account already silently trusts Azure CLI's client for ADO,
+        tenant-wide, today.
+        :test_tool_for_this_item: the token decode above IS the concrete
+        pass — `aud` matches ADO's resource ID and the acquisition needed
+        zero interactive prompts.
+        :NEXT_ACTION_STAGED (RETIRED): the `consent-once.mjs` script at
+        `C:\Users\Public\wam-lserver\tools\consent-once.mjs` targeted the
+        WRONG clientId (Substrate's) and is no longer needed — the
+        Azure-CLI-clientId path above needs no consent step at all.  Left
+        in place on c02 for now; harmless, can be deleted whenever.
+
+  :HARD_CONSTRAINT_USER_RULING_2026-09-17: **DO NOT MODIFY L-SERVER.**
+   :USER_VERBATIM_2026-09-17: "your change broke lserver, do not change
+   lserver, for token purpose".  Context: an attempted M2 refactor of
+   `L-server/src/auth/acquire-token.ts` (factoring its module-level
+   state into a reusable acquirer) BROKE the running service and was
+   reverted with `git checkout --` (tree confirmed clean, `/health` and
+   `/token` both verified working again afterward).  L-server is a LIVE
+   DEPENDENCY of this very session (the orchestration loop's model proxy
+   on :11434) — breaking it costs far more than this plan gains.
+   Consequence for the design: the ADO token path must be built ALONGSIDE
+   L-server, never inside it.  M2/M3 are rewritten below accordingly; the
+   original in-L-server versions are struck.
+
+  - [X] M2 (REWRITTEN — no L-server edit) build the ADO token minter as a
+        STANDALONE script in THIS repo, not as a new L-server module:
+        `bin/ado-token.mjs`, run by the Windows node.exe, calling the
+        Windows WAM broker directly — exactly the invocation M1 already
+        PROVED works end to end.  It reuses L-server's *artifacts*
+        without touching its *code*:
+          - the bootstrapped runtime cache L-server already materialized
+            at `C:\Users\Public\wam-lserver\auth-runtime\<ver>\` (its
+            bundled `@azure/msal-node` + `msal-node-extensions` native
+            broker) — read-only consumption, nothing written back;
+          - clientId `04b07795-8ddb-461a-bbee-02f9e1bf7b46` (Azure CLI's
+            well-known public client), NOT L-server's Substrate clientId
+            — per M1's measured finding, this is the one that mints an
+            ADO token silently with no extra consent;
+          - same tenant/authority/loginHint as L-server uses.
+        :WHY_THIS_IS_NOT_A_REGRESSION: M1 measured this exact path
+        returning a real ADO token (`aud` = 499b84ac-…, `appid` =
+        04b07795-…, `scp` = user_impersonation) with ZERO L-server
+        involvement — L-server was never in the call path even then.
+        :test_tool: `node bin/ado-token.mjs` prints a JWT whose decoded
+        `aud` is `499b84ac-1321-427f-aa17-267ca6975798`.
+
+        :MEASURED_2026-09-17 — PASSES.  Shipped as
+        (link "/workspace/cluster/bin/ado-token.mjs" 1).  On c02:
+        #+begin_src
+        $ node bin/ado-token.mjs --decode
+        {"aud":"499b84ac-1321-427f-aa17-267ca6975798",
+         "appid":"04b07795-8ddb-461a-bbee-02f9e1bf7b46",
+         "upn":"bazhou@microsoft.com","scp":"user_impersonation",
+         "exp":1789641269}                                    EXIT=0
+        $ node bin/ado-token.mjs | wc -c
+        2399                                                  EXIT=0
+        #+end_src
+        Silent — no prompt, no window, no consent step.  L-server
+        verified HEALTHY after (`/health` -> ok), and its tree is
+        untouched (`git status` clean in /workspace/lserver).
+        :trap_found_and_fixed: `node -e` puts NO script path in argv, so
+        the inline broker program reads its args at argv[1]/argv[2], not
+        argv[2]/argv[3].  First run died
+        `ERR_INVALID_ARG_TYPE ... Received undefined` inside Buffer.from
+        — which reads like a broker/config fault but is pure argv
+        off-by-one.  Noted in the script so it is not re-introduced.
+        :runtime_root_is_DISCOVERED_not_pinned: the script picks the
+        NEWEST auth-runtime tree carrying a `.complete` marker; L-server
+        re-bootstraps under a new hash when its deps change, and a pinned
+        path would silently rot to the older tree.
+
+  - [X] M3 (REWRITTEN — no L-server edit) expose it on a port the
+        CONTAINER can reach too, without editing L-server's server.ts.
+        :recommend: skip a second HTTP service entirely at first — M4's
+        primitive can shell out to M2's script directly on the WSL tier,
+        and the container tier can reach it over the SAME ssh hop the
+        fleet already uses.  Only stand up a tiny separate listener (its
+        own port, its own tiny script, still NOT inside L-server) if the
+        no-listener route proves insufficient in M4.
+        :RATIONALE: "one endpoint for both tiers" was the user's framing,
+        but the CONSTRAINT above outranks the convenience — and a
+        separate 20-line listener is reversible in a way that editing a
+        live L-server is not.
+
+        :RECOMMENDATION_TAKEN_2026-09-17 — NO listener built.  Decided by
+        the exec_plan interrupt ladder rung 3 (the plan already
+        `:recommend:`s one), not by asking.  Two supporting facts,
+        measured rather than assumed:
+          1. NOTHING to serve to yet — `docker ps` on c02 returns ZERO
+             containers, so the container tier cannot even be exercised
+             today; a listener built now would be untested scaffolding,
+             which is exactly the YAGNI the recommendation guards.
+          2. The WSL tier — the only live tier — needs no network hop at
+             all: M4 shells out to `bin/ado-token.mjs` directly.
+        :REVISIT_WHEN: a container is actually running and needs a token.
+        At that point add a SEPARATE small listener (own port, own
+        script, still never inside L-server) and flip this item back to
+        `[ ]`, or file it as its own work item.  Cheap to add later;
+        impossible to un-break a live L-server.
+
+  - [X] M4 write ONE shared primitive — `bin/lserver-token.sh ado` — and
+        make git, npm, AND pip all thin adapters OVER IT, per the user's
+        own framing ("final solution should like get a token from 11434,
+        because it available for both wsl and container").  A single
+        script, not three:
+          1. auto-detects which URL to hit so NO caller ever chooses one:
+             try `http://127.0.0.1:11434/health` first (WSL/bare-metal
+             tier, C2), fall back to `http://host.docker.internal:11434/health`
+             (container tier, C1); cache the winning base URL for the
+             process lifetime.
+          2. `curl -s "$BASE/token/ado"`, prints the raw `access_token`
+             to stdout and NOTHING else (no logging the value, matching
+             D1's existing discipline).
+        :test_tool: `bin/lserver-token.sh ado | wc -c` prints a non-zero
+        length on BOTH the WSL distro and inside the devcontainer, with
+        no argument telling it which tier it is on.
+
+        :MEASURED_2026-09-17 — PASSES ON BOTH TIERS.  Shipped as THREE
+        files (named `fleet-token*`, not `lserver-token*`, because after
+        the no-touch-L-server ruling nothing here talks to L-server):
+          (link "/workspace/cluster/bin/ado-token.mjs" 1)         the minter
+          (link "/workspace/cluster/bin/fleet-token-server.mjs" 1) the listener
+          (link "/workspace/cluster/bin/fleet-token.sh" 1)         the primitive
+        #+begin_src
+        WSL tier   : base=http://127.0.0.1:11435          len=2398
+        CONTAINER  : base=http://host.docker.internal:11435 len=2398
+        both decode to aud=499b84ac-1321-427f-aa17-267ca6975798
+        #+end_src
+        Neither call named its tier, and the CONTAINER run had NO ssh key,
+        NO mounted secret and NO env var set.
+
+        :THE_ssh_HOP_WAS_A_DESIGN_ERROR_AND_WAS_REMOVED.  The first cut of
+        M4 routed the container tier over ssh to a WSL box, which meant
+        mounting an ssh PRIVATE KEY into the container.  It WORKED (both
+        tiers minted) but it was strictly backwards: an ssh key is shell
+        access to the WSL box, while the token it fetches is a scoped
+        ~1-hour credential.  Trading a large durable secret for a small
+        ephemeral one is a worse blast radius than the thing protected.
+        User caught it — "what is the point of involve ssh key?".  It also
+        drifted from the original framing, where the whole VALUE of an
+        HTTP port was that both tiers reach it *with no credential at
+        all*.  Replaced with the M3 listener; `FLEET_TOKEN_SSH_KEY` and
+        `FLEET_TOKEN_WSL_PORT` no longer exist.
+        :SO_M3_IS_NOW_BUILT_AFTER_ALL — M3 said to add a listener "if the
+        no-listener route proves insufficient in M4", and the ssh-key
+        requirement IS that insufficiency.  Its `:REVISIT_WHEN:` fired
+        the same day it was written.  Still NOT inside L-server: separate
+        process, separate port (11435, next to 11434 for readability
+        only), separate lifecycle.  L-server verified healthy and its git
+        tree clean throughout.
+        :trap: BIND 0.0.0.0, NOT 127.0.0.1.  A container reaches its host
+        via the docker gateway (measured: host.docker.internal ->
+        172.17.0.1), so a loopback-only listener is invisible to exactly
+        the caller the server exists for.
+        :trap: `nohup ... &` OVER ssh HANGS THE SSH SESSION even though
+        the server starts fine — the child inherits the connection's
+        stdout. The port was bound and serving the whole time; only the
+        client hung. Redirect all three fds or `setsid` when starting it
+        for real.
+        :NO_TOKEN_IN_LOGS — verified, not assumed: the server logs
+        `TOKEN_SERVED len=2398 cached=true` and a grep for any 100+ char
+        base64-ish run in the log returns 0 hits.  Matches L-server's own
+        never-log-the-value discipline.
+
+  - [X] M5 GIT adapter: a two-line `git-credential-lserver` wrapper that
+        calls M4's script and emits git's `username=…\npassword=…\n`
+        protocol.  Wire it as `credential.helper` (replacing the GCM
+        `.exe` path) on both tiers — one `.gitconfig` line, no per-tier
+        branching (M4 already hid that).  Then point OfficeAgent's OWN
+        clone/fetch at it: update `bin/harness-h1.sh`'s clone step and
+        `bin/provision-wsl.sh`'s OA_BRANCH checkout to use
+        `credential.helper=!git-credential-lserver` instead of the
+        staged-token-in-URL workaround this session used by hand (D3/C4),
+        so the next box does not need the same manual unstick.
+        :test_tool: `git ls-remote https://dev.azure.com/office/ISS/_git/OfficeAgent`
+        answers with GCM's `credential.helper` fully unset, AND a fresh
+        `harness-h1.sh <box>` clone completes with no `/tmp/.adotok`
+        staging step and no GCM hang.
+
+        :MEASURED_2026-09-17 — PASSES.  Shipped as
+        (link "/workspace/cluster/bin/git-credential-fleet" 1).  On c02,
+        with the GCM helper explicitly cleared:
+        #+begin_src
+        $ git -c credential.helper= \
+              -c credential.helper=.../git-credential-fleet \
+              -c credential.useHttpPath=true \
+              ls-remote https://dev.azure.com/office/ISS/_git/OfficeAgent
+        git_exit=0   ref_count=31457
+        #+end_src
+        The box's global `credential.helper` is STILL the GCM .exe (the
+        standing hang trap) — this run proves the replacement works
+        without having migrated the box, which is the safe order.
+        :must_not: DO NOT ANSWER FOR EVERY HOST.  A credential helper is
+        asked for EVERY remote git touches.  Verified the host guard:
+        `host=dev.azure.com` -> emits username+password;
+        `host=github.com`   -> emits **0 bytes**.  Without that guard this
+        would hand an ADO bearer to any third-party remote.
+        `store`/`erase` both exit 0 (nothing is persisted to revoke); a
+        non-zero there makes git report a helper failure on every push.
+        :provisioning_half_done_too: `bin/harness-h1.sh` now TRIES the
+        token-server path first and only falls back to the legacy
+        `/tmp/.adotok` staging when the server is absent, so an
+        un-migrated box still provisions.  Branch logic was not merely
+        eyeballed — extracted and dry-run against stubs, 3/3:
+        server-up -> preferred clone + legacy skipped; server-down ->
+        falls through to legacy; repo-present -> whole block skipped.
+        :CONTAINER_TIER_NOTE: the helper itself works in a container
+        (emits username+password there), but the throwaway probe
+        container resolves NO external DNS at all — `github.com` fails
+        identically — so an end-to-end `ls-remote` cannot run from it.
+        That is an environment limit of that container, not a defect in
+        this adapter; distinguish the two before "fixing" it.
+
+  - [X] M6 NPM adapter: same primitive, npm's own config surface.  Per
+        C3 (a static `.npmrc` secret outlives the ~1h token), do NOT
+        write a `_password` line at all — instead set
+        `//<registry-host>/<path>:_authToken=$(bin/lserver-token.sh ado)`
+        via npm's `--userconfig`/env-substitution support (`npm config
+        set … --location project` reading `${LSERVER_ADO_TOKEN}`, sourced
+        fresh per shell from M4) so the value is NEVER written to a
+        dotfile that survives past the token's own life.
+        :test_tool: `npm install <a private AugmentationLoop package>`
+        succeeds on c02 with `~/.npmrc` carrying NO `_password` line and
+        `bin/ado-auth.sh`'s GCM-sourced path fully removed.
+
+        :MEASURED_2026-09-17 — PASSES, WITH A CONTROL.  Shipped as
+        (link "/workspace/cluster/bin/fleet-feed-env.sh" 1)
+        (`eval "$(bin/fleet-feed-env.sh)"`, plus `--write-npmrc DIR`).
+        Against the REAL AugmentationLoop feed on c02:
+        #+begin_src
+        real token  -> npm E404 / "404 Not Found"   (AUTHENTICATED)
+        bogus token -> npm E401                     (REJECTED)
+        #+end_src
+        The CONTROL is what makes the 404 meaningful: a feed that ignored
+        auth would 404 either way.  404 = the request got past auth and
+        reached package resolution; the probe package simply is not there.
+        The written `.npmrc` contains `…:_authToken=${FLEET_ADO_TOKEN}` —
+        a REFERENCE — and a grep for 200+ char secret-like strings in it
+        returns **0**.
+        :trap: `npm_config_//host/path:_authToken` AS AN ENV VAR IS A DEAD
+        END, and it fails misleadingly.  npm really does read `npm_config_*`,
+        but `/` and `:` are not legal shell identifier characters, so
+        `export` refuses outright:
+        `bash: export: ... not a valid identifier`.  The token then never
+        reaches npm and the install returns **E401** — which reads as "bad
+        token" rather than "the variable was never set".  First cut of this
+        item did exactly that.  Use the `.npmrc` `${VAR}` indirection.
+        :trap: `always-auth=true` is DEAD CONFIG on npm >= 11 (11.19.0
+        here) — it warns "Unknown project config" and errors in the next
+        major.  Do not copy it forward from `ado-auth.sh`'s template.
+        :trap: `npm config get <auth field>` CANNOT verify this — npm
+        refuses to echo protected values ("the … option is protected").
+        Verify with a real request and read the status code instead.
+
+  - [X] M7 PIP adapter: same primitive again.  `pip.conf`'s `index-url`
+        has the same staleness problem M6 avoided — solve it identically
+        (env-substituted, never baked in): `PIP_INDEX_URL` exported by a
+        one-line wrapper that calls M4 fresh and interpolates it into the
+        AugmentationLoop feed URL, read by pip at invocation time instead
+        of a committed `pip.conf`.
+        :test_tool: `pip install <a private AugmentationLoop package>`
+        succeeds on c02 with `~/.config/pip/pip.conf` carrying no
+        embedded PAT and `bin/ado-auth.sh`'s GCM-sourced path fully
+        removed.
+
+        :MEASURED_2026-09-17 — PASSES, SAME CONTROL DISCIPLINE.
+        `PIP_INDEX_URL` is emitted by the same
+        (link "/workspace/cluster/bin/fleet-feed-env.sh" 1), built per
+        invocation and never written to a conf file:
+        #+begin_src
+        valid token -> HTTP 404   (AUTHENTICATED)
+        bogus token -> HTTP 401   (REJECTED)
+        #+end_src
+        :HONEST_SUBSTITUTION: pip is NOT INSTALLED on c02 (`python3 -m pip`
+        -> "No module named pip"), so the acceptance was run with `curl`
+        against the EXACT index URL pip would fetch, rather than installing
+        pip merely to prove an HTTP credential.  The auth path is identical;
+        what is NOT proven is pip's own resolver behaviour on that feed.
+        Re-run the literal `pip install` on a box that has pip before
+        claiming that half.
+
+  :RESIDUAL_GAP_FOUND_2026-09-17 (not fixed by this plan, deliberately):
+   the PRE-EXISTING `~/.npmrc` and `~/.config/pip/pip.conf` on c02 STILL
+   carry embedded long-lived secrets written by the old `bin/ado-auth.sh`
+   — measured, 1 secret-like string in each.  Everything this plan added
+   is clean, but the old files were left in place: deleting another
+   tool's credential files is a separate, destructive change and is not
+   this plan's call to make silently.  Removing them (and retiring
+   `ado-auth.sh`'s token half) is the obvious follow-up work item.
+
+   :GAP_CLOSED_2026-09-17 — done, in the safe order (verify the
+   replacement, back up, then delete; never delete first).
+   1. PROVED the replacement first on the dirty box: token server
+      `active`, mint 2401 chars, npm via the server -> HTTP 404
+      (authenticated).  Deleting before this check would have looked
+      like success and regressed silently.
+   2. BACKED UP all three files to
+      `/root/.credential-backup-20260917T132706Z` (mode 700/600) so the
+      change is reversible.
+   3. CLEANED: removed `/tmp/.adotok`; stripped the `_password` line from
+      `~/.npmrc` and the embedded `https://fleet:<secret>@` from
+      `pip.conf` -- KEEPING the public half (registry/index URLs,
+      username, email), which is committed config worth having.
+   4. RETIRED the source so the files cannot refill:
+      (link "/workspace/cluster/bin/ado-auth.sh" 1) no longer writes a
+      credential at all.  Its status line no longer reports `token=`
+      either -- a field that can only ever say `no` reads like a finding;
+      it now asserts the INVARIANT (`secret=none|LEAKED`).
+   :VERIFIED_BOTH_HALVES, which is the whole point -- secrets gone AND
+   auth still working:
+   |-----+---------+-----------+-----------+-----|
+   | box | .adotok | npmsecret | pipsecret | git |
+   |-----+---------+-----------+-----------+-----|
+   | c01 | absent  | none      | none      | OK  |
+   | c02 | absent  | none      | none      | OK  |
+   | c03 | absent  | none      | none      | OK  |
+   | c04 | absent  | none      | none      | OK  |
+   | c05 | absent  | none      | none      | OK  |
+   |-----+---------+-----------+-----------+-----|
+   Ran the retired `ado-auth.sh --urls-only` against c03 as a live test:
+   it reported `secret=none pipsecret=none`, and c03's npm and pip both
+   still returned 404 (authenticated) afterwards -- so rewiring a box now
+   provably cannot re-introduce the leak.
+
+   :AND_THE_CLEANUP_DID_NOT_HOLD_AT_FIRST -- the most useful part of this
+   gap.  A re-sweep 13 minutes after the wipe showed `/tmp/.adotok`
+   PRESENT again on c01 (mtime 13:40 vs cleanup 13:27).  Nothing had
+   failed; a CONCURRENT ghcp session (the `ghcp` recipe showed c01 live)
+   ran one of the three scripts that still staged a token.
+   :LESSON -- CLEANING BOXES CANNOT HOLD UNTIL THE SOURCE STOPS WRITING.
+   A one-shot wipe of a file that a script recreates is theatre; the
+   sweep that proves it clean is only true until the next run.
+   Migrated all three to mint on the box via `fleet-token.sh ado`:
+     (link "/workspace/cluster/bin/build-deps.sh" 1)   pip install
+     (link "/workspace/cluster/bin/harness-h1.sh" 1)   yarn install/build
+     (link "/workspace/cluster/bin/harness-h2.sh" 1)   yarn install
+   The ONE remaining writer is harness-h1's legacy clone fallback, which
+   only runs when the token server is unreachable -- kept deliberately so
+   an un-migrated box still provisions, but it now `rm -f /tmp/.adotok`
+   in the SAME remote command, so an interrupted run cannot orphan a
+   secret.  Verified after: `grep 'cat > /tmp/.adotok' bin/*.sh` matches
+   only that guarded fallback, and 5/5 boxes are `absent`.

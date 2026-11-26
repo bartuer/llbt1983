@@ -1,0 +1,187 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 100 bench.infra.fixes -- the five infra defects plan 99 Z exposed, so the next gate measures the model, not the harness
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-15T04:20Z (c07_67_done)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 29 IDLE 0 DEAD 0 GONE 0|100 live/36 box"
+  - busy: only c07_67_done (this author).  All other sessions are STALL/WAIT on old plans.
+  - same files / plan:
+    - cj04 "Execute Plan 17 Tasks" (room lserverghe, STALL 43h) owns lserver GHE + Substrate rpm config
+      (lserver plan 17 Phase 4 TODO).  It was sent the 429 write-up: room lserverghe 20261015T041106Z-66ffa8.
+    - Nobody else names eval-run.sh, bench-verdict.py or plan 100.
+  - bench readiness: bench-ready.sh -b c10,c11,c13,cj02,cj03,cj05 -> all READY, ready:true (04:14Z; c10/c11
+    devloop restored by container-up.sh --lane on).  Fleet cluster=cdedb64 uniform on those 6.
+  - groups: JOIN orchestrator (dispatched, c00wsl) for the task tree; repair for box health; lserverghe for rpm.
+    Create no new room.
+  - waves: Phase F (OfficeAgent ctxcore-officejs.js + bench-manifest PIN_OA) is disjoint from A-E and can run
+    in parallel on a 5th box.  Phases A-E touch disjoint files except A/B (both eval-run.sh, different blocks), so run A,B
+    serially on one box and C,D,E in parallel on 3 other free boxes.  Wave width is at most 4.
+
+* DONE Goal [7/7]
+  The next gate run (gold/hold + e1224 release) produces ERROR rows only from real model behavior:
+  - [X] G1 No prefix abort fires on noise: a base-equal run at A.3 settings is never STOPped
+        (A :test_tool:).
+  - [X] G2 An e1224 release with N != 12 either runs every row or refuses up front.  No silent skip (B).
+  - [X] G3 t22878v2 is either fixed or quarantined with a recorded root cause (C).
+  - [X] G4 `bench-verdict.py <short-tag> <short-tag>` resolves ledgers (D).
+  - [X] G5 0 startup 429 ERROR rows on a fleet-wide simultaneous launch of 4 runs, the z99f r1/r2 shape
+        that produced 52x429 (E).
+  - [X] G6 lserver rpm change (plan 17 Phase 4, owner cj04) is noted as ONGOING.  This plan does not edit
+        lserver rpm/ghe-rpm.
+  - [X] G7 The plan 99 C.1 readback no longer drives recovery: on every bench box, ctxcore --apply never sets
+        apply=fail from readback alone, and an h4.28 run has applies>1 only on real error cells (F).
+
+* Dependencies
+  - Plan 99 COMPLETE (Z accepted, write-up (link ".github/REPL/fix.archive/99.next-wave.md" 0)).
+  - askbench-eval at c6f4b35 on every bench box (bench-ready 9repo column).
+  - lserver fd0966f: (link "/workspace/lserver/.github/REPL/fix.archive/ghe-429-ceiling.md" 0)
+    and its probe (link "/workspace/lserver/.github/REPL/fix.archive/ghe-429-probe.py" 0).
+
+* Context
+  - Plan 99 Z evidence (all measured, 0 model calls in analysis):
+    - A.3 prefix abort is per shard: ceil(EVAL_PREFIX/N) ~ 21-25 rows/shard at N=10-12.  At that n the
+      binomial noise (+-0.10) is larger than the 14/250 margin, so iter7 aborted all 12 shards.
+      (link ".github/skills/askbench/eval-run.sh" 17832) and (link ".github/skills/askbench/eval-run.sh" 28084).
+    - e1224 has 12 source shards (askbench-eval/e1224/shard.1..12).  `--shard i/N` runs source dir i WHOLE,
+      so N=10 never runs shard.11/12 (525 rows) and still reports "complete".
+      (link ".github/skills/askbench/eval-run.sh" 300) header lines 6-8 and line 268.
+    - t22878v2 (iter8/shard.8): c1/c2/c3 each hit EVAL_TIMEOUT=600 s exactly (19:06:18, 19:16:20, 19:26:23).
+      prg-ask.err tail is empty and there is no 429.  Root cause not yet read (ask/, agent.out).
+      Dir: /workspace/askbench-eval/iter8/shard.8/t22878v2/.  Cap: (link ".github/skills/askbench/eval-run.sh" 6849).
+    - bench-verdict ledger_files() accepts only a path or the exact EV/<dir> name, so short tags (z99f.r1) exit
+      "no ledger".  (link "bin/bench-verdict.py" 2004).
+    - GHE 429: every bench 429 is copilot CLI STARTUP "Failed to load models" + 429 (/models on CAPI).  It is per
+      GitHub ACCOUNT (all 12 boxes share one login) and is a burst cap: probe burst 30 -> 30x200;
+      burst 60 -> 29x200 + 31x429, retry-after 2.  Fleet clean max 29/1 s, 102/10 s.  It does NOT pass
+      lserver, so ghe-rpm is irrelevant.  The existing e429 counter only sees in-session rate_limit
+      (link ".github/skills/askbench/eval-run.sh" 13070), not startup failure.
+  - Plan 99 C.1 readback (OA 8e8652a1ac, ctxcore-officejs.js readbackVerdict ~L2345, fail-closed at ~L2715)
+    was marked failed in plan 99 (C.3 descoped: "readback.why does not separate PASS from FAIL") but SHIPPED and
+    is pinned fleet-wide (bin/bench-manifest.sh PIN_OA=8e8652a).  On a readback mismatch apply returns
+    fail + next "fix only the cells named in error", which starts a recovery loop: re-ask, re-apply, then
+    excel_interact.  Measured on h4 ledgers (readback.applies/ok, 0 model calls):
+    | iter  | multi-apply | rb fail | PASS  | calls on multi-apply rows / single-apply rows |
+    | 99dc  | 8/28        | 10      | 19    | 62 / 68                                       |
+    | z99a  | 7/28        | 8       | 26    | 52 / 99                                       |
+    | z99fa | 9/28        | 9       | 25    | 71 / 81                                       |
+    | z99fb | 9/28        | 7       | 27    | 77 / 78                                       |
+    z99fb: all 10 rows with readback fail or multi-apply are verdict PASS, so the extra calls gained no
+    verdict.  The mismatches are false (e.g. 12969 "col J 135807 != 107", 7371 "col B 47935 != 2428",
+    7380 "col A 230627 != 61625").  Leg diff vs 97ga (pre-readback): 12969 2->12 calls 62->183 s,
+    7380 2->7 calls 96->282 s, 21880 3->8 calls 68->126 s; 97ga ran ask -> apply -> reply in each.
+  - Rejected: raising/lowering ghe-rpm to fix startup 429 (wrong layer; plan 17 R-NOCAP);
+    one fleet-wide lock server (a per-box launch jitter + retry is enough below 29/s).
+
+* DONE Phase A -- prefix abort decides on a pooled fleet prefix, not per-shard noise [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 Gate the per-shard check on a minimum sample: only judge when gn >= max(EVAL_PREFIX_N, 50);
+        below that, take no decision.  If the fleet pool exists (A.2), it decides instead.
+  - [X] A.2 Fleet pool: `--merge`-side or bench-gate check that sums progress.jsonl PASS/graded over all shards
+        of the iter (rsync or ae-sync ledgers) and writes <ITER>/STOP when pooled >= EVAL_PREFIX rows and
+        rate < EVAL_PREFIX_MIN.  Shards already honor $SDIR/STOP, so ALSO honor <ITER>/STOP.
+        Keep it the laziest version: a bench-gate loop step every 60 s, no new daemon.
+  - [X] A.3 Unit test in bench-gate.test.sh: synthetic progress files (12 shards x 22 rows at base rate
+        minus 1 sigma) -> no STOP; pooled 250 rows at base - 20/250 -> STOP.
+  - verified 04:47Z by orch: a7697608; bench-gate.test PASS (11a iter7 no shard STOP <50 rows; 11b pool STOP at 183/254).
+  - :test_tool: bash bin/bench-gate.test.sh  (all PASS) and replay of iter7 progress files -> no STOP
+    on any shard at <50 rows.
+
+* DONE Phase B -- release shard count must cover e1224 [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] B.1 eval-run.sh: when the source is e1224/shard.<i> and N != count(e1224/shard.*), exit 3 before
+        any question with "e1224 has K source shards; run --shard i/K" (the existing meta refusal style).
+  - [X] B.2 --merge: assert the merged qid set equals e1224/questions.jsonl's qids (or report MISSING k)
+        before loop-report.
+  - :test_tool: `eval-run.sh tst --shard 1/10` on the e1224 source exits 3 with the message, and
+    `--shard 1/12` starts.  --merge of an iter missing shard.11 prints MISSING 263-ish and exits non-zero.
+  - verified 05:02Z by orch: bbae58e0; on c07 `eval-run.sh z100orchB --shard 1/10` -> exit 3 'e1224 has 12 source shards; run --shard 1/12'. Worker measured --merge MISSING 257 exit 3.
+
+* DONE Phase C -- t22878v2 600 s timeout x3 [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] C.1 Read iter8/shard.8/t22878v2/c{1,2,3}/run.*/{agent.out,ask/,arm.json} and the session events.jsonl.
+        Classify it as one of: model loop (tool calls until cap), hung tool (one tool call open at cap), or
+        stall-watchdog miss (events idle > EVAL_STALL but no relaunch).
+  - [X] C.2 Fix per class: hung tool -> per-tool timeout; watchdog miss -> fix the watchdog; model loop ->
+        quarantine the qid in the release set with the reason.  Record one line in fix.archive/99.next-wave.md.
+  - :test_tool: rerun t22878v2 x3 on one box (EVAL_SRC=that qid): 0 timeouts, or qid quarantined with
+    the class written down.
+  - verified 05:24Z by orch: efa0bc08+7c642a1f; class HUNG TOOL (prg-ask terms-e4h twin regex x 52,791 endpoint rows); dedupe -> builder 87 s. Worker rerun x3 on c00: 178/190/206 s, 0 timeouts. On c07: ask-datebound 8/0, ask-query 10/0, ask-join-skip 8 PASS.
+
+* DONE Phase D -- bench-verdict accepts short tags [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] D.1 ledger_files(): after the exact-path tries, glob EV/*<spec>*.  Exactly 1 match -> use it.
+        Several -> exit listing them.  0 -> the current error.
+  - verified 04:38Z by orch: 2f28b359; short tag z99f.r1 == full-name output; ambiguous "z99" exits 2 listing 4 runs.
+  - :test_tool: `bin/bench-verdict.py z99f.r1 gold.93.r1` prints a verdict (same output as the full-name
+    call), and an ambiguous tag exits 2 listing the candidates.
+
+* DONE Phase E -- startup 429: stagger launches and retry, never ERROR [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] E.1 eval-run.sh launch loop: before each copilot launch sleep a random 0..EVAL_LAUNCH_JITTER s
+        (default 2).  12 boxes x P6 = at most 72 launches spread over 2 s, about 36/s at worst, above the ~30 cap, so E.2 is required too.
+  - [X] E.2 Detect startup 429: agent.out/prg-ask.err contains "Failed to load models" and "429" with no
+        session events.  Then relaunch (same budget loop as the stall relaunch, up to 3 tries, sleep
+        2+rand(3) s).  Count it as arm.json `.s429` beside `.e429`.  If it still fails, give verdict ERROR
+        with why "startup429", never a bare prg-ask exit=1.
+  - [X] E.3 heartbeat/loop-report: sum s429 per run so 4.3-style reports split startup 429 from
+        GHE_RESPONSES_RESP 429 (lserver plan 17 Phase 4 owns the latter).
+  - :test_tool: 4 simultaneous small runs (z99f r1/r2 shape: 4 runs x 30 launches/10 s, about 108/10 s fleet)
+    -> ERROR rows with why startup429 = 0, and s429 > 0 only as recovered retries.
+    Before: 52x429 at that shape (fix.archive ghe-429-ceiling.md).
+  - verified 05:07Z by orch: 6f37e79a+6587368b; worker real copilot 1.0.98, 4 runs x 30/10 s: 120 rows, startup429 ERROR 0, s429=5 all recovered. agent-contract on c07 43 pass/2 fail (pre-E 6f37e79a~1: 6/23; the 2 left are PRG_ASK_PLAN model-plan, not E).
+
+* DONE Phase F -- revert the readback impact (plan 99 C.1 fail-closed) fleet-wide [4/4]
+  :needs: {"tier":"wsl"}
+  - [X] F.1 OA ctxcore-officejs.js mainApply/applyOnce: readback is TELEMETRY only.  Keep r.readback and
+        apply.json (ssg row.readback / G3 consumers stay), but drop the `apply='fail'` on !readback.ok, so
+        apply pass/fail is decided by verify error cells alone (the 97 H.2 behavior).  Keep C.2 (sheet-table
+        target).  Update tests/ctxcore-readback99.test.ts: a control-total mismatch gives apply=pass,
+        readback.ok=false, next="reply now ...".
+  - [X] F.2 Sweep every other path that turns a readback verdict into a model action, so nothing re-adds the
+        loop: rg -n -i 'readback' in OA prompts/skills (ctxcore SKILL, excel-agent prompts), ssg-sim pair_bench,
+        cluster .github/skills/{askbench,prg,ssg-sim} and bin/.  Text that tells the model to fix or re-ask on
+        readback becomes report-only.  List the hits and the result of each in the commit message.
+  - [X] F.3 Pin + roll: bin/bench-manifest.sh PIN_OA -> the F.1 commit.  Push OA and cluster.  bench-ready.sh -b
+        all -> ready:true, and the OA column = F.1 sha on every bench box (no box left at 8e8652a).
+  - [X] F.4 Leave 99 C.1 in the 99 plan as is (history).  Add one line to fix.archive/99.next-wave.md
+        Gain review: "C.1 readback reverted to telemetry in 100 F (cost +~25 calls/h4.28, 0 verdict gain)".
+  - :test_tool: (a) jest ctxcore suites all pass.
+    (b) Replay the 10 z99fb rows that had readback fail or multi-apply (12969, 7380, 21880, 7371, 18618,
+        16378, 203, 1520, 1153, 1366) x1 on h4 shape: median calls <= the 97ga median for the same rows,
+        verdicts unchanged (10/10 PASS).
+    (c) A full h4.28 sol run on the Z.1 roll: rows with readback.applies>1 <= 2, and median calls <= 5
+        (97ga 4.5, z99fb 6).
+    (d) `ssh BOX 'git -C /workspace/OfficeAgent merge-base --is-ancestor F1SHA HEAD'` true on every bench box.
+  - verified 05:07Z by orch: OA e383c77 / cluster 7ae17dbc+c87f134b (fix.archive/100.F-readback-replay.md). (a) 287 PASS; (b) z100fa median 5.0 <= 97ga 5.5, 10/10 PASS; (d) 31/31. (c) h4.28 moves to Z.1 -> G7 stays open until Z. lserver drift fixed: 30/31 READY (c00 waits for Phase C).
+
+* DONE Phase Z -- integrate / E2E: next gate is infra-clean [3/3]
+  :after: A,B,C,D,E,F
+  - [X] Z.1 Roll cluster + askbench-eval to bench boxes (bench-ready.sh -b all -> ready:true).
+  - [X] Z.2 Run the next plan's gate (gold + hold + e1224 with N=12) at the 99 Z shapes.
+        Count ERROR rows by why.
+  - [X] Z.3 Note lserver plan 17 Phase 4 status (owner cj04, room lserverghe) in the write-up.
+        It is ONGOING; do not block on it.
+  - :test_tool: ERROR rows from {startup429, prg-ask exit=1 auth, prefix-abort-on-noise, skipped shard,
+    t22878v2 timeout} = 0.  Readback-driven re-apply rows = 0 (G7).  `bench-verdict.py <short tags>` produces the verdict table used in the write-up.
+  - verified 07:45Z by orch: 71ae7810 (fix.archive/100.Z-gate.md). Rechecked: gold 244/6/0 ERR, hold 240/10/0, h4.z100za 28/28 PASS median calls 4.5, iter9 3101 rows 3000/100/1 ERR (t20003v2/c3 builder SQL rc=5, outside the infra set), s429=0 e429=0, no STOP. bench-ready 31/31 READY after lserver fd0966f roll. G7: applies>1 on 5/28 rows, all after real verify-error cells, readback-driven 0 (F(c) '<=2' bound missed, so this is noted, not hidden). Lesson: a doc-only lserver commit re-pinned by the manifest (7176ef70) drifted 30/31 boxes off bench-ready.

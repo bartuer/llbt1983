@@ -1,0 +1,502 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 73 prg.ask.bench -- bench BUILDER: microcosmo folder -> analysis + bin2md -> best questions -> CopilotDatasets evalset, 3-layer FACT grader (L2 prg SQL/JSON, L3 ctxcore Office.js)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `core` (dispatched on cj00wsl).  Every phase below is ONE room
+  task; phases talk only through the file contracts in * Context, so all
+  children run at once and only Phase Z waits.
+
+* MEASURED 2026-10-03T09:39Z (CPC-bazho-G9ZJA / cj04 family, author: this session)
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 40 DEAD 0 GONE 0|80 live/35 box|feed 0s`.
+    40 idle -> waves <= 40.  c11 is HITL (plan 65): no 73 task there.
+  - Live work touching the SAME files: cj10_68_B = plan 70 D/E/Y orchestrator
+    (joined core 09:33Z) -- owns prg-ask.sh / prg-raw.sh / bench/ask-bench.sh.
+    c10_70_*, c10_267_bin2md-study claim 70 children now.  73 edits NONE of
+    their files (contract table below).  Join room `core`; no new room.
+  - Corpus /workspace/datasets/microcosmo/crossapp-cases-1224/cases: 1224 cases,
+    1223 with files/case.prg.db (bin2md --corpus already run), 31/31 boxes
+    have the corpus + bin2md (fleet-ssh probe).  Waves: seeded-960 960, grid-264 264.
+    File roles: reference 4679, starting material 2017, target 955,
+    undeclared 2275, unrelated 5129.  Short id t<task><ver>: 0 collisions.
+    in_app_phrasing 1224/1224; a quoted utterance (>=15 chars) in 698, none in 526.
+    "traps captured" in 160 transcripts.
+  - Probe 1 (task-8825_v2, quoted utterance, PRG_ASK_NO_MODEL=1, 0.55s):
+    64 cells / 48 addressed / 1 sql, ALL from one reference xlsx; 0 cells from
+    the starting-material pptx.  = finding 2 (single-source answers).
+  - Probe 2 (task-8830_v2, a "traps captured" case, .query, 0.24s): 178 cells /
+    145 addressed / 2 sql: 100 from "FY26 Capital Pipeline_AW_10-15.xlsx"
+    (reference) and 78 from "..._10-29.xlsx" which meta.json marks UNRELATED.
+    The transcript's trap ("SUM(G12:G14)", "F20-G21 points at empty cells") is
+    bin2md-addressable: 10-29.xlsx.prg.jsonl has {"a":"G22","f":"SUM(G12:G14)"}
+    and {"a":"F23","f":"F20-G21"}.  => gold facts CAN be pinned to file!sheet!cell
+    + formula with no model, and the negative control (unrelated cells = 0)
+    catches a real prg error today.
+  - prg-ask today: .sql[] is an array of SQL strings with `LIMIT 200`;
+    cells[] keys = a c col file q r sheet src v; ask_dir absent.  Plan 70 D
+    changes this (cj10_68_B finding 20261003T093314Z-a696cd).
+  - L3 writer (OfficeAgent ctxcore-officejs.js --answer, probe 2):
+    rc 0, 16710-byte Office.js, stats {rows 33, cols 6, links 81, f 0,
+    evidence 72}; live links `='Pipeline'!F5`; a source column
+    "FY26 Capital Pipeline_AW_10-15.xlsx!Pipeline!F5".  f=0 because no
+    answered cell carries a formula.  So the citation (address + formula) already
+    exists in the writer.  BUT planAnswer/--answer and ctxcore-bench.sh +
+    tests/helpers/ctxcore-excel-mock.js are only on
+    origin/dki_research/excel_agent_ghcp_container (ec0943caa82, 5 commits
+    ahead of origin/dki_research/ctxcore e1946d126f9, which has 0 planAnswer).
+    OA ctxcore ref missing on c04 c08 c11 c15 c17 cj09.
+  - CopilotDatasets /workspace/datasets/CopilotDatasets (no .git, plan 72):
+    suites/shared-tests/{data/<suite>/,test/<suite>/<suite>.json}; graders
+    in use ContainsAnswer 1445, Has 235, VLLM_Check 167; officejs_check (string
+    returning {passed,correct[],incorrect[]}) in moonshot-basic 3, formula-hard-bench 1.
+  - ssg consumers: ssg_agent .github/skills/ssg-sim/cd_import.py (accepts a
+    direct <suite>.json path; EVN keys id query workbook tags grader
+    groundingFiles metadata) and grade_evn.py (free: Has Equals ContainsAnswer
+    AnswerMatch HiSheet; officejs_check -> UNGRADED "needs plan 268").
+  - lserver: prg-llm.sh is the only model caller (exit 3 = no model).
+
+* DONE Goal [9/9]  (G1-G6 DONE afb31b2; G7-G9 = challenge revision 2026-10-03, phases H-K,Y)
+  :USER_VERBATIM_2026-10-03:
+    "the goal is to create a benchmark built system, take the microcosomo folder
+    as input, run analyse script around it, use bin2md, against the folder,
+    generate several best questions, output should be evalset align with
+    CopilotData repo in plan 72 claim, the gradder has 3 layer: check the
+    stream, check the sql and json, check the officejs, the first for bin2md,
+    the second for prg (our), the third for ctxcore, we only care about the
+    last 2 ... then we can use ssg run bench directly ... if the dig and
+    research need LLM use the lserver directly ... ran the 73 output bench build
+    system in parallel ... another bench related WI group is under built in 70,
+    we should align with it by clear contract design"
+  :USER_VERBATIM_2026-10-03_B:
+    "a main motivation of the bench build agent is to make the gradder lean on
+    facts not the hollucination generated by LLM, we can at the pick stage use
+    LLM, but after the case run, all telemetry and artifacts collect, it should
+    be easy to debug the issue, the stream, the sql, the json, the officejs they
+    are easy to check, especially if the officejs modify or generate cell with
+    clear citation, reference (the cell address and formula)"
+  - [X] G1 FACTS, NOT MODEL: every gold fact is a bin2md address
+        (file!sheet!A1 [+ =formula] or file:line) that exists in the case's
+        .prg.jsonl.  The LLM may only PICK questions (Phase D); no grader calls
+        a model.  `grep -l prg-llm askbench/grade-*.sh` -> empty.
+  - [X] G2 builder runs over microcosmo in parallel shards (--shard i/N, own
+        mktemp scratch) and emits suite microcosmo-ask in CopilotDatasets shape.
+  - [X] G3 ssg runs it directly: cd_import.py <suite>.json -> 0 problems.
+  - [X] G4 L2 grade (prg SQL/JSON) per case: per-source cells, starting>0 &
+        reference>0, unrelated cells = 0, gold-address recall, SQL replay.
+  - [X] G5 L3 grade (ctxcore Office.js) per case: every written cell is either
+        a live link to a gold/answer address or carries a source citation
+        file!sheet!A1 (+ =formula when the source has f); officejs_check string
+        emitted per test.
+  - [X] G6 one-command debug: `askbench/show.sh <id>` prints, for one case,
+        stream lines -> NN.sql -> answer.json cells -> Office.js cells with
+        their citations -> each grade verdict with the address that decided it.
+  :USER_VERBATIM_2026-10-03_C:
+    "why generated question all about single file, the best answer should be
+    derived from the sql join query result, which means the gold mine stage
+    also need the LLM and maybe a better one, like opus-5 ... make the gold mine
+    have to do with the semantic join and type inference power of bin2md
+    carefully understand the powerful of bin2md the original case answer is
+    not always challenge enough, answser the question by look up single file,
+    update single file is not challenge, the real challeng thing is find the
+    relation between a sheet and pdf table even no share of column name (the
+    clinic sample!). remember challenge is the hard bar for ask bench pick
+    process!"
+  - [X] G7 CHALLENGE IS THE HARD BAR: every picked question carries a join gold
+        whose SQL, run by `bin2md --query case.prg.db`, returns >=1 row with
+        rowids from >=2 tables of >=2 DIFFERENT source files, AND every one of
+        those files holds >=1 jgold addr (else unanswerable; Phase L).  Single-file
+        questions are rejected at pick (counted, never emitted).
+        `jq -se 'all(.[]; (.join.files|length)>=2)' out/questions.jsonl` -> true.
+  - [X] G8 SEMANTIC JOIN, NOT NAME MATCH: the join edges come from bin2md
+        (schema.prg.json .tables[].columns[].fk[] {column,name,join,jaccard,shared}
+        + column .type), and the pick prefers the hard classes, scored:
+        cross-type (xlsx<->pdf/csv/docx), different column name, and
+        exact-join=0-but-normalised-join>0 (the clinic NAME|Patient class).
+        In the 5-case review set >=2 questions are cross-type AND different-name,
+        >=1 has a pdf side.
+  - [X] G9 LLM MINES, FACTS GRADE: the gold miner may use a strong model
+        (claude-opus-5 via prg-llm.sh --model) to PROPOSE question + join SQL;
+        the gold is only what bin2md executes: result rows mapped to
+        file!sheet!A1 by prg-addr.sh (ordinal, never hdr_row+rowid).  G1 still
+        holds: no grader calls a model.
+  :verified: afb31b2 e2e.sh 40 (orchestrator 10:15Z):
+    G1 gold addrs in .prg.jsonl 1323/1323; graders calling prg-llm 0
+    G2 40 cases -> 119 questions -> 119 tests   G3 cd_import 119/119
+    G4 L2 graded 119/119: PASS 0 (prg today: starting=0 dominant; unrelated>0 in 48), replay PASS 119/119
+    G5 L3 graded 119/119: PASS 102; officejs_check 119/119   G6 show.sh 4/4 sections
+    => the bench works and is fact-based; L2 PASS 0 is the measured prg gap (plan 70's work), not a 73 defect.
+  :test_tool: bash .github/skills/askbench/e2e.sh 40   # Phase Z; exits 0, prints the G1..G6 table
+  :test_tool: bash .github/skills/askbench/e2e.sh --challenge 40   # Phase Y; G1..G9 table
+
+* MEASURED 2026-10-03T12:30Z challenge revision (this session, c12)
+  - The complaint is real: /workspace/askbench-sample/t13097v2/questions.jsonl
+    3 questions (last case number; Torres address; readable packets), all
+    answerable from one file; schema.prg.json of task-13097_v2 has 9 tables and
+    0 cross-file fk edges (jq over .tables[].columns[].fk[]).
+  - Where bin2md keeps its join power: .tables[i].columns[j].fk[] =
+    {column:".tables[k].columns[m]", name, join:"\"tbl\".\"col\"", jaccard, shared}
+    (value-overlap edges, so names need not match); .columns[].type = inferred type.
+    (top-level .fk does not exist; `jq .fk` -> null.)
+  - Corpus sweep, 1223 schema.prg.json, edges with shared>=5 across files
+    (/tmp/xsweep.final.tsv, 16 jq timeouts on huge cases):
+      any cross-file edge 1037 | different column name 808 |
+      cross-type + different name 470 | cross-type with a pdf side 23.
+    So the hard bar leaves ~470 candidate cases, ~23 with pdf tables.
+  - pdf <-> xlsx, soc-11-9121.01_task-15595_cv-20e52b7f (clinical trial, ONC-2214):
+    the follow-up letter pdf yields table ..._pdf_r1 (subject,init,icf_date,
+    first_dose,status,last_visit,off_study_date_reason; 11 rows; Appendix A)
+    and the xlsx log ..._xlsx_enrollment (27 rows, current_status...).
+    `bin2md --query case.prg.db "SELECT p.rowid AS _row_p, e.rowid AS _row_e,
+    p.subject,p.status,e.current_status FROM ..._pdf_r1 p JOIN ..._enrollment e
+    ON e.subject=p.subject"` -> 12 joined rows, statuses DISAGREE in vocabulary
+    ("Enrolled - survival f/u" vs "Off tx - survival f/u") = a real
+    reconciliation question no single file answers.
+    TRAP: fk also proposes enrollment.subject <-> _pdf.protocol (shared 18,
+    jaccard .514); executed it returns 0 rows (that pdf table is the letter's
+    key/value header).  => fk is a CANDIDATE list; only an executed join is gold.
+    Note the pdf parse splits Appendix A: 11 rows in _pdf_r1 + 7 in _pdf_r1_2
+    (header became the 014-017 row).  Questions must survive that or name it.
+  - Clinic, soc-29-2072.00_task-22878_v2 (fix.archive/join-graph-normalised-overlap.md
+    in bin2md): fk carries UNIT#|MRN 819 edges and TOT CHG|Total Chg 182, but
+    NAME|Patient 0: csv NAME "SEABROOK,MILDRED" vs xlsx Patient "SEABROOK, MILDRED";
+    exact join count 0, `replace(x,' ','')` join count 1 (rowids 1,5).
+    => the hardest class = exact 0, normalised >0; the miner must test both.
+  - Addresses: cluster prg/prg-addr.sh `cell . --sheet Enrollment --ord 12 --col 1`
+    -> {"a":"A13","v":"014-011"} (rowid 12 = ord 12; --col is the column ORDINAL,
+    a name gives "no such cell").  READ ONLY (plan 70).  PDF table cells have
+    no sheet/A1: the .prg.jsonl line is {"k":"cell","tbl":2,"r":2,"c":1,"v":"014-001"},
+    so a pdf gold addr is {file,tbl,r,c,v} (data row ord N = r N+hdr_row).
+  - lserver /v1/models lists claude-opus-5, claude-opus-5-5, claude-sonnet-5;
+    prg-llm.sh default claude-sonnet-4-5, `--model` overrides.
+  - cli -r: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 40 DEAD 0 GONE 0|81 live/35 box|feed 0s`
+    -> 40 idle; wave 1 = H, I, J (fixtures decouple them); K after; Y last.
+
+* Dependencies
+  - bin2md >= the fleet build (bin2md --corpus/--query; artifacts already in
+    every case dir as case.prg.db, schema.prg.json, *.prg.jsonl).
+  - prg skill: .github/skills/prg (READ ONLY for 73; plan 70 owns it).
+  - lserver via .github/skills/prg/prg-llm.sh (Phase D only).
+  - OfficeAgent at origin/dki_research/excel_agent_ghcp_container (or ctxcore once
+    it carries planAnswer): ctxcore-officejs.js --answer, tests/helpers/ctxcore-excel-mock.js.
+  - ssg_agent .github/skills/ssg-sim/{cd_import.py,grade_evn.py} (READ ONLY).
+  - Requirements: (link "/workspace/cluster/.github/REPL/fix.archive/70.eval/1-distribution.md")
+    2-challenge.md 3-utterance.md 4-naming.md 5-gold-answer.md (same dir).
+
+* Context
+** Home and layout (one new skill dir, so no fork drift and no 70 file touched)
+   .github/skills/askbench/          code (bash + jq + python stdlib only)
+     index.sh  pick.sh  utter.sh  gold.sh  ask-pick.sh  emit.sh  grade-l2.sh  grade-l3.sh  show.sh  e2e.sh
+     fixtures/3cases.txt             soc-11-1011.00_task-8825_v2, _task-8830_v2, _task-8830_cv-522e8bcd (grid): self-test set
+   Outputs (git): .github/skills/askbench/out/{cases.tsv,utter.tsv,gold/,questions.jsonl,
+     suite/microcosmo-ask/microcosmo-ask.json}
+   Run artifacts (not git): $RUN/<id>/{answer.json, ask/ (70's ask_dir), w.js, mock.json,
+     grade.l2.json, grade.l3.json}
+
+** File contracts between 73 phases (the ONLY coupling; build to these, not to each other)
+   | file                 | writer | shape                                                                  |
+   |----------------------+--------+------------------------------------------------------------------------|
+   | cases.tsv            | A      | id case form action band soc wave n_files starting refs unrelated       |
+   | utter.tsv            | B      | id utterance workbook src(phrasing-quote/prompt/query) negatives(;-sep) |
+   | gold/<id>.json       | C      | [{fid, claim, kind(error|definition|stale|trap-file|value),             |
+   |                      |        |   addr:[{file,sheet,a,v,f?}|{file,line}], from:(turn N|tool_call N)}]   |
+   | questions.jsonl      | D      | {id, qid, query, workbook, fids[], why, model, cached}                  |
+   | suite json           | E      | CopilotDatasets test; extras under properties.metadata.askbench         |
+   | grade.l2.json        | F      | {id,qid,per_source{file:cells},starting,refs,unrelated,recall,          |
+   |                      |        |  hit[{fid,addr}],miss[{fid,addr}],replay,verdict}                       |
+   | grade.l3.json        | G      | {id,qid,written,cited,uncited[{cell,v}],links,f_shown,verdict}          |
+   A row id is always t<task><ver> (finding 4), e.g. t8830v2; case = dir name.
+
+** Challenge contracts (H -> I -> J -> K; each buildable from the fixture alone)
+   | file               | writer | shape                                                              |
+   |--------------------+--------+--------------------------------------------------------------------|
+   | joins/<id>.jsonl   | H      | {a:{file,tbl,col,name,type}, b:{...}, shared, jaccard, xtype, xname,|
+   |                    |        |  exact_n, norm_n, norm(sql expr or null), score}                    |
+   | jgold/<id>.json    | I      | [{qid, query, sql, files[], tables[], rows, model, cached,          |
+   |                    |        |   addr:[{file,sheet,a,v}|{file,tbl,r,c,v}], edge:<joins line>}]     |
+   | questions.jsonl    | J      | + join:{files[],sql,score,class(xtype|xname|norm)}, challenge:true  |
+   score = 2*xtype + 2*xname + 3*(exact_n==0 and norm_n>0) + 1*(pdf side) + (n_files-2)
+   Fixtures (committed by the author with this revision, MEASURED, so H, I, J
+   start at once; H must REPRODUCE them, I/J consume them):
+     fixtures/joins.t15595.jsonl  pdf_r1.subject <-> xlsx enrollment.subject   exact_n 12
+     fixtures/joins.t22878.jsonl  csv NAME <-> xlsx Patient  exact_n 0  norm_n 1 (clinic)
+     fixtures/jgold/t15595cv-20e52b7f.json  014-011 status reconcile: pdf tbl2 r12 c1,c5
+       + xlsx Enrollment!A13,H13 (prg-addr.sh ord 12)   fixtures/challenge2.txt = both cases.
+
+** Contract with plan 70 (cj10_68_B, finding 20261003T093314Z-a696cd)
+   | thing                         | owner | 73 does                                      |
+   |-------------------------------+-------+----------------------------------------------|
+   | prg-ask.sh / prg-raw.sh       | 70    | CALL only, never edit                        |
+   | bench/ask-bench.sh columns    | 70    | never edit; 73 has its own grade TSVs        |
+   | answer.json cells[].file/a    | 70    | READ: per-source + recall + citation         |
+   | answer.sql[] {sql,rows_total} | 70 D  | READ; until D lands accept string[] too      |
+   | answer.ask_dir NN.sql         | 70 D  | REPLAY via 70's bench/assert-ask-replay.sh   |
+   | answer.uncovered[]            | 70 E  | REPORT as a column, not a FAIL               |
+   Reply to 20261003T093314Z-a696cd with this table when posting the tree.
+
+** Facts-only rule (G1) -- why the probes say it is possible
+   The trap in t8830v2 is the formula F23 = F20-G21 in the 10-29 file: an address
+   + formula already in .prg.jsonl.  A gold fact that does not resolve to such an
+   address is DROPPED and counted (gold.sh prints resolved/dropped), never graded.
+
+* DONE Phase A -- case index, short ids, stratified sample, coverage table [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 index.sh: meta.json + case_matrix.tsv -> out/cases.tsv (contract columns),
+        out/cases.by-id/<id> -> ../cases/<case> symlinks.  Model-free.
+  - [X] A.2 pick.sh --n N --seed S: fixed-seed stratified sample over form x action
+        spread across soc, plus every "traps captured" case; prints the coverage
+        table (form x action counts, sample vs corpus).
+  :verified: a71f907 by orchestrator 09:56Z: 1224 rows, 0 dup, traps 160/160 in sample 334
+  :test_tool: bash .github/skills/askbench/index.sh && test $(tail -n +2 .github/skills/askbench/out/cases.tsv | wc -l) -eq 1224 && test $(cut -f1 .github/skills/askbench/out/cases.tsv | sort | uniq -d | wc -l) -eq 0 && bash .github/skills/askbench/pick.sh --n 200 --seed 73 | tee /dev/stderr | grep -c traps
+
+* DONE Phase B -- utterance + workbook + negatives [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] B.1 utter.sh -> out/utter.tsv: utterance = quoted in_app_phrasing, else
+        requirement.md `## Prompt`, else .query, NEVER the title; workbook = the
+        xlsx the phrasing names, else target, else starting xlsx; never `~$*`;
+        negatives = role unrelated files.  Strip the "xlsx`" backtick defect.
+  :verified: bc712a5 by orchestrator: utter.tsv "1224 0 0" rc=0
+  :test_tool: bash .github/skills/askbench/utter.sh && awk -F'\t' 'NR>1{n++; if($2=="")e++; if($3 ~ /~\$/)l++} END{print n, e+0, l+0; exit !(n==1224 && e==0 && l==0)}' .github/skills/askbench/out/utter.tsv
+
+* DONE Phase C -- model-free gold facts pinned to bin2md addresses [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] C.1 gold.sh <case>: claims from transcript turns (interviewer "trap",
+        "note this, not", quoted formulas/numbers) and tool_calls code; resolve
+        each to {file,sheet,a,v,f} by searching the case's *.prg.jsonl (formula
+        text first, then value) or {file,line}; write out/gold/<id>.json; print
+        `id resolved dropped`.  --shard i/N, mktemp scratch.
+  - [X] C.2 run on all 160 "traps captured" cases; report resolved/dropped totals.
+  :verified: c6d820d by orchestrator 09:56Z: t8830v2 26 resolved/13 dropped, F23=F20-G21 found; 160 traps: 4781 resolved / 7514 dropped
+  :test_tool: bash .github/skills/askbench/gold.sh soc-11-1011.00_task-8830_v2 && jq -e '[.[]|.addr[]|select(.a=="F23" and .f=="F20-G21")]|length>0' .github/skills/askbench/out/gold/t8830v2.json && bash .github/skills/askbench/gold.sh --traps | tail -1
+
+* DONE Phase D -- pick several best questions per case (the ONLY LLM stage) [1/1]
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  - [X] D.1 ask-pick.sh --shard i/N: per case give prg-llm.sh the utterance, the
+        bin2md schema.prg.json table/column list and gold/<id>.json; it must
+        return 1-3 questions, each naming the fids it tests (tool-schema forced).
+        A question whose fids are not in gold is rejected.  Cache by
+        sha(prompt) under out/qcache/ so reruns cost 0 model calls.  Case without
+        gold: one question = the utterance (fids []), model-free.
+  :verified: ecc6f9b by orchestrator: 3 cases -> 9 questions, jq gate true, rerun cached=1 x9 model_calls=0
+  :test_tool: bash .github/skills/askbench/ask-pick.sh --cases .github/skills/askbench/fixtures/3cases.txt && jq -se 'length>=3 and all(.[]; .query!="" and (.fids|type)=="array")' .github/skills/askbench/out/questions.jsonl && bash .github/skills/askbench/ask-pick.sh --cases .github/skills/askbench/fixtures/3cases.txt | grep -c 'cached=1'
+
+* DONE Phase E -- emit CopilotDatasets suite microcosmo-ask; ssg imports it [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] E.1 emit.sh: questions.jsonl -> suite/microcosmo-ask/microcosmo-ask.json
+        {tags, tests:[{id:<id>.<qid>, tags:[taxonomy.microcosmo.{form,action,band,soc,wave}],
+        properties:{query, workbook(abs), groundingFiles(starting+refs+negatives),
+        grader:{expression,assertions: Has/ContainsAnswer literals = gold v},
+        officejs_check: <G5 string>, metadata:{askbench:{case, fids, gold addrs,
+        negatives}}}}]}.  No key outside EVN keys except under metadata.
+  :verified: e6cbc5e by orchestrator: emit 9 tests/3 cases/71 gold addrs/23 assertions/problems 0; cd_import imported 9 case(s)
+  :test_tool: bash .github/skills/askbench/emit.sh && python3 /workspace/ssg_agent/.github/skills/ssg-sim/cd_import.py .github/skills/askbench/out/suite/microcosmo-ask/microcosmo-ask.json --out $(mktemp -d) 2>&1 | tail -3
+
+* DONE Phase F -- L2 grader: prg SQL + JSON against facts, and show.sh [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] F.1 grade-l2.sh <answer.json> <id> [qid]: per_source cell counts by role,
+        starting>0 & refs>0, unrelated=0, recall = gold addrs present in cells[]
+        (file+sheet+a equality), replay via 70's assert-ask-replay.sh when
+        ask_dir exists else "n/a"; verdict PASS/FAIL with the deciding addr.
+  - [X] F.2 show.sh <id>: stream lines (file:line of each gold/answer addr),
+        NN.sql (or sql[]), answer cells, grade.l2 / grade.l3 verdicts -- one screen.
+  :verified: 8737a7b by orchestrator: t8830v2 unrelated>0 verdict FAIL true; show.sh Pipeline! lines 36
+  :test_tool: d=$(mktemp -d); c=/workspace/datasets/microcosmo/crossapp-cases-1224/cases/soc-11-1011.00_task-8830_v2; PRG_ASK_NO_MODEL=1 bash .github/skills/prg/prg-ask.sh $c/files "$(jq -r .query $c/meta.json)" > $d/a.json; bash .github/skills/askbench/grade-l2.sh $d/a.json t8830v2 | jq -e '.unrelated>0 and .verdict=="FAIL"' && bash .github/skills/askbench/show.sh t8830v2 | grep -c 'Pipeline!'
+
+* DONE Phase G -- L3 grader: ctxcore Office.js cells must cite address + formula [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] G.1 grade-l3.sh <answer.json> <workbook> <id>: run OfficeAgent
+        ctxcore-officejs.js --answer, execute in tests/helpers/ctxcore-excel-mock.js,
+        and for every written cell require a live link `='Sheet'!A1` OR a row
+        source "file!sheet!A1" (+ " A1 =f" when the source cell has f in .prg.jsonl).
+        written/cited/uncited/links/f_shown -> grade.l3.json.  If the OA ref is
+        missing: `git -C /workspace/OfficeAgent fetch origin dki_research/excel_agent_ghcp_container`.
+  - [X] G.2 officejs_check.js generator: per test, a CopilotDatasets officejs_check
+        string that reads sheet ctxcore and returns {passed, correct[], incorrect[]}
+        from the gold addrs (used by E.1; graded headless by ssg 268 later).
+  :verified: c7b83a7 by orchestrator: t8830v2 written 217 uncited [] links 81 (f_shown 0: no cited source cell carries f)
+  :test_tool: d=$(mktemp -d); c=/workspace/datasets/microcosmo/crossapp-cases-1224/cases/soc-11-1011.00_task-8830_v2; PRG_ASK_NO_MODEL=1 bash .github/skills/prg/prg-ask.sh $c/files "$(jq -r .query $c/meta.json)" > $d/a.json; bash .github/skills/askbench/grade-l3.sh $d/a.json "FY26 Capital Pipeline_AW_10-15.xlsx" t8830v2 | jq -e '.written>0 and .uncited==[] and .links>=81'
+
+* DONE Phase Z -- integrate / E2E: build 200, run prg, grade L2+L3, ssg imports [2/2]
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  - [X] Z.1 e2e.sh N: pick N -> utter -> gold -> questions (sharded across the
+        room by `room post task` per shard when N>40) -> emit -> prg-ask per
+        question -> grade-l2 + grade-l3 -> cd_import; prints the G1..G6 table and
+        a per-case TSV (id qid form action per_source unrelated recall replay
+        cited uncited verdict).
+  - [X] Z.2 post the TSV summary as a finding in room core, reply_to the 70
+        contract message; flip Goal items from the table.
+  :verified: afb31b2 by orchestrator 10:15Z: e2e.sh 40 rc 0, 38.6 s, fails 0; worker finding 20261003T101008Z-f7f4d2
+  :test_tool: bash .github/skills/askbench/e2e.sh 40
+
+* DONE Phase H -- join-mine.sh: bin2md fk + type -> executed, scored join edges (model-free)
+  :needs: {"tier":"wsl"}
+  - [X] H.1 join-mine.sh <case> [--shard i/N]: read files/schema.prg.json
+        .tables[].columns[].fk[] (resolve .column -> table/col via the index),
+        keep cross-FILE edges with shared>=3; for each run TWO counts with
+        `bin2md --query files/case.prg.db`: exact_n (a=b) and norm_n
+        (upper(replace(replace(x,' ',''),',',''))) -- dedupe by (a.tbl,a.col,b.tbl,b.col);
+        drop edges with exact_n=0 and norm_n=0 (the _pdf.protocol trap); add
+        xtype (file ext differs), xname (normalised header differs), score
+        (Context formula); write out/joins/<id>.jsonl sorted by score desc;
+        print `id edges kept dropped top_score`.  Cap 200 edges/case (22878 has
+        ~73k cross-file edges; take highest shared per table pair first).
+  - [X] H.2 reproduce: join-mine on 22878 must emit the NAME|Patient edge with
+        exact_n 0, norm_n>=1 (fk lacks it: generate same-file-pair column pairs
+        of the same .type whose fk is absent, capped, and test norm_n).
+  :verified: c12 orchestrator rerun 2026-10-03 @3afb5d6 in clean worktree /tmp/v73 (room task 20261003T111849Z-431cb4, impl 1dd553f):
+    t15595cv-20e52b7f `41 36 5 5`; jq pdf_r1 xtype exact>0 & all (exact+norm)>0 -> true
+    t22878v2 NAME|Patient exact 0 -> true; e.g. unbilled_1_30_24_csv.name x ..master_xlsx_2024_01_30_unbilled.patient
+      bin2md --query count exact=0, upper(replace(' ',''))=43 (rerun by hand, matches edge norm_n 43)
+    t13097v2 `0 0 0 0` (no cross-file edge: the single-file case the user rejected)
+  :test_tool: S=.github/skills/askbench; C=/workspace/datasets/microcosmo/crossapp-cases-1224/cases; bash $S/join-mine.sh $C/soc-11-9121.01_task-15595_cv-20e52b7f && jq -se 'any(.[]; (.a.tbl+.b.tbl|test("_pdf_r1")) and .xtype and .exact_n>0) and all(.[]; (.exact_n+.norm_n)>0)' $S/out/joins/t15595cv-20e52b7f.jsonl && bash $S/join-mine.sh $C/soc-29-2072.00_task-22878_v2 >/dev/null && jq -se 'any(.[]; .a.name=="NAME" and .b.name=="Patient" and .exact_n==0 and .norm_n>0)' $S/out/joins/t22878v2.jsonl && bash $S/join-mine.sh $C/soc-33-9021.00_task-13097_v2 | grep -E ' 0 [0-9]+ '
+
+* DONE Phase I -- join-gold.sh: strong model proposes question+join SQL, bin2md decides gold
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  - [X] I.1 join-gold.sh <case> [--model claude-opus-5] [--shard i/N]: prompt =
+        utterance (utter.tsv) + table/column/type list + top 20 joins/<id>.jsonl
+        edges; tool-schema forces 1-3 {query, sql, why}; sql MUST select
+        `rowid AS _row_<alias>` for every joined table.  Run each sql with
+        `bin2md --query`; KEEP iff rc 0, rows>=1, rows<=200, and the _row_*
+        columns span >=2 tables of >=2 files.  Map each result row to cells:
+        sheet sources via prg-addr.sh cell (ord = rowid, --col ordinal), pdf/docx
+        tables via the {"k":"cell",tbl,r,c} line in .prg.jsonl; an addr that does
+        not resolve drops the question (G1).  Retry once with the bin2md
+        error text on failure.  Cache by sha(prompt) in out/jgold-cache/.
+        Print `id proposed kept dropped(reason=...) model`.
+  - [X] I.2 no join edges -> no jgold (case is not challenging; counted).
+  :verified: c12 2026-10-03 (room task 20261003T111850Z-5d704a), join_gold.py + join-gold.sh:
+    t15595cv-20e52b7f (fixture joins) opus-5 proposed 3 kept 3, all pdf_r1<->xlsx Enrollment,
+      rows 12/1/12, addr 57/3/57; 014-011 -> pdf tbl2 r12 c5 'Enrolled - survival f/u' + Enrollment!H13;
+      j2 = 014-008 letter off-study '14-MAR-2025 / PD' vs blank log date.  rerun: cached=1 x4, model_calls 0.
+    t22878v2 (clinic fixture) proposed 6 kept 3 dropped rows0:2 (retry fired once); all use the
+      norm expr on NAME|Patient -> csv tbl2 r4 'SEABROOK,MILDRED' + xlsx '2024-01-04 unbilled'!C6.
+    t13097v2 (no out/joins) -> no_join_edges 1, 0 model calls, no jgold (I.2).
+    Every addr's sidecar v is checked == the bin2md result v (mismatch drops the question).
+    id keeps the ver dash (t15595cv-20e52b7f) to match Phase H's out/joins/<id>.jsonl.
+  :verified: c12 orchestrator rerun @3afb5d6 /tmp/v73: proposed=3 kept=3 model=claude-opus-5; jq true; cached=1 count 4
+  :test_tool: S=.github/skills/askbench; C=/workspace/datasets/microcosmo/crossapp-cases-1224/cases; bash $S/join-gold.sh $C/soc-11-9121.01_task-15595_cv-20e52b7f --joins $S/fixtures/joins.t15595.jsonl && jq -e 'length>=1 and all(.[]; (.files|length)>=2 and .rows>=1 and (.addr|length)>0)' $S/out/jgold/t15595cv-20e52b7f.json && bash $S/join-gold.sh $C/soc-11-9121.01_task-15595_cv-20e52b7f --joins $S/fixtures/joins.t15595.jsonl | grep -c cached=1
+
+* DONE Phase J -- pick with the hard bar + grade on join gold
+  :needs: {"tier":"wsl"}
+  - [X] J.1 ask-pick.sh --challenge [--jgold DIR]: questions come ONLY from jgold/<id>.json
+        (no jgold -> case skipped, counted `skipped_single_file`); add
+        join{files,sql,score,class}; keep the top 2 per case by score; never
+        emit a question whose join.files<2.  fids[] := jgold addr keys.
+  - [X] J.2 emit.sh + grade-l2.sh read join gold: recall = jgold addr present in
+        answer cells, AND per-file recall >0 on EVERY join file (the
+        single-source answer fails); metadata.askbench.join carries sql+score.
+  :test_tool: S=.github/skills/askbench; bash $S/ask-pick.sh --challenge --jgold $S/fixtures/jgold --cases $S/fixtures/challenge2.txt | tail -1 && jq -se 'all(.[]; .challenge==true and (.join.files|length)>=2)' $S/out/questions.jsonl && bash $S/emit.sh | tail -1
+  :verified: 2026-10-03 (room task 20261003T111850Z-875218)
+    ask-pick --challenge: TOTAL cases=2 questions=1 model_calls=0 rejected=0 fallback=0
+      skipped_single_file=1 (t22878v2: no jgold yet); t15595 c1 class=xtype+xname score=5 files=2
+    jq all(challenge & join.files>=2) -> true
+    emit: 1 tests / gold addrs 4 / assertions 5 (G ContainsAnswer deduped across join
+      sides, H Has on xlsx A13/H13; pdf {tbl,r,c,v} addrs -> ContainsAnswer) / problems 0 / challenge 1;
+      metadata.askbench.join {files,sql,score,class,edge,exact_n,norm_n,jgold}
+    legacy (non-challenge) suite from HEAD questions.jsonl: byte-identical to pre-J emit (125 tests)
+    grade-l2 c1: answer with pdf+xlsx cells -> PASS per_file_recall {pdf:1,xlsx:1};
+      xlsx-only answer -> FAIL "single-source: per-file recall 0 on <pdf>"; legacy row identical.
+    NOTE: in --challenge mode questions.jsonl keeps only challenge rows (single-file rows fail G7).
+  :verified: c12 orchestrator rerun @3afb5d6 /tmp/v73: TOTAL cases=2 questions=1 skipped_single_file=1; jq true; emit 1 tests / gold addrs 4 / problems 0 / challenge 1
+
+* Phase K -- review iteration 1: 5 challenging cases for the user
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  :deps: H I J  (runs after them; with today's `room plan` (no per-phase deps)
+  it is posted by the author as a separate task once H, I, J are done)
+  - [X] K.1 review-set.sh 5: from /tmp/xsweep (or join-mine over all) pick 5
+        cases by max score, forcing t15595cv-20e52b7f (pdf<->xlsx) and t22878v2
+        (clinic norm-join) + 3 others from different SOC.  Measured candidates
+        (sweep, cross-type different-name edges): soc-15-2041.00_task-8957_v3
+        564 (csv,pdf<->xlsx), soc-17-2112.01_task-16378_v1 130 (docx<->csv/xlsx),
+        soc-11-9121.02_task-15619_v1 358 (xls<->xlsx/csv).  Run H->I->J->emit into
+        /workspace/askbench-review/iter1/<id>/ with questions.jsonl, jgold,
+        the executed SQL + rows, and show.sh output per question.
+  - [ ] K.2 post a hitl in room core to the user: the 5 dirs + one line per
+        question (files, class, score); record the user's verdict VERBATIM here
+        as :USER_VERBATIM_<date>_K: and feed rejects back as H/I rules.
+        :interrupt: awaiting user verdict (hitl 20261003T113646Z-ab1d0e)
+  :verified: c12 orchestrator 2026-10-03 (room task 20261003T111851Z-b9c936, worker c10_267_bin2md-study):
+    test_tool on c10 and on c12 after rsync -> 5 / true.  iter1 = t15595cv-20e52b7f, t22878v2,
+    t15619v1, t16378v1, t1145v2 (t8957v3 swapped: jgold kept 0).  10 questions, 8 xtype,
+    pdf joins: t15595 pdf<->xlsx, t1145v2 pdf<->docx.  prg L2 FAIL 10/10 (single-source) = baseline.
+    DEFECTS seen by orchestrator: t22878v2 emits the same utterance twice (two csv snapshots);
+    no t22878 question uses the NAME|Patient norm join (both join on account).
+  :test_tool: ls -d /workspace/askbench-review/iter1/*/ | wc -l | grep -x 5 && cat /workspace/askbench-review/iter1/*/questions.jsonl | jq -se '(map(select(.join.class|test("xtype")))|length)>=2 and any(.[]; .join.files|map(test("\\.pdf$"))|any)'
+
+* DONE Phase L -- unanswerable picks: drop jgold with an addr-less join file, re-pick, rebuild sets [3/3] DONE
+  :needs: {"tier":"wsl"}
+  :USER_VERBATIM_2026-10-04_L:
+    "what about the plan identify 137 questions, drop them from the bench and dig
+    another qualified one ... it is bench pick problem, the question is not
+    challenge, it is can not answer"
+  :MEASURED: 2026-10-04 cj09 (askbench-eval e1224, grader c4d91aa):
+    137/3148 questions (248/5673 jgold entries, 4 of them negative) list a
+    join.files entry with 0 addr in jgold.  grade-l2 per-file recall on that file is
+    0 by construction (n==0 -> 0), so EVERY answer FAILs single-source: the row is
+    unanswerable, not hard.  Cause (join_gold.py _judge ~l.457-472): addr is built
+    only from SELECTed value columns of each _row_* table; when all value columns
+    come from one side (t5528v2 c1/j5: plot+stand_note from FES24, Mirus joined
+    via _row_m but no Mirus column selected -> m has 0 cells) the other file gets
+    none, yet `files` still lists it.  In sets: joinmiss_single 19 (30: 2),
+    joinmiss_multi 12 (30: 2), guard 9 (30: 1), drill20 1, error_trackdown 1,
+    negative 1 (30: 1).  List: /tmp/zero.json on cj09 ([case,qid]).
+  - [X] L.1 join_gold.py _judge: after addressing, drop the question (reason
+        `file_no_addr`, counted like the other drop reasons) when any file in
+        `files` has 0 addr -- same rule as "an addr that does not resolve drops
+        the question".  No gold edit, no grader change: the bar stays G7.
+        Rejected: (a) address the join-key cell of the silent side -- invents a
+        gold fact the question never asks for; (b) grader skips n==0 files --
+        lets a single-source answer pass, loosens the bench.
+        Re-run join-gold.sh over e1224 from out/jgold-cache (model_calls 0).
+        :verified: 2026-10-04 cj09: _judge drop `file_no_addr` added (future mines).  The
+        existing ring was scrubbed by askbench/repick-silent.py, not by a join-gold re-run:
+        ask_pick has changed since the mine (ad604af), so a full re-pick no longer
+        byte-reproduces shard questions (156/260 rows kept on shard.1).  248 jgold entries
+        removed from 198 files; each removal checked pure (kept entries byte-equal).
+  - [X] L.2 ask-pick.sh --challenge over the new jgold: each affected case re-picks
+        from its remaining jgold (the "another qualified one"); a case with none
+        left is skipped (counted).  Report: dropped 137 -> replaced r, skipped s.
+        :verified: 2026-10-04 cj09: dropped 137 -> replaced 90 (in place, same case/qid,
+        best unused qualified jgold: same qclass first, then score; row carries
+        `repicked_from`), skipped 47 (no qualified jgold left).  :test_tool: true/true/no EMPTY.
+  - [X] L.3 rebuild the bench sets with their original NAME/filter/N/SEED
+        (hc-set.sh; 75 G3 recipe) so a dropped row is refilled by the next
+        qualified row of the same class; a refilled row whose case/qid now names a
+        different query is re-run once (fresh r0 on those rows only) and the new
+        baseline is recorded in 75; push askbench-eval + cluster.
+        :verified: 2026-10-04 cj09: 75 C1 recipes reproduce HEAD sets byte-for-byte; rebuilt
+        over iter1 ledger minus the 137 stale keys: guard 300 (9 refilled), guard30 (1),
+        joinmiss_multi (12)/30 (2), joinmiss_single (19)/30 (4), negative (1)/30 (1),
+        error_trackdown 26->25 and /30 26->25 (no ERROR row left to refill); overpick* 0
+        stale; drill20 (no recipe) 20->19.  No set row is a repicked question.  Refilled
+        rows (49 unique) fresh agent baseline hc.l73refill.r0 (sets/l73refill.jsonl,
+        prg 29aefbf grade 2a6c724): pass=28/49.  75 baseline: posted as finding in core
+        (75 doc is not mine).  Write-up fix.archive/73.L.unanswerable-picks.md.
+  :test_tool: E=/workspace/askbench-eval; cat $E/e1224/shard.*/jgold/*.json | jq -se '[.[][] | . as $g | select(any(.files[]; . as $f | ($g.addr|map(select(.file==$f))|length)==0))] | length == 0' && cat $E/e1224/shard.*/questions.jsonl | jq -se 'all(.[]; (.join.files|length)>=2)' && for s in $E/sets/*.jsonl; do jq -e -s 'length>0' $s >/dev/null || echo EMPTY $s; done
+
+* DONE Phase Y -- integrate / E2E: e2e.sh --challenge over 40 cases, G1..G9 [2/2]
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  - [X] Y.1 e2e.sh --challenge N: join-mine -> join-gold -> ask-pick --challenge
+        -> emit -> prg-ask -> grade-l2/l3 -> cd_import; G7 (all join.files>=2),
+        G8 (class histogram), G9 (grep -l prg-llm grade-* empty) rows added. RESULT 2026-10-05 cj09: 40 cases -> 37 with joins -> 107 q,
+        join-gold model_calls 61 (cache), G1..G9 all ok, 420 s; run=/tmp/e2e.ch40.
+  - [X] Y.2 post the table as a finding in room core; flip G7-G9.
+  :test_tool: bash .github/skills/askbench/e2e.sh --challenge 40
+

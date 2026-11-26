@@ -1,0 +1,430 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 29 keep.alive — a box must be born RE-STARTABLE, and survive the RDP disconnect
+#+STARTUP: overview
+
+* SUPERSEDED BY 31.stay.awake.org.txt  (2026-09-25)
+  This plan is MERGED into `.github/REPL/31.stay.awake.org.txt`.
+  User ruling: the three plans "seems said about the same thing, and
+  can be resolve by wsl configure and windows task".  They share one
+  symptom and one layer map, and the split cost a duplicated C06/C07
+  investigation.
+  :READ_THIS_FILE_FOR_ITS_MEASUREMENTS, NOT FOR ITS WORK ITEMS — the
+  findings below are the evidence base 31 is built on and are still
+  correct.  EXECUTE 31, not this.
+  (link ".github/REPL/31.stay.awake.org.txt" 1)
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE, by name only: R-MEASURE (a negative result
+  needs a POSITIVE CONTROL in the same command — this plan's whole
+  subject is probes that return the same answer for healthy and sick
+  boxes), R-FLEET (a per-box row; "the fleet is awake" is exactly the
+  claim that hid cj11), R-NORELAY (the task installed here MUST be
+  `fleet-vm-*`; `fleet-wsl-*` is the banned delete-glob), R-REPEATABLE
+  (the recovery ships as a SCRIPT, not a hand-typed RDP session).
+
+* WHY THIS PLAN EXISTS
+  On 2026-09-24 cj11 went dark mid-provision and **no mechanical path
+  to recovery existed**.  Its payload was intact, its WSL service
+  healthy, its VM simply never started — and every door was shut:
+  (link ".github/REPL/fix.archive/a-clean-box-with-no-boot-task-cannot-be-restarted.md" 1)
+
+  The uncomfortable part is the scorecard:
+
+  > cj11 scores PERFECT on "born clean": no `nx`, no Windows sshd, no
+  > `:22`, no `fleet-*` task.  **That is precisely the state that made
+  > it unrecoverable.**  G3 grades the ABSENCE of mechanisms; nothing
+  > grades the PRESENCE of a restart path, so the cleanest box is the
+  > most fragile one and the scorecard cannot tell.
+
+  :THE_ONE_SENTENCE_THIS_PLAN_EXISTS_TO_CLOSE —
+  **Born clean is not enough.  A box must be born RE-STARTABLE, and
+  the two must be graded TOGETHER or they trade off silently.**
+
+  :AND_R-NORELAY_ALREADY_PERMITS_THE_FIX.  The rule bans `fleet-wsl-*`
+  and names **`fleet-vm-*` as the sanctioned survivor**
+  (copilot-instructions.md:1258).  So a VM-boot task is allowed by the
+  very rule that removed its predecessor.  It was never installed.
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-24, from cj00)
+  Recorded here because three of these CORRECT an assumption that is
+  still live elsewhere in the repo, and a plan built on the
+  uncorrected version does the wrong work.
+
+  - :29-F1: **THIS BOX IS ALREADY IN THE FAILURE STATE.**  cj00
+    (`CPC-bazho-P6KXE`) right now:
+    : quser  ->  bazhou  2  Disc  idle 1+06:00  logon 9/23 12:00 PM
+    `Disc` is the disconnected-but-not-yet-reaped state.  cj11 died
+    with `lastConnectedTime` ~19 h stale; cj00's session has been
+    disconnected **30 h**.  The five surviving peers are up only
+    because their sessions have not been reaped YET — this is a
+    fleet-wide fragility that happened to surface on one box.
+
+  - :29-F2: **NO KEEPALIVE TASK EXISTS ON cj00**, with a live control
+    so the zero is a real result and not a broken query:
+    : TOTAL_TASKS=305      <- CONTROL: the probe CAN see tasks
+    : FLEET_OR_WSL=0       <- no fleet-vm-boot, no fleet-wsl-boot
+    The user's own `find . -name ".*fleet-vm-boot.*"` returned empty
+    in the repo as well — there is no task XML under version control.
+
+  - :29-F3: **HIBERNATE IS STILL AVAILABLE ON cj00, AND THE TIMEOUTS
+    ARE ALREADY ZERO.**  Half-configured, which reads as configured:
+    : powercfg /a   -> AVAILABLE: Hibernate, Fast Startup
+    : STANDBYIDLE   -> AC 0x0  DC 0x0
+    : HIBERNATEIDLE -> AC 0x0  DC 0x0
+    `bin/no-sleep.ps1` exists to close exactly this and has never been
+    run here.  A box can have no sleep STATE available while carrying
+    a non-zero idle timeout — and the inverse, which is what this is.
+
+  - :29-F4: **THE PLATFORM STOP IS A SEPARATE MECHANISM AND powercfg
+    CANNOT TOUCH IT.**  Every pool, measured:
+    : stopOnDisconnect=Enabled   graceMinutes=60
+    That is Dev Center stopping the VM 60 min after disconnect.
+    `powercfg` runs INSIDE a guest that is no longer running.
+    :trap: TWO MECHANISMS, ONE SYMPTOM.  Guest-initiated sleep (the
+    helix failure) and platform stopOnDisconnect (this one) both end
+    as "the box is dark".  They need opposite repairs, and conflating
+    them is the same error class as reading `No route to host` as a
+    routing fault when it is an unanswered ARP.
+
+  - :29-F5: **THE REPAIR TOOL CANNOT NAME THE BOXES IT MUST REPAIR.**
+    : fleet.py restart --project OMRPremium --box CJ11
+    :   -> fleet: inventory has no unique OMRPremium/CJ11 row
+    `_power()` resolves against `fix.archive/inventory.tsv` (derived
+    2026-09-07, `grep -ic cj` = **0**) while `live` has known all 12
+    CJ boxes all along.  `live` and `restart` disagree about which
+    boxes exist, and **the pessimistic one is the repair path** —
+    failing at the only moment it is ever called, in a message that
+    reads like a wrong project name.
+
+* Goal [0/6]
+  Every fleet box survives an RDP disconnect, or comes back by itself
+  after the platform reaps it — and the gate GRADES that, per box.
+
+  - [ ] G1 THE FRAGILITY IS QUANTIFIED, NOT ANECDOTAL — one per-box row
+        for all reachable boxes: session state, `lastConnectedTime`,
+        keepalive-task presence, hibernate availability.
+        :test_tool: the Phase 1 sweep, `parallel --tag`, with a live
+        control on every count (R-MEASURE).
+        :WHY_G1_FIRST — 29-F1 says the surviving boxes are surviving
+        by luck.  A plan that "fixes" boxes without first measuring
+        how many are already on borrowed time cannot tell a repair
+        from a coincidence.
+
+  - [ ] G2 EVERY REACHABLE BOX CARRIES A `fleet-vm-*` RESTART PATH —
+        installed by a SCRIPT (R-REPEATABLE), named `fleet-vm-*` so
+        the investigation's `fleet-wsl-*` delete-glob stays EMPTY.
+        :test_tool: `schtasks /Query /TN fleet-vm-boot` per box AND a
+        state assertion — presence is not readiness (29-F2's lesson
+        applied to the fix itself).
+
+  - [ ] G3 THE TASK IS PROVEN BY A REAL REBOOT, NOT BY ITS OWN STATE.
+        :USER_VERBATIM_2026-09-23 (carried from the fleet-vm-boot
+        note, and it is the acceptance bar for this goal): *"because
+        00 is manually setup, so we do not know if it can survive
+        Windows reboot, let's keep it, when we can verify the wsl
+        will survive Windows host reboot, fleet-vm-boot is
+        unnecessary, otherwise, we need it"*
+        :SO_THE_TEST_IS_A_REBOOT — reboot ONE box, then assert the
+        distro came back with sshd on 2200 WITHOUT a human logon.
+        (link ".github/REPL/fix.archive/fleet-vm-boot-is-not-a-boot-task.md" 1)
+
+  - [ ] G4 `no-sleep` IS ASSERTED FLEET-WIDE — `powercfg /a` reports
+        NO available sleep state and all four idle timeouts are 0.
+        :test_tool: `python3 bin/fleet.py nosleep` (audit), then
+        `--fix`, then audit again — the tool already exists and is
+        re-assertable by design ("because system update will change
+        such powercfg").
+        :SCOPE_HONESTLY — this closes 29-F3 (guest sleep) and does
+        NOTHING for 29-F4 (platform stop).  Say so in the row.
+
+  - [ ] G5 A REAPED BOX HAS A MECHANICAL WAY BACK — `fleet.py restart`
+        works for a CJ box, i.e. 29-F5 is fixed by backfilling
+        inventory FROM `live` (DERIVED, as that file's header
+        demands), not by special-casing CJ in `_power`.
+        :test_tool: `fleet.py restart --box CJ11` resolves and returns
+        `RESTART_ACCEPTED`.
+        :AND_GRADE_THE_GUEST,_NOT_THE_FABRIC — `powerState=Running`
+        was returned for 40 minutes of total darkness.  Assert a
+        banner on 2200, never the fabric's word.
+
+  - [ ] G6 THE GATE CANNOT PASS A BOX THAT IS UNRECOVERABLE —
+        `box-ready.sh` grades the PRESENCE of a restart path beside
+        the ABSENCE of the relay, so "born clean" and "born
+        re-startable" can no longer trade off silently.
+        :THIS_IS_THE_WHOLE_PLAN_IN_ONE_CELL.  Without it, G2-G5 drift
+        back out the next time a box is rebuilt and nothing reds.
+
+* Dependencies
+  - `bin/no-sleep.ps1` — the never-sleep logic (Windows side).
+    (link "bin/no-sleep.ps1" 1)
+  - `python3 bin/fleet.py nosleep` — the asyncio fan-out + per-box rows.
+  - `bin/provision.ps1` §6c — the existing `schtasks /XML` registration
+    shape to copy, INCLUDING its `/End`-before-`/Run` guard (RULE-8).
+  - `bin/wsl-wake.sh` — what a woken box runs; records why
+    `vmIdleTimeout=-1` is not a start mechanism.
+    (link "bin/wsl-wake.sh" 1)
+  - Dev Center REST — the ONLY channel to a box with no sshd
+    (R-BOOTSTRAP: bootstrap and repair only).
+
+* Context
+  :THE_THREE_SETTINGS_THAT_SOUND_IDENTICAL_AND_ARE_NOT.  This is the
+  load-bearing distinction of the whole plan; every item below is one
+  of these three rows and they are NOT interchangeable:
+
+  : vmIdleTimeout=-1       -> do not REAP a running VM   (does NOT start one)
+  : wsl-keepalive.service  -> keep systemd busy INSIDE   (does NOT start one)
+  : fleet-vm-boot task     -> START the VM               <-- the missing half
+
+  An in-distro keepalive cannot start a VM that is already stopped —
+  **it lives on the filesystem that is not running.**  On c02-c05 all
+  of mirrored / sshd-enabled / keepalive-active / `vmIdleTimeout=-1`
+  were correct and the fleet was still dark; the boot task took
+  `cNNwsl` from **1/5 to 5/5**.
+  (link ".github/REPL/fix.archive/stopped-vm-not-a-firewall.md" 1)
+
+  :THE_FOUR_DOORS_MEASURED_SHUT_ON_cj11 — read before proposing a
+  clever remote fix; each was tried and each is closed:
+  | door | why it is shut |
+  |------+----------------|
+  | `wsl-task-run.ps1` (InteractiveToken) | needs a live session; `quser` said absent |
+  | `Register-ScheduledTask -LogonType S4U` | refused for an Entra principal |
+  | `wsl.exe` via REST customization | `runAs=Admin` IS LOCAL SYSTEM; WSL refuses it |
+  | `runAs=User` | parks in `WaitingForUserSession` forever, blocks the box's serial queue for EVERY team, cannot be cancelled (DELETE -> 405) |
+
+  :trap: **A POSITIVE CONTROL HAS TO BE ABLE TO COME OUT POSITIVE.**
+  The repo's rule "when a WSL probe fails, test :22 as the control"
+  was applied to cj11 and gave the WRONG answer — `:22` is closed on
+  healthy boxes too, because plan 23 disabled Windows sshd fleet-wide.
+  A control that returns the same value for sick and healthy carries
+  no signal, and it was read as confirmation.  The rule predates the
+  teardown that invalidated it for this estate.
+
+  :trap: **`powerState` IS THE FABRIC'S VIEW, NOT THE GUEST'S.**
+  `fleet.py live` said `Running` through 40 minutes of darkness.
+  `_power`'s own docstring already says it "is not evidence that
+  anything inside is listening".  Do not close an outage on it.
+
+* Main Loop
+  Per work item: (R) read the gate's per-box row → (E) change the
+  script/task/gate → (P) re-run the `:test_tool:` in a SEPARATE shell
+  → (L) until the row is green on a box that was RED, and a control
+  box is unaffected.
+
+* Phase 1 — quantify the fragility before repairing anything [0/3]
+  Cheap, read-only, and it decides how urgent the rest is.
+
+  - [ ] 1.1 :test_tool: ONE SWEEP, ONE ROW PER BOX (R-FLEET), over
+        every reachable box.  Four facts that together predict
+        survival:
+        : quser state (Active|Disc|absent) · lastConnectedTime
+        : fleet-vm-* task present? · powercfg hibernate available?
+        Emit a control count beside every zero (29-F2's shape:
+        `TOTAL_TASKS=305` makes `FLEET_OR_WSL=0` a result).
+        :ACCEPT_AN_EMPTY_LIST as a real outcome — if every box is
+        already safe, say so and close G1 rather than inventing work.
+
+  - [ ] 1.2 RANK BY TIME-TO-REAP, not by box name.  `Disc` + a stale
+        `lastConnectedTime` is the predictor; cj11 died ~19 h stale
+        and cj00 is at 30 h (29-F1).  The output is a REPAIR ORDER.
+        :trap: A BOX THAT IS CURRENTLY REACHABLE IS NOT SAFE.  Every
+        surviving peer in the cj11 wave was reachable right up to the
+        moment it was not; reachability measures the present, this
+        item measures exposure.
+
+  - [ ] 1.3 RECORD WHICH BOXES ARE ALREADY UNRECOVERABLE — reachable
+        but with NO restart path (the cj11 shape).  These are the ones
+        where a single reap costs a human RDP session, so they set the
+        priority for Phase 2 and must be named individually.
+
+* Phase 2 — install the sanctioned restart path [0/4]
+  :***_TWO_RULES_DISAGREE_ABOUT_THE_TASK_NAME,_AND_BOTH_FIRE_TODAY_***
+  Found while auditing this plan, MEASURED 2026-09-24:
+  : RULE-8   PASS   fleet-wsl-boot starts the VM, with the /End guard
+  : RULE-17  WAIVED ... provision.ps1(fleet-wsl-task) ... backlog
+  `rules-audit.sh:325` REQUIRES the literal `fleet-wsl-boot` for
+  RULE-8 to pass, while R-NORELAY/RULE-17 names `fleet-wsl-*` as the
+  glob that must stay EMPTY and `fleet-vm-*` as the survivor.  So the
+  codebase currently PASSES a rule by carrying a string another rule
+  is waiving as backlog — rename the task and RULE-8 goes RED.
+  Item 2.0 resolves this BEFORE 2.1 writes anything.
+  - [ ] 2.0 RETARGET RULE-8 TO THE SANCTIONED NAME, FIRST.  Change
+        `bin/rules-audit.sh:325/333` to grade `fleet-vm-boot` (and the
+        `/End` guard on it), so the two rules stop contradicting each
+        other.  Nothing in Phase 2 can land while a green RULE-8
+        depends on a banned string.
+        :test_tool: `bash bin/rules-audit.sh` — RULE-8 and RULE-17
+        must BOTH be green on the same tree, which is not true today.
+        :trap: DO NOT WIDEN THE PATTERN TO MATCH BOTH.  A regex like
+        `fleet-(vm|wsl)-boot` makes RULE-8 pass on the banned name
+        forever — the check would then defend the thing RULE-17 is
+        removing, which is the exact "the guard is the last thing
+        breaking the promise" failure R-NORELAY already records.
+
+  - [ ] 2.1 SHIP `fleet-vm-boot` AS A SCRIPT (R-REPEATABLE), modelled
+        on `provision.ps1` §6c — `schtasks /XML`, `InteractiveToken`
+        principal naming the distro owner's SID.
+        :trap: THE NAME IS LOAD-BEARING.  `fleet-vm-*` is R-NORELAY's
+        sanctioned survivor; `fleet-wsl-*` is the delete-glob the
+        investigation demanded stay EMPTY.  One character decides
+        whether this is a permitted repair or a rule violation.
+        :trap: `/End` BEFORE `/Run` (RULE-8) — without the guard,
+        `IgnoreNew` discards the `/Run` SILENTLY.
+        :trap: THE NAME LIES ABOUT ITS TRIGGER.  It is a LOGON task,
+        not a boot task.  Do not "correct" the trigger to boot without
+        reading why the logon trigger is what works here.
+
+  - [ ] 2.2 INSTALL ON THE REACHABLE BOXES, in the Phase-1 order.
+        :test_tool: per box, assert the task EXISTS **and** its state,
+        with the `TOTAL_TASKS` control beside it.
+        :trap: PRESENCE IS NOT READINESS — this is the same false
+        green `ssh-host-alias-fix.sh` shipped for a dead route
+        (`UNCHANGED` rc=0 on an unusable config).  Grade the task's
+        ability to run, not its row in a query.
+        (link ".github/REPL/fix.archive/host-alias-was-the-retired-relay.md" 1)
+
+  - [ ] 2.3 THE UNREACHABLE BOXES NEED A HUMAN, ONCE — name them, and
+        state the exact one-time action (the Dev Box's own sanctioned
+        remote connection as `bazhou`; logon loads `HKCU\...\Lxss`,
+        WSL's boot command starts the VM, sshd on 2200 follows).
+        :DO_NOT_AUTOMATE_THIS — all four remote doors are measured
+        shut (Context).  An "automated" path here is a rediscovery of
+        `runAs=User`, which blocks the box's serial queue for every
+        team and cannot be cancelled.
+
+* Phase 3 — prove it with a reboot, not with a status field [0/2]
+  :THIS_PHASE_IS_G3, and it is the only evidence the user accepted.
+
+  - [ ] 3.1 :test_tool: REBOOT ONE BOX (not cj00 — it is this driver),
+        then assert from OUTSIDE: `:2200` answers an sshd BANNER, and
+        the hostname is the RIGHT box, with `ControlPath=none`.
+        :GRADE_THE_BANNER,_NOT_THE_FABRIC (Context trap 2), and grade
+        DISTINCT hostnames — five rc=0 rows were once all one box.
+        :trap: TIMEZONE.  Windows `LastBootUpTime` is LOCAL, the
+        distro's `uptime -s` is UTC — an 8 h offset on these boxes.
+        An earlier note drew a wrong conclusion from exactly this gap.
+
+  - [ ] 3.2 IF IT SURVIVES WITHOUT THE TASK, SAY SO AND REMOVE IT.
+        The user's ruling cuts BOTH ways: the task stays until a
+        reboot is observed, and becomes unnecessary if WSL is shown to
+        survive on its own.  Record which way the measurement went.
+        :recommend: keep the task unless the reboot test is green on
+        TWO boxes — one observation of a survivable reboot is weaker
+        evidence than the outage that motivated the task.
+
+* Phase 4 — close the guest-sleep half, and scope it honestly [0/2]
+  - [ ] 4.1 :test_tool: `python3 bin/fleet.py nosleep` (AUDIT first,
+        read-only by design), then `--fix`, then audit again.
+        Expect cj00 to start RED on hibernate-available (29-F3).
+        :trap: "Hibernate" APPEARS IN BOTH SECTIONS of `powercfg /a`.
+        A naive `-match 'Hibernate'` returns TRUE on a box where it is
+        correctly DISABLED — it fooled the script's own author once.
+        Split on the not-available banner first; `Test-Flat` does.
+
+  - [ ] 4.2 STATE THE LIMIT IN THE SAME BREATH AS THE RESULT.  A green
+        `nosleep` row does NOT mean the box survives disconnect —
+        29-F4's `stopOnDisconnect=Enabled grace=60` is a platform
+        policy `powercfg` cannot reach.
+        :WHY_THIS_IS_AN_ITEM_AND_NOT_A_FOOTNOTE — reporting "no-sleep
+        is green fleet-wide" after this plan would read as "the boxes
+        stay up", which is false and is the precise conflation that
+        cost a day.
+
+* Phase 5 — the repair tool must be able to name the broken box [0/2]
+  - [ ] 5.1 BACKFILL THE CJ ROWS INTO INVENTORY **FROM `live`**
+        (DERIVED, as inventory.tsv's own header demands) so `_power`
+        resolves them.  29-F5: `live` knows 12 CJ boxes, `restart`
+        knows 0.
+        :DO_NOT_SPECIAL-CASE_CJ in `_power` — that hides the real
+        defect (two sources of truth) behind a prefix test, and the
+        next region re-opens it.
+        :test_tool: `fleet.py restart --box CJ11` resolves and returns
+        `RESTART_ACCEPTED`.
+
+  - [ ] 5.2 ADD THE MISSING NAME JOIN — ARM says `CJ0`, the aliases
+        say `cj00`, and TEN of twelve japan east boxes render `-` for
+        an address the cache HOLDS; only `CJ10`/`CJ11` join, by
+        lexical luck.  `_mesh_ip` reads the same cache, so a box that
+        renders `-` is also OMITTED from `meshconfig`'s peer map.
+        :NORMALISE_THE_LOOKUP,_NOT_THE_ESTATE — Dev Center has NO
+        rename verb (measured: `create/delete/align/repair`, and
+        `update` is "misspelled or not recognized"), so renaming means
+        delete+recreate and would destroy the 32 G payload this plan
+        exists to protect.  Extend the precedent the file already set
+        for case: *"both spellings are legitimate in their own
+        namespace; the LOOKUP is what has to be case-blind."*
+
+* Phase 6 — the gate grades RE-STARTABLE beside CLEAN [0/2]
+  - [ ] 6.1 ADD A RESTART-PATH CELL TO `bin/box-ready.sh`, graded by
+        the verdict predicate so it can actually RED.
+        :test_tool: `bin/box-ready.sh --self-test` — the grades are
+        pure functions and testable without a box (29 checks today).
+        :trap: A MUTATION TEST THAT DOES NOT ASSERT ITS EDIT APPLIED
+        GRADES NOTHING.  The first mutant in this file's history
+        reported `0 failed` because its `sed` never matched — a
+        byte-identical "mutant".  Diff the mutant first.
+
+  - [ ] 6.2 COUNTER-TEST THE TRADE-OFF DIRECTLY: a synthesized box
+        that is perfectly relay-free AND has no restart path must exit
+        NON-ZERO.  That is the cj11 state, and today it scores clean.
+        :THIS_IS_THE_ACCEPTANCE_OF_THE_WHOLE_PLAN.
+
+* Decisions
+  - :29-D1: **`fleet-vm-*`, NEVER `fleet-wsl-*`.**  Not a naming
+    preference — the investigation named the `fleet-wsl-*` glob as the
+    thing that must stay empty, and R-NORELAY names `fleet-vm-*` as
+    the survivor.  RULE-17 grades it.
+  - :29-D2: **GRADE THE GUEST, NOT THE FABRIC.**  Every readiness
+    assertion in this plan is a banner/hostname from inside, never
+    `powerState`.  40 minutes of `Running` during total darkness is
+    the precedent.
+  - :29-D3: **DO NOT AUTOMATE THE LAST-RESORT RECOVERY.**  Four doors
+    measured shut; `runAs=User` is actively harmful (blocks a shared
+    serial queue, uncancellable).  One human action, once, is the
+    correct design — and the plan's job is to make it RARE, not to
+    eliminate it.
+  - :29-D4: **FIX THE LOOKUP, NOT THE ESTATE** (Phase 5.2).  No rename
+    verb exists; delete+recreate would destroy the payload.
+
+* Open questions :interrupt:
+  - [ ] 29-I1 **SHOULD `stopOnDisconnect` BE TURNED OFF AT THE POOL?**
+        This is the ONLY thing that would stop the reaping at source
+        (29-F4), and it is the one decision this plan cannot measure
+        its way to: it is a POOL setting shared with other teams, it
+        has a cost (idle boxes bill), and `hibernateSupport` appears
+        as a pool property so the lever plausibly exists.
+        Do not guess.  The three live options:
+          (a) leave it and rely on Phase 2's restart path (status quo
+              + this plan) — cheapest, keeps the 60-min grace;
+          (b) raise `gracePeriodMinutes` for the japan east pools only
+              — smaller blast radius, still bills;
+          (c) disable `stopOnDisconnect` on the pools we own.
+        :recommend: (a) for this plan, because it is reversible and
+        needs no cross-team negotiation — and REVISIT once Phase 1
+        quantifies how often a reap actually costs a human logon.
+
+* References
+  - The outage that motivated this plan, and the four shut doors:
+    (link ".github/REPL/fix.archive/a-clean-box-with-no-boot-task-cannot-be-restarted.md" 1)
+  - The three settings that sound identical and are not:
+    (link ".github/REPL/fix.archive/stopped-vm-not-a-firewall.md" 1)
+  - Why the task STAYS until a reboot is observed (user ruling):
+    (link ".github/REPL/fix.archive/fleet-vm-boot-is-not-a-boot-task.md" 1)
+  - An Interactive task needs a logged-on user — 267011 explained:
+    (link ".github/REPL/fix.archive/interactive-logon-task-needs-a-logged-on-user.md" 1)
+  - Sleep is why helix was unstable (the guest-side half):
+    (link ".github/REPL/fix.archive/sleep-is-why-helix-is-unstable.md" 1)
+  - Presence is not a route — the false-green shape Phase 2.2 avoids:
+    (link ".github/REPL/fix.archive/host-alias-was-the-retired-relay.md" 1)
+  - The never-sleep tool this plan asserts rather than rewrites:
+    (link "bin/no-sleep.ps1" 1)

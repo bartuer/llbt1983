@@ -1,0 +1,442 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 40 swarm.self — rooms, groups and channels that organize themselves
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  :USER_VERBATIM_2026-09-27_a: "/org_plan update the design idea about
+    room/group/channel concept make the self-organize and autonomously
+    harness swarm possible"
+  :USER_VERBATIM_2026-09-27 (plan 39): "with the room/group layer the
+    harness swarm will have the capability to self-organize";
+    "previously we manually copy/paste the message between sessions, now
+    sessions join the community and see all task and plan and execution
+    result (git commit)"
+  :USER_VERBATIM_2026-09-26_c (plan 36): "any session listen on the room
+    and with proper resource ... pick the task, ack to all avoid dup and
+    conflict ... the swarm of agents can run tasks plan, allocate, sync up
+    in autonomous way and finish real big thing"
+  :USER_VERBATIM_2026-09-26_d (plan 36): "both task and the session
+    actually need a clear life span, release the LLM endpoint bandwidth
+    (the plan all done, need HITL review, in the fureture a cross room
+    post will happen at that time, like post to a Teams)"
+  :USER_VERBATIM_2026-09-26_e (plan 36): the audit -> write-up -> notify
+    -> plan -> exec -> push loop, and eval -> root cause -> fix -> reduce
+    -> next iteration.
+
+  Plan 36 v2 built the pieces: tasks with no receiver, claim = first ack,
+  and one dispatcher that wakes an idle joined session or spawns a slot.
+  Plan 39 made groups visible (`cli` GROUP/STATE columns).  The swarm
+  still needs a human in four places.  This plan removes them, in order
+  (39 "Out of scope" list, re-measured below).
+
+* MEASURED 2026-09-27 05:30 (cj10) — where a human is still needed
+  - :40-F1: ONLY `fleet` IS DISPATCHED.  `room-dispatch.service` runs
+    `room-dispatch.py fleet --watch` on the 3 relays.  `room.sh rooms`:
+    room_implment has 2 joined and dispatched=[]; session_top has 2 and
+    []; fleet has 0 joined and 3 dispatchers.  So a group channel only
+    moves when the driver types `cli` at a named member (39-D10).
+    Evidence: task 20260927T051106Z-5b7f58 (39/G2, to=any) is still open
+    in room_implment with two idle joined members.
+  - :40-F2: `room-dispatch.py` binds ONE channel: `_load()` sets the
+    module globals `room.CHAN/FILE` (link "bin/room-dispatch.py" 2400).
+    Two channels in one process would share them.  One process per
+    channel needs no refactor.
+  - :40-F3: DECOMPOSITION EXISTS BUT NOTHING DRIVES IT.  `post task
+    --parent`, with depth <= 3, is validated
+    (link "bin/room.py" 21000).  `derive()` has no notion of "the parent
+    waits on its children", so a claimant that splits must stay claimed
+    (it holds a session: this breaks V3) or post `done` too early.
+  - :40-F4: `spawn()` orders candidates by (other island, BUSY count from
+    sessions.json, name) (link "bin/room-dispatch.py" 20500).  lserver
+    inflight is only a gate (<6), not a sort key.  Waking a joined member
+    orders by idle_s only, not by the load on its box.
+  - :40-F5: MEMBERSHIP NEVER ENDS BY ITSELF.  `joined()` (dispatcher)
+    and `rooms()` (room.py, used by `cli` GROUP) keep a member until a
+    `leave` line.  A spawned slot is released per task (V3), but a
+    human-started member stays joined after its work is over.
+  - :40-F6: ROOM_BRIDGE exists (B.3) and is off by default (33-D3: session
+    data never rides the public banner).  A Teams target needs a user
+    ruling.  This plan only emits the one summary line the bridge would
+    carry.
+
+  - :40-F7: RE-CHECKED 2026-09-27 05:55 @9e4109e: 39/G2 (5b7f58) is still
+    open in room_implment 45 min after it was posted, so 40-F1 stands.
+    Group membership as seen by the observer is now complete: panes
+    that ARE copilot (39-F20, 34ee4e4) and vterm sessions (`--all`,
+    85d6f7b) both show GROUP, and `cli all` rescans first (39-F21,
+    9e4109e).  A's test can use `cli <chan>` as its observer.
+  - :40-F8: RE-CHECKED 2026-09-27 06:10 (cj06) @d2dd39e.  39/G2 (5b7f58)
+    was claimed at 05:56 by 36-agent-room-u2, 45 min after it was posted
+    and only after a human typed at u2.  room_implment has 3 joined
+    members and dispatched=[] (`room.sh rooms`), so 40-F1 stands.
+    Channel naming is a trap: cba4d6d makes `cli room_implement` print
+    did-you-mean `room_implment` instead of sending.  That guard covers
+    `cli` only; `room.sh -c <typo>` still creates a new empty channel.
+    Under 40-D1 that channel gets no child, because it has 0 members.
+    Room/group tooling since 4f42da3: `rooms` verb + community_rooms
+    (57022f9), join/leave cserver tools (9db1ecb), dispatch unit
+    HOME=/root (bf80c35).  A.3 keeps HOME=/root.
+
+* Concepts (the vocabulary this plan fixes)
+  | word     | is                                             | lives in                         |
+  |----------+------------------------------------------------+----------------------------------|
+  | channel  | transport: one append-only JSONL file per name | $ROOM_DIR/<chan>.jsonl, 3 hubs   |
+  | group    | the sessions whose LAST join/leave on a        | derived from the channel (39-D7) |
+  |          | channel is `join` (and whose `until` is open)  |                                  |
+  | room     | channel + group + task table + one dispatcher  | derived; the dispatcher is a     |
+  |          | per island                                     | process on the relay             |
+  | task     | a line; state derived from the lines after it  | the channel (36 design record)   |
+  | root     | a task with no parent: the unit a human posts  | the channel                      |
+  | tree     | a root and its --parent descendants, depth<=3  | derived                          |
+  | life span| task: open -> final. member: join -> leave or  | derived, never stored (37-F3)    |
+  |          | its `until` root going final                   |                                  |
+
+  The self-organizing loop, with no human between the first and last line:
+  1. A human (or a session) posts ONE root task, `to any`, in a channel.
+  2. The channel's dispatcher wakes an idle member whose join matches
+     `needs`, else it spawns a slot (36 v2, now for EVERY channel: A).
+  3. The claimant reads the ref.  If the work is big, it SPLITS: it posts
+     children (`--parent ROOT`, `to any`) plus one `integrate` child with
+     deps on all of them, then posts `done ref=split:<integrate id>` on
+     ROOT and ends its turn.  That releases its session (B).
+  4. Idle members claim the children in parallel; the spawn goes to the
+     least-loaded box (C).  Every result is a `done ref=<sha>` on
+     origin/master, which every member sees (the user's "community").
+  5. The integrate task runs last.  When the whole tree is final, members
+     that joined `--until ROOT` drop out of the group, spawned slots are
+     stopped, and one summary line goes to the human and the bridge (D).
+  6. Loops (verbatim _e) are task chains with deps.  The last task of an
+     iteration posts the next iteration's chain or reports done (B.3).
+
+* DONE Goal [4/4]
+  - [X] S1 NO HAND-OFF — a `to any` task posted in ANY channel with >= 1
+        joined member is claimed with no human typing.  Check: 40.A.
+  - [X] S2 SPLIT — a claimant splits a root into children.  Other members
+        claim them in parallel, and ROOT counts as final only after the
+        integrate child is done.  The splitter holds no session while it
+        waits.  Check: 40.B.
+  - [X] S3 PLACEMENT — a spawn goes to the gate-passing box with the
+        lowest lserver inflight, then BUSY count.  Check: 40.C.
+  - [X] S4 DISSOLVE — when a root's tree is final, `--until` members
+        leave the group (`rooms()` and `cli` GROUP), no slot of that tree
+        is running, and exactly one summary line is posted to=human.
+        Check: 40.D.
+
+* Dependencies — constraints kept from plans 33-39
+  Read (link ".github/REPL/36.agent.room.org.txt" 9000) (v2 design
+  record + constraints table; every row still binds),
+  (link ".github/REPL/39.fleet.top.org.txt" 1) (39-D7..D10, Out of scope),
+  (link ".github/skills/room/SKILL.md" 1).
+  | src         | constraint                                    | effect on 40                              |
+  |-------------+-----------------------------------------------+-------------------------------------------|
+  | R-AWAIT     | no sleep/poll/timeout; await an event         | A discovers channels with inotifywait on  |
+  |             |                                               | the hub's $ROOM_DIR, not a rescan tick    |
+  | 36 design   | ONE dispatcher per channel per island; only   | A starts one child per channel; nothing   |
+  |             | it types into a session or starts a slot      | else types                                |
+  | 36 design   | task state in the room, slot state in the     | split/until are derived from lines; no    |
+  |             | registry; claim = first ack                   | new file, no new state store              |
+  | 37-F2       | the unit is a `* Phase`                       | a child's `wi` names a Phase or a         |
+  |             |                                               | sub-plan; never an item                   |
+  | 37-F3       | a stored counter is lost silently             | "tree final" is recomputed per read       |
+  | 36 C.2      | one dispatcher per island owns needs.island   | A runs the same supervisor on all 3 relays|
+  | bin/ rule   | reuse by import, never copy                   | A's supervisor lives in room-dispatch.py  |
+  | 33-D3       | nothing rides the public banner by default    | D posts the summary to=human; the bridge  |
+  |             |                                               | stays off (40-F6)                         |
+  | 33-D1       | no Kubernetes                                 | C sorts on measured gate numbers only     |
+  | 39-D7       | GROUP = latest join/leave per channel         | D adds `until` to the SAME rule, shared   |
+  |             |                                               | by room.py and the dispatcher             |
+  | test hygiene| scratch channels on the real hubs             | A skips names matching ROOM_DISPATCH_SKIP |
+  |             | (u2-next-test.*, u3test.*) run their own      | (default `test|e2e`): a relay dispatcher  |
+  |             | dispatcher                                    | would double-wake their fakes             |
+
+* Design record (frontier + kiss, 2026-09-27)
+  - :40-D1: ALL CHANNELS = ONE CHILD PER CHANNEL.  `room-dispatch.py
+    --all --watch` is a supervisor.  On the hub, one `inotifywait -m -e
+    close_write,create,delete --format %f $ROOM_DIR` stream feeds it.
+    On each event for `<chan>.jsonl` it starts `room-dispatch.py <chan>
+    --watch` if none runs, the name does not match ROOM_DISPATCH_SKIP,
+    and `rooms()` shows >= 1 member.  A `delete` stops that child, and
+    a child whose stream ends is restarted on the next event.  Why:
+    40-F2 (module globals), plus a crash stays in one channel.  The
+    unit's ExecStart becomes `--all --watch`, and `fleet` is covered as
+    a channel like any other.
+    :rejected: one process multiplexing channels (a refactor of every
+    `self.room.*` call, for no measured gain); a rescan timer (R-AWAIT).
+  - :40-D2: SPLIT IS A `done` WITH `ref=split:<id>`.  `derive()` gives
+    such a task state `split`.  `claimable()` and the deps check treat a
+    split task as final only when `<id>` (its integrate child) is final.
+    Its claimant is free, because it posted done and ended its turn
+    (V3 kept).  `tasks` prints `split->integrate=<id>`.  No new kind, and
+    KINDS stays as is.
+    :rejected: the parent auto-closes when all children close (it needs
+    the child set to be final, but children can be added later; the
+    explicit integrate task is the join point and it also does the
+    merge work); cross-channel parents (derive is per channel; a
+    session that wants another group posts in both channels itself).
+  - :40-D3: WHO SPLITS = THE CLAIMANT, BY THE SKILL RULE.  The room
+    skill says: split when the ref has >= 2 `* TODO` Phases with no
+    deps between them.  One child per Phase (37-F2), plus integrate.
+    Otherwise, do the work yourself.  No planner process.
+  - :40-D4: PLACEMENT KEY = (other island, lserver inflight, BUSY, name).
+    The first two come from `_gate` (already measured per box), BUSY
+    from sessions.json (already read).  Waking a joined member uses the
+    same key on its box before idle_s.  :rejected: fleet-top.py --json
+    as the source (2.5 s per decision, 39-F11; the gate probe already
+    holds the numbers); a scheduler with reservations.
+  - :40-D5: `until` IS A JOIN FIELD.  `post join --until ROOT` means:
+    member while ROOT's tree is not final.  `members(lines)` in room.py
+    is the one rule, and both `rooms()` and the dispatcher's `joined()`
+    call it.  No leave line is written, so nothing can be lost.
+    Spawned slots already get `until` = their task implicitly (release,
+    V3).
+  - :40-D6: ONE SUMMARY PER ROOT.  When a root's tree goes final, the
+    dispatcher that owns the root posts `review` to=human (bridged kind)
+    with `root title, N tasks, refs, failed=K`.  It is idempotent across
+    restarts via `tell_human` (36 B.4).  This is the "cross room post"
+    seam: ROOM_BRIDGE carries it once the user rules on a target (Teams).
+  - :40-D7: LOOPS ARE DOC, NOT CODE.  The two verbatim _e loops are
+    copy-paste chains of `post task ... --deps` in the room skill.  An
+    iteration's last task, `next`, has done_when "eval passes, or the
+    next iteration's chain is posted".  deps ordering is already tested
+    (36 B.4 T2).
+  - :40-D8: A SESSION MAY JOIN MANY ROOMS, BUT IT WORKS ONE TASK AT A TIME.
+    :USER_ASK_2026-09-27: "think about the one session should be in one
+    room? what the benefit and drawback of a GHCP CLI session has
+    multiple room?"
+    Measured @9cf6181: membership is already a list.  rooms() returns
+    one `joined` per chan, and cli GROUP is a comma list (39-D8).
+    Nothing stops a second join, and 40-D2 already relies on it ("a
+    session that wants another group posts in both channels").
+    | benefit of many rooms                      | drawback                                         |
+    |--------------------------------------------+--------------------------------------------------|
+    | one warm session (repo, context, box)      | DOUBLE WAKE: under 40-D1 each chan is its own    |
+    | serves several groups; no second CLI and   | process.  `busy`/`holding()` are per process, so |
+    | no second lserver slot                     | two children can both see the session WAIT and   |
+    |                                            | both send-keys (probe -> send race, ~1-2 s)      |
+    | topic room + role room (room_implment +    | load is invisible: the placement key 40-D4 counts|
+    | session_top) = observer and worker at once | BUSY per box, not "claimed in another room"      |
+    | cross-group hand-off without a bridge      | attention: every room's prompt lands in ONE      |
+    | (post in both, 40-D2)                      | context; unrelated tasks pollute it              |
+    | dissolve per room (40-D5 `until` is per    | a leave/until in one room is easy to confuse     |
+    | join line), so rooms end independently     | with leaving all of them                         |
+    Ruling (kiss): do NOT forbid many rooms.  Forbidding needs a check
+    in join, which breaks observer use and 40-D2's cross-post.  Fix the
+    one real defect instead: a CLAIM IS EXCLUSIVE ACROSS ROOMS.
+    - The wake lock is a hub file, `$ROOM_DIR/.wake/<name>`.  All chan
+      children of one island run on the same hub (40-D1 + 36 C.2: an
+      island's dispatcher places only on its own boxes), so one flock
+      covers every room that session is in.  Take it with `flock -n`
+      before the probe; on a miss, skip the candidate as `busy`.  Hold
+      it until the ack or the timeout; on ack, write the task id into
+      the file.
+    - `holding()` becomes the union over channels: skip a name whose
+      `.wake/<name>` holds a task that is not final in its own channel.
+      Read it with one `cat` of the wake dir, which is local to the hub.
+    - `room.sh in [NAME]` lists the rooms a session is joined in (36 D.5).
+    - cli: GROUP stays a comma list.  WORK already shows the ONE task
+      being worked (39 G3), so the screen shows "joined many, working
+      one".
+    :rejected: one room per session (loses the observer role and the
+      40-D2 cross-post, and still needs a join-time check); a global
+      scheduler (40 kiss cut); a per-box lock (the race is between
+      processes on the hub, not on the box).
+  :kiss: cut — a `recipe` verb, a planner daemon, priorities, leases,
+    per-group caps, heartbeats, and a group registry file.  Each is
+    either derived already or has no measured need.
+  :frontier_open: (not a WI) the bridge target (Teams / other), 33-D3.
+    Ask when S4 is green.
+
+* DONE Phase A — every joined channel is dispatched  (S1) [6/6]
+  - [X] A.1 `room-dispatch.py --all [--watch]` supervisor (40-D1).  5c2c0ab
+        DONE: members() = 1 hub ssh (grep join|leave per file); inotify
+        watch set up BEFORE the scan; SIGTERM stops the ssh and the children.
+        Live table @5c2c0ab: fleet 0 skip, room_implment 3 run, session_top 2 run.
+        Without --watch, print `chan members skip|run` per channel and
+        exit.  ROOM_DISPATCH_SKIP defaults to `test|e2e`.
+        Target: ~70 lines in (link "bin/room-dispatch.py" 28000) `main()`
+        plus a `supervise()`.
+  - [X] A.2 test case `a` in `.github/REPL/test/40.swarm.test.sh` :test_tool:
+        Scratch channel `s40.$$`, with the supervisor started with
+        `ROOM_DISPATCH_SKIP='^(?!s40\.)'` so it runs only on it.  A fake
+        member joins (reuse (link ".github/REPL/test/36.u3.fake-copilot.py"
+        1)), then a `to any` task is posted.  Check: the fake acks and
+        posts done, with no `cli` or `room.sh next` typed by the test.
+        A second channel created after the supervisor started is also
+        picked up (create event).  A skip-matching channel gets no child.
+        DONE 5c2c0ab: `bash .github/REPL/test/40.swarm.test.sh a` ALL PASS 5/5
+        (skip regex `^(?!s40)|\.skip$`); 36.u3.dispatch.test.sh still 11/11.
+        Finding: the fake passes `gate dirty=1` when the checkout has
+        uncommitted edits, so commit first, then test.
+  - [X] A.3 deploy: `room-dispatch.service` ExecStart ->
+        `room-dispatch.py --all --watch`, restart on the 3 relays
+        (fleet_ssh skill).  One row per relay (R-FLEET):
+        `systemctl is-active` + the `--all` table.  Check: room_implment
+        and session_top show `run`; 39/G2 (5b7f58) is claimed or has a
+        `no worker` issue within one event, and is not silently open.
+        DONE 987a392, 2026-09-27 ~10:05Z.  All 3 relays at 987a392, unit
+        installed and restarted:
+          cj00wsl active --all: decouple41 4 / room_implment 4 / session_top 2
+                  run; holds 9c819a (cj10) + 4eb329 (c02), owner=main
+          c00wsl  active --all: same chans; odsp afd555 gated c03..c17 and
+                  dispatched to c06 (it was open 25 min under `fleet`-only)
+          c16wsl  active --all: same chans; every task owner!=its island (skip)
+        39/G2 was already done by hand (d3f151e) before deploy.  The live proxy:
+        the only open task, afd555, was picked up within one event.
+        Finding: `--all` also starts children for live test chans
+        (s40.<pid>), which is harmless because the test's dispatcher skip regex
+        is separate.  A dead run's s40.3125940 (3 members, c16wsl only) would
+        have got a child; removed by hand.  That is A.6's orphan sweep.
+
+  - [X] A.4 cross-room claim exclusivity (40-D8).  In
+        (link "bin/room-dispatch.py" 20500) `drive()`: `flock -n` on
+        `$ROOM_DIR/.wake/<name>` around probe + send; write the tid on
+        ack.  `holding()` also reads `.wake/*` (a task not final in its
+        own chan means held).  ~25 lines.
+  - [X] A.5 test case `a2` in 40.swarm.test.sh :test_tool:  Two scratch
+        chans `s40.$$.x` and `s40.$$.y`, and ONE fake member joined in
+        both.  Post a `to any` task in each within 100 ms.  Check: the
+        fake gets exactly 1 wake prompt in the first turn (its stdin log
+        has 1 prompt line).  The second task is claimed only after the
+        first is done (ack ts > first done ts).  A 2-member control run
+        gives each member 1 task in parallel.  PASS twice.
+        DONE 63ac6e9+bf5c081+b987148 (test 6f21440+ba722c3): a2 6/6
+        PASS x2; a, b, d ALL PASS after.  Deviations: the lock is held from
+        the wake to the claimant's TURN END (hold()), not only to the ack --
+        a pass also keeps it to turn end, else the other room probes the
+        session not-idle and never retries.  A lock miss prints `claimed in
+        another room` and wait_relevant() also awaits that lock's release
+        (flock on the file), since the freeing room posts nothing here.
+        Finding: WATCH_PY's inotifywait orphans (93 on cj10) used up the 128
+        inotify instances, and every watcher spun; fixed with PDEATHSIG +
+        exit GONE on inotifywait EOF (b987148).
+
+  - [X] A.6 test hygiene: 40.swarm.test.sh sweeps orphans at start.
+        For each tmux `s40fake*-<N>` whose pid N is not alive: kill the
+        session, the `room-dispatch --all` pgid, and its s40*.<N> channel
+        files on the hubs (the same steps as cleanup()).
+        :finding: 2026-09-27 c01: run 2848757 on cj10 died without its
+        EXIT trap and left 3 fakes plus a supervisor.  `cli` showed 3 STALL
+        rows for 12m.  c01 removed them by hand.
+        Check: kill -9 a run mid-test; the next run's start leaves no
+        `s40fake*` of the dead N in `tmux ls` or `cli`.
+        DONE 791b6d0+b4c8241+14b8a47 (c02): cleanup_n N is run for each dead N
+        (tmux s40fake*-N or /tmp/s40test.N whose pid is gone); it finds the
+        dead run's supervisor by ORCH_REGISTRY in /proc/PID/environ.  MEASURED:
+        kill -9 of a `b` run left 3 fakes + a supervisor; the next `a` printed
+        "sweep: dead run 2118382", then a/a2/b/c/d ALL PASS with 0 leftovers.
+        :finding: found while running the cases (both fixed in the test):
+        (1) c failed 3/3 since 7efa06f (41 C.1: spawn reads t["repo"]; the stub
+        task had none).  (2) d gave 2 summaries: the LIVE hub supervisors
+        (A.3) served s40.N too, because the default skip is test|e2e.  Scratch
+        channels are now s40*.N.test.  (3) A dirty checkout makes the gate
+        refuse the fake (`checkout dirty=1` -> NEXT none), so a/b/d hang on
+        uncommitted edits.  Commit before you run them.
+
+* DONE Phase B — split and join back  (S2) [4/4]
+  - [X] B.1 room.py `derive()`: `done ref=split:<id>` -> state `split`.
+        `final(st, tid)` = done/closed, or split with a final `<id>`, and
+        it is used by `claimable()` deps and by the dispatcher's
+        release/final paths.  `tasks` note: `integrate=<id>`.  ~15 lines.
+        DONE 9577fcf: final() is recursive with a cycle guard.  The dispatcher
+        releases the splitter's slot on `split` and waits for integrate.
+  - [X] B.2 fake-copilot: a task whose title starts with `SPLIT` posts 2
+        children + integrate (deps on both), then `done ref=split:<id>`.
+        DONE 9577fcf+46a4965 (children need --needs, or post refuses them).
+  - [X] B.3 room skill (link ".github/skills/room/SKILL.md" 1): "Split
+        or do" rule (40-D3), and the two loop chains (40-D7).  DONE (this commit).
+  - [X] B.4 test case `b` in 40.swarm.test.sh :test_tool:
+        2 fake members, root `SPLIT x`.  Check: root -> split; the 2
+        children are claimed by DIFFERENT fakes; integrate is not
+        claimable until both are done; a task with `--deps ROOT` becomes
+        claimable only after integrate is done; the splitter's fake is
+        WAIT (not held) while its children run.
+        DONE 46a4965: `40.swarm.test.sh b` ALL PASS 5/5 (3 fakes; the root
+        split by fake1, children by fake2+fake3, integrate after both, the
+        dep-on-root task after integrate, fake1 then free to take it).
+        The skip regex is scoped to this run's channels, because a
+        concurrent run from cj06 leaked into the first try.
+
+* DONE Phase C — placement by load  (S3) [2/2]
+  - [X] C.1 (2dd2115) `spawn()` sort key and `candidates()` order per 40-D4
+        (link "bin/room-dispatch.py" 20500).  Print `lserver=N busy=M` on
+        the gate row it already prints.  ~10 lines.
+        Done: lserver has no inflight endpoint (only /health), so
+        GATE_SH measures inflight = established TCP conns to :11434.
+        40-F4's "gate (<6)" is not coded: `_refuse` checks only HTTP 200.
+  - [X] C.2 (2dd2115) test case `c` :test_tool:  Stub `_gate` (env
+        ROOM_GATE_STUB=box:inflight,...) so it needs no real lserver
+        load.  Two boxes; check the spawn row names the lower-inflight
+        box, and on a tie the lower-BUSY one.
+        Done: offline, with `fl` stubbed.  3/3 PASS (inflight, BUSY
+        tie, name tie).  Regression b is 5/5.
+
+* DONE Phase D — life span and dissolve  (S4) [3/3]
+  - [X] D.1 room.py `members(lines, st)` (40-D5), used by `rooms()` and
+        by room-dispatch `joined()`.  `post join --until ID`.
+        `cli` GROUP (39-D7) follows with no change in cli-sessions.sh.
+        DONE 454768e: rooms() greps task/ack/done lines too and merges hubs by id.
+  - [X] D.2 dispatcher: when a root's tree goes final, post one
+        `review` to=human summary (40-D6).  Check that no registry row
+        of the tree is left `dispatched` without `released`.
+        DONE 454768e: tree()+summarize(), also re-checked on restart in run().
+  - [X] D.3 test case `d` :test_tool:  B.4's tree with both fakes joined
+        `--until ROOT`.  After integrate is done: `room.sh rooms` shows
+        joined=[]; exactly 1 summary line to=human (after a dispatcher
+        restart too); the registry holds no unreleased slot for the tree.
+        DONE ceb0560 + be29334 (supervisor count via room.members): 9/9 PASS.
+
+* DONE Phase E — run it for real [3/3]
+  - [X] E.1 one real root task in `room_implment`: "plan 39 Phase H" (or
+        the next open plan with >= 2 independent Phases), posted `to
+        any`, with 2+ sessions joined `--until`.  Record: who split, who
+        claimed what, commits, wall time, and every point where a human
+        typed.  Target = 0 human typing between post and summary.
+        :done: root 20260927T102334Z-5da807 = plan 42 (279c850), posted
+        10:23:34 by cj07 u2, which joined --until ROOT; members were cj10,
+        cj06 u1 and c02.  cj10 claimed it 10:24:54 and split it 10:25:37
+        (A 68f531, B 16a165, integrate 582368).  Two spawned c09 slots
+        did A (bda70ef) and B (9b7ff90) in parallel.  cj06 u1 was woken
+        1 s after unblock and did integrate by 10:39:32.  The `review`
+        to=human came with tasks=4 failed=0; u2 dropped out of `joined`;
+        0 slots were left.  Wall time 16 min.  Human typing: 0 posts, but
+        ONE Enter (40-F9): u1's wake prompt sat unsubmitted from 10:32:06
+        to 10:38:38.
+  - [X] E.2 write-up: fix.archive/agent-room.md "self-organizing" section
+        (what held, what a human still did).  Tick Goal S1-S4.
+        :done: "Self-organizing (plan 40 E)" section; Goal 4/4.
+  - [X] E.3 40-F9 WAKE ENTER LOST.  `send()` is one tmux call, `-l TEXT \;
+        Enter`.  On cj06 u1 (WAIT, idle 5 min) the text landed but the Enter
+        did not submit, so the session got no events.  `offer()` waits
+        forever, because neither ack/pass nor IDLE can arrive.  Fix: wait
+        for the Watch to see BUSY (or an event) within N s after the send.
+        If none comes, send one more Enter.  If that also fails, record
+        `nopost` and try the next candidate.
+        DONE faf5f8e: WATCH_PY says BUSY on a user.message after UP;
+        place() -> submitted(): ROOM_WAKE_CONFIRM_S (30) for BUSY, else one
+        bare Enter (log `re-enter`), else nopost note=enter-lost + next
+        candidate.  Fake FAKE_ENTER=drop|deaf; test e3 4/4, a 5/5, b 5/5.
+
+* Main loop
+  (R) run `bash .github/REPL/test/40.swarm.test.sh <a|b|c|d|all>` in its own
+  shell; (E) fix room.py / room-dispatch.py / the fake; (P) read the
+  failing check; (L) until `all` passes twice.  Keep 36's
+  room-swarm-e2e.sh and 36.u3.dispatch.test.sh green (derive and spawn
+  changed).  Then deploy A.3 and run E.
+  Build order: A.1 -> A.2 -> B.1 -> B.2 -> B.4 -> D.1 -> D.2 -> D.3 ->
+  C.1 -> C.2 -> A.3 -> B.3 -> E.  Deploy after B/D so the relays never
+  run a half-built split.
+  Estimate: ~120 lines of code (A 70, B 15, C 10, D 25), ~40 in the fake,
+  ~200 test, plus skill text.  About one session, or 2 units in
+  parallel: A+C / B+D.

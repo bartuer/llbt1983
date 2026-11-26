@@ -1,0 +1,96 @@
+bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8): No such file or directory
+bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8): No such file or directory
+## host CPC-bazho-P6KXE 2026-10-01T06:30:52Z up:  06:30:52 up 1 day, 16:08, 75 users,  load average: 1.61, 1.42, 1.18
+## ssh units: ssh.service wsl-keepalive.service 
+## sshd lines: 10961
+## Accepted per 10min
+     24 03:30
+     62 03:40
+      7 03:50
+     62 04:00
+    115 04:10
+      7 04:20
+     90 04:30
+     26 04:40
+     61 04:50
+    603 05:00
+   1594 05:10
+    641 05:20
+     78 05:30
+     57 05:40
+     60 05:50
+     82 06:00
+    204 06:10
+    103 06:20
+     15 06:30
+## Accepted by src
+   2668 10.12.0.246
+    756 127.0.0.1
+    156 10.12.0.153
+     93 10.12.0.191
+     67 10.30.5.155
+     38 10.30.4.65
+     31 10.30.5.156
+     27 10.12.0.248
+     18 10.18.2.161
+     17 10.30.5.157
+     10 10.12.0.244
+      2 10.30.5.158
+      2 10.12.0.250
+      1 10.12.0.92
+      1 10.12.0.79
+## error classes
+     76 Connection closed
+     24 drop connection #N
+## MaxStartups/err per 10min
+## sea-tunnel journal
+-- No entries --
+## room-dispatch errors
+252
+## kernel tcp counters
+TcpExtListenOverflows           0                  0.0
+TcpExtListenDrops               0                  0.0
+TcpExtTCPTimeouts               1350               0.0
+TcpExtTCPAbortOnTimeout         131                0.0
+TcpExtTCPBacklogDrop            0                  0.0
+TcpExtTCPRetransFail            0                  0.0
+## established 22/2200 now: 69; sshd procs: 139
+## sockets to/from sea (send-q recv-q)
+sea=43.106.59.17
+0      0      10.12.0.153:45058 43.106.59.17:21198 users:(("ssh",pid=2538534,fd=3))
+	 cubic wscale:7,10 rto:276 rtt:72.438/4.069 ato:40 mss:1398 pmtu:1500 rcvmss:1364 advmss:1448 cwnd:10 bytes_sent:132674 bytes_acked:132675 bytes_received:412147 segs_out:971 segs_in:1168 data_segs_out:589 data_segs_in:771 send 1543941bps lastsnd:8948 lastrcv:8948 lastack:8880 pacing_rate 3087880bps delivery_rate 970856bps delivered:590 app_limited busy:32984ms rcv_rtt:70 rcv_space:43648 rcv_ssthresh:166655 minrtt:70.283 rcv_ooopack:51 snd_wnd:63744 rcv_wnd:166912                                                                                                                                                                              
+0      0      10.12.0.153:46830 43.106.59.17:21198 users:(("ssh",pid=2538528,fd=3))
+	 cubic wscale:7,10 rto:288 rtt:84.876/14.627 ato:40 mss:1398 pmtu:1500 rcvmss:1364 advmss:1448 cwnd:10 bytes_sent:132562 bytes_acked:132563 bytes_received:412887 segs_out:977 segs_in:1067 data_segs_out:592 data_segs_in:767 send 1317687bps lastsnd:9200 lastrcv:9200 lastack:9088 pacing_rate 2635352bps delivery_rate 1176624bps delivered:593 app_limited busy:35368ms rcv_rtt:71.375 rcv_space:36828 rcv_ssthresh:147311 minrtt:70.998 rcv_ooopack:50 snd_wnd:63232 rcv_wnd:147456                                                                                                                                                                        
+0      500    10.12.0.153:46886 43.106.59.17:21198 users:(("ssh",pid=358,fd=3))    
+	 cubic wscale:7,10 rto:280 rtt:79.091/11.982 ato:40 mss:1398 pmtu:1500 rcvmss:1364 advmss:1448 cwnd:1039 ssthresh:1039 bytes_sent:2215858840 bytes_retrans:12514 bytes_acked:2215845827 bytes_received:3981148927 segs_out:4182140 segs_in:4561355 data_segs_out:3406155 data_segs_in:3351933 send 146921597bps lastsnd:32 lastrcv:168 lastack:16 pacing_rate 176303960bps delivery_rate 2781816bps delivered:3406136 app_limited busy:81664964ms sndbuf_limited:1492ms(0.0%) unacked:2 retrans:0/107 dsack_dups:90 reordering:11 reord_seen:5 rcv_rtt:71.848 rcv_space:272168 rcv_ssthresh:914379 minrtt:70.689 rcv_ooopack:50744 snd_wnd:2790400 rcv_wnd:914432
+0      36     10.12.0.153:48450 43.106.59.17:21198 users:(("ssh",pid=2668837,fd=3))
+	 bbr wscale:7,10 rto:280 rtt:77.043/5.898 ato:40 mss:1398 pmtu:1500 rcvmss:1364 advmss:1448 cwnd:18 bytes_sent:57426 bytes_acked:57391 bytes_received:33484371 segs_out:7361 segs_in:24763 data_segs_out:617 data_segs_in:24572 bbr:(bw:449960bps,mrtt:71.102,pacing_gain:2.88672,cwnd_gain:2.88672) send 2612982bps lastsnd:100 lastrcv:28 lastack:28 pacing_rate 4376000bps delivery_rate 450360bps delivered:617 app_limited busy:42592ms unacked:1 rcv_rtt:71.844 rcv_space:125488 rcv_ssthresh:654719 minrtt:71.087 rcv_ooopack:2170 snd_wnd:77312 rcv_wnd:655360                                                                                           
+## outbound ssh/rsync/scp procs (etime args)
+    358  1-16:08:51 /usr/bin/ssh -N -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=no -R 22202:127.0.0.1:2
+2538528       37:05 ssh -o ControlPath=none -q -W 127.0.0.1:22201 sea
+2538530       37:04 ssh -o BatchMode=yes -o ControlPath=/tmp/room-mux-%C -o ControlMaster=yes -o ControlPersist=600 -fN c00wsl
+2538534       37:04 ssh -o ControlPath=none -q -W 127.0.0.1:22203 sea
+2538706       37:02 ssh -o BatchMode=yes -o ControlPath=/tmp/room-mux-%C -o ControlMaster=yes -o ControlPersist=600 -fN c16wsl
+2646177       08:32 ssh -o BatchMode=yes -o ServerAliveInterval=15 c10 python3 -c ' import glob, json, os, selectors, subprocess, sys name, sid, mode = sys.argv[1], sys.argv[2] or None, sys.argv[3] H = os.path.expanduser
+2660125       04:13 bash scripts/dev-rsync.sh
+2668837       02:10 ssh -fN -o ControlPath=none -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -R 22212:127.0.0.1:2200 sea
+2678576       00:09 ssh -o BatchMode=yes -o ServerAliveInterval=15 cj00 python3 -c ' import glob, json, os, selectors, subprocess, sys name, sid, mode = sys.argv[1], sys.argv[2] or None, sys.argv[3] H = os.path.expanduse
+## sshd children by user
+      1 root
+## ssh ControlMaster sockets
+0
+## sshd_config effective
+maxsessions 10
+clientaliveinterval 60
+clientalivecountmax 3
+tcpkeepalive yes
+gatewayports no
+usedns no
+allowtcpforwarding yes
+maxstartups 100:30:300
+## nic bytes
+lo: 3235127 3235127
+eth0: 44745841076 561755322237
+loopback0: 6935843052 6695493844
+docker0: 69457 42594
+vethc40b95e: 75477 42594

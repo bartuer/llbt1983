@@ -1,0 +1,267 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 128 memory.killer.scenario -- cross-session memory for prg: every ask leaves a line (sid, q, sql, result, errors) in the folder's store; the next turn (a NEW conversation) reads those lines plus a digest of their sessions' events.jsonl, so a follow-up that changes the last question a bit starts from working SQL and avoids the last turn's errors
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-25T07:45Z (c03_clean_spec, cluster 61d6af96)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 102 IDLE 0 DEAD 0 GONE 0|220 live/36 box`.  No live session works on
+    plan 120/128 or edits prg-ask.sh's answer-write / plan-prompt lines.  Room: core (dispatched c00wsl).
+    Phases A-C touch the same file (prg-ask.sh), so they run as one chain on ONE worker (:after:), not in parallel.
+  - The multi-turn baseline (askbench-eval h30.debug/120.Z, onx, c07, 2 rounds x 2 folders x 3 turns):
+    - Each turn is a NEW conversation (new sid): the Excel add-in opens one per turn.  Only files survive.
+    - The db already survives: corpus 0.06 s on turns 2-3 (turn 1 6.7 s), built_reused 8/8.
+    - The questions are follow-ups ("Follow-up on the same files. Q2 ...", Q3 = Q1's filter for another customer
+      and month + a join to targets.xlsx).  plan_cache_hit 0 and answer_cache_hit 0 on turns 2-3 because the
+      cache keys are the exact question text.
+    - wide100k turn 2 ask: raw search 0.3 -> 20.3 s (timeout, runs concurrently with SQL), sql_end 32.7 s, ask total
+      81.9 s; turn wall 190.3 s, 8 model calls, 6.37 AIU.  turns 2-3 overall: onx 128.1 s / 6.345 AIU / pass 4/8.
+    - Every turn 2-3 (8/8) has exactly 1 failed tool call in events.jsonl; nothing carries that to the next turn.
+    - answer.json already records session_dir (the sid) and artifacts_dir (the store); events.jsonl lives at
+      $HOME/.copilot/session-state/<sid>/events.jsonl in the same container prg-ask runs in.
+    - jq/leg-chain.jq reduces one 280 KB events.jsonl to its ordered tool chain in 0.007 s.
+
+* Goal [2/3] -- CLOSED 2026-10-31 retro: G1 measured NEGATIVE (calls higher), kept as negative
+  - [ ] G1 A follow-up turn starts from the earlier turns' work: on the Z workload (follow-up questions that
+        change the previous question a bit), turns 2-3 with PRG_ASK_LOG=1 vs PRG_ASK_LOG=0, same box, same
+        build: wall lower AND model_calls lower AND pass >= the off arm; meta.ask_log_hit > 0 on every turn 2-3.
+        :NEGATIVE: 2026-10-28 Z clean30 (c07 OA 1ee5244, hashes stable): turns 2-3 on/off wall 105.8/107.0 s,
+        outer calls 10.375/8.625 (HIGHER), pass 4/8 vs 2/8, ask_log_hit 8/8; ktok 319/233. Fails on calls.
+  - [X] G2 Repeated errors stop: the number of turn 2-3 failed tool calls + prg-ask hard-error retries whose error
+        text matches an earlier turn's error on the same folder is 0 with the log on (count it in the off arm too).
+        :verified: 2026-10-28 Z clean30: repeats 0 (on) vs 1 (off). First attempt (OA drift mid-run, invalid) had 1.
+  - [X] G3 Safe: a source change (rebuild) serves 0 old lines; PRG_ASK_LOG=0 is byte-identical to today; the
+        log and digest add <= 3 KB to the plan prompt and <= 50 ms to an ask (measured in the A-C tests).
+        :NEGATIVE: 2026-10-28 Z: earlier_block+ask_log add 73.1 ms (1 prior line) / 170.4 ms (5 lines) > 50 ms;
+        live prompt growth 3002 B (> 3 KB by 30 B); digest B 21/22 ms vs strict <20 ms. Source-change and
+        PRG_ASK_LOG=0 byte-identity parts pass.
+        :verified: 2026-10-29 Phase Y: overhead5=37.0 ms (<= 50), max digest 2844 B (< 3 KB) -> G3 met (retro cj09 10-31).
+
+* Dependencies
+  - Plan 120 A/B DONE: one store per DIR at ~/.copilot/prg-cache/<name>-<cksum>, session view, build-aside rebuild
+    (link "/workspace/cluster/.github/REPL/120.keep.prg.cache.org.txt" 0).  120 Phase D (ask log) MOVES here;
+    120 D is closed as "moved to 128".
+  - (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 0): OUT0 :146, PCKEY :338, plan-cache :775,
+    token stream :385-410, answer.json write :2501 (already has session_dir).
+  - (link "/workspace/cluster/.github/skills/prg/jq/leg-chain.jq" 0): events.jsonl -> {n,tool,ok,digest}.
+  - Bench: askbench-eval h30.debug/120.Z/{multiturn.py,report.py,run.sh}, c07 onx lane (container-up.sh --lane on).
+
+* Context
+  - User 2026-10-25 (verbatim intent): "if the next turn is append query based on previous query and modify a
+    bit, not totally new ask then the memory should be pretty helpful, if the ask.jsonl -> prg.jsonl also record
+    the session id, because prg has the powerfull capability to search into session events.jsonl, so if a session
+    id record between turn, then prg scan on all previous turn events.jsonl will find all previous
+    bash,llm,ask,commit,ctxcore, whould be pretty valuable and fast or avoid simiar error".
+  - Architecture (link "/workspace/cluster/.github/REPL/fix.archive/ghcp-memory-vs-prg-store-architecture.md" 0):
+    data in the store, pointers computed, preferences in GHCP memory.
+  - The killer scenario: a user points at a folder, asks Q1, then refines it: "same for C-0042", "now by month",
+    "only West region", "why is that different from last time?".  Each refinement is a new conversation.  Today
+    each refinement re-plans from zero.  With this plan the refinement starts with
+    "earlier on this folder: Q1 -> SQL -> 829850.99 (session 52eb..., 1 error: <text>, fixed by <text>)".
+  - Frontier (user away when asked; the defaults below were chosen, revisit on reply):
+    - :decision: memory carrier = `<store>/asks.jsonl` (one line per finished ask, carries the sid) + the sessions'
+      own events.jsonl, read by prg-ask.  It lives with the build, so a rebuild drops it, and every agent (CLI, add-in,
+      bench) gets the same behavior with no model cooperation.
+    - :decision: reuse = REFERENCE in the plan prompt (last <= 5 asks: q, sql as run, result cells, errors/fixes;
+      plus a <= 1 KB digest of each earlier session).  The model still writes the new SQL.  A refined question is
+      a different question, and substituting into old SQL silently would answer the old one.
+    - :rejected: GHCP Copilot Memory as the carrier -- no script API (prg-ask is bash), NL facts not SQL/rows,
+      validated against git code not the workbook, 0 store_memory calls in the 12 onx turns.  Allowed: the outer
+      agent may keep USER-level preferences there (no work item).
+    - :rejected: deterministic fast path (same SQL shape, new literals -> run without the plan model) for now.
+      kiss: upgrade when Z shows >= 30% of follow-ups are literal-only edits of an earlier logged SQL.
+    - :rejected: similarity / embedding search over past asks -- last 5 by time fits a 3-10 turn conversation.
+      kiss: upgrade when a measured session has > 5 asks on one folder and the useful one is older.
+    - :rejected: a new session index or DB of events -- events.jsonl + leg-chain.jq already answer it in ms; the
+      log line carries the sid, which is the only join key needed.
+  - Out of scope: SESS=1 corpora (per-session by definition), prg-raw/SQL engine speed (plans 13/15), grader code.
+
+* Distribution
+  - Phases A -> B -> C are one chain on one worker (all in prg-ask.sh).  Z runs on c07 (onx lane).
+
+* Kiss audit (2026-10-25)
+  - No new store, index or service: the store dir, answer.json's session_dir and leg-chain.jq already exist; new
+    code = 1 append (A), 1 jq filter (B), 1 prompt block (C).
+  - A + C could collapse to one phase, but B's digest is useful alone (debug, room reports) and testable on
+    pinned files without the ask stub, so 3 small phases on one chain stay.
+  - C.2 (.earlier in answer.json) stays: the outer agent re-reads the workbook through 3 excel_interact_document
+    calls per turn (120.Z); this is the one place it can learn what earlier turns wrote.
+  - kiss: digest = the last 5 sessions only, no scan of every session-state dir; upgrade when a follow-up needs a
+    session that is not in asks.jsonl (e.g. the user asked without prg).
+
+* Main Loop
+  - (R) run the phase :test_tool:, read which assertion is red.
+  - (E) edit prg-ask.sh / the jq filter / the test.
+  - (P) re-run the same :test_tool: in a SEPARATE shell; read meta.ask_log_hit, prompt bytes, timing.
+  - (L) until green, then the next phase; Z last.
+
+* DONE Phase A -- ask log line with the sid, in the store [2/2]
+  :needs: {"tier":"wsl"}
+  :test_tool: bash .github/skills/prg/test/ask-log.test.sh A
+  - [X] A.1 prg-ask.sh, right after the final answer.json write (all routes, rc 0): append ONE jsonl line (< 4 KB)
+        to `$OUT0/asks.jsonl` with O_APPEND (`>>`, one printf = one write, no lock):
+        {ts, sid: $COPILOT_AGENT_SESSION_ID|null, ask_dir, q, route, sql: [as run, each <= 600 B],
+         tables, twins, cells: first <= 5 result cells, rows_total, retry: the 97 C.3 hard-error retry (error text -> what
+         the retry changed) or null, err: last prg-ask error line or null, built: mtime of $OUT0/.built}.
+        Skip when PRG_ASK_LOG=0, PRG_CACHE=0 or OUT0 is a /tmp no-corpus dir.  Cap: > 200 lines -> keep the last 100
+        (tmp + mv).  A rebuild swaps the store dir (120 A.1 build-aside), so the old log leaves with the old build.
+        :verified: ask_log() in prg-ask.sh, called on the 3 rc-0 exits (officejs, answer-cache hit, final); retry/err from 97 C.3 fb
+  - [X] A.2 ask-log.test.sh A (stub model, MODE=ask like silo-cache.test.sh): sid a asks q1 -> 1 line with sid=a,
+        sql non-empty, built set; sid b asks q2 -> 2 lines; PRG_ASK_LOG=0 -> no file; 250 asks -> <= 200 lines;
+        the extra ask time is < 50 ms (median of 5).
+        :verified: ask-log A 15/0 (append median 24 ms; cap 250 -> 100 lines); silo-cache 63/0, ask 13/0
+
+* DONE Phase B -- turn digest: what each earlier session DID, from its events.jsonl [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: bash .github/skills/prg/test/ask-log.test.sh B
+  - [X] B.1 jq/turn-digest.jq (slurped, reuses leg-chain.jq's join on toolCallId): one object <= 1 KB per events.jsonl:
+        {sid, q: the user text after </document_context> (clip 300), chain: "skill ctxcore > bash prg-ask > ...
+        (tool names, 1 line)", errors: [{tool, args clip 120, result clip 200}] for success==false,
+        answer: last assistant.message clip 300}.  Tools covered by the chain: bash, skill, llm (prg-llm.sh in a bash
+        command), ask (prg-ask), commit (git commit in a bash command), ctxcore-officejs, excel_* MCP calls.
+        :verified: jq/turn-digest.jq; all 12 120.Z events.jsonl -> 587..1019 B; the ctxcore preamble ("Use ctxcore..",
+        "Using <file.xlsx> .. unchanged.", non-greedy: the old [^.]* stopped at ".xlsx") is cut.
+  - [X] B.2 test on the pinned 120.Z files (copy 2 events.jsonl into test/fixtures/turn-digest/): wide100k turn 2
+        digest has q starting "Follow-up on the same files. Q2", the 1 failed call is in errors, answer has "676";
+        output <= 1 KB; runtime < 20 ms per file.
+        :verified: ask-log B 10/0, median 17 ms on the 253 KB turn-2 file (99 ms before: gsub on a 6 KB prompt;
+        now each text is cut to <= 1200 chars before gsub).  jq -s parse alone = 12 ms.  ask-log A still 15/0.
+
+* DONE Phase C -- the next turn reads it: "earlier on this folder" block in the plan prompt [3/3]
+  :needs: {"tier":"wsl"}
+  :after: B
+  :test_tool: bash .github/skills/prg/test/ask-log.test.sh C
+  - [X] C.1 prg-ask.sh, before the plan prompt is built: read asks.jsonl lines with built == current .built and
+        sid != the current sid, take the last <= 5; for each, run turn-digest.jq on
+        $HOME/.copilot/session-state/<sid>/events.jsonl when it exists (else the line alone).  Render a block
+        "EARLIER ON THIS FOLDER (reuse tables/twins/filters that worked; do not repeat these errors):" with q, sql,
+        cells, fixes/errors.  Cap 3 KB (drop the oldest first).  meta.ask_log_hit = N lines used,
+        meta.ask_log_bytes.  The block is part of PCKEY (a new earlier turn = a new plan key, no stale plan hit).
+        :verified: earlier_block() before PCKEY; block in PCKEY + after SPECHINT; ask-log.test.sh C 20/0: sid b prompt holds
+        sid a q+SQL+fix, hit 1, growth 498 B; same sid -> own lines skipped; source edit -> hit 0; events digest DID/FAILED/ANSWERED.
+  - [X] C.2 The same block goes to answer.json as `.earlier` (<= 3 KB) so the OUTER agent (ctxcore) sees what
+        earlier turns already wrote (e.g. "B2 = 829850.99 from Q1") without re-reading the workbook.  One line in
+        skills/prg/SKILL.md (and ctxcore's ASK step): "a follow-up: read .earlier first".
+        :verified: .earlier + meta.ask_log_hit/bytes only when the log is on (C.off.meta); prg SKILL.md line; OA ctxcore
+        ASK line b554be9b03 (ctxcore-skill.test.ts 34/34, SKILL.md 7524 <= 8192 B).
+  - [X] C.3 ask-log.test.sh C: sid a asks q1 (stub plan SQL S1, one stubbed fix); sid b asks "same for C-0042" ->
+        the captured plan prompt holds S1 and the fix text, meta.ask_log_hit=1, answer.json .earlier non-empty;
+        touch a source -> rebuild -> ask_log_hit=0; PRG_ASK_LOG=0 -> prompt and answer.json byte-identical to
+        HEAD (diff); prompt growth <= 3 KB; all prg tests green
+        (`for t in .github/skills/prg/test/ask-*.test.sh .github/skills/prg/test/silo-cache.test.sh; do bash "$t" || echo "FAIL $t"; done`).
+        :verified: 2026-10-28 cj09_w3g8_orch: ask-log C 20/0 (C.off.same = PRG_ASK_LOG=0 prompt byte-identical); all 40 prg
+        tests green after ask-keyword-budget T3 also ignores meta.ask_log_hit/bytes (stale assert vs 128 C, was 10/11).
+
+* DONE Phase Z -- integrate: follow-up workload, log on vs off, on c07 onx [3/3]
+  :needs: {"tier":"wsl","island":"odsp","box":"c07"}
+  :after: A,B,C
+  :test_tool: python3 /workspace/askbench-eval/h30.debug/119.F/report.py /workspace/askbench-eval/h30.debug/128.Z
+  - [X] Z.1 Deploy: push, box-pull ALLBOX, c07 onx container picks up the skill (bench-ready).
+  - [X] Z.2 askbench-eval h30.debug/128.Z: copy 120.Z's multiturn.py/report.py/run.sh; add a follow-up set per
+        folder (wide100k: Q1; "same as before for C-0042"; "same, but only Ship Date in September 2024 and Region
+        West"; cd24: 3 refinements of its Q1) with gold from the generator/gold.json.  Run 2 rounds x 2 folders x
+        3-4 turns, arm log=on (PRG_ASK_LOG=1) and arm log=off, same store build.  Also run the 120.Z question set
+        once with log=on (no regression on non-refining follow-ups).
+  - [X] Z.3 report: per arm turns 2+ wall, model_calls, AIU, pass, meta.ask_log_hit, repeated-error count (G2);
+        flip G1-G3 or record the negative with numbers; README.md in 128.Z; post `room -c core post progress
+        "128 Z ..." --plan 128 --wi 128/Z`.
+        :verified: 2026-10-28 cj09_w3g8_orch re-ran test_tool on c07: exit 0 "complete". Task 019c71 done 99241b;
+        askbench fa1042df0 (results) bea106c0 (rollout); cluster 98061e60 (write-up) c790babc (publication).
+        Z.1 ALLBOX: 25 responders on c790babc; c00/c12 dirty, c02/c03/c06 busy deferred, helix unreachable.
+        Contaminated first 30 (OA 1ee5244->d445b4c5 at 06:36Z by 134) archived, not used.
+
+* MEASURED 2026-10-29T03:20Z (cj09_w3g8_orch, wave 6 authoring, cluster 69c5583b)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 2 DEAD 0 GONE 0|223 live/38 box`.  Bench lanes c01 c03 c04 c05
+    c08 c17 idle after w5final.  Wave-6 owners already authored (not posted): 131 E/F/X (cj01, ojs infra + ojs x3),
+    136 W6A-W6Z (cj06, plan climb, hands assert/ojs targets to 134/135, full RBCB x2 = THE wave-6 final).
+    Nobody else touches prg-ask.sh's ask log (A-C) or the bench's prg-cache dirs.
+  - w5 FINAL (EAEval report/w5.final.md c539c44f9c, rbcb09.w5final.onx.r1): RBCB 125/161; paired146 vs cloud61
+    111 vs 107.2 (assert 39/40.7, ojs 35/35.3, plan 37/31.2).  Case analysis = fix.archive/w5.final.case.analysis.md
+    (G6); separate runs never beat cloud on assert (38) and only tied ojs (135 G3 +.039 CI[-.062,+.147]).
+  - NEW, this plan's own finding: the 128 ask log LEAKS across bench runs.  The prg store key is files-<cksum>, so
+    the same case files reuse the same store and its asks.jsonl from earlier runs.  In w5final 20/144 prg asks had
+    meta.ask_log_hit > 0 (lines from 10-27 14:05Z .. 10-28 14:27Z = w5c/w5z134 runs), e.g. analyze-data_447 got its
+    own question + SQL + cells from w5z134 (10-28 13:29Z).  plan_cache_hit 0, answer_cache_hit 0 (those key on text).
+    - leaked 20: final 17 PASS vs d1b 10.  Paired 17 of them: ours 15 vs cloud 11.3 (+3.7) = plan 13 (11 vs 7.3),
+      assert 3 (3/3.0), ojs 1 (1/1.0).  Rest of paired146: 96 vs 95.8.  Cloud runs have no such memory, so the
+      overall "beat cloud" margin (+3.8) is NOT clean until a log-off rerun of those 20 confirms it.
+    - 128 G3 tested "source change serves 0 old lines"; it never tested "same source, different run".
+  - Outer flow per case (c04, 27 cases): excel_interact 2.19, bash 2.15, skill 1.0 = ~5.3 tool calls (cloud 3.9).
+
+* DONE Wave 6 Goal [2/2]  (post only Phases D, E and Y below; the full wave-6 bench is 136 W6Z, not here)
+  - [X] W6.1 Clean comparison: the bench can't read memory from another run.  Every RBCB ask in a bench iter has
+        ask_log_hit = 0 unless an earlier ask came from the same iter AND the same case.  The 20 leaked cases are
+        rerun log-off x2, and the w5final paired-vs-cloud number is restated with the clean result.
+  - [X] W6.2 Memory still helps where it should: the 128 Z follow-up workload (c07) still has ask_log_hit 8/8 and
+        repeats 0 on turns 2-3 with the D fix, and the per-ask overhead goes from 73.1 ms to <= 50 ms (G3 NEGATIVE
+        part closed).
+
+* Wave 6 kiss audit (2026-10-29)
+  - No ojs/assert/plan climb here: those cases have owners (131 E/F, 134, 135, 136 W6A-B via W6C).  G8 contributes
+    the one thing only G8 owns: the ask log's run scope and its cost.
+  - D = 1 scope key in the existing asks.jsonl line + 1 filter (no new store, no new file).  E reuses the 20 leaked
+    cases (no new case set).  Y reuses 128.Z run.sh as is (no new workload).
+  - kiss: no PRG_ASK_LOG=0 forced in bench.  The scope filter keeps real multi-turn use and blocks only cross-run
+    reuse.  Upgrade to bench-off only if D's filter can't tell runs apart.
+
+* DONE Phase D -- ask log scope: no cross-run memory in the bench [2/2]
+  :needs: {"tier":"wsl"}
+  - [X] D.1 prg-ask.sh: each ask-log line records a scope = $PRG_ASK_SCOPE.  The bench driver (askbench-eval
+        rbcb runner) sets it to "<iter>/<case>".  Unset = today's folder scope (the 128 Z/add-in behavior).  The
+        reader only takes lines with the same scope.  Old lines with no scope don't match when the scope is set.
+  - [X] D.2 Add case D to ask-log.test.sh (0 model calls, stub ask as in 128 A-C): store with 3 old lines from scope
+        "w5z134/x" + ask with PRG_ASK_SCOPE="w6/x" -> ask_log_hit 0; same scope -> hit 3; unset -> hit 3;
+        PRG_ASK_LOG=0 still byte-identical.
+    :test_tool: cd /workspace/cluster && bash .github/skills/prg/test/ask-log.test.sh D
+    :verified: 2026-10-29T04:05Z cj09_w3g8_orch: D 17/0, A 15/0 at cluster 37f4cffe (task 456b4c, c09 worker).
+        Scope rides as line 2 of the ctxcore corpus pointer; OA exports PRG_ASK_SCOPE per CLI session (SSG 61044da,
+        OA bdb9d303cd4).  Cross-run control 3 hits -> 0.  ALLBOX 28/31: c12 dirty, helix detached (known), cj07 suite_gf.
+
+* DONE Phase E -- clean restatement: rerun the 20 leaked cases log-scoped, x2 [2/2]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: D
+  - [X] E.1 After D is pushed and box-pulled on 2 bench lanes: run the 20 leaked cases (list in EAEval
+        report/w6.asklog.leak.md, from rbcb09.w5final.onx.r1 answer.json meta.ask_log_hit > 0) onx x2 with the D fix
+        and the w5final pins.  Check every ask has ask_log_hit 0.  Grade with w5_z134.py.
+  - [X] E.2 Restate: paired146 = 96 (non-leaked final) + mean of the 2 clean runs on the 17 paired leaked cases,
+        vs cloud 107.2.  Write the line
+        `128E: leaked 20 clean r1 <a>/20 r2 <b>/20 hits=0 paired146_clean=<x> vs cloud 107.2 (was 111)` and post a
+        finding in room wave (to cj06 for 136 W6Z and c00_wave).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^128E: leaked 20 clean r1 [0-9]+/20 r2 [0-9]+/20 hits=0 paired146_clean=" report/w6.asklog.leak.md
+    :verified: 2026-10-29T05:30Z cj09_w3g8_orch: test_tool PASS (EAEval 96d9c467b79).  w6e128b r1 6/20 r2 7/20,
+        ask_log_hit>0 = 0 on all iter entries (c17/c03/c04/c05, aserver restarted 04:30Z).  paired146_clean=102.5 vs
+        cloud 107.2: the leak was worth ~8.5; clean we are 4.7 BELOW cloud 6.1.
+
+* DONE Phase Y -- integrate / E2E: memory still helps on follow-ups, and costs <= 50 ms [2/2]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp","box":"c07"}
+  :after: D,E
+  - [X] Y.1 Overhead: earlier_block+ask_log cost was 73.1 ms (1 line) / 170.4 ms (5 lines).  Cut it to <= 50 ms at
+        5 lines.  Use one jq pass over asks.jsonl + leg-chain digests cached in the store by sid (a digest is
+        immutable once its session ends).  Measure with the 128 C overhead test.
+  - [X] Y.2 Rerun 128.Z run.sh on c07, log-on arm only, with D+Y.1 (PRG_ASK_SCOPE unset = add-in path).  Turns 2-3:
+        ask_log_hit 8/8, repeats 0, pass >= 4/8.  Line `128Y: hit 8/8 repeats 0 pass <p>/8 overhead5=<ms>ms` in
+        h30.debug/128.Z/README.md; flip W6.2.
+    :test_tool: ssh c07 "grep -E '^128Y: hit 8/8 repeats 0 pass [4-8]/8 overhead5=([0-4]?[0-9]|50)(\\.[0-9]+)?ms' /workspace/askbench-eval/h30.debug/128.Z/README.md"
+    :verified: 2026-10-29 cj09 orch: test_tool rc=0 on c07 -> `128Y: hit 8/8 repeats 0 pass 4/8 overhead5=37.031ms`
+        (c07_128_019c71 done c53b66; askbench 84b6966f0, cluster 98ceaafd/db23b931; C35/0, 12 fresh conversations,
+        max 2844 B digest, no rebuilds). Overhead 170.4 -> 37.0 ms at 5 lines.  Pass 4/8 = floor: memory hits but adds
+        little quality on follow-ups.

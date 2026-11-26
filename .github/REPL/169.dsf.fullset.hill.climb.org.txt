@@ -1,0 +1,244 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 169 dsf.fullset.hill.climb -- DSF on the full 192-case dshc set: fewer office.js calls, higher pass
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - :USER_VERBATIM_2026-11-12T16:10Z: "seems the hill climb curve already flat, after D9 we have no
+    significant progress, let's stop here and begin new hill climb: /org_plan
+    168.dsf.fullset.hill.climb.org.txt  same method like 166, same goal: reduce officejs call and
+    increase success rate, but on full 192 dshc set.  after the plan done on our learn from 166,
+    /exec_plan 168 in room core  odsp island machine is faster?"
+  - :USER_VERBATIM_2026-11-12T16:20Z: "seems the pass rate and tool call not ojs pass rate is a pretty
+    good start point for fullset hill climb?"  -> start from 166 D12; judge on pass + calls.
+  - NUMBER: 168 is taken (168.bench.ready.sustain.org.txt, another orch), so this plan is 169.
+  - Parent: (link "/workspace/cluster/.github/REPL/166.wave.for.ojs.org.txt" 1), PLATEAU note
+    under Phase D.  Lessons carried over:
+    1. FG (failure-guidance) bullets plateau near 20-26 % ojs fail; most single bullets were NULL.
+    2. The big lever was the craft persona text: swapping office-agent _deliverable.liquid for a
+       927-char minimal-formatting version (D9) cut ojs/case 2.96 -> 2.40 and fail 25.7 -> 17.5 %.
+       Turning the whole craft prompt off (D8) cut more but lost pass (it also drops _workflow
+       and _boundaries).
+    3. A code idiom inside guidance gets copied and breaks (D5, D11).
+    4. A box on a stale ssg_agent silently runs excel-agent/gpt-61-sol -> 400 -> FAIL calls=1
+       (D1, cj02).  Preflight every box.
+    5. On 57 cases the ojs fail rate swings +-7 pt between reps of the SAME prompt (D12 28 vs 14 %),
+       so it is reported, not a gate.  192 cases cuts that noise by ~0.55x.
+  - Orch: cj05_w3g5_orch, room core.  Backup: c00_wave.
+
+* MEASURED 2026-11-12T16:15Z (cj05, cluster ab4f1a83+)
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 17 IDLE 22 DEAD 0 GONE 0|157 live/32 box|feed 0s`.
+    No live session WORK names 169 / dshc192 / fullset.  cj10_w3g9_orch's WORK line mentions
+    writing "plan 168" -- that is 168.bench.ready.sustain, a different plan (no file overlap).
+    Plan 167 (cj06_root_cause) runs luna / MAI benches on odsp; its dshc57.luna run is finished.
+  - Group: join room core (166's room).  No new room.
+  - Box speed (user question "odsp island machine is faster?"):
+    | island | boxes          | CPU                     | RAM  | rpm-limit | wall per model call (median) |
+    | main   | cj01-cj10      | 16 x Xeon Platinum      | 47 G | 3 (cj05 36) | 14.4 s (dshc57.H-MGF4-D9) |
+    | odsp   | c00-c08, c17   | 32 x AMD EPYC 7763      | 94 G | 3           | 17.9 s (dshc57.luna, GHE)   |
+    -> odsp has 2x CPU / RAM, but the bench is LLM-bound (wall is model latency + 429 waits, and
+       rpm-limit is 3 on both), so odsp is NOT faster per call.  What odsp gives is 10 MORE boxes:
+       cluster.md R-BENCHPLACE puts benches on odsp.  Use odsp (10) for the climb; the 192 x 2
+       run takes ~48 min on 10 boxes (D9 mean 75 s/case).
+  - odsp state: 10/10 idle, ssg_agent clean (6212380, c01 2a7d01f), OA merge-73346a1 image,
+    NO FG bundle patch (plugin.js has 0 officeJsFailureGuidance) -> Phase A deploys it.
+  - Chi baseline on all 192 (Chi "With latest prompt change" zips, 410 runs per model):
+    | arm                    | pass          | ojs/case | ojs fail |
+    | gpt-6.1-sol (Chi)      | 245/410 59.8 % | 2.64     | 13.5 %   |
+    | DSF no flights (Chi)   | 244/410 59.5 % | 11.39    | 30.4 %   |
+    per case (both reps): both pass 96, both fail 66, gpt-only 19, DSF-only 11.
+  - 166 final arm on the 57 subset (D12): pass 52/52, ojs/case 2.46, ojs fail 21.8 %.
+  - GRADEABLE SET = 174, not 192: 18 cases are `kind: vllm` with no grading_plan / grader /
+    officejs_check in cd_grader.json (baseline-compete_3..34, 18 ids).  The AL grader books them
+    ERROR "cd_grader.json has no grading_plan / grader / officejs_check" every time (166's one
+    ERROR per rep was baseline-compete_7, the same cause).  Pass rate = PASS / 174 per rep;
+    ojs calls still count all 192 (the agent runs them).  MEASURED 18:20Z, both arms.
+
+* Goal [1/4]
+  Unit: ojs = tool.completed mcp__xlsx_js__excel_interact_document per case (aserver trace, last
+  query); pass = `cli eval --ls` PASS on dshc.only192 (AL grader).  ONE arm in 169.legs/best.txt.
+  - [X] G1 baseline: dshc192.ctl (no flights) and dshc192.D12 (166 best) both have 2 rows in
+        `cli eval --ls`, all 192 graded.
+  - [ ] G2 pass: best arm >= ctl on BOTH reps (and >= gpt's 59.8 % of graded rows on the mean).
+  - [ ] G3 office.js calls: best arm all-reps ojs/case <= 2.64 (gpt level on 192), stretch 2.0.
+        :test_tool: OJS_BOXES=c00wsl,c01wsl,c02wsl,c03wsl,c04wsl,c05wsl,c06wsl,c07wsl,c08wsl,c17wsl python3 .github/REPL/166.legs/ojs_calls.py $(cat .github/REPL/169.legs/best.txt) --max 2.64
+  - [ ] G4 fail rate reported every round; target <= 13.5 % (gpt on 192), not a gate.
+
+* Dependencies
+  - ssg_agent >= 2a7d01f on every bench box (FG + craft arm flights; MODEL_AGENT_ENV).
+  - FG bundle patch: (link "/workspace/cluster/.github/REPL/fix.archive/fg-deploy.sh" 1) + fg-patch.js.
+  - 166 artifacts: (link "/workspace/cluster/.github/REPL/166.legs/fg.D12.liquid" 1) (md5 fc265db1),
+    (link "/workspace/cluster/.github/REPL/166.legs/deliverable.D9.liquid" 1) (md5 a1233a91),
+    (link "/workspace/cluster/.github/REPL/166.legs/ojs_calls.py" 1) (OJS_BOXES env picks the boxes).
+  - Suite dshc: /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc
+    (cases/S5 has all 192 on odsp and cj).
+
+* Context
+  - Container paths (officeagent-dev):
+    FG   /app/api/node_modules/@officeagent-plugins/xlsx_js/dist/src/prompts/excel-interact-document/_failure-guidance.liquid
+    DELIV /app/api/node_modules/@officeagent-agent/office-agent/dist/src/apps/excel/prompts/partials/_deliverable.liquid
+    (stock DELIV md5 712151cf; keep a .orig copy before replacing).  Both are lost on docker rm.
+  - Flights:
+    D12 = OfficeAgent.Excel.EnableMinimizeToolCalls:true;OfficeAgent.XlsxJs.OfficeJsReliabilityGuidance:true;OfficeAgent.XlsxJs.OfficeJsFailureGuidance:true
+    ctl = '' (FG flag default off; DELIV must be the STOCK 712151cf for ctl -- run ctl first).
+  - Launcher: (link "/workspace/cluster/.github/REPL/169.legs/launch.sh" 1) ARM FLIGHTS SHARD,
+    tag dshc192.<ARM>, no --only (all 192), repeat 2.  One shard per box: i/10 on odsp.
+    Launch with `timeout 30 ssh -f BOX "/tmp/launch192.sh ..."` staggered 15 s; a shard whose log
+    ends in "aserver-dev --tmux rc=1" is a transient relaunch miss: launch it again.
+  - Round KEEP rule (from 166, re-weighted per the 16:20Z ruling):
+    KEEP iff pass >= best on the all-reps mean AND neither rep drops > 3 pt, AND all-reps ojs/case
+    does not rise (> +0.05).  Fail % is printed, not gated.  One change per round.
+  - Before every round: preflight = each box ssg_agent >= 2a7d01f, no bench running, FG/DELIV md5 as
+    intended (print them).
+
+* DONE Phase A -- odsp setup: FG patch, ssg_agent, launcher [1/1]
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] A.1 On c00-c08,c17: `cd /workspace/ssg_agent && git pull --ff-only` (>= 2a7d01f); copy
+        fg-patch.js + fg.D12.liquid and run fix.archive/fg-deploy.sh (FG flag patched, liquid
+        fc265db1); copy deliverable.D9.liquid to /tmp only (ctl runs on stock DELIV first);
+        copy 169.legs/launch.sh to /tmp/launch192.sh.
+        :test_tool: for b in c00 c01 c02 c03 c04 c05 c06 c07 c08 c17; do ssh ${b}wsl 'cd /workspace/ssg_agent && git merge-base --is-ancestor 2a7d01f HEAD && docker exec officeagent-dev grep -c officeJsFailureGuidance /app/api/node_modules/@officeagent-plugins/xlsx_js/dist/src/plugin.js | grep -qx 2 && test -x /tmp/launch192.sh' || echo BAD $b; done | grep -c BAD | grep -qx 0
+        :done: 2026-11-12T16:25Z orch cj05: test PASS; all 10 on ssg_agent 2a7d01f, FG fc265db1, DELIV stock 712151cf.
+
+* DONE Phase B -- baselines on 192 x 2: ctl then D12 [2/2]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] B.1 ctl: stock DELIV (712151cf), flights '', tag dshc192.ctl, shards 1/10..10/10 on odsp.
+        :launched: 2026-11-12T16:28Z, 10/10 shards up (c00-c08,c17 = 1/10..10/10).
+        :pace: 16:58Z 60/384 graded in 30 min (ctl ~10 ojs calls/case, some cases 300-590 s) -> ETA ~2-2.5 h.
+          D12 should run ~3x faster (57-set wall/case 75 s vs ctl ~170 s).
+  - [X] B.2 D12: DELIV -> deliverable.D9.liquid (a1233a91, .orig kept), FG fc265db1, D12 flights,
+        tag dshc192.D12.  best.txt = dshc192.D12.
+        :launched: 2026-11-12T16:55Z on cj01-10 (main), in parallel with B.1 on odsp: cj01-10 already
+          carry the D12 state from 166 (FG fc265db1, DELIV a1233a91, ssg_agent 2a7d01f), all idle;
+          halves the baseline wait.  Reversible (one tag).  Pass/calls do not depend on the box
+          (both islands rpm 3).  Climb rounds (D) go back to odsp after B.
+        :pace: 17:25Z ctl 81/384, D12 35/384.  Cause besides model latency: 20 shards push to askbench-eval
+          after EVERY case and lose the race (12 jittered tries ~2 min, cj01 "PUSH FAILED after 12 tries").
+          A lost push keeps its commit; the next case's push carries it.  launch.sh now sets
+          AE_SYNC_TRIES=3 for later launches (running shards keep 12; not restarted -- costs time only).
+        :interim: 18:55Z r1 only.  ctl 143 rows: graded pass 110/124 (88.7 %), model calls 12.7/case,
+          ojs 10.89/case, ojs fail 29.6 %.  D12 134 rows: pass 95/116 (82.8 %), model 4.3/case,
+          ojs 2.40/case, ojs fail 19.4 %.  Paired on 109 common graded cases: ctl 96 vs D12 91
+          (D12 lost 12, won 7) -> D12 cuts ojs 4.5x but may cost ~5 pass on 192; Phase C must rank
+          the lost list (formula-hard_14 also lost in 166 D8: column placement).  ETA both reps ~4 h.
+        :test_tool: cli eval --ls | grep -cE 'dshc192\.(ctl|D12)\.off\.r[12] .* ok ' | grep -qx 4
+
+* MEASURED 2026-11-12T22:45Z -- Phase B result (192 x 2)
+  :USER_VERBATIM_2026-11-12T22:44Z: "why we do ctl twice? 1 is enough" / "do not wait the ctl.r1 finish"
+    -> ctl stopped: r1 186/192 rows, r2 168/192 rows (partial; enough as the reference).
+  | arm  | pass r1 / r2 (graded)           | ojs/case | ojs fail | model calls/case |
+  | D12  | 128/173 74.0 % / 131/171 76.6 % | 2.73     | 21.1 %   | 4.7 / 4.6        |
+  | ctl  | 132/163 81.0 % / 115/150 76.7 % | 10.89    | 29.6 %   | 13.7 / 12.4      |
+  | gpt  | 59.8 % (Chi, 410 runs)          | 2.64     | 13.5 %   | -                |
+  :USER_VERBATIM_2026-11-12T22:46Z: "seems the 57 call goals basically hold" -> G3 call target holds
+    on 192 (2.73 ~= gpt 2.64); the gap is PASS.  Paired r1 on 162 graded: ctl 132 vs D12 121
+    (D12 lost 20, won 9).  Lost by family: moonshot-basic 9, analyze-data 4, formula-hard 3,
+    collection-coverage 2, commanding 2.
+  Improvement ideas from D12 r1 (C ranks these; D tests one per round, prompt text, no code idioms):
+    1. Chat answer too thin for ContainsAnswer graders: analyze-data_505 sorted correctly but the
+       final message summarized instead of showing the sorted rows.  -> "for show/list/sort/
+       summarize asks, put the result rows in the final message".
+    2. Plan (rubric) graders on open-ended analysis: 9/20 lost are moonshot-basic, mostly plan
+       graded (new analysis sheet + controls + per-dimension results).  D9's slim deliverable
+       ("few sheets, lead with the finding") under-builds.  -> restore one sentence: cover every
+       dimension the question names on a formula-driven sheet.
+    3. New column position: formula-hard_22 computed 2024 x6 correctly but inserted the column at
+       index 1 (C), grader reads D2:D7; formula-hard_14 the same (also lost in 166).  -> "append a
+       new column at the end of the table unless the user names a position".
+    4. Infra: collection-coverage_50 lost 2 tries to "pane not connected" (not a prompt issue).
+
+* DONE Phase C -- rank D12 failures on 192 [1/1]
+  :after: B
+  - [X] C.1 Per-call failure classes (166 /tmp/percase.py method over the odsp traces), split by
+        program shape (read-only / write / write+read-back) and by styling volume; per-case lost vs
+        ctl; write the top 5 classes + the lost-case list to fix.archive/169.fullset.ojs.md.
+        :test_tool: grep -c '^| ' .github/REPL/fix.archive/169.fullset.ojs.md | awk '$1>=5{exit 0}{exit 1}'
+
+* TODO Phase F -- failure root cause on 192: ERROR rows first, then FAIL [2/3]
+  :USER_VERBATIM_2026-11-12T23:05Z: "add WI ... analayse the root cause of failed, improve the passrate,
+    I notice there are lots of error, half of failed, first check all of them , when bench 57, only 1 error"
+  - [X] F.1 Classify every non-PASS/FAIL row (MEASURED 23:05Z, all 4 iters):
+        | iter     | ERROR | RETRY | of which: no grader (vllm) | infra.timeout 615 s | grader_error | pane_connect |
+        | D12 r1   | 19    | 1     | 18                         | 1 (moonshot-basic_4) | 1 (moonshot-basic_2) | 0 |
+        | D12 r2   | 19    | 2     | 18                         | 2 (moonshot-basic_4, _2) | 1 (moonshot-basic_90) | 0 |
+        | ctl r1   | 21    | 2     | 18                         | 4 (moonshot-basic_11, _4) | 0 | 0 (+1 OfficeJSEvaluator) |
+        | ctl r2   | 15    | 3     | 15                         | 2                    | 0 | 1 |
+        ROOT CAUSE (18/19 ERROR per iter): the 18 baseline-compete cases are `kind: vllm`
+        (properties.useVLLM true, no grading_plan / grader / officejs_check in the CD source
+        baseline-compete.json -- they need a VLLM judge).  The AL grader runs EVN with useVLLM false
+        (evnlocal.py:54, "07 ruling") and kind_of() -> NONE -> verdict ERROR (evnlocal.py:131).
+        Not an agent failure, not infra.  Chi grades them with UniversalEvaluator and itself books
+        28/46 gpt runs as verdict None.  The 57 set had exactly one such case (baseline-compete_7)
+        -> "1 error" there.  The other ERROR/RETRY rows are 2 timeouts (moonshot-basic_4/_2 hit the
+        615 s busy cap) and 1 grader_error per rep.
+  - [ ] F.2 Exclude the 18 vllm ids from pass-rate math (denominator 174) in every round report, and
+        rerun the 3 timeout / grader_error cases once per rep so no non-vllm row stays ERROR.
+        :test_tool: python3 -c "import json,glob;n=sum(1 for f in glob.glob('/workspace/askbench-eval/dshc.dshc192.D12.off.r*/shard.*/ledger.jsonl') for l in open(f) if json.loads(l)['verdict'] in ('ERROR','RETRY') and not json.loads(l)['case'].startswith('S5/baseline-compete_')); print(n); assert n==0"
+  - [X] F.3 FAIL root cause (the real pass lever): per lost-vs-ctl case read the trace + grader rubric,
+        bucket into (a) chat answer missing the result (ContainsAnswer), (b) under-built vs plan
+        rubric, (c) wrong placement for fixed-range asserts, (d) wrong value; add the table to
+        fix.archive/169.fullset.ojs.md.  D rounds R1..R3 target (a)(b)(c) in that order.
+        :test_tool: grep -cE '^\| [a-d] ' .github/REPL/fix.archive/169.fullset.ojs.md | awk '$1>=4{exit 0}{exit 1}'
+        :done: 2026-11-12T23:40Z, 20 lost cases bucketed: (b) under-built vs plan rubric 8, (d) wrong/missed
+          check 5, (a) chat answer not the literal ask 3, (c) column position 2, (e) infra/noise 2.
+          -> biggest lever is (b): D9's slim deliverable under-builds rubric-graded analysis.  R1 (running)
+          tests (a); R2 = restore a "cover every step/dimension the question implies with refreshable
+          formulas" sentence for (b); R3 = (c) append new columns at the table end.
+
+* TODO Phase D -- climb on 192 [0/2]
+  - R1 2026-11-12T22:50Z: D12 + deliverable.R1.liquid (md5 42e067a0: "show/list/sort/summarize -> put the
+    result rows in the final message"), FG fc265db1, D12 flights; c00-c08 + cj01 (c17 unreachable),
+    tag dshc192.D12-R1.  INTERIM 00:20Z r1 172/192 rows: paired 153 vs D12 r1 -> D12 120, R1 123;
+    target cases analyze-data_505 FAIL->PASS, analyze-data_484 FAIL->PASS, analyze-data_69 still FAIL;
+    case swing lost 9 / won 12 (rep noise ~+-5 on 153).  Judge after r2.
+  - :USER_VERBATIM_2026-11-12T23:50Z: "record error due to we turn off local vLLM grade, but we have vLLM
+    grade capability ... I guess do not have heavy impact on final result, if it is keep the vLLM close to
+    speed up grade" -> vLLM stays OFF; only 4/18 vllm cases have a recoverable VLLM_Check text (Chi
+    effective-config); recorded in fix.archive/169.fullset.ojs.md.
+  - :USER_VERBATIM_2026-11-12T23:55Z: "for aim quaulity improvement, we can verify on specific small subset
+    to see the gain and speed up the overall bench" -> NEW ROUND RULE: each round runs the 31-case signal
+    subset (169.legs/subset.signal.json: D12 fail-both-while-ctl-passes 6 + D12-flaky 25) x 2; a subset KEEP
+    is confirmed once on 192 x 2 before best.txt moves.  R1 (already on 192) finishes as is.
+  - R2 queued: deliverable.R2.liquid (aea6e0b5) = D9 + "answer every part the question implies with
+    refreshable formulas; input cell for choose/filter; state ambiguous rules; do not drop total rows"
+    (F.3 bucket b, 8 cases).
+  - :USER_VERBATIM_2026-11-13T00:00Z: "we can actually spread the 5 category fix/experiment in wave room, we
+    have lots of idle orch" -> buckets a..e posted to room wave (eb40b1 a9bace 84c1de 7fae2f 1ae993), one box
+    each (cj04/08/09/06/07), spec fix.archive/169.buckets.md, tools 169.legs/{launch.sub,deploy,judge.sub}.sh;
+    subset widened to 34 (all F.3 lost ids); baseline dshc192.sub.D12 on cj03.  Bucket e also closes F.2.
+  :after: C
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [ ] D.1 Per round: ONE change, chosen from C's top class or the 166 lessons (prompt TEXT, not code
+        idioms; prefer office-agent persona/partials over another FG bullet).  Deploy, preflight,
+        run tag dshc192.D12-R<n> 192 x 2 on odsp ONLY when no other full-192 is running (one at a
+        time, ~2 h; two at once ~6.5 h -- fix.archive/169.fullset.ojs.md "Full-192 bench budget"; ctl/D12
+        baselines are reused, never rerun), judge with the KEEP rule, record result + md5 under
+        this item, KEEP -> best.txt.  Stop after 3 NULL rounds in a row.
+  - [ ] D.2 best arm meets G2 + G3.
+        :test_tool: OJS_BOXES=c00wsl,c01wsl,c02wsl,c03wsl,c04wsl,c05wsl,c06wsl,c07wsl,c08wsl,c17wsl python3 .github/REPL/166.legs/ojs_calls.py $(cat .github/REPL/169.legs/best.txt) --max 2.64
+
+* TODO Phase E -- integrate E2E verdict [0/1]
+  :after: A,B,C,D
+  - [ ] E.1 169.legs/verdict.txt: one line per arm (ctl, D12, best) with pass r1/r2, ojs/case, fail %,
+        model calls/case, wall/case, plus the gpt line (59.8 % / 2.64 / 13.5 %); room post progress.
+        :test_tool: test $(grep -cE '^ARM ' .github/REPL/169.legs/verdict.txt) -ge 3 && grep -q '^GPT ' .github/REPL/169.legs/verdict.txt

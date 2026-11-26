@@ -1,0 +1,262 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 30 antihibernate — the five layers that keep a box awake, and the one script that arms them
+#+STARTUP: overview
+
+* SUPERSEDED BY 31.stay.awake.org.txt  (2026-09-25)
+  This plan is MERGED into `.github/REPL/31.stay.awake.org.txt`.
+  User ruling: the three plans "seems said about the same thing, and
+  can be resolve by wsl configure and windows task".  They share one
+  symptom and one layer map, and the split cost a duplicated C06/C07
+  investigation.
+  :READ_THIS_FILE_FOR_ITS_MEASUREMENTS, NOT FOR ITS WORK ITEMS — the
+  findings below are the evidence base 31 is built on and are still
+  correct.  EXECUTE 31, not this.
+  (link ".github/REPL/31.stay.awake.org.txt" 1)
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE: R-MEASURE (this plan exists because FOUR
+  hypotheses were asserted and only measurement killed them — 30-F1),
+  R-NORELAY (it names `vmIdleTimeout=-1` + an in-distro systemd unit as
+  the sanctioned keepalive and BANS a Windows scheduled task; a dark box
+  is exactly when adding one looks obviously correct), R-FLEET (per-box
+  rows — "the fleet is awake" is the sentence that hid five hibernated
+  boxes), R-REPEATABLE (arming N boxes is a script, never a hand-typed
+  step run N times).
+
+* Goal [0/5]
+  One script arms every layer that keeps a box awake, on every box,
+  idempotently — and the layers it CANNOT arm are named rather than
+  silently skipped.
+
+  - [ ] G1 THE LAYER MAP IS COMPLETE AND EACH LAYER IS ATTRIBUTED to the
+        tier that owns it, with what it can and cannot do.
+        :test_tool: `bin/anti-hibernate.sh --report` on a healthy box
+        and on C06 — the rows must DIFFER, or the probe is not measuring.
+
+  - [ ] G2 `bin/anti-hibernate.sh` ARMS EVERY ARMABLE LAYER, idempotently
+        (a second run changes nothing and says so).
+        :test_tool: run twice; second run reports all `already`.
+
+  - [ ] G3 THE DISCONNECT PATH IS COVERED — `stopOnDisconnect` is the
+        pool's rule and the boxes that survive it do something the dark
+        ones do not.  30-F4 measures what.
+        :test_tool: `fleet-awake.sh --session` across the fleet.
+
+  - [ ] G4 IT IS HONEST ABOUT WHAT IT CANNOT FIX.  C06/C07 have defeated
+        four separate mechanisms (30-F1); a script that "arms" them and
+        exits 0 is a false green.
+        :test_tool: exit non-zero and NAME the layer when a box is known
+        unrecoverable.
+
+  - [ ] G5 ARMED ON THE WHOLE FLEET, graded per box from both drivers
+        (no single host sees every box).
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-24/25)
+
+  - :30-F1: **FOUR HYPOTHESES, ALL MEASURED, ALL DEAD.**  This is the
+    whole reason the plan leads with a layer MAP instead of a fix:
+    | hypothesis            | why it looked right          | measured |
+    | `vmIdleTimeout=-1`    | it is *the* idle knob        | ALREADY SET (LEN=53, byte-identical to m08) |
+    | `wsl-keepalive` unit  | R-NORELAY names it           | active+enabled, **0/6 over 3 min** |
+    | a Windows logon session| 9/9 perfect separation      | session made **Active**, distro still died <60s |
+    | Docker Desktop        | "force-installed on C06/C07" | `DD_EXE=True DD_SVC=Stopped` on m00/m03/m08 TOO |
+    | a held `wsl.exe` client| healthy boxes have 2-4, C06 had 0 | held 2 clients, **died anyway** |
+    That is five, and every one of them was a plausible mechanism.
+    :WHY_THIS_MATTERS_FOR_THE_SCRIPT — an anti-hibernate script that
+    simply *sets all five* would report success on C06 and change
+    nothing.  G4 exists because of this row.
+
+  - :30-F2: **THE ACTOR IS WSL'S OWN IDLE TERMINATION, AND IT IS
+    ORDERLY.**  Hyper-V names it:
+    : 'CFF599D2-...' was shut down by the guest operating system.
+    and the distro's journal carries the request:
+    : WSL (2 - init-systemd(Ubuntu)) ERROR: InitTerminateInstanceInternal:2763:
+    :   systemctl poweroff did not terminate the instance in 10000 ms,
+    :   calling reboot(RB_POWER_OFF)
+    Nothing kills it from outside.  **WSL asks the guest to power off** —
+    the exact path `vmIdleTimeout=-1` exists to disable, while that
+    setting is present and correct.
+
+  - :30-F3: **THE BOX IS NOT SLEEPING — S1/S2/S3 DO NOT EXIST.**
+    : Standby (S1/S2/S3): The hypervisor does not support this state.
+    : SCHEME_CURRENT SUB_SLEEP  C06=0x00000000  m08=0x00000000
+    So "anti-hibernate" on the WINDOWS tier is already a no-op here, and
+    a script that spends its effort on `powercfg` is arming a layer that
+    was never a threat.  Name it in the report as `n/a(hypervisor)`
+    rather than as a green cell — a green for an impossible state reads
+    as protection.
+
+  - :30-F4: **THE POOL RULE IS `stopOnDisconnect`, IDENTICAL ON ALL FOUR
+    OF OUR POOLS.**
+    : SPO_southeastasia             stopOnDisconnect=Enabled grace=60
+    : AugLoopWorkFlowsSouthEastAsia stopOnDisconnect=Enabled grace=60
+    : AugLoopWorkflowsAsia          stopOnDisconnect=Enabled grace=60
+    : 1ESSydney_SouthEastAsia       stopOnDisconnect=Enabled grace=60
+    Nine boxes live happily under it for DAYS.  So the policy is the
+    MECHANISM and something per-box satisfies it.
+    :trap: **DO NOT ASK FOR THE POOL POLICY TO BE CHANGED.**  It would be
+    asking someone else to absorb a cost nine boxes already avoid.
+
+  - :30-F5: **FIVE LAYERS, TWO TIERS, AND ONLY ONE CAN START A STOPPED
+    BOX.**  Already recorded in the fleet_ssh skill and load-bearing here:
+    | layer                  | tier    | keeps alive | can START |
+    | `vmIdleTimeout=-1`     | Windows | VM          | no        |
+    | `wsl-keepalive` unit   | distro  | distro      | no        |
+    | a live `wsl.exe` client| Windows | instance    | no        |
+    | a logon session        | Windows | correlates  | no        |
+    | `fleet.py start`       | fabric  | —           | **yes**   |
+    :trap: asking one tier answers half the question, and "it is armed"
+    on a stopped box is meaningless — nothing in-guest runs.
+
+* Context — what already exists, do NOT rebuild it
+  - `bin/wsl-wake.sh`       WinRM wake for a RUNNING box whose distro died
+  - `bin/fleet-wake.sh`     control-plane wake for a STOPPED/HIBERNATED box
+  - `bin/fleet-awake.sh`    power + port + session, per box, two drivers
+  - `bin/box-ready.sh`      carries the graded SESSION column
+  (link ".github/REPL/29.hibernate.org.txt" 1)
+  (link ".github/REPL/fix.archive/c06-c07-need-a-logon-session-not-an-idle-timeout.md" 1)
+  (link ".github/REPL/fix.archive/winrm-vs-devcenter-api-pick-by-power-state.md" 1)
+
+* TODO Phase 1 — the layer map, measured not assumed [0/2]
+  - [ ] 1.1 `bin/anti-hibernate.sh --report` — one row per box, one
+        column per layer, reading the CURRENT state of each.
+        Columns: `IDLECFG` (vmIdleTimeout in .wslconfig), `KEEPALIVE`
+        (unit active/enabled), `WSLCLIENT` (live wsl.exe count),
+        `SESSION` (quser), `SLEEP` (powercfg, expect `n/a(hypervisor)`).
+        :trap: **READ THE WINDOWS TIER OVER WinRM, NOT THROUGH THE
+        DISTRO.**  MEASURED: reading `.wslconfig` through C06's distro
+        returned EMPTY and pointed straight at a fix; the file is
+        LEN=53 and correct — the distro had died mid-command.  A probe
+        that runs inside a dying box reports the corpse.
+        (link ".github/REPL/fix.archive/winrm-vs-devcenter-api-pick-by-power-state.md" 1)
+        :trap: WinRM is NOT uniformly available — `:5985` is dark
+        FLEET-WIDE in japaneast (cj01, cj10, cj11 all measured).  Those
+        boxes get `n/a(nowinrm)`, never a red cell.
+
+  - [ ] 1.2 :test_tool: run `--report` on a HEALTHY box and on C06.
+        :accept: the rows DIFFER.  If they match, the probe is measuring
+        the probe, not the box — every column here has a known-good and
+        a known-bad value, so a uniform table is a bug.
+
+* TODO Phase 2 — arm what can be armed [0/3]
+  - [ ] 2.1 `--arm` sets, idempotently:
+        1. `vmIdleTimeout=-1` + `networkingMode=mirrored` in `.wslconfig`
+           (reuse `wslcfg_ensure` from `box-bootstrap.sh`; do NOT write a
+           second implementation of the same INI edit).
+        2. the in-distro `wsl-keepalive` systemd unit, `enable --now`.
+        :trap: **`daemon-reload` BEFORE `is-active`, or a freshly written
+        unit reads `inactive` and you will chase a phantom.**  MEASURED
+        2026-09-24: the unit installed correctly and reported
+        `inactive/enabled` until a reload; a restart then showed
+        `active` with `/bin/sleep infinity` as pid 1826.
+        :trap: **DO NOT ADD A WINDOWS SCHEDULED TASK.**  R-NORELAY names
+        the sanctioned keepalive as config + an in-distro unit and bans
+        `fleet-wsl-*`; a dark box is precisely when a task looks like the
+        obvious answer.  C01-C05 carry `fleet-vm-boot` as a PRE-RULE
+        survivor, not a precedent.
+
+  - [ ] 2.2 THE FILE-TRANSFER TRAP, because this script writes a unit
+        file to a Windows path and then copies it in.
+        :trap: **`tr -d "\\r"` DELETES EVERY LITERAL `r`.**  MEASURED: the
+        unit landed with `Afte` and `Sevice` as section keys and systemd
+        refused it with "Unknown section". Write LF-only from the
+        PowerShell side (`[IO.File]::WriteAllText` with `-replace
+        "\\r\\n","\\n"`) and `cp` it verbatim.
+
+  - [ ] 2.3 :test_tool: run `--arm` TWICE.  Second run must report every
+        layer `already` and change nothing.  An arm step that cannot say
+        "already" will be run once and never trusted again.
+
+* TODO Phase 3 — the disconnect path [0/2]
+  - [ ] 3.1 NAME WHAT SATISFIES `stopOnDisconnect` (30-F4).  Nine boxes
+        survive the identical policy, so the difference is per box and
+        measurable.  Candidates already eliminated: idle config,
+        keepalive unit, logon session, docker desktop, wsl client count
+        (30-F1) — so this item is a SEARCH, not a fix.
+        :recommend: start from the surviving boxes and diff, rather than
+        from the dark ones.  Four hypotheses died by reasoning forward
+        from the broken box; none was tested by diffing a healthy one
+        until the wsl-client count, which at least produced a real
+        difference (2-4 vs 0) even though it was not the cause.
+
+        :test_tool: a DIFF, not an opinion —
+        : bin/anti-hibernate.sh --report -b m08,m03,m00,m06,m07
+        and read it as a COLUMN.  A layer that is identical across the
+        healthy and the dark rows is ELIMINATED; only a column that
+        splits is a candidate.  Five have already been eliminated this
+        way, so the bar is: name the column that differs, or report
+        that none does.
+        :accept: either a named differing column, or an explicit
+        "no column differs" — which would itself be a finding worth
+        archiving, because it means the cause is not visible at this
+        layer at all.
+
+  - [ ] 3.2 WIRE THE ANSWER INTO `--arm` if it is armable, or into the
+        report's `CANNOT` column if it is not.
+        :test_tool: re-run 2.3 (arm twice) and 4.2 (survival) — a new
+        layer must not break idempotence and must be graded on the port
+        like every other.
+
+* TODO Phase 4 — honesty and fan-out [0/3]
+  - [ ] 4.1 `--arm` EXITS NON-ZERO AND NAMES THE LAYER when a box is
+        known-unrecoverable (G4).  C06/C07 must not report success.
+        :trap: this is the whole point of the plan.  Five mechanisms
+        have been armed on those boxes already and all five are green
+        while the box dies in 60 s.  **A script that grades its own
+        writes rather than the box's SURVIVAL is a false green.**
+
+  - [ ] 4.2 GRADE ON SURVIVAL, not on the write.  After `--arm`, poll
+        `:2200` for >= 3 min and report per box.
+        :trap: `vmwp=1` is not reachability, and neither is "the unit is
+        active" — MEASURED, C06 shows `vmwp=1` ALONGSIDE `Ubuntu
+        Stopped`.  Grade the PORT.
+
+  - [ ] 4.3 FAN OUT from BOTH drivers (c00 and helix) — no single host
+        sees the whole fleet, and a one-driver run renders healthy boxes
+        as dark.
+        (link ".github/REPL/fix.archive/one-subnet-two-visibility-domains.md" 1)
+
+* Decisions
+  - :30-D1: **REPORT BEFORE ARM.**  Phase 1 ships a read-only `--report`
+    first because five plausible fixes have already been applied to
+    C06/C07 with no effect; the next write must be aimed by a
+    measurement, not by a hypothesis.
+
+  - :30-D2: **DO NOT REQUEST A POOL POLICY CHANGE** (30-F4).  Nine boxes
+    live under the identical `stopOnDisconnect=Enabled grace=60`.
+
+  - :30-D3: **NO WINDOWS SCHEDULED TASK**, R-NORELAY.  Recorded here
+    because every dark box makes it look correct.
+
+  - :30-D4: **`powercfg` IS NOT PART OF THE FIX** (30-F3).  S1/S2/S3 do
+    not exist under this hypervisor; arming them would be effort spent
+    on an impossible state and a green cell that means nothing.
+
+* Open questions :interrupt:
+  - Why is `vmIdleTimeout=-1` present and CORRECT on C06/C07 while WSL
+    still runs its idle-termination path?  Two branches, both testable
+    and neither tested: the setting is not honoured on these boxes, or a
+    second mechanism drives the same code path.  WSL version is
+    IDENTICAL to a healthy box (2.7.14.0), so a version difference is
+    already ruled out.
+  - Is there a per-box Dev Box "keep awake" signal (heartbeat, RDP
+    activity, agent) that the fabric watches, distinct from everything
+    in 30-F5?  `lastConnectedTime` appears in the cj11 postmortem and is
+    the only fabric-visible per-box liveness value seen so far.
+    (link ".github/REPL/fix.archive/a-clean-box-with-no-boot-task-cannot-be-restarted.md" 1)
+
+* References
+  (link ".github/REPL/29.hibernate.org.txt" 1)
+  (link ".github/skills/fleet_ssh/SKILL.md" 549)
+  (link ".github/REPL/fix.archive/winrm-wakes-a-dark-box-without-a-human.md" 1)

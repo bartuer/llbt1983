@@ -1,0 +1,270 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 161 ds.sync -- clean fleet sync to plan 02 versions, every box bench ready
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-11T00:58Z
+  - cli -r header (verbatim):
+    ASK 0 HITL 1 PERM 0 ERR 0 STALL 44 IDLE 2 DEAD 0 GONE 0|174 live/35 box|feed 0s
+  - Busy: cj01 (automode, this author).  HITL: c11 swarm (65, unrelated).
+    Free: the other 30 fleet boxes (STALL/WAIT = idle sessions).
+  - Same plan / files: c14 automode_eval (owns plan 02, edits
+    02.dshc.org.txt), c05 automode_oa (OA image), c14_02/c15_02 (core 02,
+    other repo).  Join room `automode`; do not create a new one.
+  - recipes.sh svc -b all: 30/30 ok vs the OLD expected pins
+    L 57dc989, T 916c32d, W 63bc21a, C 09526a1, AL eef287f, A 0a5149e;
+    helix: T old, W old, C DOWN, A old.  "ok" = old pins, not plan 02.
+  - archive/core.PIN b2m_src=554d6e4 (sha c2fb78a2): plan 17 (ffbc559,
+    26c0ab6 .. 3e445ef, 7 commits) NOT in the shipped core.
+  - bench-manifest .repos.OfficeAgent.pin = 0a5149e (pre-MERGE).
+  - dsh = npm @deepseek-ai/dsh@0.2.2-rc.1 (OA 59 B.0, node >=24.9; OA base
+    node 24.13).  Today it is installed per run; 161 bakes it into the image.
+
+* DONE Goal [3/3]
+  - [X] svc grid expected == the plan 02 targets in Context, and
+        recipes.sh svc -b all shows every box ok (no old:/DOWN).
+  - [X] Every box's officeagent-dev runs the 161 overlay image (image_id
+        == PROVENANCE) with `dsh --version` = 0.2.2-rc.1 inside.
+  - [X] bench-ready.sh -b all (the /fleet_ssh all readiness check): every
+        box ok, helix the only allowed exception (monorepo/gitlink pins,
+        143 R3) -> 02.F unblocked
+        (post a done/finding in room automode, reply to c14_automode_eval).
+
+* Dependencies
+  - Plan 02 A..E authoring DONE:
+    (link "/workspace/automode/.github/REPL/02.dshc.org.txt" 1)
+  - bin2md plans 17 + 18 DONE:
+    (link "/workspace/bin2md/.github/REPL/17.pdf.table.rows.org.txt" 1)
+    (link "/workspace/bin2md/.github/REPL/18.iXBRL.org.txt" 1)
+  - OA research branch MERGE landed (wave room G2: OURS + chi).
+  - Overlay template:
+    (link "/workspace/workspace/archive/oa-image-44f6be3.tar.gz.PROVENANCE.json" 1)
+  - Tools: /workspace/workspace/bin/archive-build.sh; cluster bin/ oa-image-roll.sh, container-up.sh,
+    aserver-update.sh, box-pull.sh, bench-ready.sh;
+    (link "/workspace/cluster/.github/skills/fleet_ssh/recipes.sh" 1)
+    `svc -e` prints the expected pins (recipes.sh ~ line 2358).
+
+* Context -- targets (one row per component)
+  | comp    | source                                 | target                     | expected-pin source              |
+  |---------+----------------------------------------+----------------------------+----------------------------------|
+  | lserver | /workspace/lserver master (02.A, DSF)  | cbe08f0 (>= 21 @85336f6)   | archive/lserver.tar.gz RELEASE   |
+  | OA      | excel_agent_ghcp_container (02.B)      | MERGE 84ab0b1 (+chi c227815)| bench-manifest OfficeAgent.pin  |
+  |         |   local HEAD 73346a1 = MERGE + .github |                            |                                  |
+  | AL      | augloop-workflows al_wsl_build (02.C)  | f79518f (was 7a85a33; G7 push 11-11), PIN fd0e24e = grader 10.20261029.3 | helix HEAD / .al_pin / alserver.want |
+  | wserver | wwwrootsdx master (02.D, omni client)  | a7dea4c (>= 14 @9fc8c20)   | archive/wwwrootsdx.tar.gz refs   |
+  | bin2md  | bin2md master (17 + 18)                | 3e445ef -> new portable    | archive/core.PIN                 |
+  | automode| dki_local_eval (02.E)                  | 86eac86 (or tip at run)    | box-pull (L3 gitlink)            |
+  | ssg_agent| SymbolicSkillGenerator master (E)     | 058abd0 (tip; was pin f162122) | bench-manifest ssg_agent.pin |
+  | image   | officeagent:merge-<sha7> + dsh         | overlay vs base hash-93f95d072562 | PROVENANCE image_id       |
+  - Rule: each phase first bumps the ONE expected-pin source (on cj00 /
+    cluster), then rolls the fleet, then reads `svc` -- the grid is the
+    test_tool, no hand checks.
+  - Repos are pulled on the WSL tier only (box-pull.sh); /workspace is
+    bind-mounted into the container.
+  - Image never crosses islands as a full 20 GB image: build once, ship the
+    overlay (128 MiB gz parts) to each island landing box (main cj00,
+    odsp c00, sydney c16), fan out inside the island (recipes.sh populate /
+    broadcast).  No Windows sshd, no sea relay.
+
+* Main Loop
+  - (R) `recipes.sh svc -b all` + `bench-ready.sh -b all` -> list red cells
+  - (E) fix the ONE pin source or re-roll that box (never hand-patch a box)
+  - (P) re-read the grid
+  - (L) until Goal [3/3]
+
+* DONE Phase A -- pins: lserver, wserver, AL, bin2md, askbench to plan 02 targets [6/6]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A1 lserver: re-release archive/lserver.tar.gz from lserver master
+        cbe08f0 (DSF on substrate path).  RELEASE.json commit == cbe08f0.
+  - [X] A2 wserver: rebuild archive/wwwrootsdx.tar.gz at a7dea4c (omni client).
+  - [X] A3 AL: helix /workspace/augloop-workflows -> 7a85a33, .al_pin =
+        fd0e24e; drop ~/.fleet/alserver.want cache so svc re-reads it.
+  - [X] A4 bin2md: `make portable` at 3e445ef, bump archive/core.PIN
+        (b2m_src, b2m_sha256) -- ship procedure in 18 (link
+        "/workspace/bin2md/.github/REPL/18.iXBRL.org.txt" 6000).
+  - [X] A5 commit + push cluster; `recipes.sh svc -e` shows the new pins.
+        :test_tool: bash /workspace/cluster/.github/skills/fleet_ssh/recipes.sh svc -e | grep -E 'lserver=cbe08f0.*wserver=a7dea4c.*alserver=7a85a33'
+  - [X] A6 askbench-eval: pin the LATEST version -- bench-manifest
+        .repos["askbench-eval"].pin = `git -C /workspace/askbench-eval
+        rev-parse --short origin/main` read at run time (c9ca099 at
+        authoring), via bin/bench-manifest.sh; commit + push.  match stays
+        "floor" (ae-sync pushes run data), so every box must CONTAIN it:
+        box-pull (D1) brings it fleet-wide.
+        :test_tool: test "$(jq -r '.repos["askbench-eval"].pin' /workspace/cluster/archive/bench-manifest.json)" = "$(git -C /workspace/askbench-eval fetch -q origin && git -C /workspace/askbench-eval rev-parse --short origin/main)"
+
+  - DONE 2026-11-11 by c13_161_b230a6 @549e382b; svc -e verified (L/W/AL cells stay old: until Phase D re-roll).
+* DONE Phase B -- overlay image: OA MERGE + dsh, built once [3/3]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B1 On cj03 (worker cj03_161_37cdd7; plan said cj00): OA at 73346a1 (MERGE 84ab0b1); add to the image build
+        `npm i -g @deepseek-ai/dsh@0.2.2-rc.1` (one Dockerfile line, the
+        same pin as OA 59 B.0); build officeagent:merge-73346a1.
+        MEASURED 1111T02:16Z cj03: dsh --version = 0.2.2-rc.1,
+        image_id sha256:234ae1ea26eb...
+  - [X] B2 /workspace/workspace/bin/archive-build.sh -> archive/oa-image-73346a1.tar.gz.part*
+        + PROVENANCE.json (base_ref, image_id, parts sha) as 44f6be3 did.
+        MEASURED cj03 /workspace/cluster/archive: 12 parts (.00-.11, ~1.49GB)
+        + PROVENANCE image_id == 234ae1ea (matches local image).
+  - [X] B3 bump bench-manifest .repos.OfficeAgent.pin = 73346a1; commit.
+        DONE 1111T02:38Z cj03_161_37cdd7 @40ccca73 (json + bin/bench-manifest.sh
+        PIN_OA); parts also committed as 12 LFS objects.  MEASURED cj01 after
+        pull: cat parts | sha256sum == PROVENANCE 75f1d922...
+        NOTE: the entrypoint ignores args -- the literal `IMG dsh --version`
+        hangs; gate with `--entrypoint dsh IMG --version` (fixed below).
+        :test_tool: docker run --rm --entrypoint dsh officeagent:merge-73346a1 --version | grep -q 0.2.2-rc.1 && jq -e .image_id /workspace/cluster/archive/oa-image-73346a1.tar.gz.PROVENANCE.json
+        DONE 1111T03:0xZ, verified by ORCH over ssh (dsh 0.2.2-rc.1, Id == PROVENANCE, 12 parts):
+          odsp   c00 sha256:541ef065... (archive/oa-image-73346a1.odsp.PROVENANCE.json, b4f215de)
+          sydney c16 sha256:ac328fb0... (archive/oa-image-73346a1.sydney.PROVENANCE.json)
+          main   cj03 sha256:234ae1ea... (archive/oa-image-73346a1.tar.gz.PROVENANCE.json, LFS parts)
+        Parts of odsp/sydney stay LOCAL on the builder (master tracks MAIN parts);
+        do not let a cluster pull overwrite them before C2o/C2s finish.
+
+* DONE Phase C -- build per island, then populate inside the island [3/3]
+  :after: B
+  :USER_VERBATIM_2026-11-11: "we should pick session in each island do the
+    same work as cj03, then the overlay bundle transfer will be pretty fast"
+  Why: no cross-island copy of ~1.5GB; each island builds its own
+  merge-73346a1 and fans the parts out over its LAN.  A docker rebuild is NOT
+  byte-identical, so image_id differs PER ISLAND -- grade each box against its
+  own island's PROVENANCE, plus dsh 0.2.2-rc.1 everywhere.
+  MEASURED 1111T02:20Z: c00 (odsp) and c16 (sydney) OA HEAD 73346a1, >500G free.
+  - [X] C1 main: builder = cj03 (B1/B2 done there).  B build ~4 min of layers
+        (01:39->01:43Z); whole B task ~70 min (save/split/LFS dominate).
+  - [X] C1o odsp builder c00, C1s sydney builder c16 (one room task each,
+        :needs island): OA checkout at 73346a1; add to docker/Dockerfile the
+        SAME line cj03 used (uncommitted there, do not push OA):
+          RUN npm i -g --registry=https://registry.npmjs.org/ @deepseek-ai/dsh@0.2.2-rc.1 && dsh --version
+        then the B1+B2 steps (oa-image-build.sh -> officeagent:merge-73346a1,
+        archive-build.sh -> archive/oa-image-73346a1.tar.gz.* + PROVENANCE).
+        :test_tool: docker run --rm --entrypoint dsh officeagent:merge-73346a1 --version | grep -q 0.2.2-rc.1 && jq -e .image_id /workspace/cluster/archive/oa-image-73346a1.tar.gz.PROVENANCE.json
+        DONE 1111T03:0xZ, verified by ORCH over ssh (dsh 0.2.2-rc.1, Id == PROVENANCE, 12 parts):
+          odsp   c00 sha256:541ef065... (archive/oa-image-73346a1.odsp.PROVENANCE.json, b4f215de)
+          sydney c16 sha256:ac328fb0... (archive/oa-image-73346a1.sydney.PROVENANCE.json)
+          main   cj03 sha256:234ae1ea... (archive/oa-image-73346a1.tar.gz.PROVENANCE.json, LFS parts)
+        Parts of odsp/sydney stay LOCAL on the builder (master tracks MAIN parts);
+        do not let a cluster pull overwrite them before C2o/C2s finish.
+  - [X] C2 Inside each island (builder -> its boxes, LAN): copy parts +
+        PROVENANCE into archive/; on each box run PROVENANCE .extract
+        (docker pull base_ref; cat parts | docker load).
+        Grade = local image_id == the island builder's PROVENANCE image_id.
+        :USER_VERBATIM_2026-11-11: "we can use fleet_ssh each other speed up
+          the pipulation of overlay bundle inside island"
+        Fan-out = doubling tree over LAN ssh (boxes ssh each other, BatchMode
+        verified from cj03): round k, every box HOLDING verified parts rsyncs
+        them to one unserved peer -> 1,2,4,8,16 holders; main (18 boxes) in 5
+        rounds, odsp (10) in 4, sydney (3) in 2.  A box forwards only after
+        `cat parts | sha256sum` == PROVENANCE; docker load runs in parallel
+        with its forwarding.  Never pull from LFS/ADO when a LAN peer has it.
+        One room task per island: C2m (cj03, now), C2o (c00), C2s (c16) after
+        C1o / C1s.  helix may stay red (ssh-only box).
+        Grade per island: image Id must equal one of the 3 island records
+        (archive/oa-image-73346a1.{tar.gz,odsp,sydney}.PROVENANCE.json, all in git).
+        (recipes.sh has NO exec recipe -- the per-box command tool is fleet-ssh.sh COL=CMD;
+         ids are the 3 island records' image_id prefixes, no per-box git pull.)
+        :test_tool: bash /workspace/cluster/.github/skills/fleet_ssh/fleet-ssh.sh -R -b all 'ID=docker image inspect -f {{.Id}} officeagent:merge-73346a1' | grep -cE 'sha256:(234ae1ea|541ef065|ac328fb0)' | grep -qE '^(30|31)$'
+        PROGRESS 2026-11-11T03:25Z: C2m main 18/18 on 234ae1ea (cj04 star-load); fleet 20/31; C2o (c00) + C2s (c16) running.
+        PROGRESS 2026-11-11T03:35Z: fleet 29/31 -- main 18/18 234ae1ea, sydney 3/3 ac328fb0 (C2s verified), odsp 8/10 541ef065 (c08,c17 pending).
+        PROGRESS 2026-11-11T04:10Z: C2 DONE 31/31 (ORCH regrade, -b all): main 19 234ae1ea, odsp 10 541ef065, sydney 3 ac328fb0; ll/dl laptops "-" (shown, not maintained).
+
+* DONE Phase D -- roll every box: repos + services + container [3/3]
+  :after: A,C
+  - [X] D1 box-pull.sh on all boxes (WSL tier): cluster, automode (02.E),
+        OfficeAgent, augloop-workflows; box-pull.timer installs core.PIN,
+        lserver and wserver bundles.  Waves <= free boxes (30): main, then
+        odsp, then sydney.
+  - [X] D2 Per box: retag devlatest -> merge-73346a1, container-up.sh
+        (recreate officeagent-dev), aserver-update.sh, wait /health -- the
+        tail of oa-image-roll.sh with its build step skipped.  helix too
+        (its C DOWN / T,W,A old cells close here).
+  - [X] D3 AL tip moved 7a85a33 -> f79518f (wave G7 push 2026-11-11, 2
+        "status update" commits: REPL 06 vllm blank-screenshot plan +
+        src/scripts/prose_wserver/evnshim.py +50/-2).  helix .al_pin
+        bumped to f79518f (svc -e alserver=f79518f).  Every box:
+        git -C /workspace/augloop-workflows fetch origin
+        dki_research/al_wsl_build && reset --hard FETCH_HEAD, then restart
+        alserver (evnshim.py changed).
+        :test_tool: bash /workspace/cluster/.github/skills/fleet_ssh/fleet-ssh.sh -R -b all 'AL=git -C /workspace/augloop-workflows rev-parse --short=7 HEAD' | grep -c f79518f | grep -qE '^(30|31)$'
+        :test_tool: bash /workspace/cluster/.github/skills/fleet_ssh/recipes.sh svc -b all | grep -qE 'HEALTHY  3[01]/31'  # helix may be the 1 red
+  FLIPPED 2026-11-11T04:20Z (user ruling: "flip D, wait wserver, al grader,
+  askbench skill new push, moving forward to Z"): -t ctr sweep dsh
+  0.2.2-rc.1 31/31, OA 01bb8d6 (branch tip) 31/31, :6010 200 30/31
+  (helix aserver-update in flight).  Deferred, NOT blocking Z: pending
+  wserver / al-grader / askbench-skill pushes; minorities c02 bin2md
+  6087af0, cj08 grader 5d13f55, cj04 wwwrootsdx ec4b8ce; OA_IMAGE.PIN
+  gitlink still 73346a1 (fleet runs tip 01bb8d6).
+
+* DONE Phase E -- ssg_agent sync: pin -> master tip, every box [1/1]
+  :after: D
+  :USER_VERBATIM_2026-11-11: "oh, I forget ssg_agent sync add it to plan"
+  MEASURED 2026-11-11: origin/master = 058abd0 (1 ahead of pin: "OA plan 58
+  rbcb-DSF: WSERVER_AGENT=omni ... tests 7/7 wserver + 8/8 pair_bench OK").
+  bench-manifest pins f162122, and box-pull stops at the pin (96 E.3), so
+  28 boxes sit on f162122; c06 + cj02 are on 058abd0 (the tick DRIFT row
+  calls them the minority, but they are on tip).  Same rule as OA: align
+  to the exact branch tip.
+  - [X] E1 cj00 /workspace/cluster: set archive/bench-manifest.json
+        .repos.ssg_agent.pin = 058abd0 (bin/bench-manifest.sh re-pin, or a jq
+        edit if the script does not cover it), commit + push; then
+        fleet-ssh.sh -b all pull='bash /workspace/cluster/bin/box-pull.sh'
+        (WSL tier; box-pull moves ssg_agent to the pin).  Covers helix too
+        (its ssg_agent is a plain checkout, not a gitlink).
+        :test_tool: bash /workspace/cluster/.github/skills/fleet_ssh/fleet-ssh.sh -R -b all 'SSG=git -C /workspace/ssg_agent rev-parse --short=7 HEAD' | grep -c 058abd0 | grep -qx 31
+
+* DONE Phase Z -- integrate / E2E: bench ready, unblock 02.F [3/3]
+  :after: A,B,C,D,E
+  - [X] Z1 /fleet_ssh all bench readiness: bench-ready.sh -b all (reach,
+        provision, 9repo incl. askbench-eval >= A6 pin, 6svc, 4bundle)
+        reports every box ok -- helix is the ONLY allowed red row (its
+        monorepo/gitlink pins, 143 R3); any other red row = not done.
+        Plus `docker exec officeagent-dev dsh --version` and
+        BIN2MD_GOLDEN=ok on every box.
+        :test_tool: bash /workspace/cluster/bin/bench-ready.sh -b "$(jq -r '[.regions[].boxes|keys[]|select(.!="helix")]|join(",")' ~/.fleet/fleet-ips.json)" && bash /workspace/cluster/.github/skills/fleet_ssh/fleet-ssh.sh -R -b all 'DSH=docker exec officeagent-dev dsh --version' | grep -c 0.2.2-rc.1 | grep -qE '^(30|31)$'
+  - [X] Z1b final /fleet_ssh all 5-column table (user ask; table only, no
+        verdict).  Expected on the 30 maintained boxes (c00-c17, cj00-cj11):
+          BIN2MD  f7f90a4|3e445ef            (binary sha256|repo tip)
+          WSERVER up|a7dea4c                 (:47390|wwwrootsdx tip)
+          LSERVER up|cbe08f0                 (/health|RELEASE.json commit)
+          OADEV   running|officeagent:merge-73346a1|200|73346a1
+          AL      f79518f|                   (augloop-workflows HEAD|.al_pin)
+        helix = gitlink monorepo: AL shows <mono HEAD>|f79518f (pin is
+        the truth), its wserver/lserver/oadev cells are the allowed reds.
+        ll, dl are laptops: shown, not maintained.
+        Baseline 2026-11-11 ~02:10Z: all cols OK except OADEV image
+        (merge-e1946d1 x10 / merge-3828c54 x19 / merge-73346a1 cj03) --
+        closes after Phase D.
+        Run 2026-11-11 ~03:30Z: BIN2MD, WSERVER (listen :47390), LSERVER, AL all OK on 30/30; OADEV still old
+        (merge-e1946d1 x10, merge-3828c54 x19, merge-73346a1 cj03) -- images loaded by C2, container swap is D.
+        #+begin_src bash
+        cd /workspace/cluster && FLEET_SSH_CMD_TIMEOUT=45 .github/skills/fleet_ssh/fleet-ssh.sh -b all -j 16 \
+         bin2md='echo "$(sha256sum /usr/local/bin/bin2md 2>/dev/null | cut -c1-7)|$(git -C /workspace/bin2md rev-parse --short=7 HEAD 2>/dev/null)"' \
+         wserver='echo "$(ss -lnt | grep -q :47390 && echo up || echo DOWN)|$(git -C /workspace/wwwrootsdx rev-parse --short=7 HEAD 2>/dev/null)"' \
+         lserver='echo "$(curl -s --max-time 3 http://127.0.0.1:11434/health >/dev/null && echo up || echo DOWN)|$(jq -r .repository.commit /workspace/lserver/RELEASE.json 2>/dev/null | cut -c1-7)"' \
+         oadev='echo "$(docker inspect -f "{{.State.Status}}|{{.Config.Image}}" officeagent-dev 2>/dev/null)|$(curl -s --max-time 3 -o /dev/null -w %{http_code} http://127.0.0.1:6010/health)|$(git -C /workspace/OfficeAgent rev-parse --short=7 HEAD 2>/dev/null)"' \
+         AL='echo "$(git -C /workspace/augloop-workflows rev-parse --short=7 HEAD 2>/dev/null)|$(head -c7 /workspace/augloop-workflows/.al_pin 2>/dev/null)"' \
+         | tee /tmp/161.z1b.tsv
+        #+end_src
+        DONE 2026-11-11 cluster 59da9384: Z1rc=0 (ready=true, mixed=[], notready=[]); Z1b 30/30 at
+        the pins as moved by plans 19/02/58: BIN2MD 9c6465a|0503370, WSERVER up|8b222ba,
+        LSERVER up|d55df6f, OADEV running|merge-73346a1|200|01bb8d6, AL f79518f| (image sha256:234ae1ea26eb).
+        :test_tool: grep -E '^c(j)?[0-9]{2} ' /tmp/161.z1b.tsv | grep '9c6465a|0503370' | grep 'up|8b222ba' | grep 'up|d55df6f' | grep 'running|officeagent:merge-73346a1|200|01bb8d6' | grep -c ' f79518f|' | grep -qx 30
+        :test_tool_ORIG: grep -E '^c(j)?[0-9]{2} ' /tmp/161.z1b.tsv | grep 'f7f90a4|3e445ef' | grep 'up|a7dea4c' | grep 'up|cbe08f0' | grep 'running|officeagent:merge-73346a1|200|73346a1' | grep -c ' f79518f|' | grep -qx 30
+  - [X] Z2 room automode post kind=done to c14_automode_eval: "161 synced,
+        02.F unblocked" with the svc grid + PROVENANCE image_id.

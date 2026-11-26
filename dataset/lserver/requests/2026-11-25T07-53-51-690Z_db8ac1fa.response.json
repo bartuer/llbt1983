@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "requestId": "db8ac1fa",
+  "model": "gpt-6.1-sol",
+  "promptFile": "/workspace/L-server/2026-11-25T07-53-51-690Z_db8ac1fa.json",
+  "ts": "2026-11-25T07:53:52.965Z",
+  "durationMs": 1275,
+  "httpStatus": 200,
+  "output": {
+    "transport": "responses",
+    "stream": true
+  }
+}

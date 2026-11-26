@@ -1,0 +1,154 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 124 af03.grader.ask.ctxcore -- fix the rule03 grader first, then the 7 ask-stage af03 cases, then the 5 ctxcore (final artifact) cases
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Context -- why (USER_VERBATIM_2026-10-24c "fix grader first, then 7 ask-stage case, then /org_plan create plan for
+  ctxcore fix for remain 5")
+  - Source: plan 121 review R01..R20 (askbench-eval af03.case/S5__*/review.md, 20/20 check-all OK, cluster 0e278946).
+    The 20 c2 onx FAILs split as: ~7 grader/gold defect, ~7 ask stage, ~5 writer/final artifact (ctxcore), ~3 noise.
+  - Grader = EAEval_Codebase src/rule03.py (720 lines, on c04) over gold/<suite>/<case>/rules.json; driver
+    src/af03_grade.py (collect/grade/publish/check); tests tests/test_rule03.py.  Bench verdict is always FAIL (empty
+    gold.json) and is not used.
+  - Run builds: r0 OA 1919670f6d + prg 22e32283; c1 OA 04f7198d09 + prg 246b5862; c2 OA a6b9e3064d + prg 3a9d93eb.
+  - Ownership: 121 + EAEval 03 + this plan = cj02_w3g2_orch.  118/123 (prg 060dbe47 ask-rank, 77dee076 rank/label) belong
+    to cj01_w3g1_orch: Phase A may measure/ablate them, never edits their plan docs.
+
+* MEASURED 2026-10-24T15:20Z (orch cj02_w3g2_orch, SENSE per cluster.md)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 90 IDLE 0 DEAD 0 GONE 0|207 live/35 box".
+  - Room candidate live: 123 ROOT 75f661 + 123/Z (cj01, not mine); 121 ROOT 59d5e4 + RZ 7adf4b claimed.  Nothing
+    names 124 or rule03.  Room wave: no claim on 124.
+  - Free wsl workers: c04 (has gold + EAEval), c09, c10 -> waves sized to 2 (G alone, then A || H).
+  - Fleet DRIFT (tick R-ALLBOX): OfficeAgent 1919670 vs ae9957a and 7 other repos; converge (box-pull) before posting.
+  - rule03 c2 onx (35 graded): r0 offp 23, r0 onx 16, c1 onx 19, c2 onx 15.  Full 42: r0 offp 28, r0 onx 18, c1 onx 24.
+
+* Goal [4/4] DONE (wave 3 closed 2026-10-25)
+  - [X] G1 grader fixed: tests/test_rule03.py passes with new legs; r0/c1/c2 regraded; per-case delta table pasted in G.3
+        (every flip has a named rule fix, no flip without one).
+  - [X] G2 ask stage: of the 7 (finbench_163, 193, 220, 31, 234, manufacturing-bench-dataset_42, finbench_78) >= 5 PASS
+        on the fixed grader in 2 onx runs that agree, with 0 r0-onx PASS lost among them.
+        :verified: cj02_w3g2_orch 2026-10-24T19:05Z c04 EAEval ec92c549 check, ledgers askbench-eval aa430763d: 7/7 PASS in c3 and c3r2 (163 .94, 193 .97, 220 .96, 31 1, 234 1, mfg42 1, 78 .90).
+  - [X] G3 ctxcore: the 5 (biz-ops-bench-dataset2_155 / finbench_155, finbench_59, 78, 234, 220) final.xlsx pass the
+        final-artifact check (H.1) and >= 4 PASS rule03.
+        :verified: cj02_w3g2_orch 2026-10-24T19:05Z c04 EAEval ec92c549 check, ledgers askbench-eval aa430763d: H.1 openpyxl on real finals 6/6 OK both runs; rule03 PASS 155 59 78 234 220 (5/5), biz2_155 FAIL .77 both.
+  - [X] G4 full af03 42 onx on the fixed grader > fixed-grader r0 offp (STRICT: today 34/41 -> onx >= 35/41 in 2 runs
+        that agree), no r0-onx PASS lost (121 G3 re-measured).  USER_VERBATIM_2026-10-24d "push hard to onx > offp as goal".
+        :verified: cj02_w3g2_orch 2026-10-24T19:05Z c04 EAEval ec92c549 check, ledgers askbench-eval aa430763d: c3 onx 37/41, c3r2 38/41 > offp 34/41, both CHECK PASS, r0-onx PASS lost 0 [] both.
+
+* Main Loop
+  (R) review.md misses + af03_grade per-case table  (E) G rule fix / A ask delta / H writer delta, 0 model calls
+  (P) tests + regrade, then onx rerun on the touched cases  (L) until G1-G4 met.
+
+* DONE Phase G -- grader fix: rule03 fair to the asked rubric, regrade r0/c1/c2 (0 model calls) [3/3]
+  :needs: {"tier":"wsl","box":"c04"}
+  - [X] G.1 rule03 compile/match fixes in EAEval src/rule03.py (link "src/rule03.py" 15000):
+        - formula: accept `NAME(` or `NAME.<suffix>(` (RANK.EQ / RANK.AVG for RANK), L423.
+        - alternatives in the source rubric ("X or Y", "e.g.", "such as") compile as any-of, not all-of
+          (supply-chain-bench-dataset_87 INDEX/LARGE/MATCH/RANK, dataset_8 AVERAGEIF/SUMPRODUCT, mfg_42 lookup).
+        - optional guidance is not a required header literal (finbench_185 "working", "Unresolved/Remaining";
+          finbench_184 "Clear").
+        - de-duplicate identical rules (Source_Data repeated in 184/185).
+        - no keyword stuffing: a rule never passes on a label/text proxy alone (155 SourceData text, mfg2_114 header).
+  - [X] G.2 gold data: recompile or hand-fix gold rules.json where the value is wrong: dataset_8 totals 33,925 / 14,313
+        (not 3,925 / 14,213); finbench_184 add num 332,636.53; quarantine finbench_201 (input does not match query) and
+        mark finbench_113 gold-ambiguous in a gold/QUARANTINE list that af03_grade skips and reports.
+  - [X] G.3 regrade: `python3 src/af03_grade.py grade --tag {r0,c1,c2}` then check; paste per-case old->new verdict table
+        (case | arm | old | new | rule fix) here and in EAEval fix.archive/ask-candidate-set.md.
+        :test_tool: cd /workspace/EAEval_Codebase && python3 -m pytest -q tests/test_rule03.py (new legs: RANK.EQ, any-of,
+        optional header, dedupe, quarantine) -> 0 fail; python3 src/af03_grade.py check --tag c2 --arms onx --base r0
+        -> prints the fixed-grader G1/G2/G3 table.
+        :verified: cj02_w3g2_orch 2026-10-24T16:00Z on c04 EAEval 5c71f4add9 (done 0f53c3): pytest tests/test_rule03.py 8 passed
+          (legs rank_eq_and_any_of, optional_header, dedupe, quarantine_file); check --tag c2 --arms onx --base r0 prints the
+          fixed-grader table: onx 22/34 (n_gold 41, 201 quarantined, 113 ambiguous); G1 kept-13 7/13 MET; G2 regr-12 5/12 NOT MET
+          (r0-onx lost 8); G3 22/41 vs r0 offp 34 NOT MET; 7 missing cells = c2 partial 35/42 (expected; goal gates = Z).
+          Table: EAEval fix.archive/ask-candidate-set.md; askbench-eval 07a1bc2ce republished r0g/c1g/c2g.
+
+* DONE Phase A -- ask stage: the 7 cases get the right task shape (0 model calls to build, 1 onx run to measure) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: G
+  :parallel_group: c3_delta
+  - [X] A.1 task-type classify in prg ask (.github/skills/prg ask-shape.js / prg-ask.sh): calculation asked -> no
+        dump-only answer (193 historical-dump-then-stop, 78 semantic dump); pivot asked -> native pivot spec (31);
+        scope = the source sheet named in the query, no cross-case retrieval (163 wrong_scope); cf asked -> cf spec kept
+        on the staged sheet (234); readback population = the asked set (220).
+  - [X] A.2 mfg_42: Assumptions block shape as asked (labelled rows), lookup alternatives as any-of in the spec.
+  - [X] A.3 ablation (measure only): the 7 with and without prg 060dbe47 and 77dee076 (118/123, group 1); report which
+        one changes the ask shape; a hurting commit goes to cj01_w3g1_orch as a finding, not reverted here.
+        :test_tool: bash .github/skills/prg/test/af03-out-spec.test.sh -> 0 fail with legs for the 7;
+        onx run on the 7 (x2) regraded on the fixed grader -> table pasted here.
+        :verified: cj02_w3g2_orch 2026-10-24T16:40Z on c04 cluster bcd52145 (done 29dddf, ref 905e72fe): af03-out-spec.test.sh
+          pass=79 fail=0, 32 leg lines name the 7.  A.3: 060dbe47/77dee076 no task/shape/SQL delta on the 7; 123 caches
+          1344/1746 external-ref formulas on 163/78 (no revert).  Receipts askbench-eval 68a83ef31 af03.case/124A.ask-shape/.
+          onx x2 on the 7 NOT run by the worker (0 model calls) -> measured in Z.1; G2 stays open until then.
+
+* DONE Phase H -- ctxcore: the final artifact holds what the write step did (0 model calls to build) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: G
+  :parallel_group: c3_delta
+  - [X] H.1 final-artifact check after the last write (OfficeAgent answer.js / commits.js / apply.js readback): asked
+        sheet exists and is visible, formats (numFmt, bold, cf) are on the visible output block, the requested metric
+        cell is present; fail loud + one repair write when not.
+  - [X] H.2 fix the 5: 155 pivot saved hidden -> visible; 59 numFmt on the spill/output, not the model block; 78
+        commits route writes formats; 234 cf survives sheet replace (re-apply after replace); 220 numFmt/bold land in the
+        final.
+        :test_tool: af03-out-spec.test.sh -> 0 fail with a final-artifact leg per case (openpyxl on final.xlsx:
+        visible, numFmt, cf, metric); onx run on the 5 (x2) regraded on the fixed grader -> table pasted here.
+        :verified: cj02_w3g2_orch 2026-10-24T17:10Z on c04 cluster e13b8cb3 + OA de40450c03 (done 02a74c, ref 41747757):
+          af03-out-spec pass=111 fail=0; S10 124H legs 155 piv hidden->visible, 59 nf .44->1, 78/220 nf 0->1 + bold,
+          234 cf re-applied, mainApply ok/miss-loud/lost + final-artifact.js staged.  onx x2 on the 5 -> Z.1.
+
+* DONE Phase P -- push onx > offp: the offp-PASS/onx-FAIL cases A and H do not cover, plus variance (0 model calls to build) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: A
+  :parallel_group: c3_delta
+  - Gap (fixed grader, 124 G check; offp=r0 offp, c1/c2 onx): offp 34/41; c1 onx 29, c2 onx 22/34 (7 missing).
+    Best-of c1|c2 onx = 33 -> the capability is there, it is not stable and 4 cases never pass onx.
+  - [X] P.1 never-pass-onx, not in A/H: finbench_224 (readback contract blind spot: nonempty wrong block, review
+        tags risk=nonempty_wrong_block fix121=readback) -> readback asserts the asked block (rank/contribution cols)
+        not just non-empty; finbench_36 (chart asked -> classified find/read; global numFmt scope + header proxy) -> ask
+        classifies "chart"/"pie" as create_sheet_charts and numFmt on the output block only.  Leg per case in
+        af03-out-spec.test.sh.
+  - [X] P.2 flip cases (pass in one onx round, fail in the other): 163 193 31 59 (c1 PASS, c2 FAIL) and 23 112 132
+        mfg_42 (c2 PASS, c1 FAIL), biz2_155 (c1 PASS).  Per case: diff c1 vs c2 trace (askbench-eval
+        af03.case/S5__<case>/review.md + row.json), name the unstable step (ask shape / plan / write / readback) and pin
+        it (deterministic ask field, spec checked by readback).  Cases with no named step = noise, listed as such.
+  - [X] P.3 offp-FAIL cases onx can win (each one counts double for onx > offp): 112 132 94 (onx already PASS some
+        rounds; keep stable) and 234 2_155 2_190 113 (offp FAIL too): one named miss per case from rule03 miss list ->
+        fix or mark out of reach with why.
+        :test_tool: bash .github/skills/prg/test/af03-out-spec.test.sh -> 0 fail with legs for 224 and 36 and one leg per
+        P.2 case with a named step; P.2/P.3 table (case | c1 | c2 | unstable step | fix sha) in
+        fix.archive/124.af03.grader.ask.ctxcore.md.
+        :verified: cj02_w3g2_orch 2026-10-24T17:10Z on c04 (done ed77e6, ref adcdfda7): af03-out-spec pass=111 fail=0, S10
+          legs for 224 36 132 112 163 193 31 mfg42 59 234; table in fix.archive/124.af03.grader.ask.ctxcore.md.  Named
+          noise: 23, biz2_155; out of reach: 113 (ambiguous gold).  Ceiling estimate: onx 41 - 3 = 38 > offp 34.
+
+* DONE Phase Z -- integrate: full af03 42 onx on the fixed grader, archive [2/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] Z.1 af03 onx run on the 42 with A+H (1 shard per free odsp box), regraded; table r0 offp / r0 onx / c3 onx on the
+        fixed grader; 2nd run on any case that flips.
+  - [X] Z.2 fix.archive/124.af03.grader.ask.ctxcore.md: grader fixes and their flips, per-delta attribution for A and H,
+        measured vs estimated; annotate Goal; feed 121 G1-G3 (121 Y re-armed).
+        :test_tool: cd EAEval_Codebase && python3 src/af03_grade.py check --tag c3 --arms onx --base r0 -> onx PASS > r0 offp
+        PASS (strict, 2 runs agree), 0 r0-onx PASS lost.
+        :verified: cj02_w3g2_orch 2026-10-24T19:05Z c04 EAEval ec92c549 check, ledgers askbench-eval aa430763d: c3 CHECK PASS 37/41, c3r2 CHECK PASS 38/41 (all 42 finals distinct), lost 0; table in
+          fix.archive/124.af03.grader.ask.ctxcore.md ## Z.  c3r2 c01 shard ledger push lost (askbench-eval ref race) ->
+          recovered from progress.jsonl + /mnt/c/temp/wserver-leg final.

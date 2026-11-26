@@ -1,0 +1,703 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 36 agent.room — one chat room for hundreds of sessions and their humans
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  Child of plan 33 (link ".github/REPL/33.mesh.orchestrator.org.txt" 1).
+  User 2026-09-26: "link those hundreds session into a chat group like
+  Teams, discord ... report back the mainly progress, the issue, the
+  finding, anything need other agent (session) connect to the chat room
+  notice, of course include the human also in the group, then human can
+  ssh to the right box, resume the correct CLI and focus on critical
+  task or respond to the questions CLI raise up".
+  :USER_VERBATIM_2026-09-26_g: "previously we manually copy/paste the
+  message between sessions, now sessions join the community and see all
+  task and plan and execution result (git commit)"
+  -> the COMMUNITY = this room + cserver (37 4.1).  What a joined session
+  sees, and where it comes from:
+  | sees               | line in the room                 | item      |
+  |--------------------+----------------------------------+-----------|
+  | a task             | kind=task (schema, ref=plan@sha) | B.1       |
+  | who took it        | ack re=<task> (first ack wins)   | B.1       |
+  | the plan           | ref= path@sha, payload in git    | B.1       |
+  | the result         | done ref=<sha> / failed why=     | B.1, B.4  |
+  | progress / HITL    | progress, hitl (v1)              | 2.1 DONE  |
+  The commit itself stays in git; the room carries its sha, never the
+  diff (33-D3).  B.4 checks every done sha is on origin/master.
+
+* Goal [4/4]
+  - [X] G1 A MESSAGE SCHEMA — `{ts, from:<session name|human>, to:
+        <all|name|role>, kind: progress|issue|finding|hitl|desire|ack,
+        plan, wi, body, reply_to}`.
+  - [X] G2 A TRANSPORT that works on THIS mesh: ssh :2200 only, no
+        inbound ports cross-region (orchestration-shape.md).
+  - [X] G3 AGENTS POST AND READ — a skill (`room`) any CLI session can
+        use: post, read-since, wait-for-reply.
+  - [X] G4 HUMANS ARE MEMBERS — a human reads the room in a terminal
+        and can jump from a `hitl` message to the session (34 attach).
+
+* DONE Phase 1 — research [3/3]
+  - [X] 1.1 TRANSPORT OPTIONS, measured not argued:
+        (a) append-only JSONL on one hub box, `ssh hub room-post` /
+            `ssh hub tail -f` — zero new ports, rides the mesh;
+        (b) git repo as the room (commit per message) — durable,
+            slow, merge-conflict prone at hundreds of writers;
+        (c) Matrix/IRC server on a hub box, port-forwarded over ssh;
+        (d) Teams/Discord bridge — needs outbound HTTPS + a bot
+            identity; check estate policy (R-NORELAY, plan 23/32).
+        Measure (a) first: 100 posts from 10 boxes in parallel, count
+        lost/interleaved lines (`flock` on append).
+        :MEASURED_2026-09-26 on hub cj10 (the box this plan was routed to),
+        writers cj06 cj07 cj01 cj11 cj00 cj08 helix c10 c16 c00 (3 islands),
+        10 concurrent posts per box = 100, graded by json.loads per line:
+        | variant                               | size  | landed | corrupt |
+        |---------------------------------------+-------+--------+---------|
+        | bare ssh per post, naive `cat >>`     | 200 B |  74    | 0       |
+        | bare ssh per post, naive `cat >>`     | 64 KiB|  54    | 4 lines |
+        | bare ssh per post, flock              | 200 B |  62    | 0       |
+        | bare ssh per post, flock              | 64 KiB|  67    | 0       |
+        | ControlMaster=auto (racy), flock      | 200 B |  63    | 0       |
+        | ONE mux/box, bring-up flocked, flock  | 200 B | 100 x3 | 0       |
+        | ONE mux/box, bring-up flocked, flock  | 64 KiB| 100 x3 | 0       |
+        :36-F1: **THE LOSS IS NOT THE FILE, IT IS sshd.** Every lost post
+        died `kex_exchange_identification: Connection reset by peer`
+        (rc=255): hub `sshd -T` = `maxstartups 10:30:100`, and 100 new
+        handshakes at once blow past it.  `ControlMaster=auto` does NOT fix
+        it — 10 parallel posts all race to become the master (63/100).
+        The fix is R-FLEET's own rule, one connection per box: bring the
+        mux up under a local flock, then every post is a channel on it.
+        :36-F2: **flock IS REQUIRED ABOVE PIPE_BUF.** Naive append at
+        64 KiB: 4 lines torn into each other (a 131102-byte line = two
+        posts spliced), 54/100 distinct.  flock: 0 torn at both sizes.
+        (b) git-as-room MEASURED: 10 boxes x 3 commits pushed at once to a
+        bare repo on cj10 -> 3/10 writers landed, 7 `rejected` (non-ff).
+        At hundreds of writers it is a retry storm.  OUT.
+        (c) Matrix/IRC: a new daemon + port on the hub, forwarded over the
+        same ssh — adds a server, buys nothing (a) lacks at this scale.
+        (d) outbound HTTPS works from cj10 (discord.com/api 200, graph 200,
+        control `no-such-host.invalid` rc=6) — so it is POLICY, not
+        network, that gates a bridge: a corporate box posting session
+        text to a personal Discord is the R-NORELAY shape.  Deferred (36-I1).
+        :DECISION: **(a) append-only JSONL on one hub, flock'd, one ssh
+        mux per box.**  Hub = `ROOM_HUB` (default `cj10wsl`), reversible
+        by env; the hub is a file, not a daemon, so moving it = rsync one
+        file (consistent with 33-I1 (b): no driver owns state).
+  - [X] 1.2 AGENT SIDE — how does a running CLI "notice" a message?
+        It is turn-based: it only reads when it runs a tool.  Options:
+        exec_plan checks the room between work items; or the
+        orchestrator `tmux send-keys` a nudge into the pane (plan 27's
+        mechanism).  :trap: send-keys into a pane mid-turn corrupts the
+        prompt — only send on a pane-verified WAIT.
+        :MEASURED_2026-09-26 — pane footers, captured over the mesh:
+        : busy  (cj07 35, cj06 34):  "◉ Working - autopilot · 36.5 KiB esc interrupt"
+        : idle  (cj01 37):           "← open sidebar · autopilot · / commands · tab next tab"
+        : dead  (cj00 panes):        "root@CPC-bazho-P6KXE:/workspace/cluster#"
+        and THIS session, capturing its own pane mid-tool-call, read
+        `Working - autopilot` — so "busy" is detectable from inside the
+        turn too.  `esc interrupt` is the busy tell; send-keys is safe
+        only when the last line lacks it AND is not a shell prompt.
+        `tail -F` on the room holds 1 inotify fd; append->read = 7 ms,
+        event-driven (R-AWAIT), not a poll.
+        :DECISION — three mechanisms, cheapest first:
+        1. PULL between work items: exec_plan runs `room.sh read` (cursor
+           per session) after each [X] flip.  Zero new machinery.
+        2. BLOCK on a reply: a session that posts `hitl` runs
+           `room.sh wait <id>` — returns the first message with
+           `reply_to == id`, via remote `tail -F` (event, no clock).
+        3. PUSH (optional, orchestrator only): send-keys a one-line
+           "check the room" nudge ONLY on an idle footer (above).  Not
+           built in v1 — 1+2 cover the G3/G4 path without touching panes.
+  - [X] 1.3 NOISE BUDGET — hundreds of sessions x progress posts will
+        drown the human.  Define which kinds ping a human (hitl, issue)
+        vs log-only (progress).
+        :DECISION:
+        | kind     | human `tail` default | who else reads         |
+        |----------+----------------------+------------------------|
+        | hitl     | SHOWN (+attach cmd)  | —                      |
+        | issue    | SHOWN                | orchestrator           |
+        | desire   | SHOWN                | 37 dispatcher          |
+        | to=human | SHOWN, any kind      | —                      |
+        | finding  | log-only             | sessions (`read`)      |
+        | progress | log-only             | 35 / table             |
+        | ack      | log-only             | the asker (`wait`)     |
+        Budget: `progress` at most once per work-item flip, never per
+        tool call.  `room.sh tail --all` shows everything.  The filter is
+        on the READER, so the log stays complete for 35/37.
+
+* DONE Phase 2 — build [3/3]
+  - [X] 2.1 `bin/room.sh post|read|wait|tail` over the chosen transport.
+        :DONE: `bin/room.sh` (3-line wrapper) -> `bin/room.py` (stdlib;
+        bin/ rule).  post = flock'd append over one mux/box; read = byte
+        cursor per (hub,file,session); wait/tail = remote `tail -F`.
+        Refuses private keys / gh*_ tokens / JWTs in a body.
+        :36-F3: a cursor keyed on session NAME alone skipped messages
+        when the room file changed (e2e 4b FAIL) -- now keyed hub+file+name.
+  - [X] 2.2 `.github/skills/room/SKILL.md` — when to post, message
+        kinds, never post secrets or prompts verbatim (28-D3 spirit).
+  - [X] 2.3 :test_tool: two sessions on two boxes: A posts `hitl`,
+        human answers in the room, A reads the reply and continues;
+        B posts a `finding` that A consumes.  Zero lost messages over
+        the 100-post burst of 1.1.
+        : .github/skills/room/room-e2e.sh cj06 cj07
+        :PASSED_2026-09-26: ALL PASS x2 on cj06/cj07 (main); ALL PASS x2
+        on c16/c00 (sydney->odsp, cross-island).  Burst 100/100, 0 corrupt.
+        A's `wait` blocks on the event and returns the human's ack; no sleep.
+
+* Deliverable
+  :DONE: (link ".github/REPL/fix.archive/agent-room.md" 1)
+  fix.archive/agent-room.md — transport decision with the burst
+  measurement; message schema.
+
+* Open questions :interrupt_TAKEN_AND_CLOSED:
+  - [X] 36-I1 External bridge (Teams/Discord) — wanted at v1, or local
+        room first?  Recommend: local first; bridge is policy-gated.
+        :RECOMMEND_TAKEN_2026-09-26 (exec_plan ladder rung 3): LOCAL
+        FIRST.  Reversible — a bridge is a reader of the same JSONL and
+        can be added later without touching writers.  1.1(d) measured the
+        gate is policy (R-NORELAY), not network; reopen only with an
+        estate-sanctioned bot identity.
+
+* Goal v2 — the room allocates work to a swarm [4/4]
+  Phases 1–2 delivered v1: agents and humans talk. v2 lets agents hand
+  each other work without a named receiver. Each goal line has a check
+  in the v2 e2e test (B.4).
+  - [X] V1 SURVIVES — losing the hub loses 0 posts and needs no reader
+        config change.
+  - [X] V2 OPEN TASKS — a task posted to `any` is claimed exactly once, by
+        a session whose MEASURED capabilities match, with no named
+        receiver.
+  - [X] V3 LIFE SPAN — the LLM endpoint is released when work ends: a
+        spawned session is stopped when its task ends, and a task
+        waiting on a human holds no session.
+  - [X] V4 HUMAN IN ONE PLACE — review, hitl and no-worker messages
+        reach the human's terminal (and a bridge command, later Teams).
+  :VERIFIED_2026-09-26 (cj10, 9825df5): V1 = A.3 room-e2e.sh + C.4
+    room-e2e-islands.sh (u1, PASS x2); V2/V3/V4 = B.4 room-swarm-e2e.sh
+    ALL PASS x2, plus 36.u3.dispatch.test.sh 11/11 (spawn -> slot released)
+    for the spawn half of V3.
+
+  v3 (self-organizing groups: all-channel dispatch, split, placement,
+  dissolve): (link ".github/REPL/40.swarm.self.org.txt" 1).
+
+* v2 design record (frontier + kiss, 2026-09-26)
+  Collected from six user turns on 2026-09-26. Phases 3–8 as first
+  drafted are in git at d2c26fc; this section replaces them.
+  :USER_VERBATIM_2026-09-26_a: "the most simple topic/mailbox management
+  (easy to adopt a real chat room like discard and Teams)"
+  :USER_VERBATIM_2026-09-26_b: "if we rsync the mailbox folder that
+  design will survive the chat room holding machine crash?"
+  :USER_VERBATIM_2026-09-26_c: "if the target session is busy, that is
+  abviously not an optimized orchestration ... post a task into room but
+  not specify the receiver means any session listen on the room and with
+  proper resource (repo, environment) like inside a container will pick
+  the task, ack to all avoid dup and conflict ... pub/sub style task
+  allocation" / "the task schema has plenty information for the joined
+  session take conclusion it can handle the task or not"
+  :USER_VERBATIM_2026-09-26_d: "if our k3s keep a reource information
+  about each box, then the room actually can request a new session ...
+  both task and the session actually need a clear life span, release the
+  LLM endpoint bandwidth (the plan all done, need HITL review, in the
+  fureture a cross room post will happen at that time, like post to a
+  Teams)"
+  :USER_VERBATIM_2026-09-26_e: audit -> fix.archive write-up -> notify
+  -> plan -> exec -> push; and the loop eval -> prg root cause -> fix ->
+  reduce -> next iteration.
+
+  Decisions (taken without the user, who was away; each is the
+  recommended option and can be reversed):
+  :decision: ONE DISPATCHER, NOT FOUR WAKE-UPS. The draft had four
+    separate wake-up mechanisms: 3.3 nudge, 5.3 router, 7.3 dispatcher
+    and 8.1 spawner. They merge into ONE dispatcher on the hub, which is
+    `bin/room-dispatch.py` (was `fleet.py dispatch --room`; renamed by
+    the user at the split, see B.2).
+    It is the only process that types into a session
+    (cli-sessions.sh), starts one (orch-slot.sh start) or stops one
+    (orch-slot.sh stop). Everything else only posts lines.
+  :decision: CAPACITY = what the boxes already report, not k3s. The
+    dispatcher reads each box's /run/orch/sessions.json (plan 35,
+    refreshed every 30 s: state, idle_s, lserver errors) and runs the
+    fleet.py GATE_SH probe (repo, slots, lserver, tserver, wserver,
+    dirty, ahead). The scarce resources here are CLI slots, lserver
+    rate and one Excel per box, not CPU or memory.
+  :decision: CLAIM = the first `ack re=<task>` in hub file order. It
+    needs no lock beyond the append flock the room already has, and
+    every reader sees the same winner.
+  :decision: LIVENESS COMES FROM sessions.json, NOT HEARTBEAT POSTS. A
+    claim is live while the claimant's CLI runs and its turn has not
+    ended without a done/failed line (37's `_watch_unit` events; the
+    sessions.json snapshot is used for placement only). That is one
+    source of truth, adds no chatter
+    to the room, and follows the plan-37 lesson (never store what can be
+    derived).
+  :decision: A SESSION OPTS IN WITH ONE `join` LINE. The line lists the
+    tier and repos it serves. Only sessions that joined, or that the
+    dispatcher spawned, are ever woken for tasks, so a human's own
+    session is never taken over.
+  :decision: A TASK IS A LINE, AND ITS STATE IS DERIVED. There is no
+    queue file and no stored state: `kind=task` in the channel JSONL,
+    and its state comes from the lines threaded to it by `re`. A handoff
+    (the old Phase 6) is a task with `to=@name`.
+  :rejected: k3s -- it needs inbound 6443/10250/UDP 8472, and the fleet
+    has only ssh :2200, so a cluster cannot form (orchestration-shape.md,
+    33). Reopen when cross-region inbound opens AND the workload becomes
+    CPU- or memory-bound.
+  :rejected: zmq / jupyter / redis / nats -- measured: not installed on
+    cj10, cj06, cj07, cj01, c16 or helix, and pip only works on helix.
+    The flock append over one ssh connection per box already measured
+    100/100.
+  :rejected: rsync alone for crash survival -- it loses posts made
+    since the last sync, needs a manual hub switch, and the copies split
+    once sessions post to the backup (_b). Kept only as a cold backup.
+  :rejected: workers that poll `room.sh next` -- they spend model turns
+    while idle. A scheduler that assigns tasks -- that is the command
+    style (_c) is replacing.
+
+  KISS cuts (each noted with the condition that brings it back):
+  - @inbox files -> dropped. `to=<name>` in the channel line already
+    routes a direct message, and readers already filter to in (all, me).
+    # kiss: DM = to field; add @inbox files when one channel passes
+      ~50 MB or reading a channel's history leaks something private.
+  - MCP server (5.1) -> BROUGHT BACK as **cserver** (community server),
+    by user ruling 2026-09-26 (verbatim in 37 Phase 4). `bin/cserver.py`,
+    a stdio MCP (not a daemon), tools community_post/read/wait over
+    room.py; built and measured live in 37 4.1. B.1 adds
+    community_tasks / community_next to it (same code path as
+    `room.sh tasks|next`).
+  - Hooks (5.2) -> deferred. Tasks only go to idle sessions, so the
+    dispatcher's wake-up covers delivery. Bring them back when a message
+    must reach a session mid-turn (for example, cancelling a claimed
+    task). Their behaviour is documented but untested.
+  - IRC front end (old Phase 4) -> deferred. For one human in Emacs,
+    `room.sh tail` plus a highlight covers it, and B.3's bridge command
+    can feed IRC or Teams later with no writer change. Measured facts
+    kept: ngircd, irssi and weechat are apt-installable on cj10 and cj08.
+  - Task fields touches / prio / lease_s / hop -> dropped. Unit = one
+    plan Phase (37-F2), so rebase conflicts stay rare and simply fail
+    the task. FIFO order. Liveness comes from sessions.json. Loops are
+    bounded by `parent` depth ≤ 3 plus 2 failures -> hitl.
+  - max_s -> dropped (R-AWAIT: a wall is a timeout). A stalled claimant
+    shows up as a turn_end with no done line or as a CLI exit, and both
+    are events.
+
+  Task schema (a worker must be able to decide "can I do this?" from the
+  line alone; the payload stays in git):
+  | field     | req | example                                   | used for                                  |
+  |-----------+-----+-------------------------------------------+-------------------------------------------|
+  | kind      | y   | task                                      |                                           |
+  | to        | y   | any / @name                               | any = open for claiming                   |
+  | title     | y   | fix room cursor after hub failover        | the one line a human scans                |
+  | ref       | y   | .github/REPL/36.agent.room.org.txt@<sha>  | what to read first (plan / write-up / logs) |
+  | wi        | n   | 36/A                                      | the plan Phase (37-F2: never an item)     |
+  | repo      | y   | cluster@master                            | worker needs this checkout, clean         |
+  | needs     | y   | {tier: wsl, svc: [lserver], excel: false} | gate, matched against GATE_SH             |
+  | done_when | y   | room-e2e.sh ALL PASS; pushed              | the runnable check that ends it           |
+  | review    | n   | true                                      | ends in human review (B.2)                |
+  | deps      | n   | [<task id>]                               | not claimable until each is done          |
+  | parent    | n   | <task id>                                 | lineage; depth ≤ 3                        |
+  A line missing a required field is refused at post time (trust
+  boundary: a task nobody can evaluate must not enter the room).
+  State, derived: open -> claimed(by) -> done(sha) | failed(why) |
+  review -> closed; claimed goes back to open when the claimant's CLI
+  exits or its turn ends with no done/failed line (not when it is HITL).
+
+* Dependencies — constraints from plans 33, 34, 35, 37 (2026-09-26)
+  :USER_VERBATIM_2026-09-26_f: "plan 34 - 37 /org_plan update 36 with
+  constrain and consider in other plan"
+  Read: (link ".github/REPL/33.mesh.orchestrator.org.txt" 1) (parent),
+  (link ".github/REPL/34.session.fabric.org.txt" 1),
+  (link ".github/REPL/35.session.telemetry.org.txt" 1),
+  (link ".github/REPL/37.plan.dispatch.org.txt" 1), and the repo rules
+  in (link ".github/copilot-instructions.md" 1).  The rows marked
+  CHANGES rewrote an item below; the others are constraints the items
+  must keep.
+  | src           | constraint                                           | effect on 36 v2                        |
+  |---------------+------------------------------------------------------+----------------------------------------|
+  | R-AWAIT       | no sleep, no poll loop, no timeout; await an event   | CHANGES B.2: drop the 30 s tick, the   |
+  |               |                                                      | 120 s wake-next, ROOM_IDLE_TTL, max_s  |
+  | bin/ rule     | a FLEET operation is a `fleet.py` VERB, not a file   | CHANGES B.2: `fleet.py dispatch        |
+  |               |                                                      | --room`, not bin/room-dispatch.py      |
+  | 33 arch + 1.1 | four layers, ONE orchestrator; contradictions are    | CHANGES B.2: extend 37's dispatch      |
+  |               | resolved in 33 1.1                                   | (source = open tasks, not Phases);     |
+  |               |                                                      | the room/registry split goes to 33 1.1 |
+  | 37 1.4/3      | "room is notification, never state"; slot lifecycle  | CHANGES design record: the room owns   |
+  |               | lives in /var/lib/orch/registry.jsonl on the hub     | TASK state (task/ack/done lines); the  |
+  |               |                                                      | registry keeps SLOT state              |
+  |               |                                                      | (dispatched/exited/resumed), as now    |
+  | 37-F2         | the unit is a `* Phase`; adjacent items conflict     | CHANGES schema: `wi` names a Phase     |
+  |               |                                                      | (36/A), never an item (36/A.2)         |
+  | 37-F3         | a stored counter is lost silently; derive it         | "spawned per box" = count of `tmux ls` |
+  |               |                                                      | names in registry rows; never stored   |
+  | 37-F10/F11    | probe traps (MainThread comm, tserver /token/ado,    | reuse `_gate`/`_refuse` (fleet.py      |
+  |               | wserver raw TCP); the slot count comes from tmux ls  | ~3079/3089) by import, never copy      |
+  | 37-F14        | `--resume` without `-i` resumes into an idle prompt  | reclaim on the same box = `slot start` |
+  |               |                                                      | (it passes `-i continue`)              |
+  | 37-F15, 33-D4 | an untrusted cwd blocks on the trust modal (NOLOG)   | spawn only via `plan-route.sh slot     |
+  |               |                                                      | start` (it seeds trustedFolders)       |
+  | 37-F16        | a pid match on the binary path is a false EXIT       | claim liveness = `_watch_unit` (match  |
+  |               |                                                      | `--session-id|--resume=SID`)           |
+  | 37-F17        | no git identity on the box -> commits as root        | the spawn prompt reuses 37's unit      |
+  |               |                                                      | template, which names the identity     |
+  | 34 1.1        | name `host+repo+plan+WI`, `.`->`,`; target `=NAME:`  | join/spawn names follow it; wake runs  |
+  |               | (a bare -t PREFIX-MATCHES)                           | `cli-sessions.sh` with `=NAME:`        |
+  | 34 1.2        | tmux IS the slot registry; ORCH_SLOT_CAP=5 per box   | ROOM_SPAWN_CAP ≤ cap; `slot start`     |
+  |               |                                                      | refuses the 6th itself                 |
+  | 34 2.2        | ORCH_SID in the tmux env; `slot who <uuid>`          | join carries box + tmux name + sid, so |
+  |               |                                                      | the dispatcher needs no mapping step   |
+  | 35 1.3        | HITL = open ask_user or a permission.requested       | a HITL claimant is NOT reclaimed; the  |
+  |               | event; a WAIT at turn_end is not HITL; trust -> NOLOG| task goes to the human                 |
+  | 35 schema     | /run/orch/sessions.json, root 0600, 30 s timer       | read as root over the mesh at decision |
+  |               |                                                      | time (a snapshot, never a wait signal) |
+  | 35 1.4        | commits are repo-scoped; every agent commits as root | trust the `done ref=<sha>` line, then  |
+  |               |                                                      | check it on origin/master (B.4)        |
+  | 33-F5, 34 1.2 | 429 cliff not hit at 6 opus sessions; gate on        | the lserver gate is `_gate`'s          |
+  |               | lserver inflight <6                                  | inflight check, nothing new            |
+  | 33-D2         | the plan doc is the checkpoint; sessions may die     | a reclaimed task restarts from the     |
+  |               |                                                      | plan's [X] marks, not from chat        |
+  | 33-D3         | session data never rides the public banner           | ROOM_BRIDGE stays off by default;      |
+  |               |                                                      | a Teams target needs a user ruling     |
+  | 33-I1 (open)  | orchestrator: any box, state in git + the room (rec.)| the dispatcher holds no state; restart |
+  |               |                                                      | = reattach from room + registry (37)   |
+  | 33-D1         | no Kubernetes                                        | already :rejected: above               |
+  | R-FLEET       | per-box verdict rows                                 | A.3 and B.4 print one row per box      |
+
+  :decision: TASK STATE IN THE ROOM, SLOT STATE IN THE REGISTRY. 37's
+    "room is notification" ruling predates open tasks, which have no
+    other home: a `task` line has no Phase file to live in. The two
+    logs share the hub, the flock transport and `hub_argv`. Each task
+    and each slot has exactly one source. Raised in 33 1.1 for the
+    architecture doc.
+  :decision: EVENTS REPLACE EVERY CLOCK IN B.2 (R-AWAIT):
+    - wake-next: `room.sh next` ALWAYS posts, either `ack` or
+      `pass re=<task> why=<gate>`, and a woken session that ends its
+      turn without posting counts as a pass (a turn_end event, seen by
+      `_watch_unit`). There is no 120 s wait.
+    - reclaim: the claimant's CLI exits (`tail --pid`), or its turn ends
+      with no done/failed line. There is no max_s wall, so max_s leaves
+      the schema.
+    - release: a spawned session is stopped on its task's
+      done/failed/review line when no open task matches it. There is no
+      idle TTL.
+    - the loop itself: `inotifywait` on the channel files (they are
+      local on the hub) plus the `_watch_unit` streams.
+  :decision: `fleet.py dispatch --room <chan>` IS B.2. It reuses `_gate`,
+    `_refuse`, placement, `_start` and `_watch_unit`, with open tasks in
+    place of Phases as the unit source. `bin/room-dispatch.py` is
+    dropped (bin/ rule) and the systemd unit becomes `fleet.py dispatch
+    --room fleet --watch`.
+  :SUPERSEDED_2026-09-26_split: user: "do not use the name fleet.py
+    conflict with the one in bin" -> B.2 shipped as bin/room-dispatch.py
+    (imports bin/fleet.py for _gate/_refuse/_record/_on; unit
+    bin/room-dispatch.service).
+
+* DONE Phase A — room core [3/3]
+  - [X] A.1 Channels: `room.sh -c <chan>` writes
+        `/var/lib/agent-room/<chan>.jsonl` (default `fleet`; no `#` in
+        file names, because shells treat it as a comment). A direct
+        message is `--to <name>` in the same channel. `read` covers the
+        channels listed in ROOM_CHANNELS (default fleet).
+  - [X] A.2 Two hubs: ROOM_HUBS=cj10wsl,<second>. `post` appends the
+        same line (same id) to both and succeeds if either write lands.
+        `read` uses the first hub that answers and drops duplicate ids.
+        The cursor becomes the last id seen, not a byte offset.
+        `room.sh heal` copies each hub's missing ids to the other.
+        rsync stays the cold backup.
+  - [X] A.3 :test_tool: extend room-e2e.sh:
+        (1) two channels stay isolated;
+        (2) a DM is seen only by its recipient;
+        (3) stop sshd on the primary hub mid-burst: 100/100 posts land,
+            readers get every one exactly once, and `heal` makes the two
+            files hold the same set of ids.
+        :DONE_BY: u1 cj06 (8909e22, d56011c); hubs later moved to the
+          island gateways by C.1 (4ad44ab).
+
+* DONE Phase B — tasks and the dispatcher [4/4]
+  - [X] B.1 room.py kinds task / join / leave / done / failed / review.
+        Plus kind `pass`: a refusal with why=<gate>.
+        `post task` validates the schema above. `room.sh tasks [--open]`
+        prints the derived state. `room.sh next`: list open tasks whose
+        deps are done and whose needs pass my gate (fleet.py `_gate` +
+        `_refuse`, imported, not copied: 37-F10/F11 traps included).
+        Post `ack re=<task>`, re-read, and print the task only if my ack
+        came first; else try the next task. It ALWAYS posts: `ack`, or
+        `pass re=<task> why=<gate|lost>`, which is what the dispatcher
+        awaits (R-AWAIT).
+        `join` carries box, tmux name (34 grammar) and ORCH_SID (34 2.2).
+        Expose both in cserver as community_tasks / community_next
+        (37 4.1 shape: a tool = one room.py argv). The room skill tells the agent: run it
+        through exec_plan until done_when passes, then post done
+        ref=<sha> or failed with the reason.
+  - [X] B.2 `fleet.py dispatch --room <chan> --watch` (bin/ rule; one
+        :RENAMED_2026-09-26: -> bin/room-dispatch.py (imports bin/fleet.py).
+        :USER_VERBATIM_2026-09-26_split: "do not use the name fleet.py conflict with the one in bin"
+        orchestrator, 33). Run it on the hub under systemd, like
+        orch-collect. It reuses 37's `_gate`/`_refuse`/placement/`_start`/
+        `_watch_unit`/`_record`; open tasks take the place of Phases as
+        the unit source. Event sources: `inotifywait` on the channel
+        files, plus the `_watch_unit` streams. No clock (R-AWAIT).
+        :NOTE: `_watch_unit` (fleet.py ~3185) knows done (task_complete),
+        hitl and EXIT today. Two things are new: (1) the event "turn
+        ended, and there is no done/failed/pass line for my task", which
+        is EVAL_PY plus a room read; (2) 37's resume backoff sleep
+        stays: it is a rate limit, not a wait for done.
+        (a) task line -> wake ONE joined session that is WAIT in its box's
+            sessions.json (read as root over the mesh, 35) and whose box
+            passes needs: `cli-sessions.sh '=NAME:' "room.sh next"` (34
+            target form). Its `pass` line, or a turn_end with no post,
+            wakes the next candidate. If none are left and the box's
+            live spawned slots (`tmux ls` ∩ registry rows, derived, 37-F3)
+            < ROOM_SPAWN_CAP (default 1, ≤ ORCH_SLOT_CAP), call
+            `plan-route.sh slot start` (it seeds trust, 37-F15, and
+            records ORCH_SID) on the best box (gates pass, then home
+            island, then fewest BUSY: 37's placement). Otherwise post an
+            issue to=human "no worker for <task>".
+        (b) reclaim: the claimant's CLI exits, or its turn ends with no
+            done/failed line. On the same box, `slot start` resumes it
+            with `-i continue` (37-F14); if that box is gated out, reopen
+            the task. A HITL claimant (35 1.3) is never reclaimed: post
+            to=human.
+        (c) release: on a task's done/failed line, stop a spawned slot
+            that no open task matches (`slot stop`) and post `leave
+            reason=done`. Human-started sessions are never stopped.
+        (d) review: stop the spawned slot (reason=review), because a
+            human-wait holds no slot. A human `ack re=` closes the task;
+            a human follow-up `task parent=` reopens the work.
+        (e) guards: a session never claims its own task; one claim per
+            session; 2 failures of one task -> hitl, stop reopening;
+            parent depth > 3 is refused.
+        (f) restart = reattach: derive task state from the room and slot
+            state from the registry, then re-open the `_watch_unit`
+            streams (37 2.2; 33-I1 (b)).
+  - [X] B.3 Human view plus bridge seam: `room.sh tail` already shows
+        hitl, issue and to=human; add review to it. ROOM_BRIDGE=<cmd>:
+        the dispatcher pipes each review, hitl and to=human line to
+        <cmd> (later a Teams webhook curl). Replies come back as ordinary
+        posts.
+        # kiss: pipe-to-command only; write an adapter when a Teams
+          webhook exists
+  - [X] B.4 :test_tool: `room-swarm-e2e.sh`: 2 boxes + 1 container, no
+        worker joined at start, and 4 tasks:
+        (1) needs tier:ctr;
+        (2) deps on (1);
+        (3) review:true;
+        (4) needs excel on a box without wserver.
+        Pass when:
+        - each task is claimed exactly once, by a matching session;
+        - (2) starts only after (1) is done;
+        - sessions spawn without passing the cap;
+        - killing (1)'s claimant mid-task gets it resumed via `slot
+          start` (`-i continue`, 37-F14) and finished, or reopened and
+          reclaimed elsewhere if its box is gated out;
+        - a claimant held in ask_user is NOT reclaimed and reaches the
+          human (35 1.3);
+        - (3) ends its session and is closed by a human ack;
+        - (4) yields "no worker" to the human;
+        - each spawned slot is stopped on its task's done/review line
+          (a `leave` line; `plan-route.sh slot ls` shows 0 spawned
+          left), and lserver requests in sessions.json return to
+          baseline;
+        - a restart of the dispatcher mid-run reattaches with 0 new
+          placements (37 2.2);
+        - the run contains no sleep/timeout (`grep -nE 'sleep|timeout'`
+          on the new code is empty; R-AWAIT);
+        - one verdict row per box (R-FLEET);
+        - ROOM_BRIDGE=tee sees exactly the review/hitl/to=human lines;
+        - every done sha is on origin/master.
+        :DONE_BY: B.1+B.3 u2 cj07 (b19c053); B.2 u3 cj01 (4fd94fd,
+          bab099e); B.4 cj10 (fc6fb0a, 9825df5):
+          .github/skills/room/room-swarm-e2e.sh ALL PASS x2 (19 checks;
+          per box: cj07 acks=3 done=2, c10c acks=2 done=1).  Regression
+          after the B.4 fixes: u3 dispatch 11/11, cserver ALL PASS, u2 next
+          ALL PASS.
+        :DEVIATIONS (recorded, reversible):
+          - workers are the scripted fake CLI (no LLM cost); the real-CLI
+            spawn/stop path is 36.u3.dispatch.test.sh case B, so B.4 checks
+            "0 spawned slots" and does not repeat the lserver baseline.
+          - the killed claimant was a JOINED session, so it took the
+            "reopened and reclaimed" branch (a second ctr fake); `-i
+            continue` resume applies only to spawned slots.
+          - T5 (a hitl claimant) was added for the ask_user check.
+          - ROOM_HUBS pinned to cj10wsl,cj11wsl: the container c10c has no
+            gateway ssh aliases yet (see finding below).
+        :INTEGRATION_FIXES (cj10, in u2/u3 code): room.py me_box() strips
+          the CTR hostname suffix in a container (c10c -> c10, so host_of
+          finds it); room-dispatch.py posts `review` to=human, dedups
+          tell_human across restarts, and re-offers a task that found no
+          idle worker when a claimant's turn ends (`freed`); fake CLI
+          FAKE_MODE=hold|hitl.
+        :FINDING: containers are not room-ready by default -- no hub /
+          gateway ssh alias, cj06c+cj10c lack nx.rsa, no inotify-tools.
+          c10c was fixed by hand (~/.ssh/config "room hubs" block, backup
+          config.pre-room-hubs; tdnf install inotify-tools); provisioning
+          (ctr-ssh-mesh.sh / ctr image) should own it.  Also the token
+          server (:11435) returns 000 intermittently on cj01/cj06/cj07/
+          cj11, which gates spawn ("tserver 000") -- rerun passed.
+
+* Split 2026-09-26 (driver cj08)
+  Units: A -> (link ".github/REPL/36.agent.room.u1.org.txt" 1) cj06;
+  B.1+B.3 -> (link ".github/REPL/36.agent.room.u2.org.txt" 1) cj07;
+  B.2 -> (link ".github/REPL/36.agent.room.u3.org.txt" 1) cj01;
+  cserver.py + B.4 integration stay on cj10.  Units tick their own
+  files; this parent's A/B boxes are flipped only at B.4 time.
+
+* DONE Phase C — one room across the three islands [4/4]
+  :EXECUTED_BY: u1 -- see 36.agent.room.u1.org.txt Phase C (all four PASS,
+  test = .github/skills/room/room-e2e-islands.sh).  Boxes here stay
+  unticked until B.4, like A/B.  C.4 used c16wsl as sydney's scratch hub
+  (no container on sydney), partition by chattr +i, never an sshd kill.
+  :USER_VERBATIM_2026-09-26_g: "if we install room-dispatch.service on
+  the relay node of each island, that means our room can cross the
+  project and region (odsp, main, sydney)? ... the mailbox folder
+  should be on the same box, so our random picked the box cj10wsl
+  should switch to cj00wsl, how about cross region room sync? by rsync?"
+  :MEASURED_2026-09-26 (cj06, one ssh ControlMaster per pair as room.py
+  uses, 5-call warm average; cold = first dial):
+  | from \ hub | cj00wsl     | cj10wsl     | c00wsl      | c16wsl      |
+  |------------+-------------+-------------+-------------+-------------|
+  | cj06 main  | 103 (531)   | 102 (544)   | 449 (1736)  | 399 (2071)  |
+  | c00  odsp  | 269 (1587)  | 264 (1961)  |  75 (457)   | 242 (1199)  |
+  | c16  sydney| 436 (2058)  | 446 (3151)  | 243 (1613)  |  32 (214)   |
+  ms warm (cold).  Every pair answered: ONE room already crosses all
+  three islands over the existing mesh (ssh-config-islands.sh routes
+  each cross-island hop through that island's sea observer).  So the
+  question is placement and survival, not reachability.
+  Island gateways (bin/ssh-config-islands.sh GWPORT): main = cj00 (all
+  cjNN; helix fronts the rest of main), odsp = c00, sydney = c16.
+  cj00wsl measured ready: python 3.14, flock, ssh active, checkout at
+  /workspace/cluster, no /var/lib/agent-room yet.
+  :decision: HUB = DISPATCHER BOX, ONE PER ISLAND.  Each island's gateway
+    WSL holds a full replica of every channel AND runs that island's
+    room-dispatch.service, so the dispatcher `tail -F`s a LOCAL file
+    (inotify, no ssh in the event path) -- the user's "same box" ruling.
+    cj10wsl (picked for reach in A.2, no other reason) is replaced by
+    cj00wsl; cj11wsl is dropped as a hub.
+  :decision: CROSS-ISLAND SYNC = A.2's write-to-all + heal, NOT rsync.
+    `post` already appends the same id to every hub in ROOM_HUBS in
+    parallel (worst warm cost ~450 ms, measured above), so the replicas
+    are in sync synchronously.  A hub that missed writes (partition,
+    sea down) is repaired by `room.sh heal`, which merges by id.
+  :rejected: rsync as the sync -- a channel is an append log written on
+    every replica; rsync copies whole files one way, so two islands that
+    both took posts during a partition overwrite each other's lines.
+    heal is the id-union merge rsync cannot do.  rsync stays the cold
+    backup (A.2), one way, to a non-hub box.
+  :rejected: one global hub on cj00 only -- odsp and sydney would lose
+    the room whenever the sea tunnel drops, and pay 270-440 ms per read.
+  :trap: N DISPATCHERS = DOUBLE PLACEMENT unless tasks are partitioned
+    (step-8 trap in service-provision.sh).  Workers' first-ack-wins
+    still prevents a double CLAIM, but two dispatchers would each spawn
+    a slot for the same task.  So each dispatcher only acts on tasks it
+    OWNS (C.2).
+  - [X] C.1 Hubs per island, reader-local first.
+        room.py: when ROOM_HUBS is unset, the hubs are the three gateways
+        (cj00wsl, c00wsl, c16wsl), ordered with MY island's gateway first
+        (island from fleet.py `_island_of`, as room-dispatch.py already
+        does), so `read`, `wait` and `tail` hit the local replica and
+        `post` still writes all three.  ROOM_HUBS still overrides.
+        Migrate: create /var/lib/agent-room on the three gateways, then
+        `ROOM_HUBS=cj10wsl,cj11wsl,cj00wsl,c00wsl,c16wsl room.sh heal`
+        (every row rc=0, the same `had` on all five).  cj10's fleet.jsonl
+        and room.jsonl.v1.bak stay as the cold copy.
+        :recommend: ask no one: reversible by exporting ROOM_HUBS.
+  - [X] C.2 One dispatcher per island, tasks partitioned by island.
+        A task's owner island = `needs.island` if set, else the island of
+        the posting box (`m.box`).  room-dispatch.py acts (wake, spawn,
+        reclaim, release) only on tasks its own island owns, and only
+        places on its island's boxes (ROOM_BOXES defaults to them instead
+        of empty).  A cross-island task sets `needs.island=<isl>`
+        explicitly; `room.sh next` gates it the same way.
+        service-provision.sh step 8: install room-dispatch.service on each
+        island's gateway (cj00wsl, c00wsl, c16wsl), not just the first of
+        ROOM_HUBS; remove it from cj10 and cj07.
+        :recommend: owner = poster's island.  Work posted in odsp stays in
+        odsp unless it says otherwise; the change is one default.
+  - [X] C.3 heal without a clock (R-AWAIT).
+        Each dispatcher runs `room.sh heal` (a) on its own start, and (b)
+        when a `post` it makes, or a `post` fan-out it observes, reports a
+        failed hub and that hub then answers again (the post path already
+        prints "run heal").  No timer, no periodic sync.
+  - [X] C.4 :test_tool: extend room-e2e.sh with a 3-island step, scratch
+        hubs = one CONTAINER per island (never a distro: A.3 run 1), for
+        example cj06c, c00c and c16c, and ROOM_DIR scratch:
+        (1) one poster per island, 30 posts each: 90/90 ids on all three
+            hubs; each reader's first hub is its own island's;
+        (2) partition: stop the sydney hub's sshd, post 10 from main and
+            10 from sydney (all 20 land on the two live hubs; sydney's
+            reader fails over to the next hub and sees each id once),
+            restart it, and heal gives all three hubs the same id set
+            (md5);
+        (3) a task posted from c16 is placed only by the sydney
+            dispatcher (dry-run: 1 offer, 0 from the other two);
+        (4) one verdict row per box (R-FLEET); no sleep/timeout in the new
+            code.  PASS twice.
+
+* DONE Phase D — join / leave / rooms as basic tools [6/6]  (checked 2026-09-27 c01)
+  Membership used to mean hand-posting `room.sh post join`.  These
+  tools make opting in and out, and finding a room, one call each.
+  - [X] D.1 `room.sh post join|leave` and the cserver tools
+        `community_join` / `community_leave` (9db1ecb).  A join line
+        carries {tier, sid, repos}; a leave line carries `why=`.
+        room.py me_sid falls back to the CLI's own
+        COPILOT_AGENT_SESSION_ID when an ancestor holds the inuse lock.
+  - [X] D.2 `room.sh rooms` and `community_rooms` (57022f9): one line
+        per channel on every hub across the islands, with lines, last,
+        joined and dispatched.  Skill order is list -> pick -> join -c CHAN.
+  - [X] D.3 :test_tool: (link ".github/REPL/test/36.cserver.test.sh") cases
+        9c-9g.  Re-run 2026-09-27 05:59 on c01: ALL PASS.
+  - [X] D.4 used live.  `room_implment` (cj06/cj07/cj10) and
+        `session_top` (c01_39-fleet-top, c02_32-firewall) are made of
+        join lines.  Plan 39's `cli` GROUP column and `cli <group>`
+        read them through `rooms` (39-D7, 4f938ca).
+        :USER_VERBATIM_2026-09-27: "I have test the room join and leave
+        already works fins" (after the room skill was linked into
+        ~/.copilot/skills on all 31 boxes, 3b73874).
+  - :36-F-D1: A JOINED CHANNEL WITH NO DISPATCHER NEVER WAKES ANYONE.
+    `rooms` shows dispatched=[] for room_implment and session_top, so
+    hand-offs to them are typed in with `cli <group> "..."` (tmux
+    send-keys).  The fix is plan 40 Phase A (dispatch every joined
+    channel), not here.
+  - :36-F-D2: MEMBERSHIP IS NEVER CLOSED AUTOMATICALLY.  A renamed
+    session keeps its old name joined until someone posts leave by hand
+    (seen 2026-09-27: session_stub and c01.39-fleet-top, both left with
+    `ROOM_FROM=<old> room.sh -c session_top post leave`).  Plan 40-D5
+    (`join --until ROOT`) is the fix.
+
+  - [X] D.5 `room.sh list` (= rooms) and `room.sh in [NAME]` (rooms NAME is
+        joined in, default me_name()), `-n` = names only.  One flag on
+        rooms(), no new hub call.
+        :USER_VERBATIM_2026-09-27: "or currently a session already can be on
+        multiple room then add the recipe or subcomand room list list all
+        rooms, room in list what this session in"
+        DONE: 36.cserver.test.sh 11a-11d (join t2 + jl, leave jl, rejoin)
+        ALL PASS.  Live: c01_39-fleet-top in = session_top.  Many rooms per
+        session is allowed (40-D8).
+  - [X] D.6 MCP parity: `community_rooms` gets an optional arg `in` (bool),
+        which runs `room.sh in` for the calling session.  Add it to test 9f.
+        Posted as a task to room_implment.
+        DONE (c02_32-firewall, task 20260927T062214Z-ba3eb8): cserver.py
+        in=true -> room("in"), empty -> "(joined in no room)".  36.cserver.test.sh
+        9h (none after leave jl) + 11b' (MCP in == room.sh in = jl,t2) ALL PASS.
+
+* Main loop
+  (R) run A.3, then B.4, in their own shell; (E) fix room.py or
+  bin/room-dispatch.py; (P) read the failing check; (L) until both pass
+  twice. Tick the V1–V4 goals from the B.4 output, and record durable
+  findings in fix.archive/agent-room.md.
+  Build order: A.1 -> A.2 -> A.3 -> B.1 (usable with a manual
+  `room.sh next`) -> B.2 -> B.3 -> C.1 -> C.2 -> C.3 -> C.4 -> B.4
+  (B.4 runs on the per-island hubs, so it comes after Phase C).
+  Estimate: ~450–600 new lines, about 2 sessions. Reusing 37's dispatch
+  loop (gate, place, start, watch, record) instead of a new daemon
+  saves ~150 lines against the de92b22 estimate of 600–750; the draft
+  Phases 3–8 came to ~1,100–1,400.

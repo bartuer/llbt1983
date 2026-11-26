@@ -1,0 +1,379 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 130 cacl.engine.recalibration.model.free.rubric -- CER hc3b grader to >= 85% agreement with EVN PASS/FAIL history, then regrade h105 b0 (no rerun)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Goal [5/5]
+  :USER_VERBATIM_2026-10-26T09:14Z: "let's accept one case <40s recalibration to model free gradder and agreement is 0.7, we have observer the new gradder compare with EVN gradder has better distinguish capability (good is better, bad is worse, so it is easy to pick the the need focus case when hill climb), wrap  up the work and moveing plan 130 forward"
+  :USER_VERBATIM_2026-10-25T15:1xZ: "@.github/REPL/fix.archive/calculation-engine-recalibration.md G2 has figure out host
+     Excel formula runtime based final xlsx calculation, and it working for model free gradder try to meet the 85% agreement
+     with EVN pass/fail history, /org_plan create the 130.cacl.engine.recalibration.model.free.rubric.org.txt"
+  :USER_VERBATIM_2026-10-25T15:1xZ: "when 130 plan done, send it to G2, G2 will orch the recalibration work"
+  - [X] G.1 all 38 hc3b cases of h105 have CER rules v2 (gold/hc3b/<case>/rules.json, engine excel-com, grader hc3b_cer@<sha>).
+  - [X] G.2 pooled HOLD agreement of the v2 grader with the stored EVN verdict >= 0.85 over the 38 cases (all-history finals),
+        and |v2 pass rate - EVN pass rate| <= 0.05 on those HOLD finals.  Cases still under 0.85 are listed with the
+        disagreeing build ids (never silently dropped).
+        ACCEPTED 2026-10-26T09:14Z by the user at HOLD ~.70 (gate .85 -> .70 operating; .85 stays the target for new
+        features): EAEval 866587b553 (bin/cer, knobs.json pass_at .9 / num_share .75 / disc off) HOLD n 233 agree .6867,
+        EVN .412 vs v2 .511, gap +.099, lenient 48 / harsh 25; identical on cj02 and odsp c01.  Recalibration (385-combo
+        grid) 41 s / 39.8 s; HOLD ceiling over the grid .691.  Disagreeing bids: report/hc3b.gold.v2/verify.tsv.
+  - [X] G.3 audit hc3b_gold_verify T1/T2/T3/T5 green on every case with >= 1 number rule, except cases LISTED with the
+        measured T5 why (e.g. fb227/fb213 on 15:2xZ: FAIL finals carry the PASS numbers); listed ones count in G.2 as graded.
+        MET 2026-10-26 (EAEval 866587b553, `bin/cer verify` 38 cases on cj02 + odsp c01): T1/T2 38/38; FAIL only the 7
+        LISTED T5 cases collection-coverage_11, finbench_139, 205, 208, 213, 218, 32 (FAIL finals carry PASS numbers).
+  - [X] G.4 h105 b0 r1 + r2 regraded on 99 cases, every row model-free (hc3b CER v2, af03 rule03, h19 cihc_af); 0 model calls,
+        0 bench runs.
+        :verified: 2026-10-26T10:5xZ cj02_w3g2_orch (re-ran on cj04): task a778d0 done by cj04, EAEval c70da34284, askbench-eval
+                   3c2c6d70c; check --unified r1 offp 65 onx 69, r2 offp 63 onx 74 /99; 0 hc3b_judge rows; logs 0 model calls;
+                   cli eval --ls h105.b0g* = 4 rows h105.99 st ok grade c70da3428.
+  - [X] G.5 h105 checked in: CopilotDatasets shared-tests/test/h105 = 99 cases with hc3b CER v2 rules + knobs (PIN_DS
+        bumped, 31/31 boxes), and ONE model-free unified grader (hc3b CER v2, af03 rule03, h19 cihc_af) in
+        augloop-workflows excel-cihc-grader, reached via AL_GRADER, 0 diffs vs h105_grade.py on b0 r1 + r2.
+        :USER_2026-10-26T09:23Z: "do we check in h105 to CD repo and it's model free unified gradder in AL? or which plan
+           cover the commit work?" -> no plan covered it (130 C says "No DS push"); added as Phase D (orch decision).
+        :USER_VERBATIM_2026-10-26T09:2xZ: "case in CD and gradder in AL" -> G.5 confirmed: D.1 CD, D.2 AL.
+        :verified: 2026-10-26T16:3xZ cj02_w3g2_orch: CD c1a8470637 (99 cases, 38 v2 rules), PIN_DS c1a8470 30/31 (helix no CD);
+                   AL dki_research/cihc-grader al_sha 44f3547bb (on origin), EAEval 6eff848f2d grade --al --diff b0 r1 0/198,
+                   r2 0/198 DIFF (cj06); h19 diff-oa 0/24 with AL grade_case (D.2 does not touch h19).
+  - Orch: G2 = cj02_w3g2_orch (author of CER).  Lead of 126 = cj01_w3g1_orch; backup c00.  Room: candidate.
+
+* Why 130 exists -- standard 3 of the EAEval case pick (02 / 03)
+  :USER_VERBATIM_2026-10-25T15:28Z: "02 acutally based on 3 standard to pick case: 1 it is hard, pass rate is low, so hill
+     climb has space. 2 it is sutible for ask + ctxcore to solve, 3. it has stable, all sorts of graddle will agree objective
+     check rubric easy to find out, then we will save lot's of LLM call when gradding. 1 and 2 is easy to figure out filter
+     method, but for 3, we invest on plan 130 to have a solid and stable solution"
+  | standard                         | filter (where)                                              | state            |
+  |----------------------------------+-------------------------------------------------------------+------------------|
+  | 1 hard, low pass rate (headroom) | frontier pass rate, T0/T1 tiers (EAEval 02 B2/B2b)          | done (02)        |
+  | 2 suits ask + ctxcore            | route ASK+CTXCORE/MAYBE (02 B2), ASK_SPEC/UNSURE (03 B)     | done (02, 03)    |
+  | 3 stable objective grader        | 03: rule03 compiled from the CD rubric (af03, 42 RULES)     | done for af03    |
+  |   (graders agree, 0 LLM calls)   | 02: hc3b had none -> 37/38 DROP_NORULE -> 130 CER           | THIS PLAN        |
+  - h105 (99 in_h105, MEASURED subset/h105.jsonl 15:3xZ) = af03 42 (EAEval 03, rule03) + hc3b 38 (EAEval 02, CER here)
+    + h19 19 (cihc AF/AL).  So 80/99 h105 cases come from EAEval 02/03; 38 of them depend on 130 for standard 3.
+  - Stable = (a) agrees with EVN all-history PASS/FAIL (G.2), (b) no bias (G.3 T1/T3/T5), (c) model-free (G.4).  A case
+    that cannot meet it is LISTED with a why: that is standard 3 FAILED for the case, fed back to EAEval (C.3), never hidden.
+  - EAEval plans: (link "/workspace/datasets/EAEval_Codebase/.github/REPL/02.pickup.challenge.case.from.3.bench.org.txt" 0),
+    (link "/workspace/datasets/EAEval_Codebase/.github/REPL/03.ask.feasible.set.org.txt" 0); both carry a 2026-10-25 addendum
+    pointing here.
+
+* Distribution -- G2 orchestrates, sessions join via room candidate
+  :USER_VERBATIM_2026-10-25T15:3xZ: "if 130 work need session to join distribute the effort, we are the orch for that"
+  - Orch = cj02_w3g2_orch (G2): posts tasks, ticks every 10 min, verifies done_when, flips [X] in this plan (workers never
+    edit it).  Backup orch c00.  130 author = G1 (cj01): G2 posts a progress line for every plan edit.
+  - MEASURED 15:3xZ (cli; room rooms): "ASK 0 HITL 0 PERM 0 ERR 0 STALL 98 IDLE 0 DEAD 0 GONE 0|216 live/35 box".
+    Joined in candidate with Excel boxes: cj00..cj07 *_03_* (EAEval 03 shard workers, STALL 56h, dispatcher wakes them),
+    cj03/cj04/cj06/cj08 w3g* orchs (other groups -- not workers for 130).  Dispatcher hub cj00wsl, backup c10wsl.
+  - Every task: `--needs '{"tier":"wsl","island":"main","excel":true,"llm":false}'` (Excel COM gate, no model call),
+    `--repo EAEval_Codebase@main`, done_when = the item's :test_tool:.  One Excel per box -> at most one 130 task per box.
+  - What is distributed (the rest stays with G2: it needs one global view):
+    | item     | tasks                                     | why split                              |
+    |----------+-------------------------------------------+----------------------------------------|
+    | A.2      | 4 shards (b/c/d/e), 7-8 cases each        | Excel recalc ~100 s/121 finals per box |
+    | B2.2-4   | 3 tasks, one per item (after A)           | independent, different code paths      |
+    | C.1      | 2 tasks: r1, r2                           | independent finals sets                |
+    | D.1, D.2 | 2 tasks: CD push, AL port (after C)       | different repos; D.3 = G2 after both   |
+    | A.1b, A.3, B.1-B.3, B2.1, C.2 | G2 itself            | global knobs / merge: must be one run  |
+  - Shard done = commit + push gold/hc3b/<case>/ + report/hc3b.gold.v2/<case>.tsv, `room post done --ref <sha>`.  G2 reruns
+    the :test_tool: before [X]; a wrong shard -> `failed why=` and repost (reopen).
+
+* Dependencies
+  - CHAIN (user 2026-10-25T17:1xZ, verbatim): "yes, 126 depend on 130, but 130 depend on 04, the fast tool".
+    126 regrade + hill climb  <-  130 B/C (recalibrated grader)  <-  EAEval plan 04 A-C (the fast mining tool).
+    (link "/workspace/datasets/EAEval_Codebase/.github/REPL/04.recalibration.model.free.rubric.mining.tool.org.txt" 0)
+    04 A-C (parity harness, bin2md+SQLite reader, numba kernels, R04-PARITY 38/38 IDENTICAL) must be [X] before B.1:
+    B.2's knob grid re-mines ~27x per case, ~15 min/case on the POC, which the grid cannot afford.
+  - Method + measured basis: (link "/workspace/cluster/.github/REPL/fix.archive/calculation-engine-recalibration.md" 0)
+  - Parent plan: (link "/workspace/cluster/.github/REPL/126.h3b.af03.h19.h105.org.txt" 0) Phase V.  130 TAKES OVER V.2-V.5
+    of 126 (recalibration + gate + regrade); 126 V is closed by pointing here when 130/C is [X].  V.1 (drop 6 -> 99) is done
+    (EAEval cd41d5def7).
+  - EAEval_Codebase @ aa6c6e9d3d: src/hc3b_cer.py (fetch/build/check/all/selftest), src/hc3b_gold_verify.py (T1-T7),
+    src/hc3b_rules.py grade_v2 dispatch, src/h105_grade.py (grade/publish/unify/check), subset/h105.jsonl (99 in_h105).
+  - Windows-host desktop Excel on every box that recalcs (/mnt/c/Program Files/Microsoft Office/root/Office16/EXCEL.EXE +
+    powershell.exe).  No Excel -> the tool stops; no LibreOffice, no fallback (user: "if diagree, Excel is right").
+  - EVN raw store /workspace/datasets/evn (c04, cj11) + EAEval data/rows.parquet (1186 builds) for fetch.
+  - b0 finals: /workspace/h105.finals/b0/{offp,onx}[.r2]/S*__<case>/final.xlsx (no rerun).
+  - Phase D check-in targets (MEASURED 2026-10-26T09:2xZ cj02):
+    - CD: /workspace/datasets/CopilotDatasets branch users/cih/h30 @ 0766f20555 (126 C.1),
+      evaluation/excel-copilot/suites/shared-tests/test/h105/{h105.json,cases/S5 (100 dirs),files}; 0 rules v2.
+      Pin: cluster bin/bench-manifest.sh PIN_DS=0766f20 (L34).
+    - AL: /workspace/augloop-workflows branch dki_research/cihc-grader @ 2787a2f25,
+      utils/eval-vnext/src/eval-packages/excel-cihc-grader/{grade.py,lib/,excel-cihc-grader-evaluator.ts}: h19 cihc/AF gold only.
+      (link "/workspace/augloop-workflows/utils/eval-vnext/src/eval-packages/excel-cihc-grader/grade.py" 0)
+    - OA hook: (link "/workspace/OfficeAgent/agents/excel-agent/eval/cihc/cihc-bench.py" 0) AL_GRADER (L577), al_grade (L589),
+      --diff-oa (272 G.2 precedent: 0 diffs 96/96).
+
+* Context
+** MEASURED 2026-10-25T15:07Z (cj01, cli -r / room tasks / EAEval aa6c6e9d3d)
+   - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 99 IDLE 0 DEAD 0 GONE 0|217 live/36 box"
+   - Wave-3 orchs: BUSY cj01 (this author), cj02 (G2, CER), cj03 (126 V-b claimed), cj04 (126 V-c recalc running, room
+     claim passed on "slots 6/5"); WAIT cj05, cj06, cj09, cj10; cj08 STALL.  -> free for shards: cj05, cj06 (+ cj09, cj10 spare).
+     Each :parallel_group: wave below is <= 4 shards.
+   - Same plan/files: 126 V-b (cj03) and V-c (cj04) touch gold/hc3b/<case>/ for their 8 cases each; 126 V-d (cj05),
+     V-e (cj06) open.  Their task text still says "LO recalc / hc3b_gold_lo.py" -> stale (LO removed in aa6c6e9d3d).
+     JOIN them (Phase A), do not re-post.  Group = room candidate; no new room.
+   - CER state: 8/38 cases built (V-a): agree cc2 1.0, fb216 .846, fb218 .818, cc55 .667, fb227 .40, cc71 .375, ad42 .375,
+     fb213 .083.  Pooled 121 HOLD finals: EVN pass .529, v2 pass .744, 34 disagree = 30 lenient + 4 harsh
+     (agreement 0.72).  -> the grader is LENIENT; recalibration (Phase B) must cut false PASS on EVN FAIL finals.
+   - cj01 `hc3b_cer.py selftest` -> FileNotFoundError /mnt/c/temp/hc3b_xl/selftest*: selftest mkdtemp before XL_DIR exists.
+   - 30 hc3b cases without CER rules (126 V-b..V-e lists): finbench_57,181,174,127,208,32,186,56,93,125,205,139,
+     hc3b_finbench_185, moonshot-basic_92,138,103, analyze-data_415,86,13,70,385,242, collection-coverage_50,6,34,19,11,8,62,
+     formula-sof_3.
+** MEASURED 2026-10-25T15:2xZ (cj02 G2, EAEval 7655b318b7) -- findings that change this plan
+   - A.1 fixed + pushed 7655b318b7 (selftest ok on cj02 with a fresh HC3B_XL_DIR).
+   - The 8 V-a cases rebuilt on Excel (grader hc3b_cer@58458310bb, engine excel-com): `check` 8/8 "ok", but only cc2
+     (agree 1.0) passes the 0.85 gate on merit; the other 7 pass ONLY because listed.tsv names them.  "check ok" therefore
+     means "rules exist + gated-or-listed", NOT "agrees with EVN".  G.2 counts agreement, not check-ok.
+   - verify T1-T7 on those 8: T1 leak ok 8/8, T2 determinism ok 8/8.
+     T3 negative controls (initial workbook / empty finals must FAIL) FAILS on cc71, ad42: 0 number rules -> rigor-only
+     rules pass an untouched workbook.  -> rigor-only grading is not a grader; B.2 already lists them; G.3 excludes them.
+     T5 shuffled PASS/FAIL labels FAILS on fb227 (shuffled agree .465 > real .40) and fb213 (shuffled .312 > real .083):
+     the mined numbers carry no PASS/FAIL signal (FAIL finals hold the same numbers) -> these 2 HAVE number rules, so
+     G.3 is red on them today.  The B.2 "discriminative numbers" knob is the fix to test; if T5 stays red they are LISTED
+     and excluded from G.3 with the measured why.
+   - Pooled 121 HOLD finals (8 cases): EVN pass .529, v2 pass .744 (gap .215), 34 disagree = 30 lenient + 4 harsh.
+     Per-model gap biggest where v2 passes FAIL finals.  -> Phase B target is cutting false PASS, not recall.
+   - 126 V-b (cj03) is DONE at 58bbe07b18 but built with LibreOffice: 8 rules.json carry grader hc3b_gold_lo@58458310bb
+     and no "engine" key (finbench_57,208,56,125, analyze-data_86, collection-coverage_6,8, moonshot-basic_103).
+     126 V-c/V-d/V-e are CLOSED (not run).  -> A.2 can not "join" them: it re-posts 4 Excel shards (below).
+   - `hc3b_cer.py check` still accepts grader prefix hc3b_gold_lo@ (kept for the rename), so LO-built rules pass check.
+     -> A.1b: check requires "engine": "excel-com" (LO-built rules = FAIL, must rebuild).
+   - listed.tsv = 14 rows; the 7 V-b whys and part of the V-a whys are LO-era numbers -> rewritten by A.3 from the Excel run.
+** Rules of the recalibration (no leakage)
+   - HOLD is read only by `check` / verify.  Knob choice (Phase B) is made on a CALIB split carved from BUILD + half of the
+     FAIL finals; HOLD is graded once per round.  At most 2 rounds; then list.
+   - Knobs are GLOBAL (one value for all cases), never per-case thresholds: per-case tuning to hit 85% is overfitting.
+   - af03 is OUT (rule03 stays its grader); h19 untouched.
+   - :USER_VERBATIM_2026-10-25T13:5xZ: "we do not need rerun, because all our success run have a final xlsx to grade by our
+     derived model free but final pass xlsx based rubric"
+   - :USER_VERBATIM_2026-10-25T13:39Z: "after the gradder has done and roughly agree with hc3b on all time history EVN grade,
+     regrade the bench"
+
+* Main Loop
+  - (R) `hc3b_cer.py check` + `hc3b_gold_verify.py` -> report/hc3b.gold.v2/*.tsv, verify.json pooled/bias: which cases and
+        which finals disagree, lenient or harsh.
+  - (E) change src/hc3b_cer.py mining/rigor/weights (global), rebuild rules.
+  - (P) read agreement table + pooled bias.
+  - (L) until G.2/G.3 hold or round 2 is spent -> list the rest.
+
+* DONE Phase A -- coverage: CER rules v2 for the 30 remaining hc3b cases (Excel engine) [4/4]
+  :needs: {"tier":"wsl","island":"main","excel":true,"llm":false}
+  - [X] A.1 selftest fix: hc3b_cer.py selftest creates XL_DIR before mkdtemp; `python3 src/hc3b_cer.py selftest` exits 0 on
+        cj01..cj06 (each box's Excel).  Pin the fix sha in the shard notes.
+        -> EAEval 7655b318b7; selftest ok on cj02.  Each shard runs selftest first on its own box (A.2).
+  - [X] A.1b check gate on engine: `hc3b_cer.py check` FAILs a rules.json without "engine": "excel-com" (drop the
+        hc3b_gold_lo@ prefix acceptance).  Expect: today 8 V-b cases FAIL check until A.2 rebuilds them.
+        -> EAEval 9cd9badaf7 (cj02): check over gold/hc3b/* = 8 ok (the V-a Excel builds), every LO-built/absent FAILs; selftest ok.
+  - [X] A.2 Excel shards (126 V-b DONE on LO, V-c/d/e CLOSED -> post 4 new room tasks, one per box, G2 = author):
+        A2-b rebuild V-b's 8 (LO-built), A2-c V-c's 8, A2-d V-d's 7, A2-e V-e's 7 with `hc3b_cer.py selftest && hc3b_cer.py
+        all --cases <list>` at >= the A.1b sha (any LO-built rules.json is discarded).  :parallel_group: A (4 shards, one per box).
+        :POSTED_2026-10-25T15:36Z room core (user: "in room core"; boxes pinned, one Excel each): A2-b cj03 20261025T153552Z-58352f,
+           A2-c cj04 20261025T153554Z-42591a, A2-d cj05 20261025T153556Z-1fc698, A2-e cj09 20261025T153558Z-2ebdad.  Each shard also runs
+        `hc3b_gold_verify.py --cases <its cases>` and commits gold/hc3b/<case>/ + report/hc3b.gold.v2/<case>.tsv.
+        :CLOSED_2026-10-25T16:01Z: the dispatcher repinned all 4 twice to cj11 -> NOWORKER (no core Excel worker); G2 closed both
+           sets ("closed by orch", re-posts with ROOM_FROM=room-dispatch).  USER: "we can leverage fleet_ssh run the recalibration task"
+           / "all box have Excel installed" -> run by G2 over fleet_ssh (git worktree /tmp/cer_a2 at origin/main, nohup, rsync back).
+        -> A2-b cj02 local EAEval 1888f13535 (8/8 ok); A2-c cj04 already f5cb60d406 (8/8 ok); A2-d cj03 + A2-e cj11 over ssh,
+           EAEval ce40967b7d.  `hc3b_cer.py check --cases <30>` rc 0, 30/30 ok (+ h105 row check): num agree >= 0.85 only
+           analyze-data_86 1.0 / collection-coverage_6 1.0 / finbench_127 0.909 (the only 3 non-LISTED); rest LISTED with measured whys
+           (13 new whys auto-written from header numbers -> A.3 rewrites them).  Excel Workbooks.Open fails on 4 finals:
+           finbench_205/56614529, finbench_208/56614529, moonshot-basic_103/56639975, moonshot-basic_92/56344422 (-> A.3 whys).
+           Wall time ~15 min per shard box (fetch ~1 min, recalc ~2 min/case).
+  - [X] A.3 merge: report/hc3b.gold.v2/verify.{tsv,json} regenerated over all 38 by one run (pooled numbers on 38);
+        listed.tsv whys rewritten from the Excel numbers (no LO-era number left).
+  - :test_tool: `python3 src/hc3b_cer.py check --cases <38>` -> 38/38 rules.json version 2 engine excel-com
+                (`grep -L '"engine": "excel-com"' gold/hc3b/*/rules.json` empty for the 38); verify.json has
+                38 cases; the pooled line (n, EVN pass, v2 pass, lenient, harsh) posted as room progress.
+  :CLOSED_2026-10-25T16:5xZ (cj02 G2, EAEval ca2949f59b): verify T1-T7 over 38 in one run (cj02 Excel, ~2.5 h; fb181 alone
+     ~15 min = openpyxl read 252 s x re-mines, not Excel).  check --cases <38> rc 0, 38/38 ok, 0 rules.json without excel-com;
+     verify.json 38 cases.  POOLED (HOLD, all-history): n 584, EVN pass .551, v2 pass .791; disagree 180 = 160 lenient
+     (v2 PASS, EVN FAIL) + 20 harsh -> v2 LENIENT by .24 = the B target.  T1 leak + T2 determinism 38/38 ok.
+     T3 FAIL 10 (all 0-num-rule rigor-only cases: ad13/242/385/415/42/70/86, cc62/71, mb138 -> empty/initial finals pass).
+     T5 FAIL 10 (cc11, fb139/186/205/208/213/227/32/56/93: shuffled labels ~ real -> FAIL finals carry PASS numbers).
+     listed.tsv 35 rows (all but cc2, cc6, fb127), whys rewritten from the Excel run: dup "agree" text removed, verify T3/T5
+     flag + 4 Excel-open fails added.  Model gap (v2-EVN) .00-.48, largest anthropic-claude-opus-5 .476, gpt-6.1-sol .412.
+     Speed lead for B (rebuilds 38 x grid): bin2md --cells reads fb181's 69 workbooks in 21 s cold / 0 s cached vs openpyxl 252 s.
+
+* DONE Phase B -- recalibrate to >= 85% pooled agreement with EVN [3/3]
+  CLOSED 2026-10-26T09:14Z by user acceptance at HOLD ~.70 (see G.2).
+  :needs: {"tier":"wsl","island":"main","excel":true,"llm":false}
+  MET 2026-10-26 (cj02): A DONE; EAEval 04 A-C (the fast tool, Dependencies CHAIN) and 04 Goal [7/7] DONE at EAEval
+  eb8e7bdc25.  Use `bin/cer` (src/cer/), not the POC loop: fresh-gold E2E 128 s, warm mine 38 cases 13 s, verify T1-T7
+  38 cases 52 s, parity 38/38 (fix.archive/cer-mining-tool.md in EAEval) -> one grid point ~1 min, the grid is affordable.
+  - [X] B.1 CALIB split: per case, FAIL finals split 1/2 CALIB / 1/2 HOLD (deterministic by bid hash); CALIB = BUILD PASS +
+        CALIB FAIL.  Rules are still mined from BUILD PASS only; CALIB FAIL is used only to choose global knobs.
+        T1 extended: junk HOLD cells -> same rules AND same knobs.
+  - [X] B.2 global knob grid scored on CALIB (pooled agreement, then |pass-rate gap|), pick one, rebuild all 38:
+        - discriminative numbers: drop a mined value that >= 50% of CALIB FAIL finals also carry (it cannot separate);
+        - pass_at in {0.8, 0.9, 1.0}; number share in {0.75, 0.9};
+        - rigor rules cannot carry a case alone: a case with 0 number rules is graded rigor-only and stays LISTED
+          (cc71, ad42 class: answer not in the workbook), it is counted in the pooled number as graded.
+        One round = grid + rebuild + one HOLD check.  Max 2 rounds.
+  - [X] B.3 gate report report/hc3b.gold.v2.md: case, n BUILD/CALIB/HOLD, num rules, agreement, lenient/harsh, status
+        (GATED / LISTED + why + disagreeing bids), the chosen knobs, pooled agreement, pass-rate gap, T1-T7 summary.
+        Under G.2 after round 2 -> room hitl with the table for the user (do not start Phase C).
+        :interrupt_TAKEN_AND_CLOSED: hitl 20261026T035230Z-493299 (cj06_w3g6_orch): (a) B2 then re-calibrate /
+        (b) lower G.2 / (c) stop 130.
+        :USER_VERBATIM_2026-10-26T05:0xZ: "a"  (relayed by cj02_w3g2_orch, ack 20261026T050258Z-77ce21: keep G.2 at .85,
+        Phase C still waits for G.2)
+  - MEASURED (cj06_w3g6_orch, task 46b948): round 1 = EAEval f979cd22ba6: CALIB split + knobs (src/cer/calib.py ->
+    gold/hc3b/knobs.json) pass_at .9 / num_share .75 / disc off, CALIB agree .749; HOLD n=233 agree .635, EVN .412 vs
+    v2 .648, gap .236.  HOLD ceiling over the whole grid (report only) .652.  Round 2 = re-grid on B2 code c6feb6159c7:
+    same knobs win (CALIB .789, gap .080); HOLD agree .682, v2 .549, gap .137, lenient 53 / harsh 21.  2 rounds spent,
+    G.2 NOT met.  T1/T2 38/38; T5 fails 7 (cc11 fb139 fb205 fb208 fb213 fb218 fb32), all LISTED.
+  - :test_tool: `python3 src/hc3b_gold_verify.py --cases <38>` exit 0 on T1/T2/T3/T5 for every case with >= 1 number rule;
+                verify.json pooled HOLD agreement >= 0.85 and |v2 pass - EVN pass| <= 0.05; report/hc3b.gold.v2.md present.
+
+* DONE Phase B2 -- beyond cell numbers: what Excel recalc alone cannot see (proposed by G2 15:2xZ) [4/4]
+  :USER_VERBATIM_2026-10-26T05:0xZ: "a"  (= run B2 then re-calibrate; label given via hitl 493299, see Phase B)
+  :needs: {"tier":"wsl","island":"main","excel":true,"llm":false}
+  (A DONE -- no :after:.)
+  Why: Excel COM fixes READING the numbers (218/218), not SEPARATING PASS from FAIL.  Measured on 8 V-a cases: 30/34
+  disagreements are lenient; FAIL finals often carry the PASS numbers (fb213, fb227, cc55, fb208), answers live in chat
+  (ad42, ad86), or tasks are structural (cc71, cc8, fb57).
+  - [X] B2.1 change-vs-initial gate: a final whose recalculated values/formulas equal the initial workbook (or are empty)
+        scores 0.  Fixes T3 on rigor-only cases.  Global, no per-case knob.
+  - [X] B2.2 structure rules mined like numbers (>=2 models' BUILD PASS agree): defined names, formula-vs-constant at the
+        answer cells, new sheet/table/chart present.  Target class: cc71, cc8.
+  - [X] B2.3 chat answer as a grader input when >= 60% of BUILD PASS finals leave the workbook unchanged: num_near_label on
+        the final chat text (EVN row transcript).  Target class: ad42, ad86.  0 model calls.
+  - [X] B2.4 EVN FAIL reasons: measure whether the raw store keeps a per-build FAIL reason/rubric score; if yes, classify
+        each case numeric vs non-numeric failure and route it (number rules / B2.2 / B2.3 / LISTED).  If no field -> note it.
+  - :test_tool: `python3 src/hc3b_gold_verify.py --cases <38>`: T3 green on cc71/ad42 class; pooled HOLD agreement and
+                lenient count before/after B2 reported side by side in report/hc3b.gold.v2.md.
+  - MEASURED (cj11_130_f73ea9 done 20261026T040224Z-034f56, EAEval c6feb6159c7): T3 38/38 (was 28); HOLD agree
+    .635 -> .682, HOLD lenient 70 -> 53, gap .236 -> .137; B2.4: EVN keeps no per-check FAIL reason (aggregate
+    verdict/score only) -> rubric-kind routing table.  Side by side in report/hc3b.gold.v2.md (B2 section).
+
+* ABORT Phase P -- port CER into EAEval_Codebase as a general model-free grader (only if 130 succeeds) [3/4]
+  :verdict: conditional port ABORT; retro.100-142/cj02_w3g2_orch.md row 8
+    (cluster 146 A.3). Already-delivered P.1/P.2/P.4 stay recorded; this is not a success claim.
+  :USER_VERBATIM_2026-10-25T15:4xZ: "if our work success, should port the scripts to EAEval_Codebase, add WI for porting
+     ... but HALT it"
+  HALT until G.1-G.4 are [X] and the user lifts it (then: rename header to `* Phase P`, it posts via `room plan`).
+  Today the tools sit in EAEval src/ but are hc3b-shaped (hc3b_cer.py, hc3b_gold_verify.py, hc3b_rules.py v2 dispatch,
+  paths gold/hc3b/, report/hc3b.gold.v2/).  Port = make CER the EAEval standard-3 tool for ANY suite the next pick uses
+  (02/03 style), so a pick can measure "stable objective grader" before a case enters a subset.
+  PLANNED IN EAEval plan 04 (2026-10-25, EAEval f0b3818ce2): .github/REPL/04.recalibration.model.free.rubric.mining.tool
+  .org.txt -- P.1-P.4 are delivered by 04 Phases A-D/Z (bin2md + SQLite + numba, Excel COM runtime, R04-PARITY 38/38,
+  built IN EAEval_Codebase per user "after the 04 plan done, we will switch folder to EAEval_Codebase").  When this
+  HALT lifts, execute 04 there; tick P.* here with 04 shas.
+  CHAIN (user 17:1xZ): 04 A-C are NOT behind this HALT -- they run FIRST, as Phase B's prerequisite.  Only 04 D/Z
+  (src/cer package, CLI, pick column, docs) = P.1-P.4 stay HALT here until G.1-G.4 + user lift.
+  - [X] P.1 generalize: src/cer.py (build/check/verify/grade, `--suite <s> --cases`), gold/<suite>/<case>/rules.json,
+        report/cer/<suite>/; hc3b_cer.py / hc3b_gold_verify.py become thin wrappers (no logic fork); the Excel COM
+        recalc_batch.ps1 + retry kept as is (Excel only).  Knobs = the B.2 chosen global values, recorded in rules.json.
+  - [X] P.2 tests: tests/test_cer.py on a tiny fixture (2 PASS + 1 FAIL xlsx, fixed rules) -> grade + T1/T2/T3 offline
+        (Excel step mocked from cached .xl.xlsx); `make cer-check` target.
+  - [ ] P.3 standard 3 filter in the pick: pick_hc3b.py / feasible.py read cer status (GATED / LISTED) as a column, so
+        the next subset pick keeps only cases with a stable grader (or flags LISTED ones).
+  - [X] P.4 docs: EAEval .github/REPL/fix.archive/calculation-engine-recalibration.md (copy of the cluster doc + usage),
+        02/03 addenda point at it; cluster doc points back.
+  DELIVERED BY EAEval plan 04 (cj02_w3g2_orch, 2026-10-26; .github/REPL/04.recalibration.model.free.rubric.mining.tool.org.txt):
+    P.1 -> src/cer/ package + bin/cer (recalc read mine grade verify std3), hc3b_cer.py 30-line shim: 0e2cbc30c0
+           (D1); speed path A-C d2b6127695..; parity 38/38 + verify == baseline from scratch: 7465e2ce5c (Z1).
+           DEVIATION: package src/cer/ not single src/cer.py; `--suite` = adapter (src/cer/adapters/{hc3b,std3}.py).
+    P.2 -> tests/test_cer_{kern,read,store,mine,std3}.py, `pytest tests -k cer` 19 passed: 09bf9e5a99 (D2), 37b3ef8c19.
+    P.3 -> PARTIAL: `bin/cer std3` writes data/std3.score.{tsv,jsonl} (STABLE/UNSTABLE/NORULE/NOEVIDENCE per case,
+           h105 af03: STABLE 2/30): 37b3ef8c19 (D3).  pick_hc3b.py / feasible.py do NOT read it yet -> stays [ ].
+    P.4 -> .github/REPL/fix.archive/cer-mining-tool.md (algorithm, measured stack, adapter how-to, 9 traps): 5e54ab540e (Z2).
+    Header stays HALT: G.1-G.4 not all [X] and the user has not lifted it; the ticks record delivery, not a lift.
+  - :test_tool: `python3 -m pytest tests/test_cer.py -q` green; `python3 src/cer.py check --suite hc3b --cases <38>`
+                gives the same verdicts as `hc3b_cer.py check` (diff empty); a dry pick prints the cer column.
+
+* DONE Phase C -- integrate / E2E: regrade h105 b0 r1 + r2 on 99, model-free (no rerun) [4/4]
+  :needs: {"tier":"wsl","island":"main","excel":true,"llm":false}
+  :after: B
+  - [X] C.0 update 126 with the recalibrated hc3b grader BEFORE C.1 regrade and BEFORE 126 E/F hill climb
+        :USER_VERBATIM_2026-10-25T15:5xZ: "add WI not forget update @.github/REPL/126.h3b.af03.h19.h105.org.txt with
+           recalibration h105 cases gradder, before regrade and begin hill climb"
+        Where 126 still names the old hc3b grader, write the CER v2 one (version hc3b_cer@<B.2 rebuild sha>, engine
+        excel-com, knobs, GATED/LISTED per case).  Edit by G2, with an FYI progress line to cj01 (126 author):
+        - Goal G0 "(hc3b B.1 rules, ...)" -> "hc3b CER v2 (130)"; G2 :decision_2026-10-25 "B.1 rules where RULES, else
+          hc3b_judge 3 votes" -> superseded by CER v2, hc3b_judge = reference column only;
+        - Dependencies: + src/hc3b_cer.py, src/hc3b_gold_verify.py, gold/hc3b/*/rules.json v2;
+        - Phase V.3 version string "hc3b_gold_lo@<sha>" -> "hc3b_cer@<sha>"; V.2-V.4 point at 130 A/B results (pooled
+          agreement, pass gap, LISTED list);
+        - Phase F / Z: c126 grading uses the same CER v2 sha as the b0 regrade (one grader for base and climb), so
+          onx > offp is never a grader change.
+        :test_tool: `grep -n 'hc3b_gold_lo@\|else hc3b_judge 3 votes' 126.*.org.txt` -> only lines marked superseded;
+                    `grep -c 'hc3b_cer@<sha>' 126.*.org.txt` >= 2 (G0/V and F); room progress line to cj01 posted.
+        :verified: 2026-10-26 cj02_w3g2_orch: 126 edited (G0, G2 decision superseded, Dependencies, V.3 version + 130
+                   result, F note); grep old strings -> only superseded lines; grep -c hc3b_cer@866587b553 = 4; FYI to cj01 posted.
+  - [X] C.1 post the B.3 pooled numbers as room progress ("roughly agree" met), then on the existing b0 finals:
+        `h105_grade.py grade|publish|unify --tag b0 --run r1` and `--run r2` (hc3b via CER v2 + Excel recalc, af03 rule03,
+        h19 cihc_af; hc3b_judge only as a reference column).  Infra ERROR/MISSING rows stay ERROR, counted, not rerun.
+  - [X] C.2 report/h105.b0.md + report/h105.b0.unified.{md,tsv} refreshed on 99; restate 126 D.1/D.2 numbers on 99 in 126
+        (by cj01 as 126 author) and close 126 Phase V with a pointer to 130.
+  - [X] C.3 feed standard 3 back to EAEval: subset/h105.jsonl hc3b rows get grader "hc3b_cer@<sha>", grader_status
+        GATED | LISTED (+ why), b2_agreement = HOLD agreement; 02 + 03 addenda get the pooled numbers and the LISTED
+        cases (standard 3 failed -> candidates to drop or replace at the next pick).
+  - :test_tool: `h105_grade.py check --unified --tag b0 --run r1` and `--run r2`: 99 rows each, 0 hc3b_judge grader rows,
+                one grader version per sub-eval; grep of the C logs: 0 model calls, 0 bench runs;
+                subset/h105.jsonl: 0 hc3b rows with grader_status DROP_NORULE.
+                `cli eval --ls 'h105.b0g*'` (user 09:33Z: "I will see the regrade result in 'cli eval -ls'?"): 4 rows
+                (offp/onx x r1/r2), set h105.99, PASS/99, st ok, grade = EAEval sha (no stale AL:2787a2f25 -- publish drops
+                meta.al_sha until D.2), meta.regraded_from + grader versions (hc3b_cer@866587b553, rule03, cihc_af); askbench-eval pushed.
+  - :verified: 2026-10-26T10:5xZ cj02 on cj04 EAEval c70da34284: check --unified r1/r2 99 rows, one version per sub-eval
+               (hc3b_cer@866587b553 / rule03@d821376a / cihc_af@2872cc46), 0 hc3b_judge rows; grep judge|openai|augloop|evn_fetch
+               on grade/unify logs 0; subset/h105.jsonl DROP_NORULE 0 (hc3b 31 GATED + 7 LISTED + 6 DROPPED); eval-ls 4 rows ok;
+               126 Phase V closed [5/5] by cj04 (cluster d8491b02).  Baseline for 126 G4 in 126 (f72187f5).
+
+* DONE Phase D -- check in h105 (case in CD) + the unified model-free grader (grader in AL) [3/3]
+  :needs: {"tier":"wsl","island":"main","excel":true,"llm":false}
+  :after: C
+  :USER_VERBATIM_2026-10-26T09:2xZ: "case in CD and gradder in AL, /org_plan update 126 and 130 accordingly"
+  Precedent: ssg_agent 272 Phase G (cihc grader -> augloop-workflows dki_research/cihc-grader, OA cihc-bench
+  `--grade` calls the AL copy when AL_GRADER is set, DIFF-OA 0 over 96/96).  That port covered cihc only; af03 rule03
+  and hc3b CER v2 were never ported, and h105 in CD (0766f20555, 126 C.1) is the 105-case suite with B.1 rules.
+  Supersedes 126 V "No DS push, no PIN_DS bump, no roll" and 130 C "no DS push": C regrades on hand (no push needed);
+  D is the check-in after C proves the grader on b0.  Order: D.1 and D.2 independent (2 tasks), D.3 after both.
+  - [X] D.1 CASE in CD: CopilotDatasets users/cih/h30 shared-tests/test/h105 -> 99 cases (6 V.1 drops removed from
+        h105.json and cases/S5), each hc3b cases/S5/<dir>/rules.json = EAEval gold/hc3b/<case>/rules.json v2 (+ knobs.json
+        beside it), af03/h19 dirs unchanged; built by EAEval src/h105_suite.py (no hand edits; add a --v2 rules source if
+        missing).  Commit "cluster 130 D.1: h105 = 99, hc3b CER v2 rules (EAEval <sha>)", push, bump PIN_DS in
+        cluster bin/bench-manifest.sh (comment chain like L34), `bench-manifest.sh --check`, roll 31/31 (box-pull).
+        :test_tool: `h105_suite.py --check` 99/99 bad 0; in CD: `ls cases/S5 | wc -l` = 99,
+                    `grep -l '"version": 2' cases/S5/*/rules.json | wc -l` = 38; `H4W_DRY=1 h4-wide.sh` says "cases 99";
+                    fleet-ssh -b all shows the new PIN_DS sha on 31/31.
+        :verified: 2026-10-26T10:5xZ cj02: task bde389 done by cj06; CD c1a8470637 (EAEval 7dd090a7f5): h105/cases/S5 94
+                   + S1/S4 5 = 99, 38 S5 rules.json version 2; PIN_DS c1a8470 (cluster dadc80e7) on 30/31 -- helix
+                   UNREACH, has no CD tree (same as every prior roll; accepted).
+  - [X] D.2 GRADER in AL: excel-cihc-grader grade.py dispatches on the case's sub-eval: h19 (cihc / AF gold, as today),
+        af03 (rule03 port of EAEval src/rule03.py + af03_grade.py), hc3b (CER v2 port of EAEval src/cer grade + knobs from
+        the rules dir; Excel COM recalc on the Windows host; no Excel -> ERROR, never a fallback, never LibreOffice).
+        Straight port, no rule/knob change; output row = h105_grade.py grade_one row + al_sha.  Branch
+        dki_research/cihc-grader; commit "cluster 130 D.2: unified h105 grader (h19, af03 rule03, hc3b CER v2)".
+        EAEval h105_grade.py gets `--al DIR --diff` (thin: run AL grade.py per row, print DIFF lines; same as OA --diff-oa).
+        :test_tool: `h105_grade.py grade --tag b0 --run r1 --al $AL_GRADER --diff` and `--run r2`: 99 rows each, 0 DIFF
+                    (verdict and score) vs Phase C data/h105.b0.*; every row carries al_sha; 0 model calls;
+                    OA `cihc-bench.py regrade --diff-oa` on the 272 h19 set still 0 diffs (no h19 regression).
+        :verified: 2026-10-26T16:29Z task 6a6b0f (re-post of 56922a, which no box could claim: repo pin cihc-grader vs
+                   al_wsl_build checkouts) done by cj06: AL 44f3547bb (rule03.py + h105_cer.py vendored, grade.py dispatch,
+                   evaluator.ts), EAEval 6eff848f2d --al --diff: r1 0/198, r2 0/198, al_sha on every hc3b/af03 row;
+                   diff-oa z79.on.r1 0/24 when OA uses the AL grade_case copy (stock CIH copy lacks AL fixes 3588af252..).
+  - [X] D.3 publish: 126 F/Z grade c126 through AL_GRADER at that al_sha on the D.1 PIN_DS (one grader, one case set
+        for base and climb); room progress to cj01 (126) with CD sha, PIN_DS, al_sha; 126 G0/G3 get a :verified: pointer.
+        :verified: 2026-10-26T16:3xZ cj02: 126 G0/G3/F carry CD c1a8470637, PIN_DS c1a8470, AL_GRADER al_sha 44f3547bb;
+                   progress to cj01 posted in candidate.
+  - :test_tool: D.1 + D.2 test_tools green; G.5 :verified: line (who, when, box, CD sha, PIN_DS, al_sha).
+  - Kiss: no new grader logic (port only); no rerun (b0 finals regraded); one PIN_DS bump; the 6 drops leave CD rather
+    than staying as dead dirs; D.1/D.2 parallel because they touch different repos.

@@ -1,0 +1,161 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 42 room.wait.final — wait for a task to END, not for its first reply
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  This is the plan 40 E.1 root task: a real, small plan with two
+  independent Phases, so the swarm can split it, claim it and finish it
+  with no human typing.  Both defects were measured on cj07 while I
+  waited for 40 E's deps (A.3 9c819a, A.6 4eb329):
+  - 42-F1 `room -c room_implment wait 20260927T095518Z-4eb329` returned
+    at 09:55:40 on c02's `ack claim ...`, not on the `done` at 10:20:49.
+    `wait()` (bin/room.py `def wait`) returns on the FIRST
+    `reply_to == id`.  The skill says "if next is blocked, room wait
+    on each dep id", so a waiter wakes 25 min early and then has to
+    poll `tasks`, which R-AWAIT forbids.
+  - 42-F2 `room -c room_implment tail --all | grep -m1 X` prints a
+    `BrokenPipeError` traceback (from `print(fmt(m), flush=True)` in
+    `tail`, and again when stdout is flushed at exit) as soon as grep
+    exits.  This is the documented way to block on a line, so each
+    use leaves a scary stack trace in the agent's output.
+  - 42-F3 (a side note, not work): importing room.py and calling
+    `stream()` streams `fleet` because `main()` rebinds CHAN/FILE.
+    Use the CLI, not the module.
+
+* Goal [3/3]
+  - [X] G1 `room wait ID --final` returns only on done/failed for ID.
+        For a split (`done` with `ref=split:I`), it follows on to I.
+  - [X] G2 `room tail ... | grep -m1 X` exits 0 with no traceback.
+  - [X] G3 NO ORPHANS.  An author's withdrawn task goes final.  A spawned
+        slot that lost its task to another session is stopped.  A session
+        that ends its turn and then compacts shows WAIT, not STALL.  Check:
+        42.C.
+
+* DONE Phase A — `wait --final` [2/2]
+  - [X] A.1 bin/room.py: add a `--final` flag to `wait`.  Skip
+        `ack`/`pass`/`progress` replies.  Return on `done`/`failed`.
+        On `done` with `ref` starting `split:`, go on waiting for that
+        integrate id.  Update the skill line "room wait on each dep"
+        to use `--final`.  Plain `wait` stays as it is (the hitl
+        answer is its first reply).
+  - [X] A.2 :test_tool: `bash .github/REPL/test/42.a.test.sh` on a
+        scratch `*.test` channel: post task T, then ack, then done T.
+        A `wait T --final` started before the ack must print the done
+        line.  For split: done T ref=split:I, then done I, must print
+        I's done.
+        MEASURED 2026-09-27: 42.a.test.sh 4 PASS / 0 FAIL (final=done not
+        ack; plain wait still = ack; split follows to I; failed ends it).
+
+* DONE Phase B — quiet broken pipe [2/2]
+  - [X] B.1 bin/room.py: exit 0 silently on BrokenPipeError for every
+        verb (e.g. `signal.signal(signal.SIGPIPE, signal.SIG_DFL)` at
+        the start of `main()`).
+  - [X] B.2 :test_tool: `bash .github/REPL/test/42.b.test.sh`: with 2
+        posts on a scratch `*.test` channel, `room -c C tail --all |
+        head -1` prints 1 line, and stderr has no `Traceback`.
+  - 42-F4 MEASURED 2026-09-27 (c09): the defect was worse than a
+    traceback.  `tail --all | head -1` did not exit at all (>60 s):
+    after the 2 replayed lines tail blocks in the hub's `tail -F` with
+    nothing to write, so it never gets EPIPE.  SIG_DFL (the hint in B.1)
+    would not fix that either, and would exit 141 leaving the ssh child.
+    Fix: SIGPIPE stays SIG_IGN, BrokenPipeError anywhere -> kill the hub
+    children and os._exit(0); plus a thread that poll()s stdout (a FIFO)
+    for POLLERR, so a closed reader ends tail at once.  42.b.test 9/0
+    (head -1 in 0.26 s, rc 0, no orphan `tail -F`, file-sink control
+    still streams); 42.a.test still ALL PASS.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-27 11:09 (c04), SENSE per cluster.md
+  - `cli -r`: "ASK 0 PERM 0 ERR 0 STALL 1 IDLE 0 DEAD 0 GONE 0 | 13 live/11
+    boxes".  No live session's WORK names plan 42 C or derive()/hold().
+    Group to JOIN: room_implment (owns bin/room.py; joined 36-agent-room,
+    36-agent-room-u1, c02_32-firewall).  Phase C is 3 small serial edits,
+    so no wave.
+  - 42-F5 AN AUTHOR CANNOT WITHDRAW AN UNCLAIMED TASK.  decouple41
+    10778a (the old F.1): its author 36-agent-room-u1 posted `failed
+    superseded by 441956` at 09:57:44.  But derive() only honours
+    `failed` from the claimant, so `room tasks` showed it open,
+    blocked on E, until 11:07.  A worker (c04) then waited 30 min for
+    E to unblock a task that was already dead (the STALL row).
+  - 42-F6 A SPAWNED SLOT THAT LOSES THE OFFER IS NEVER STOPPED.  Three
+    41 slots sat at an empty prompt for 40-52 min:
+    | slot box | task   | dispatched | claimed by | task state now |
+    |----------+--------+------------+------------+----------------|
+    | c00      | 7bf4fa | 10:18:36   | c05        | done 10:24     |
+    | c09      | a908dd | 10:24:39   | c05        | done 10:30     |
+    | c10      | 2b88a2 | 10:30:53   | c05        | claimed (hitl) |
+    The flow:
+    - spawn() starts the slot and offers the task.  The joined c05
+      acked first.
+    - spawn() only stops the slot `if state == "open"`, so a task
+      claimed by SOMEONE ELSE leaves the slot running.
+    - hold() then watches c05.  After done it waits for c05's turn to
+      end before release(), but c05 chained straight into the next
+      claim and never went idle.  So stop_slot() never ran.
+    - be6cf1's c09 slot was released only because the cj00 dispatcher
+      restarted at 10:30 (released ... done).
+    Registry: cj00wsl:/var/lib/orch/registry.jsonl; logs:
+    `journalctl -u room-dispatch` on cj00wsl and c00wsl.
+  - 42-F7 COMPACTION AFTER turn_end READS AS BUSY, THEN STALL.
+    c04_clean_REPL events.jsonl ends `assistant.turn_end`,
+    `session.compaction_complete` (10:50:57).  cli-sessions.sh:102
+    classifies only the LAST event, so `session.*` -> BUSY -> STALL
+    after 600 s.  The session was waiting for the user.
+
+* DONE Phase C — no orphans  (G3) [5/5]
+  - [X] C.1 bin/room.py derive(): `failed` from the task's AUTHOR on an
+        OPEN task -> state `closed`, why=body.  final() already counts
+        closed, so its dependents unblock.
+  - [X] C.2 bin/room-dispatch.py hold(): if this task was spawned and the
+        claimant is not the slot, stop_slot(tid, "lost") before watching.
+        One place, so it covers the live path (spawn -> claimed ->
+        drive -> hold) and the restart path (run -> drive -> hold).
+  - [X] C.3 (already landed 5d4557a, 41 G.1) bin/cli-sessions.sh: take the last event that is not
+        `session.*` when classifying, so a trailing compaction, info,
+        or model change keeps WAIT.  Bump CLI_VERSION.
+  - [X] C.4 :test_tool: `bash .github/REPL/test/42.c.test.sh`
+        - c1: on a scratch `*.test` channel, post task T with deps=[D]
+          and task D.  The author posts `failed` on T; then `tasks`
+          shows T closed.  A control `failed` by a non-author non-
+          claimant leaves the task open.
+        - c2: import room-dispatch and run hold() on a fake: the
+          registry says T was dispatched to slot S, T is claimed by W
+          (not S), and stop_slot is stubbed.  Expect stop_slot(T,
+          "lost") once.  When the claimant is S, expect no call.
+        - c3: a fake events.jsonl ending turn_end then
+          compaction_complete, aged 700 s.  The cli classifier prints
+          WAIT, not STALL.
+        MEASURED 2026-09-27 cj06: 42.c 6 PASS / 0 FAIL; with C.1+C.2
+        reverted c1 closed, c1 unblock, c2 lost FAIL (3) -- the test bites.
+        c3 reuses 41.g g1 (same classifier).  42.a, 42.b, 40.swarm c pass.
+  - [X] C.5 deploy + clean up: restart room-dispatch on cj00wsl and
+        c00wsl.  Then `cli -r`: no `*+<taskid>` slot is live for a
+        final or foreign-claimed task (c00 7bf4fa, c09 a908dd, c10
+        2b88a2 gone), and each has a `released` row in the registry.
+        MEASURED 11:38 after restarting both relays on 2189d5c: c00 7bf4fa
+        released done, c09 a908dd released done, c10 2b88a2 released LOST
+        (the C.2 path); `cli -r` shows no `*+<taskid>` slot.
+
+* Out of scope
+  - Changing plain `wait` semantics (hitl relies on first reply).
+  - `tasks`-based dep waiting inside `next` (40 already reports
+    `blocked=`).

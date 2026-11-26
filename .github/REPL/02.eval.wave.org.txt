@@ -1,0 +1,1065 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 02 eval wave — api-server in docker on every box, then a wave across them
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE, by name only — read them there, not here:
+  R-MEASURE (a number you did not run is not a number), R-FLEET (a
+  per-box row, never a fleet verdict), R-AWAIT (no sleep, no timeout,
+  `asyncio.gather`), R-IDENTITY (`nx` cannot hold an Entra identity, so
+  anything touching Excel/Office.js/ADO needs the HUMAN).
+
+* WHY THIS PLAN EXISTS, AND WHAT IT REPLACES
+  :USER_REQUEST_2026-09-09, verbatim: "combine 4,7,8 after api-server
+  run inside docker".
+  Phases 4, 7 and 8 of (link "/workspace/research/cluster/.github/REPL/01.devbox.fleet.org.txt" 1)
+  were authored separately and each assumed the other two.  Read
+  together they are ONE sequence with ONE precondition:
+
+      8 = the api-server + pane must RUN on the box   <- the precondition
+      4 = a command must reach INTO it and return     <- the interface
+      7 = a wave must run ACROSS boxes at width       <- the workload
+
+  The user's phrase "after api-server run inside docker" is the ORDER,
+  and it is the whole reason to combine: 4's `eval` has nothing to
+  target and 7's wave has nothing to dispatch until 8's container is up.
+  Three phases with three separate acceptance tests hid that they share
+  a single gate.
+
+  :01_STAYS_THE_PROVISIONING_PLAN,_02_IS_THE_EVAL_PLAN.  01's Phases
+  1-3, 9 and 10 make a box REACHABLE, USABLE and give it a CONTAINER;
+  this plan makes it RUN THE WORKLOAD.  Two docs, two acceptance tests,
+  so a failure is attributable to one of them.
+  :chose_a_NEW_doc_over_in-place_surgery: 01 is already ~4,950 lines.
+  Merging 4/7/8 in place would mix "make a box reachable" with "run a
+  wave on it" in one file.  The two plans have genuinely different
+  acceptance tests.
+
+  :*** PHASE_10_LANDED_WHILE_THIS_WAS_BEING_WRITTEN,_AND_IT_OWNS_THE
+  CONTAINER. ***  Commit 734c205, 2026-09-09, from a USER_VERBATIM
+  ruling: "c.* inside container like devcontainer ... and api-server
+  run inside c.* container".  It is NEWER than the Phase 8 text this
+  plan combined, and where they disagree PHASE 10 WINS.  Three
+  corrections it forces on the draft, each already applied below:
+    1. THE IMAGE IS BUILT ON THE BOX, NOT SHIPPED.  10.0's rule is
+       "ship what cannot be derived; derive the rest", and 10.3 makes
+       `docker compose build` the entry point.  An 18.7 GB image is
+       DERIVABLE from a repo already on the box, so shipping it
+       (~580 GB fleet-wide) buys nothing.  This plan's 1.2 was written
+       as a transport problem; it is now a BUILD problem.  My relay
+       measurement still matters — it is the proof that shipping is
+       not merely wasteful but impossible — but the conclusion is
+       10.0's, not mine.
+    2. THE BARE NAME `c01` IS THE CONTAINER, not the WSL distro.  Any
+       `eval <box>` interface here must target the three-name scheme
+       (c01win / c01wsl / c01), which is 10.1's rename.
+    3. 8.3's `2222->22` "gift" COLLIDES — 10.5 measured that 2222 is
+       already the WSL sshd port, so one of them must move.  My 2.2
+       reached `docker exec` from the key-rejection side; 10.5 reaches
+       the same place from the port side.  Both point away from the
+       container's sshd.
+  :SO_THE_SPLIT_IS: **10 builds and names the container; 02 runs the
+  eval inside it.**  Group 1 below is therefore mostly a DEPENDENCY on
+  Phase 10 plus the Windows/pane half that Phase 10 does not cover.
+  :and_Phase_8_is_NOT_stubbed_out_wholesale — 10.4 still cites "7 is
+  Phase 8" (oagent-mcp) and 10.3 cites "8.4's method".  Deleting Phase
+  8's body would break two live references in a newer phase.  Item 0.1
+  reflects that.
+
+* Goal [5/5]
+  Run an Excel eval wave across the fleet: the api-server in a
+  container on each box, the pane driving Excel on the Windows side,
+  and one command from this container fanning the wave out and bringing
+  per-box receipts home.
+
+  - [X] E1 the api-server container RUNS on a non-helix box, healthy on
+        6010, with the pane shipped whole and the WV2 149 policy stamp
+        in place.  (was 8.1-8.4; the container half is 01's Phase 10)
+  - [X] E2 `eval <box> <cmd>` reaches WSL or the container and returns
+        stdout AND a truthful exit code.  (was 4.1-4.2)
+  - [X] E3 one eval leg goes end to end on that box with helix
+        untouched — pane -> ws -> api-server -> Office.js -> telemetry.
+        (was 8.5)
+  - [X] E4 a wave fans out ACROSS >=2 boxes with a PER-BOX cap of ~6,
+        per-box receipts, fresh bring-up per wave.  (was 4.3 + 7.3 + 7.4)
+        :E4_NOTE: cap enforced at 6 by eval-wave, but EFFECTIVE width is 1/box
+        on the current api-server (alreadyInit singleton) -- Group 4 notes.
+  - [X] E5 the ceiling N is MEASURED on 32c vs 16c, and fleet capacity
+        is quoted from that number, not from arithmetic.  (was 7.2c+7.2b)
+
+* Dependencies
+  - 01 Phase 3 + Phase 9 — a box that is ssh-reachable on both layers
+    and has Docker CE serving in WSL.  MEASURED green on C01 and C02.
+  - **01 PHASE 10 — the container tier, and this is the hard one.**
+    10.1 (the c<NN>win/c<NN>wsl/c<NN> rename), 10.3 (build
+    officeagent:devlatest ON the box) and 10.6 (api-server answering on
+    6010) are PRECONDITIONS of everything below, not parallel work.
+    Group 1's own header carries the division of labour.
+  - `bin/fleet.py` — the control plane, READ-ONLY by its own docstring.
+    Its `ssh --script` verb streams the payload on STDIN (fixed
+    2026-09-09), so there is no size ceiling on either the Windows or
+    the WSL branch.  1.1 keeps the postmortem: the old failure returned
+    rc=255 with zero bytes, i.e. it looked like a clean run.
+  - THE INNER LOOP ALREADY EXISTS AND MUST NOT BE REBUILT.  This is the
+    single most important dependency in this plan.
+        plan-45 sdxpane  (2026-08-26) CURRENT — Route A: pane composer
+          -> ws opened INSIDE the pane -> container `ws://127.0.0.1:6010/ws`
+          -> api-server -> oj response -> executor.
+          (link "/workspace/OfficeAgent/.github/REPL/45.sdxpane.org.txt" 1)
+        plan-29 parallel.eval.infra (2026-08-09) — the slot
+          orchestrator, FSM verdicts, receipts, and the GOLDEN SUCCESS
+          STANDARD (a)+(b)+(c)+(d) that defines "green".  Its TRANSPORT
+          findings are historic; its VERDICT machinery is current and
+          transport-independent.
+          (link "/workspace/OfficeAgent/.github/REPL/29.parallel.eval.infra.org.txt" 1)
+        plan-23 als.parallel.routing — superseded, frozen as history.
+    :USER_WARNING_2026-09-07,_HEEDED: "some doc maybe out of date, the
+    latest progress is wwwrootsdx, directly connect to container ws
+    really fast".
+  - `officeagent:devlatest` — the api-server image.  MEASURED on helix
+    2026-09-09: **18.7 GB**.  That number drives item 1.2 and is the
+    single hardest constraint in this plan.
+  - GNU `parallel --sshlogin` — the dispatcher, chosen in 01's
+    Dependencies against clush/pdsh/Ansible/podman on a measured table.
+    `--trc` returns result files; `--joblog --resume` gives retry.  That
+    is why this plan builds no queue and no DAG.
+  - The pane, already checked out here:
+    (link "/workspace/research/wwwrootsdx/README.md" 1) — MEASURED
+    2026-09-09: 146 files, 44 MB, index.html loading TEN scripts in an
+    order-sensitive sequence (1.1 records the measured order).
+  - The WV2 149 pin script, which is a CAPABILITY pin not a version
+    preference:
+    (link "/workspace/OfficeAgent/eval/host/install/pin-wv2-149.ps1" 1)
+
+* Context — MEASURED 2026-09-09, before authoring
+  Every row below was run, not recalled.  Two of them changed the
+  plan's shape and are flagged.
+
+  | thing                          | helix                | C01 / C02        |
+  |--------------------------------+----------------------+------------------|
+  | `officeagent-dev` container    | Up 8h, /health ok    | **ABSENT**       |
+  | image `officeagent:devlatest`  | 18.7 GB              | **ABSENT**       |
+  | docker engine                  | serving              | CE active, 0 ctr |
+  | `/workspace/OfficeAgent`       | present, 31 GB       | **ABSENT**       |
+  | pane `wwwrootsdx`              | 146 files here       | ABSENT           |
+
+  helix's container publishes `5000, 6010, 6020, 2222->22` and answers
+      {"status":"healthy", "externalPort":6010, "internalPort":6011,
+       "nodeVersion":"v24.13.0"}
+  and bind-mounts `/workspace => /workspace` plus four `~/.officeagent`
+  state dirs (agent-state, claude-projects, ws-capture, copilot).
+
+  :SO_"api-server_runs_inside_docker"_IS_TRUE_ON_helix_AND_FALSE_ON_THE
+  FLEET.  That is the gate this plan opens, and it is why Group 1 comes
+  before everything.
+
+  :FINDING_1 —_THE_RELAY_IS_NOT_A_DATA_PATH,_AND_THIS_IS_NEW.
+  MEASURED from THIS container to C01, through `sv`:
+      connect only, no bytes        11.6 s
+      1 MB                          32.9 s
+      8 MB                         156.5 s
+      64 MB                        180.0 s (still running)
+  That is ~**50 KB/s** of payload.  The existing transport doc measured
+  LATENCY through the relay (811 ms reused) and never measured
+  THROUGHPUT, so this is a genuinely new number and it inverts a natural
+  plan: "push the image from helix to each box" is not slow, it is
+  **impossible** — 18.7 GB at 50 KB/s is ~4.3 days per box.
+  :THE_CONTROL_THAT_MAKES_IT_CAUSAL — the same boxes, off the relay:
+      C01 -> C02, 256 MB over the mesh        2.7 s   (~95 MB/s)
+      C01 pull from MCR (direct to Azure)     5.9 s
+      C01 pull dotnet/sdk:8.0 (~700 MB)      17.7 s   (~40 MB/s)
+  So the boxes have excellent bandwidth to Azure AND to each other; it
+  is the relay hop alone that is a straw.  1,900x difference.
+  :WHICH_DECIDES_ITEM_1.2_WITHOUT_A_DEBATE: bytes must reach a box from
+  AZURE or from ANOTHER BOX, never from this container.
+
+  :FINDING_2 — the container's sshd on 2222 is up but REJECTS our key
+  (`Permission denied (publickey)` from helix to its own container).
+  8.3 recorded `2222->22` as "a gift ... reachable without any new
+  mapping".  It is published, but it is not usable as-is.  Item 2.2
+  owns that, and the laziest fix is `docker exec`, not fixing sshd.
+
+* DONE Group 0 — close the seam with 01 FIRST [1/1] DONE
+  - [X] 0.1 MARK PHASES 4, 7 AND 8 AS SUPERSEDED — a HEADER, not a
+        deletion.  Do this BEFORE any work below: a superseded plan that
+        still reads as live gets executed twice, which is the defect the
+        :interrupt: rule exists to prevent.
+        :I_TRIED_THE_DELETING_VERSION_AND_IT_WAS_WRONG — 2026-09-09 I
+        replaced the three phase BODIES with stubs and it removed 700
+        lines, swallowing Phases 5 and 6 whole (a span-detection bug),
+        AND it would have broken two LIVE references from the newer
+        Phase 10: 10.3 cites "8.4's method", 10.4 cites "7 is Phase 8".
+        Reverted with `git checkout --`.  Recorded because the next
+        reader will reach for the same tempting one-liner.
+        :SO_THE_LAZIEST_CORRECT_FORM — leave every body intact and
+        PREPEND four lines under each of the three phase headings:
+            * ABORT Phase 4 — the eval command [0/3]
+              :SUPERSEDED_BY_02: — combined into
+              (link "/workspace/research/cluster/.github/REPL/02.eval.wave.org.txt" 1)
+              per user request 2026-09-09 "combine 4,7,8 after
+              api-server run inside docker".  Body kept as the source
+              of the findings 02 carries; execute 02, not this.
+        Phase 4 -> 02 group 2 · Phase 7 -> 02 groups 3-5 · Phase 8 ->
+        02 group 1 AND 01's Phase 10 (which owns the container).
+        # kiss: an ABORT keyword + a pointer line is the whole job;
+        # deleting bodies only once nothing references them.
+        :must_not: do not delete the measured findings.  A finding that
+        exists in neither file is the real loss, and 4/7/8 are dense
+        with them.
+        :test_tool: the three phase HEADINGS carry the stub, checked at
+        the heading rather than by a bare count (a count of 3 is equally
+        satisfied by three mentions inside ONE phase):
+            grep -A2 '^\* .* Phase [478] ' 01.devbox.fleet.org.txt \
+              | grep -c SUPERSEDED_BY_02        -> 3
+        and Phase 10 still greps clean for its own references:
+            grep -c "8\.4's method" 01.devbox.fleet.org.txt  -> 1
+
+        :DONE_2026-09-09 — done the NON-DESTRUCTIVE way, and the proof
+        is in the diff shape:
+            39 insertions, 3 deletions
+        and those 3 deletions are ONLY the `* TODO Phase N` heading
+        lines, replaced by `* ABORT Phase N`.  Every body survived.
+        Compare the attempt this item warns about: 700 deletions.
+        :TEST_TOOL_RUN, all green:
+            stubbed headings                 -> 3
+            grep -c "8.4's method"           -> 4  (Phase 10 intact)
+            grep -c "7 is Phase 8"           -> 4  (Phase 10 intact)
+            headings in 01                   -> 16 (5 and 6 survived)
+        :AND_G4_UPDATED — 01's Goal G4 now carries an :OWNED_BY_02:
+        pointer, so the fleet goal stays where it belongs while the
+        execution lives here.
+
+* TODO Group 1 — THE GATE: api-server in docker on a fleet box [4/5]
+  Nothing else in this plan can start until this group is green — that
+  is the whole force of "after api-server run inside docker".
+
+  :THE_DIVISION_OF_LABOUR_WITH_01_PHASE_10, stated once so no work is
+  done twice.  Phase 10 BUILDS AND NAMES the container tier; this group
+  makes the EVAL run in it:
+      10.1  the c<NN>win / c<NN>wsl / c<NN> rename        01 owns
+      10.3  `docker compose build` -> officeagent:devlatest 01 owns
+      10.5  container reaches back (`ssh host`), 2222 clash 01 owns
+      10.6  api-server answers on 6010                    01 owns
+      ----
+      1.1   the WINDOWS half: WV2 149 pin, Excel, the pane  02 owns
+      1.3   the container RUNNING with helix's mounts       02 owns
+      1.4   verify-as-a-diff against helix                  02 owns
+  :SO_ITEMS_1.2_AND_PART_OF_1.3_ARE_DEPENDENCIES,_NOT_WORK.  If 10.3
+  and 10.6 land first, 1.2 is already satisfied and 1.3 shrinks to
+  "assert the mounts match helix".  That is the intended outcome; do
+  not rebuild it here to feel productive.
+  :WHAT_PHASE_10_DOES_NOT_COVER_AT_ALL — the Windows side.  10.4's
+  seven capabilities are all c<NN>wsl-side, and nothing in Phase 10
+  mentions Excel, WebView2 or the pane.  Without 1.1 the container has
+  no browser to drive and every leg times out.  1.1 is therefore the
+  real new work in this group.
+
+  - [X] 1.1 PIN AND VERIFY THE WINDOWS HALF — WV2 149, Excel, the pane.
+        :the_four_reads_that_must_match_helix (MEASURED there 2026-09-07):
+            Excel           16.0.20306.20002   <- the PINNED DevMain
+            WebView2 system 150.0.4078.48      <- NOT what Excel loads
+            WebView2 pinned 149.0.4022.98      <- the one that matters
+            node (Windows)  v24.14.0
+        :READ_THE_POLICY_STAMP,_NOT_THE_RUNTIME_VERSION — a box can
+        report WV2 150 and still be CORRECT.  I inverted this once.  All
+        three must hold and any one alone is insufficient:
+          1. tree    C:\WebView2Pinned\149.0.4022.98 exists
+          2. policy  HKLM\...\WebView2\BrowserExecutableFolder\EXCEL.EXE
+                     points at that tree
+          3. env     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (Machine)
+                     = `--remote-debugging-port=9223 --remote-allow-origins=*`
+        :WHY_149_IS_NOT_NEGOTIABLE — user 2026-09-07: "we need pin down
+        149 of wv2, because it can set CDP port".  WV2 150 strips
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS in Office-embedded mode,
+        so `--remote-debugging-port=9223` never reaches the loader: CDP
+        dead, every smoke TIMES OUT.  It presents as a timeout, never as
+        a version error, so it WILL be misdiagnosed.
+        :DO_NOT_WRITE_A_FOURTH_OPINION_ABOUT_"WV2_OK" — the script
+        already has a verdict object.  Call it:
+            pin-wv2-149.ps1 -CheckOnly   -> 0 = pinned + healthy
+        It is idempotent and also locks down Edge/WV2 auto-update, or
+        "tomorrow's Intune sync re-breaks us".
+        :THE_PANE_IS_A_COPY,_NOT_A_BUILD — 146 files measured here;
+        `build.sh` regenerates it and the folder is "do not hand-edit".
+        Ship the directory.
+        :SCRIPT_ORDER_IS_A_CORRECTNESS_CONSTRAINT, and it HOLDS —
+        MEASURED in this index.html 2026-09-09, the full load order:
+            1 console.tap.js      6 agent-gates.js
+            2 augloop-chunk.js    7 socket.io.js
+            3 vendors~16.js       8 oj.on.ws.js
+            4 taskpane.js         9 oagent-exec.js
+            5 excel.js (CDN)     10 oagent-chat.js
+        The invariant to preserve: excel.js(5) BEFORE oagent-exec.js(9)
+        because it calls `Office.onReady()` at top level, and
+        socket.io.js(7) BEFORE oj.on.ws.js(8) because that file WRAPS
+        `io`.  Both are satisfied.
+        :BUT_IT_IS_TEN_SCRIPTS,_NOT_FOUR — 01's 8.2 names four files
+        (index.html, oagent-exec.js, oj.on.ws.js, console.tap.js) and
+        that is a spot-check list, NOT the load order.  Verifying only
+        those four would pass a pane missing socket.io.js or
+        agent-gates.js.  Diff the whole directory against helix.
+        :three_things_that_look_like_cruft_and_are_not: tildes in
+        `vendors~NN.js` are load-bearing; the entry doc must be
+        `index.html`; TrustedTypes allows `localhost` ONLY —
+        `127.0.0.1` and `host.docker.internal` are BLOCKED.
+        :44_MB,_so_the_relay_CAN_carry_it (~15 min at the measured
+        50 KB/s) — but prefer the mesh from a box that has it.
+        :THE_TRANSPORT_WALL_THAT_WOULD_HAVE_EATEN_THIS_SCRIPT_IS_FIXED,
+        and the reason to keep the note is the FAILURE SHAPE, not the
+        bug.  `fleet ssh --script` used to send the body as one argv
+        `-EncodedCommand` token; UTF-16LE+base64 costs ~2.67x against
+        Windows' 32,767-char cap, so >~12.2 KB of source returned
+        **rc=255 with ZERO bytes on BOTH streams** — which reads as
+        "ran, printed nothing".  bin/provision.ps1 (15.9 KB) never ran
+        at all, and 9.19's check passed on that silence.
+        FIXED in bin/fleet.py (commit 6eea224 then corrected): a ~362
+        char fixed wrapper rides in argv and the PAYLOAD STREAMS ON
+        STDIN, which has no ceiling — verified with a 53,564-char
+        payload, quoting intact.  Same shape as the `--wsl`/`bash -s`
+        branch, which is why Linux never hit this.
+        :TWO_CORRECTIONS_WORTH_CARRYING, both measured, because the
+        intermediate answers were wrong in opposite directions:
+          - the cap is 32,767 (Windows), NOT the 8191 cmd.exe figure —
+            disproved directly: a 13,426-char command line SUCCEEDS, so
+            guarding at ~7000 would reject payloads that work.
+          - `-Command -` instead of an encoded wrapper is WRONG: cmd.exe
+            eats the `$` sigils before PowerShell sees them.
+        :SO_THE_RULE_FOR_THIS_ITEM — a silent success is the failure
+        mode to distrust here.  `pin-wv2-149.ps1` is exactly the size
+        class that used to vanish.
+        :test_tool: `pin-wv2-149.ps1 -CheckOnly` exits 0 — and assert it
+        actually RAN (non-empty output), not merely rc=0 with no bytes.
+        AND a recursive `diff` of the whole wwwrootsdx directory against
+        helix's copy is empty, compared by file COUNT at both ends as
+        well as content (a partial copy diffs clean on everything it did
+        transfer).
+        :DONE_2026-10-01 on C01 (c15_al_smoke), via WSL interop
+        (/mnt/c/.../powershell.exe from c01wsl, runs as fareast\bazhou,
+        elevated) -- the C01win alias is dead by ruling, see 1.0:
+          pin-wv2-149.ps1 -CheckOnly BEFORE -> RC=1 check_only_drift_detected
+              (policy_wildcard, env_var, autoupdate_locked all False)
+          pin-wv2-149.ps1 -SkipExcelKill    -> RC=0 stamped policy, set env,
+              locked autoupdate (Excel was not running)
+          pin-wv2-149.ps1 -CheckOnly AFTER  -> RC=0 check_only_all_green,
+              output non-empty (it RAN)
+          pane: wwwrootsdx @1e68848 on BOTH, 4984 files on BOTH, sha1 of
+              the sorted per-file sha1 list 5ff78684.. IDENTICAL
+        :DIFFS_LEFT_FOR_1.4 (outside 1.1's test_tool, measured anyway):
+          Excel   helix 16.0.20306.20002  C01 16.0.20430.20092   DIFFERS
+          Windows node: helix v24.14.0; C01 C:\Program Files\nodejs was
+              v18.20.6 -> bin/win-node.ps1 installed v24.14.0 into
+              C:\tools\node-v24.14.0-win-x64 + set the env var, but the
+              Program Files node.exe still reports v18.20.6.
+
+  - [X] 1.0 THE BOOTSTRAP CHANNEL DOES NOT EXIST YET — measured, with the
+        root cause, 2026-09-13.
+        :MOVED_FROM wwwrootsdx plan 01 item 5F.7 on the user's ruling
+        ("the workitem should belong to cluster, not here, right?").  It
+        does: the whole item is about getting a FLEET BOX to the state
+        this group presumes, and wwwrootsdx owns none of that.  The
+        wwwrootsdx side keeps only the api-server STATUS script it built
+        (`service/api-server-up.sh`), which is a client of this work, not
+        a part of it.
+        :WHY_IT_BLOCKS_EVERYTHING_BELOW — 1.1/1.3/1.4 all begin "on a
+        fleet box".  There is no channel to one:
+            ssh C01wsl -> Connection closed by UNKNOWN port 65535
+            ssh C03wsl -> Connection closed by UNKNOWN port 65535
+        The ssh aliases RESOLVE (the C03 Host blocks were appended to
+        ~/.ssh/config 2026-09-12), so this is a REFUSED connection, not a
+        config miss.
+        :THE_STAGE_THAT_FIXES_IT, and the three ways I got there wrongly
+        before measuring — each recorded because each would have stopped
+        the work for a reason that was not true:
+          WRONG 1  "fleet.py needs Windows-side `az` and I cannot have
+                   it."  MEASURED: powershell 'az account show' ->
+                   "Augmentation Loop Test Subscription".  az IS logged in.
+          WRONG 2  `provision --box C01` -> "fleet: provision needs
+                   --boxes C03,C04".  The flag is `--boxes` (PLURAL) for
+                   this verb; I read `--box` off --help and assumed it was
+                   universal.
+          WRONG 3  `SSH_HOST=helixwin` -> the SAME error naming 'host'.
+                   The variable is `PRG_FLEET_SSH_HOST` (bin/fleet.py:102).
+                   Reading the constant settled in seconds what a third
+                   guess would not have.
+        :THE_COMMAND_AND_ITS_REAL_ERROR:
+            PRG_FLEET_SSH_HOST=helixwin \
+              python3 bin/fleet.py provision --boxes C01 --stage base
+            -> C01  base  TODO needs-stage-1
+            -> C01  base  FAIL REST failed: no ARM token.  az is NOT
+                          INSTALLED on helixwin's WINDOWS side.
+        :ROOT_CAUSE_IS_AN_IDENTITY_MISMATCH,_NOT_A_MISSING_INSTALL:
+            ssh helixwin 'cmd.exe /c "where az"'
+              -> C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\az  INSTALLED
+            ssh helixwin 'cmd.exe /c "az account show"'
+              -> ERROR: Please run 'az login' to setup account.
+            ssh helixwin 'cmd.exe /c whoami'  -> cpc-bazho-doabl\nx
+            powershell.exe whoami (from WSL)  -> fareast\bazhou   LOGGED IN
+        `az` is installed machine-wide but its token cache is PER-USER.
+        The ssh relay lands as the local `nx` service account while WSL
+        interop runs as the domain user, so "az is logged in" and
+        "fleet.py cannot get a token" are BOTH true at once — which is
+        exactly why WRONG 1 was wrong AND plausible.
+        :FIX — `az login` as the relay user (`nx`), or point the relay at
+        the domain account.  A credential decision on the user's own
+        machine, so this item does not run it.
+        :TWO_DEFECTS_IN_OUR_OWN_TOOLING_FOUND_ON_THE_WAY, both here, both
+        unfixed (they are this repo's to fix):
+          a. fleet.py's message says az "is NOT INSTALLED" when it is
+             merely NOT LOGGED IN for that user — it sends the reader to
+             install software they already have.  One-line fix.
+          b. `fleet.py ssh --box C03 --script ...` exited 0 on a REFUSED
+             connection.  Same false-green shape wwwrootsdx just fixed in
+             its own `status` (a wrapper reporting success for a dead
+             channel).  It will mislead the next person who "verifies" a
+             box this way.
+        :criteria: `ssh C01wsl 'echo ok'` answers, then `--stage service`
+        reports NODE/LSERVER/MCP, and 1.1 can begin.
+        :DONE_2026-10-01 (c15_al_smoke) — MEASURED from c15:
+            ssh c01wsl 'echo ok'   -> ok (CPC-bazho-6YW5D); channel exists
+            ssh C01wsl 'echo ok'   -> "Could not resolve hostname" — NEW
+              defect: fleet.py dials f"{box}wsl" with the inventory name
+              (C01) and ssh Host patterns are CASE-SENSITIVE; the islands
+              render emitted only `c01wsl`.  So `provision --stage service`
+              printed FAIL on tmuxconf/winnode/service and EXITED 0.
+            FIX bin/ssh-config-islands.sh: also emit `<BOX>wsl` (alias-only
+              diff, still 64 Host blocks).  After --apply:
+            fleet.py provision --boxes C01 --stage service
+              C01 tmuxconf ok   root=on bazhou=on container=on
+              C01 service  ok   node=v24.21.0 lserver={"status":"ok",
+                                "port":11434} mcp=HEALTHY
+              C01 winnode  FAIL — `{box}win` aliases are DEAD BY RULING
+                                (2026-09-26, ssh-config-islands.sh header).
+        :FOR_1.1 — the Windows half has no ssh alias any more; 1.1 must
+        reach Windows via WSL interop (powershell.exe from c01wsl), not
+        `C01win`.  The winnode stage needs the same change (not done here).
+
+  - [X] 1.2 THE IMAGE COMES FROM A BUILD ON THE BOX — deferred to 10.3.
+        :THIS_ITEM_USED_TO_SAY_"get the 18.7 GB image onto the box" and
+        laid out a seed-then-mesh transport ladder.  Phase 10.3 (newer,
+        from a user ruling) settles it the other way and is RIGHT:
+            "DO_NOT_SHIP_THE_IMAGE — 18.7 GB x 31 = ~580 GB.  Build from
+             the repo on each box."
+        The repo is already on the box (10.0 measured C:\OfficeAgent and
+        /workspace/OfficeAgent on helix, same branch), and
+        `docker compose build` is the entry point.  So this is a BUILD
+        problem, not a transport problem, and 10.3 owns it.
+        :WHAT_MY_MEASUREMENT_STILL_CONTRIBUTES — it upgrades 10.0's
+        "buys nothing" to "is not available at all", which matters
+        because someone WILL propose `docker save | ssh` as the quick
+        fix.  MEASURED 2026-09-09, this container -> C01 through `sv`:
+            connect only  11.6 s · 1 MB 32.9 s · 8 MB 156.5 s
+            => ~50 KB/s  =>  18.7 GB is ~4.3 DAYS PER BOX
+        The CONTROL that makes it causal — same boxes, off the relay:
+            C01 -> C02, 256 MB over the mesh   2.7 s  (~95 MB/s)
+            C01 pull dotnet/sdk:8.0 from MCR  17.7 s  (~40 MB/s)
+        1,900x.  The boxes have excellent bandwidth to Azure and to each
+        other; the RELAY hop alone is a straw.
+        :SO_THE_STANDING_RULE_FOR_THIS_WHOLE_PLAN — bytes reach a box
+        from AZURE or from ANOTHER BOX, never through this container.
+        That is a transport rule, and it survives 10.3 owning the build.
+        :must_not: do not `docker save` to a file on /workspace and
+        expect it on the box — /workspace is a bind mount of the HELIX
+        WSL filesystem, not a shared fleet volume.
+        :WHAT_02_STILL_NEEDS_FROM_THE_BUILD, and 10.3 does not assert:
+        the build must produce the tag `docker-compose.yml` expects
+        (`officeagent:devlatest` via OAGENT_IMAGE_NAME), or 1.3's
+        compose up silently pulls/starts the wrong thing.
+        :BLOCKED_ON: 01 items 10.3 (build) and 9.10 (the 31 GB checkout
+        the build reads).  Do not start 1.3 until 10.3 is green.
+        :test_tool: `docker images officeagent:devlatest` on the box
+        reports a size within 1% of helix's 18.7 GB.
+        :DONE_2026-10-01 -- C01: officeagent:devlatest 18.7GB (dde911e4bb4a,
+        built 13 days ago by 01's 10.3).  Satisfied by Phase 10, as intended.
+
+  - [X] 1.3 RUN IT — the container up, healthy, with the same mounts.
+        :REPRODUCE_helix's_SHAPE, measured 2026-09-09:
+            ports   5000, 6010 (the pane's ws), 6020, 2222->22
+            mounts  /workspace                       => /workspace
+                    ~/.officeagent/agent-state       => /agent
+                    ~/.officeagent/claude-projects   => /home/jovyan/.claude/projects
+                    ~/.officeagent/ws-capture        => /agent/logs/ws-capture
+                    ~/.officeagent/copilot           => /root/.copilot
+        :USE_THE_REPO'S_OWN_COMPOSE,_do_not_hand-roll_`docker run` —
+        `docker-compose.yml` already declares the ports, the healthcheck
+        (`curl -f localhost:6010/health`, 10 s interval) and the
+        `officeagent-net` bridge.  `yarn start:compose` resolves the
+        image tag through the same logic as the build, which is exactly
+        the drift `OAGENT_IMAGE_NAME` exists to prevent.
+        :THE_COPILOT_MOUNT_IS_AN_AUTH_DEPENDENCY, not a convenience —
+        `~/.officeagent/copilot => /root/.copilot` is how the container
+        inherits the ONE device-code login (01's 9.8).  A container
+        without it is not authenticated, and that will present as a
+        model call failing deep inside a leg.
+        :R-AWAIT — the compose healthcheck IS the completion signal.
+        Await it; do not `sleep 30` after `up -d`.  Note that
+        `startDockerComposeTask` in the repo does exactly that
+        (`setTimeout(5000)`), so do not copy that line.
+        :test_tool: `curl -fsS localhost:6010/health` on the box returns
+        `"status":"healthy"`, and `docker inspect --format
+        '{{.State.Health.Status}}'` is `healthy`.
+        :PARTIAL_2026-10-01 on C01 (c15_al_smoke) -- NOT flipped:
+          curl localhost:6010/health -> "status":"healthy", node v24.13.0,
+              up 26 h                                            PASS
+          docker inspect .State.Health.Status -> NO "Health" key  FAIL
+              (Config.Healthcheck = null)
+          mounts: only /workspace and ~/.officeagent/copilot => /root/.copilot
+              -- 2 of helix's 5 (agent-state, claude-projects, ws-capture
+              missing)
+        :WHY -- the container was started by bin/container-up.sh (Phase 10,
+        `docker run` with its own mount list), NOT by the repo's
+        docker-compose.yml, which this item asks for.  They disagree, and
+        per this plan's header PHASE 10 WINS, so the fix belongs there
+        (add the 3 state mounts + a --health-cmd to container-up.sh) or
+        this item gets amended.  Recreating a shared, 26-h-old container on
+        C01 was NOT done unasked.
+        :helix_UNMEASURABLE_NOW -- `docker` is not on PATH in helix's WSL
+        and Docker Desktop's npipe engine is absent, yet :6010 answers
+        healthy there, so the 2026-09-09 helix mount list cannot be
+        re-checked today.
+        :DONE_2026-10-01 (reversible choice per exec_plan rule 4.4: fix
+        Phase 10, which wins, rather than switch C01 to compose) --
+        bin/container-up.sh now adds the 3 state binds under
+        ~/.officeagent (agent-state, claude-projects, ws-capture; pre-made
+        0777 since the /agent bind hides the image's own dirs) and the
+        compose healthcheck verbatim (curl -f :6010/health, 10s/5s/5/30s).
+        C01: `docker rm -f officeagent-dev && container-up.sh` ->
+        CONTAINER=created ... API healthy, DONE.  Then :test_tool: --
+          .State.Health.Status = healthy                          PASS
+          mounts = all 5 of helix's list, exact sources/targets    PASS
+          ports  = 2222->22, 5000, 6010, 6020                      PASS
+          curl :6010/health = "status":"healthy"                   PASS
+          jovyan can write /home/jovyan/.claude/projects           PASS
+        Other boxes converge on their next recreate; container-up.timer's
+        already-running arm does NOT recreate (by design), so 1.4's
+        verifier is what reports the stragglers.
+
+  - [ ] 1.4 VERIFY AS A DIFF AGAINST helix, not as a fresh opinion.
+        :the_shape: report PER BOX which of 1.1's versions and 1.3's
+        ports/mounts DIFFER from helix.  Provisioning is then "close the
+        diff" — idempotent by construction, re-runnable for drift repair.
+        :DO_NOT_PUT_THIS_IN_fleet.py — 01's 8.4 proposed a `fleet.sh
+        verify` subverb; that was written before fleet.py existed and it
+        is now WRONG on two counts, both checked 2026-09-09:
+          1. fleet.py's own docstring declares it **READ-ONLY** and its
+             subverbs are all control-plane queries
+             (ls/live/pools/projects/check/token/run/log/ssh/pssh/
+             sshconfig/meshconfig/ip/prun).  A box-state verifier is a
+             different layer, and 01's 9.19 ruling is that a file's NAME
+             states its layer: fleet.py = the Dev Center API.
+          2. THE PATTERN ALREADY EXISTS — `bin/verify-human-wsl.sh <box>`
+             is exactly this shape (per-box checks from OUTSIDE, exit 0
+             all green / 1 any red / 2 bad args, and no timeouts per
+             R-AWAIT).  Copy that shape; do not invent a second one.
+        # kiss: extend verify-human-wsl.sh, or add one sibling
+        # bin/verify-eval-box.sh; a new fleet.py subverb only if this
+        # ever needs the Dev Center API, which it does not.
+        :do_NOT_write_a_second_installer either — the Office/WebView2
+        toolkit exists and carries the version rules; call it, and reuse
+        `pin-wv2-149.ps1 -CheckOnly` rather than re-reading its 3 facts.
+        :test_tool: the verifier run against **helix** reports ZERO
+        differences.  A verifier that cannot certify its own reference
+        machine is measuring something else.
+        :BUILT_2026-10-01 bin/verify-eval-box.sh <box> [ref=helix] (sibling
+        of verify-seven.sh; bin/verify-human-wsl.sh was deleted in 6992ed5).
+        Facts: WV2 (pin -CheckOnly rc), EXCEL, WINNODE, PANE (commit, files,
+        sha of sorted sha1s), CTR_HOST, IMAGE, HEALTH, MOUNTS, PORTS, API.
+        DIFF_ lines vs ref + ASSERT_ lines applied to the ref too.
+        :MEASURED -- helix NO LONGER RUNS THE CONTAINER: its Docker Desktop
+        engine is gone (/usr/bin/docker -> dangling /mnt/wsl/docker-desktop
+        link) and helix :6010 is `ssh -N -L 6010:127.0.0.1:6010 c03`.  So
+        the verifier follows the tunnel: helix's container facts are c03's.
+        c03 had the same 2-mount/no-healthcheck shape as C01; recreated it
+        with the 1.3 container-up.sh -> healthy, 5 mounts.
+        :RUN helix (the :test_tool:) -> RED, one line only:
+          ASSERT_WV2_helix=FAIL rc1 (policy_wildcard, env_var,
+          autoupdate_locked False).  Running the pin from helix's WSL fails:
+          "Requested registry access is not allowed" -- helix's interop is
+          NOT elevated (C01's is).  :interrupt: HUMAN: on helix, in an
+          ELEVATED PowerShell:
+            C:\Windows\Temp\pin-wv2-149.ps1 -SkipExcelKill
+          then re-run `bin/verify-eval-box.sh helix` -> expect GREEN.
+        :RUN c01wsl -> everything matches except
+          DIFF_WV2   (helix's drift above, not C01's)
+          DIFF_EXCEL C01 16.0.20430.20092 vs helix 16.0.20306.20002 --
+                     C01 is NEWER; an Office downgrade is not reversible
+                     cheaply, so left for a ruling (or pin helix forward).
+        WINNODE matches (v24.14.0 resolved on both); PANE, IMAGE, HEALTH,
+        MOUNTS, PORTS, API all identical.
+
+* DONE Group 2 — the eval command [2/2] DONE
+  01's Phase 4.1/4.2.  Small, and it only makes sense once Group 1 gave
+  it something to talk to.
+
+  - [X] 2.1 `eval <box> <cmd>` — the one interface this plan exists for.
+        helix -> ssh (ProxyJump) -> Windows -> `wsl --` or `docker exec`.
+        :THE_FAILURE_THAT_LOOKS_LIKE_SUCCESS — a nested shell swallowing
+        the exit code, so every command "passes".  Assert a NON-ZERO
+        code propagates BEFORE trusting any green run.  With three
+        stacked shells this is the default outcome, not an edge case.
+        :test_tool: `eval C01 'exit 7'` returns 7; `eval C01 'echo hi'`
+        prints exactly `hi`.
+
+  - [X] 2.2 WSL *or* container — one flag, explicit, never guessed.
+        `--target wsl|container`.
+        :USE_`docker exec`,_NOT_THE_CONTAINER'S_sshd — and TWO
+        independent findings now point the same way, which is why this
+        is a ruling and not a preference:
+          (a) MEASURED HERE 2026-09-09 — the published `2222->22`
+              REJECTS our key: from helix to its own container,
+              `ssh -p 2222 root@localhost` -> `Permission denied
+              (publickey,password,keyboard-interactive)`.  01's 8.3
+              called that port "a gift ... reachable without any new
+              mapping".  It is PUBLISHED but not USABLE.
+          (b) MEASURED IN 01's 10.5 — 2222 is ALREADY the WSL sshd port,
+              so the container's publish COLLIDES and one of them must
+              move (2224 is the free slot; the human distro took 2223).
+        Two different sessions reached "not the container's sshd" from
+        the key side and the port side.
+        :WHY_docker_exec_IS_THE_LOWER_RUNG — no key, no second sshd, no
+        port to arbitrate, no `MaxStartups` budget, and it reuses the
+        ONE ssh connection to the box that R-FLEET already requires.
+        # kiss: docker exec over the existing ssh hop; add container
+        # sshd only if something needs scp INTO the container directly.
+        :BUT_10.5_STILL_NEEDS_A_LISTENER — the user requirement "from
+        c.* can ssh host to c.*wsl" is the container reaching OUT, which
+        docker exec does not provide and does not conflict with.  Do not
+        "simplify" 10.5 away on the strength of this item; they are
+        opposite directions.
+        :test_tool: same command both ways, same output, and a non-zero
+        exit still propagates through the container leg.
+        :DONE_2026-10-01 (2.1 + 2.2) -- bin/eval-box <box> [--target
+        wsl|container] <cmd>.  NAMED eval-box, not eval: the bash builtin
+        shadows any `eval` on PATH.  ONE hop (ssh <box>wsl; the 3-shell
+        helix->Windows->wsl path is dead with the *win aliases), command
+        passed as one %q word -> `bash -c` or `docker exec -i
+        officeagent-dev bash -c`.  Measured on C01:
+          eval-box C01 'exit 7'                       -> rc 7      PASS
+          eval-box C01 'echo hi'                      -> `hi`      PASS
+          eval-box C01 --target container 'exit 7'    -> rc 7      PASS
+          ... 'false | true; exit 3' (container)      -> rc 3      PASS
+          cat .git/HEAD both targets                  -> identical PASS
+          quoting "a  b" / x\ y survives both legs    -> identical PASS
+          bad --target -> 2;  unknown box -> 255 (ssh's own)
+        Goal E1 also flipped: C01 runs it healthy on 6010 with the pane
+        identical to helix and the WV2 149 stamp in place (Group 1 notes).
+
+* DONE Group 3 — one leg, end to end, on a non-helix box [2/2] DONE
+  This is the payoff of Group 1 and the precondition of Group 4.  A
+  wave is meaningless until ONE leg is green.
+  :ORDER_IS_LOAD-BEARING_HERE — the green leg comes FIRST, because the
+  fresh-bring-up A/B below is a comparison of two runs and cannot be
+  run at all until one run works.  An earlier draft had these reversed.
+
+  - [X] 3.1 ONE LEG, WITH helix UNTOUCHED.
+        :acceptance: on C01, a single eval leg does all four of plan-29's
+        golden standard — types into the pane, traverses the ws to the
+        container, is answered, and emits telemetry — with helix POWERED
+        OFF or demonstrably out of the path.
+        :why_that_last_clause_is_the_whole_item: helix is currently jump
+        host, dev box, eval host AND the machine this plan was written
+        on.  A green run that silently leans on it proves nothing about
+        boxes 2..31.
+        :THE_RECEIPT_TRAP,_WORTH_STEALING_FROM_plan-45 — width-6
+        receipts report `"attached": false` on legs that DID attach,
+        including the green one.  `attached` is a LIVE flag that
+        `close()` clears, so reading it as "never attached" INVERTS the
+        verdict.  "A tape cannot exist without an attach" — assert the
+        TAPE and the per-leg CDP port, not the flag.
+        :test_tool: plan-45's Route A driver against C01; the receipt
+        shows a per-leg CDP port and a written tape, not merely an exit
+        code.
+        :MEASURED_2026-10-01_GREEN — wwwrootsdx service/trajectory-capture.js
+        run ON C01 (WSL host, interop session 2), fresh container:
+            CDP port 48172 (per leg), answer "**Total: 15**", turn 24448ms
+            tape /workspace/W-Server/2026-10-01T06-03-45-911Z_a211eb2e…
+                 .trajectory.json on C01 (16 spans, 71 frames)
+            server: "Session completed in 17223ms (tools=3)", close 1000
+                    answer_delivered; telemetry frames on the tape
+        helix OUT OF THE PATH: pane = C01's local Excel, ws = C01
+        127.0.0.1:6010 -> C01's container, model = C01's L-server via
+        host.docker.internal:11434. Nothing dials helix (its :6010 is a
+        tunnel to c03, not C01).
+        Fixes it took (all reversible):
+          - container-up.sh: -e COPILOT_CLI_PATH=/usr/local/bin/copilot
+            (image stamps /app/copilot/bin/copilot = empty dir -> "Copilot
+            CLI not found"), plus LSERVER_IP / ANTHROPIC_BASE_URL /
+            OPENAI_BASE_URL -> host.docker.internal:11434.
+          - trajectory-capture.js: manifestPathFor returns {posix,win};
+            manager.start gets the posix workbook path.
+        chat-drive.js leg also green on C01 (CHAT_DRIVE_PASS, Total 15).
+
+  - [X] 3.2 FRESH BRING-UP IS A CORRECTNESS REQUIREMENT, NOT HYGIENE.
+        :MEASURED_IN_plan-29, the single largest green-rate lever
+        recorded anywhere in either tree:
+            ph6_2c  5x10, no fresh bring-up   -> 10/50
+            ph6_2d  5x10, FRESH bring-up      -> 47/50
+        Same geometry, same code.  The difference is pane state: "Pane
+        state corrupted from prior runs; Lexical editor re-hydration
+        foils DOM nuke."
+        :SO_THE_DISPATCHER_MUST_OWN_LIFECYCLE,_NOT_JUST_DISPATCH.  A box
+        that ran a batch is NOT clean for the next one.  Without this,
+        Group 4 multiplies a 10/50 failure mode across the fleet and
+        reads it as flakiness — which is unfalsifiable at 31 boxes.
+        :NEEDS_3.1_GREEN_FIRST — this item RE-RUNS 3.1's leg a second
+        time on a dirty box.  The cheapest honest version is therefore
+        "run 3.1 twice back to back without cleaning", not a new harness.
+        :test_tool: run 3.1's geometry TWICE on the same box, once with
+        and once without fresh bring-up.  If the two match, this item's
+        premise has expired and must be re-measured, not assumed.
+        :MEASURED_2026-10-01 on C01, 3.1's geometry back to back:
+            fresh (container recreated)  -> answer Total 15, 24.4s, 71 frames
+            dirty (same api-server, 2nd) -> NO answer, 180s timeout, 179 frames
+            (an earlier dirty run, same result: 180s, no answer)
+        PREMISE HOLDS, but the MECHANISM HAS MOVED: it is server-side,
+        not pane DOM. Server log for the dirty leg:
+            conv.session_init alreadyInit=true   (fresh leg: false)
+            Session completed in 13403ms (status=completed) -> close 1001
+        The tape shows the answer DID reach the pane as
+        chatMessage_1..3.txt (split, numbered) and the arm did not
+        publish it, i.e. wwwrootsdx fix.archive/
+        session-init-alreadyinit-blocks-conversation.md, reproduced.
+        => Group 4's dispatcher lifecycle = restart the api-server
+           (container-up.sh or docker restart) BEFORE each leg/batch on a
+           box, not merely a pane reload.
+
+* DONE Group 4 — the wave across boxes [2/2] DONE
+  01's 4.3 + 7.4.  This is the ONLY piece that does not already exist.
+
+  - [X] 4.1 FAN OUT with per-box results and a PER-BOX concurrency budget.
+        `eval --all 'cmd'` / `--region southeastasia`, per-box exit codes.
+        :THE_CAP_IS_PER_BOX,_NOT_GLOBAL — measured: a box takes ~6
+        concurrent Excel legs; 8 is flaky; 12 returns 0/12 ("hard cliff
+        — total sideload collapse").  Exceeding one box's budget loses
+        that box's WHOLE batch, not just the excess leg.
+        :do_not_open_one_ssh_per_leg — that is the `sshd MaxStartups`
+        wall the pool server was built to avoid.  ONE ssh control
+        connection per box; legs fan out INSIDE the box over local HTTP
+        to `/capture`, whose `/health` reports {pool, active, queued}
+        for backpressure.
+        :USE_ControlMaster — MEASURED: 265 ms/leg fresh vs 20 ms
+        multiplexed (13x).  And note the conclusion this licenses: an
+        Excel leg runs 10-20 s, so dispatch is ~0.2% of a leg.  OPTIMISE
+        THE HANDSHAKE, NOT THE WIRE — driving 20 ms to 1 ms would save
+        0.19% and is not worth one hour.
+        :STAGGER_THE_ARRIVAL — plan-29 asked for `--stagger-s` to prime
+        the pool gradually, and the lesson generalises past its
+        transport: a synchronised burst across N boxes is the worst
+        possible arrival pattern.  2 s/slot was the proposed pilot.
+        :test_tool: run against one region; the row count EQUALS that
+        region's count in inventory.tsv.  Then assert no box exceeded
+        its pool: `queued` may rise, `active` must never exceed
+        `--pool`.
+
+  - [X] 4.2 THE CROSS-BOX LAYER IS THE ONLY PIECE THAT DOES NOT EXIST.
+        :MEASURED_2026-09-07 — searched both REPL trees for multi-host /
+        across-devbox / remote-devbox / fleet: no design, no harness, no
+        ssh path.  `05.e2e.org.txt` has ZERO cross-host references.
+        :the_inventory_of_what_is_ALREADY_BUILT:
+            session lifecycle, per-box pool + queue, concurrent wave
+            with barrier + receipts, FSM verdicts, telemetry capture
+            (OTel + CDP + agent + GHCP session jsonl)      ALL EXIST
+            dispatch ACROSS boxes                          MISSING
+        :what_this_group_must_NOT_do: re-implement slot orchestration,
+        receipts, or verdict FSMs.  The fleet layer takes a WAVE
+        DEFINITION and a BOX LIST and returns per-box receipts.
+        Everything inside a box is plan-29/45's job.
+        :the_shape_the_user_asked_for — "as simple transparent and
+        smooth like a parallel cross ssh" — is 4.1 plus 3.1's lifecycle
+        guarantee.  No new protocol.
+        :TELEMETRY_IS_THE_JOIN_KEY — OTel traceId / CDP port / GHCP
+        session id already identify a leg.  The fleet layer MUST carry
+        BOX IDENTITY alongside them, or 31 boxes of traces cannot be
+        told apart, and prg's root-cause path stops working at exactly
+        the moment it is most needed.
+        :RESULT_RETURN_IS_A_FLAG,_NOT_A_PHASE — `parallel --sshlogin
+        --trc {}.out` transfers, runs, and RETURNS the named file, then
+        cleans up remotely; `--joblog --resume` skips what already
+        landed.  01's Phase 5 (shared filesystem) is ABORT for exactly
+        this reason: reports are a DATA MOVEMENT job, not a mount.
+        :and_route_the_bytes_off_the_relay — Finding 1 measured ~50 KB/s
+        through `sv` versus ~95 MB/s box-to-box.  Receipts are small, so
+        this is survivable for receipts and fatal for anything bulky.
+        :test_tool: one wave to 2 boxes in one subnet, per-box receipts
+        whose traces are attributable to the box that produced them.
+        :MEASURED_2026-10-01_GREEN — `bin/eval-wave --boxes C01,C02,C03`
+            C01 PASS 1/1 trace 61ea3283a5bb   C02 PASS 1/1 782c9536f917
+            C03 PASS 1/1 23c5096b07de         each tape carries "box":<B>
+        eval-wave stamps `box` INTO every returned tape (not just the
+        filename) and lists traceIds per row in receipts.tsv.  Tapes come
+        back via scp over the same ControlMaster as the leg.
+
+* Group 4 notes — 4.1 / 4.2 as built and measured (2026-10-01)
+  BUILT: bin/eval-wave [--region R|--boxes ..] [--per-box N<=6]
+         [--box-stagger-s S] [--no-fresh] [--out DIR]
+    here --parallel -j0--> ONE ssh per box (ControlMaster, ControlPersist)
+    -> BUSY guard (established client on :6010 -> skip, rc 5)
+    -> fresh bring-up (docker rm -f + container-up.sh, ~48 s)
+    -> wwwrootsdx service/parallel-chat.js N (distinct sum per leg)
+    -> receipts.tsv  box rc correct wall_ms box_secs verdict tapes traceIds
+  :POOL_SERVER_NOT_USED — eval/host/api/src/capture/excel-pool-server.mjs
+    needs C:\OfficeAgent\.devtools\cli\dist, absent on C01/C02/C03.
+    parallel-chat.js (wwwrootsdx SessionManager) is the in-box wave that
+    actually runs on the fleet today; the fleet layer is driver-agnostic.
+  :PER-BOX_WIDTH_IS_1,_NOT_6,_ON_THIS_api-server — MEASURED: C01+C02 at
+    --per-box 2 -> 1/2 each, ALWAYS leg c2 lost.  Server log: leg 2's
+    conv.session_init alreadyInit=true.  Source:
+    /app/api/src/websocket/handlers/session-init-handler.js keeps
+    `isInitialized` on a PROCESS-WIDE handler, so a second pane on the
+    same api-server takes the reconnect path and never gets its answer.
+    Same mechanism as 3.2.  The ~6 ceiling (plan-29) was Excel/sideload;
+    this api-server binds first at 2.  eval-wave defaults --per-box 1
+    and still refuses >6.  Width >1 needs one api-server PER LEG
+    (ports 6010+i) or the server fix -- a Group-5 precondition.
+  :docker_restart_IS_NOT_FRESH — measured: CHAT_DRIVE_FAIL_TRANSPORT
+    after `docker restart`; PASS after rm -f + container-up.sh.
+  SEA REGION WAVE (4.1 test):  rows=15 == inventory southeastasia=15
+    wave 20261001T062953Z, 4m12s wall:
+      PASS  C01 C03 C04 C05 C06 C07 C08            (wall 28-97 s/leg)
+      C02   FAIL -> L-server 400 "Unknown model dev-gpt56-sol" in that
+            one turn; re-run alone PASS 1/1 (trace effbab9a57c1)
+      C09-C13 FAIL fast: New-Item HKCU:\...\Office\16.0\WEF -> parent key
+            absent; MEASURED: no EXCEL.EXE under Program Files\Microsoft
+            Office\root\Office16.  EXCEL NOT INSTALLED (provisioning gap).
+      C14 C15 NO_DOCKER (rc 3)
+    active never exceeded --pool: width 1 per box + BUSY guard.
+  FIXES IT TOOK (reversible, each one commit):
+    - wwwrootsdx b13707a: parallel-chat.js manifestPathFor {posix,win}
+      (every leg died in 4 s "reading 'replace'").
+    - eval-wave ships parallel-chat.js per wave: 6/15 boxes sat on
+      stale wwwrootsdx (C07's remote is gone).
+    - container-up.sh: `sleep 1` in the sshd wait loop -- 30 probes
+      finished in ~3 s on C02, before /bin/entry started sshd -> die.
+  => SEA usable capacity TODAY: 8/15 boxes x 1 leg.  Feed this, not
+     16 x 6, into 5.2.
+
+* DONE Group 5 — the ceiling, measured rather than assumed [2/2]
+  01's 7.2c + 7.2b.  LAST, deliberately: it is an experiment on a
+  working system, and it is the only thing that can license a bigger
+  capacity number.
+
+  - [X] 5.1 EXPERIMENT: find the real ceiling N on 32c vs 16c.
+        :origin: user 2026-09-07 — "add WI do experiment to find out
+        ceiling N on large machine".
+        :THE_CLAIM_UNDER_TEST — the ceiling is SIDELOAD-bound, therefore
+        hardware-independent.  The evidence for it, and it is strong:
+        omni-parallel-ceiling.md contains ZERO mentions of RAM, memory,
+        CPU or GB.  The recorded failure at pool=12 is
+            [pool] ERR wb_NN.xlsx Unable to sideload the Office Add-in
+                   after 3 attempts: Error: Client connect timeout
+        and its own conclusion names "the sideload/launch phase
+        (session.start()), NOT the Office.js turn" as the bottleneck.
+        :THE_HEADROOM_ARGUMENT_MAKES_IT_UNARGUABLE — at 400-600 MB/leg,
+        RAM alone supports ~81-122 legs on a 16c/64G box and ~163-245 on
+        a 32c/128G one, against a measured ceiling of SIX.  Resources
+        are two orders of magnitude from binding.
+        :SO_A_32c/128G_BOX_DOES_NOT_DEFAULT_TO_12.  A 32-core box given
+        12 legs returns 0/12 — and does so AFTER burning a full batch of
+        wall time.  Do not size a wave off core count.
+        :THE_KNOB_ALREADY_SHIPS — the plan once said "untested, the env
+        didn't propagate through the nohup launcher".  That is STALE.
+        RE-VERIFIED 2026-09-09 at the real path:
+            eval/host/api/src/capture/excel-pool-server.mjs
+              :79   const SIDELOAD_CAP = arg('--sideloadCap', '')
+              :81   sets OAGENT_SIDELOAD_MAX_CONCURRENT in-process
+              :237  /health reports `sideloadCap`
+        so a run can PROVE the cap was live rather than assuming it.
+        :PATH_CORRECTION,_CARRIED_FROM_01 — 01's 7.2/7.2c cite these as
+        bare filenames and cite the semaphore as
+        `.devtools/cli/src/excel-agent/sideload-semaphore.ts`.  The
+        semaphore IS there, but the pool server and the driver are NOT:
+        they live under `eval/host/api/src/capture/`.  Measured:
+            eval/host/api/src/capture/excel-pool-server.mjs
+            eval/host/api/src/capture/capture-http.mjs
+            .devtools/cli/src/excel-agent/sideload-semaphore.ts
+        Use these paths; the bare filenames cost a search every time.
+        :must_do_FIRST — clear the confound: pool=4's two failures were a
+        host modal TRUST DIALOG, not concurrency.  Pre-trust the add-in,
+        or a `Client connect timeout` is unreadable and the whole sweep
+        is wasted.
+        :THE_SWEEP — fix K=4..6, raise --pool: 6, 8, 10, 12, 16.
+        :RUN_IT_ON_BOTH_BOXES_OR_IT_CANNOT_ANSWER_THE_QUESTION.  The
+        claim is "bigger hardware does not raise N", so a 16c/64G box is
+        the CONTROL and a 32c/128G box the treatment.  Both exist TODAY
+        in the SAME region — MEASURED from inventory.tsv: C01/C02 are
+        `general_i_32c128gb2048ssd_v2` (32c/128G) and C09 is
+        `general_i_16c64gb2048ssd_v2` (16c/64G), all southeastasia,
+        gateway 10.30.0.1.  No cross-region confound, no waiting.
+        :must_not: do not tune K and --pool together in one run.  Two
+        moving knobs and a cliff produce a number nobody can attribute.
+        :must_not: do not report a single N.  Report the three regimes
+        (stable / flaky / collapse) — "8 was flaky" is what made the
+        original ceiling trustworthy.
+        :record_what_actually_binds — per pool: per-leg wall, ok/total,
+        AND host RAM + CPU at peak.  If RAM never exceeds ~40% at the
+        cliff, the resource theory is dead for good.
+        :test_tool: `eval/host/api/src/capture/capture-http.mjs --n 12`
+        against `eval/host/api/src/capture/excel-pool-server.mjs --pool N
+        --sideloadCap K`, with `curl host.docker.internal:17777/health`
+        recorded per run to prove the cap was in force.
+        :MEASURED_2026-10-01_32c_ARM (C01 32c/128G, eval-wave --sweep,
+        in-box driver wwwrootsdx parallel-chat.js, fresh bring-up per run,
+        HarnessV2 flight on via ctr-llm.env; host sampler at 5 s):
+            pool  ok     wall_ms  peak_mem%  peak_cpu%  peak_EXCEL
+              4   4/4     51504     67         79          4
+              6   6/6     48644     68         79          6
+              8   8/8     57616     68         77          6
+             10  10/10    67928     68         80          8
+             12  12/12    83225     68         97          8
+             16  16/16   103097     69         87          9
+          -> NO cliff up to 16 on 32c: stable through the whole sweep.
+          This is the old "12 -> 0/12" refuted on this path.  Wall grows
+          ~linearly (49 s -> 103 s), so the time cost is contention,
+          not failure.  RAM is flat at ~68% (baseline 65% idle), so the
+          resource theory still does not bind.  CPU touches 97% at 12.
+          :WHY_THE_OLD_CEILING_MOVED — the old 6/12 ceiling was measured
+          through excel-pool-server's sideload path.  This path launches
+          Excel per leg from parallel-chat.js.  Separately, HarnessV2
+          makes SessionInitHandler.isInitialized always false, which is
+          what lifted the 1-pane-per-api-server wall (width 2 was 1/2
+          before ffd5c43, and 2/2 after).
+          :peak_EXCEL<legs — the 5 s sampler misses short-lived instances;
+          legs do not overlap fully.  It is not a correctness signal.
+          :CONTROL_ARM_BLOCKED — every 16c SEA box (C09-C13) has NO Excel
+          installed (measured, Group 4), and all Excel boxes C01-C08 are
+          32c.  The 16c arm needs a human Excel install on C09.  Until
+          then 5.1 stays [ ]: the hardware-independence claim is untested.
+          Raw output: /tmp/sweep/p*/ on c15 (session-local).
+        :CONTROL_ARM_UNBLOCKED_2026-10-01 (plan 61 Phase A [19/19] + B.1):
+          the block above is LIFTED.  C09-C16 and CJ00-CJ11 now have Excel
+          16.0.20306.20002, and one fresh wave of 19 boxes x 1 leg returned
+          19/19 PARALLEL_CHAT_PASS (C16 after the eval-wave image fix).
+          The 16c control arm is C09 (16c/64G, SEA, same gateway as C01).
+          (Superseded by the MEASURED 16c block below.)
+        :MEASURED_2026-10-01_16c_CONTROL_ARM (C09 16c/64G, SEA, same
+        eval-wave --sweep path, fresh bring-up per run, host sampler =
+        Win32_OperatingSystem / Win32_Processor at 5 s, idle mem ~67%):
+            pool  ok     wall_ms  peak_mem%  peak_cpu%  peak_EXCEL
+              4   4/4     41277     73        100          4   (rerun p4b; first run 4/4 48388, unsampled)
+              6   6/6     57417     74         99          6
+              8   8/8     62817     76         99          8
+             10  10/10    66332     76         99         10   (receipt lost: bin/eval-wave rewritten by a concurrent pull mid-run; legs rc=0, from log)
+             12  12/12    82956     75         97          8
+             16  16/16   102560     75        100          8
+          vs the 32c arm: 51.5/48.6/57.6/67.9/83.2/103.1 s.  The 16c box
+          matches it within ~10% at EVERY pool, and neither arm has a cliff
+          up to 16.
+          :VERDICT — the ceiling is hardware-independent between 16c/64G and
+          32c/128G on this path; the claim under test HOLDS.  Three regimes:
+          stable 4..16 on both boxes, flaky none, collapse none observed.
+          CPU saturates on 16c (99-100% from pool 4) but wall does not
+          diverge, so CPU is not the binding resource either.  RAM stays at
+          +6-9 points over idle.  What binds a fleet is the shared upstream
+          (LLM relay), per 5.2: 45/48 under 8 boxes x 6.
+          Raw output: /tmp/sweep16/p*/ + host*.samp on c15 (session-local).
+        :RUN_THE_SERVER_AND_THE_DRIVER_IN_SEPARATE_SHELLS — the pool
+        server is a foreground service; starting it and the sweep in one
+        shell is the struggle this plan format warns about explicitly.
+
+  - [X] 5.2 FLEET CAPACITY — the arithmetic, and which number to quote.
+        :answers: "you can estimate our whole cluster can simultaneously
+        run how many cases?" (user, 2026-09-07).
+        :TODAY,_the_only_defensible_number:
+            31 boxes x ~6 legs   = ~186 concurrent legs
+            16 SEA boxes x ~6    =  ~96   (the honest near-term figure)
+        :CONCURRENCY_IS_NOT_THROUGHPUT, and throughput is what a campaign
+        cares about.  At 35-45 s/leg isolated, stretching to 80-110 s
+        under contention:
+            186 legs @ 40 s  -> ~16,700 cases/hour
+            186 legs @ 90 s  ->  ~7,400 cases/hour
+        Quote a RANGE with its per-leg assumption attached.  A single
+        number is a fiction here, because per-leg cost roughly DOUBLES
+        under contention and that is exactly the regime a full fleet
+        runs in.
+        :SUBTRACT_REALITY_BEFORE_PROMISING_IT — these are ceilings with
+        every box up and freshly brought up.  A box that is stopped,
+        patch-rebooting or dirty contributes ZERO, and at 31 boxes some
+        fraction always is.
+        :THE_CENSUS_TRAP — 2026-09-07 measured 31 of 31 Running,
+        availability 1.00.  Do NOT bank that: these pools carry
+        `stopOnDisconnect: Enabled, gracePeriodMinutes: 60`, so an idle
+        box powers itself off within the hour.  1.00 was a SNAPSHOT of a
+        fleet recently in use, not a steady state.
+        :ONLY_A_GREEN_5.1_LICENSES_A_BIGGER_NUMBER — do not quote 31x12
+        until 5.1 says 12 holds.
+        :test_tool: run one wave at the SEA subnet's capacity and compare
+        achieved concurrent legs against 16 x 6.  The gap IS the real
+        availability factor, and it is the only honest multiplier for
+        any later promise.
+        :MEASURED_2026-10-01 — `bin/eval-wave --region southeastasia
+        --per-box 6 --box-stagger-s 5` (15 boxes, 90 legs asked):
+            C01 6/6 64s  C02 6/6 56s  C03 6/6 120s  C05 6/6 176s
+            C06 6/6 180s C04 5/6 212s C07 5/6 215s  C08 5/6 204s
+            C09-C13 0/6 (no Excel)    C14,C15 NO_DOCKER
+          ACHIEVED = 45 concurrent correct legs vs the 16 x 6 = 96 promise
+          -> availability factor 0.47 TODAY.  Two separate losses:
+           (a) STACK: only 8/15 SEA boxes can run a leg at all (Excel
+               missing C09-C13, docker missing C14/C15) -> x0.53.
+           (b) CONTENTION: 45/48 on the ready boxes.  Each miss was a
+               slow answer (NO ANSWER in the 180 s poll), not a crash.
+               Per-leg chat time went 19 s solo -> 70-180 s with 8 boxes x
+               6 at once, while ONE box at 16 legs (5.1) stayed at 103 s
+               wall.  So the shared upstream (LLM relay) binds before
+               any box does.
+          :QUOTE_THIS — SEA today: ~45 concurrent legs at ~3.5 min per
+          wave -> ~770 cases/hour.  Install Excel on C09-C13 and docker on
+          C14/C15 before quoting 15 x 6.  Do not quote 31 x 12: the
+          upstream, not the box, is the next ceiling, so measure a 2-region
+          wave first.
+
+* Notes
+** /kiss — what this plan deliberately does NOT build
+   - NO orchestrator.  Settled in 01's Notes on three measured facts:
+     the scarce resource is a per-box sideload race (not CPU/RAM), the
+     allocator already exists (`excel-pool-server.mjs` bounds
+     concurrency in one place), and a cross-region cluster needs 3
+     control planes plus 6443/10250/UDP 8472 across gateways where ssh
+     needs TCP/22.  Do not re-litigate.
+   - NO shared filesystem.  01's Phase 5 is ABORT: reports are written
+     once, read once, never concurrently mutated — a COPY, not a mount.
+     `parallel --trc` returns them as a flag.
+   - NO second dispatch protocol.  `docker exec` over the ssh hop we
+     already hold (2.2), not the container's own sshd.
+   - NO queue, retry loop or DAG.  `--joblog --resume` is retry.
+   - NO new receipt/verdict machinery.  plan-29's exists and is
+     transport-independent.
+   # kiss: ssh fan-out + the existing pool server; upgrade to a real
+   # scheduler only when a SINGLE box must host >1 concurrent Excel leg
+   # AND the pool server can no longer arbitrate them.  Nothing is close.
+** the ordering constraint, in one line
+   Group 1 (container up) gates Group 2 (reach it) gates Group 3 (one
+   green leg) gates Group 4 (many boxes) gates Group 5 (how many).
+   That IS the user's "combine 4,7,8 after api-server run inside
+   docker" — the api-server is the gate, and everything else is
+   downstream of it.
+** what would invalidate this plan
+   - THE HIGHEST-RISK UNKNOWN IS THE BUILD, and it moved there from the
+     transport when Phase 10 landed.  10.3 needs the 31 GB checkout
+     (9.10, still open and BLOCKED on 9.5b + consent), MCR reachability
+     for the 6.4 GB base image, and THREE ADO secrets
+     (pip_index_url, npm_secret, npm_home_secret).  If the build cannot
+     run per box, Group 1 stalls and the image question reopens — and
+     my relay measurement proves shipping is not the escape hatch.
+   - If 3.2's A/B shows fresh bring-up no longer matters, plan-29's
+     10/50-vs-47/50 finding has expired and Group 4 gets simpler.
+   - If 5.1 finds the ceiling is NOT sideload-bound (pool=12 still
+     returns 0/12 with K=4 in force), then 7.2's whole model is wrong,
+     5.2's capacity arithmetic is unfounded, and the ceiling is
+     somewhere nobody has looked.  That is a finding worth more than a
+     green run, which is why 5.1 is written to be publishable either
+     way.
+** the pane is checked out HERE, not on the boxes
+   /workspace/research/wwwrootsdx is 44 MB and reachable from this
+   container.  At the measured ~50 KB/s relay rate that is ~15 minutes
+   — survivable, unlike the image.  But prefer pushing it from a BOX
+   that already has it (~0.5 s on the mesh) once one box does.

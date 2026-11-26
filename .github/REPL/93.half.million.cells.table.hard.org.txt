@@ -1,0 +1,355 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 93 half.million.cells.table.hard -- a gated big-table route for the 4 p54 cases (succ > fail each, 0 regression)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-11:
+    "highlight 4 p54 case which has most cells in single table, let's focus those hard
+     problem, we have success runs, not desperate, like finbench-170 success never surpass
+     fail, we believe even huge table sqlite method we take help, let's check the ask steps
+     clear, for each of them stat step success, then focus on key step, pick up the L-server
+     log and try method like change the post content directly rapidly verify and experiment,
+     not forget spread the LLM call among machines to avoid 509 ... one case one machine ...
+     make the fix orthognal with non half million cells in one table cases, we hope a special
+     route for such case setup and not regression the whole ask + ctxcore pipeline"
+  :END:
+  - Source: (link ".github/REPL/fix.archive/h4_28_case_stats.md") rows S4/p54-*, the
+    z9k5+ table and the hardness rank.  The 4 p54 cases are the only h4.28 cases with
+    a single table > 50k cells; every other case is <= ~3k cells per table
+    (max 48,743 cells in the whole workbook).  So "max cells per table > 50k" is a
+    clean gate: it selects exactly these 4 and nothing else.  (Superseded: see Decisions --
+    workbook sheets only, PRG_BIGTABLE_CELLS=100000.)
+
+    | case                     | cells   | tables | z9k5+ succ/fail | rate | recent        | db MB |
+    |--------------------------+---------+--------+-----------------+------+---------------+-------|
+    | p54-finbench-170         | 441,087 |      2 | 4/5             | 44%  | FFFFFPPPP     |  12.3 |
+    | p54-finbench-169         | 228,427 |      1 | 4/10            | 29%  | ..PPFFF worst |   2.5 |
+    | p54-consulting-bench-65  | 512,290 |      2 | 9/4             | 69%  | last 7 P      |   5.1 |
+    | p54-supply-chain-123     | 411,719 |      6 | 8/5             | 62%  | flaky         |   8.3 |
+
+  - Success runs exist for all 4, so the capability is there; it is unreliable.
+    170 and 169 never had succ > fail.
+  - The ask chain is 5 steps (plan 90): intent -> ingest -> query -> answer -> commits,
+    then the ctxcore EA side writes (officejs w-NNN.js / excel_interact_document) and
+    finalizes.  Plan 90 shapes (fix.archive/90.ask.shapes.md L240-241) already saw two
+    p54 failure modes: 169 = query projection dropped a column (=ref_document_number=);
+    170 = ask OK but over_budget (6.2 MB), 6 write chunks + Office.js "property 'values'"
+    errors, no final.xlsx (write/finalize).  Unknown how these spread across all runs:
+    Phase A measures it.
+  - Fast loop: every model call is a logged L-server request
+    (=/workspace/L-server/<ts>_<id>.json= + =.response.json=; keys messages/system/tools/max_tokens).
+    =wserver_leg.py replay <stem>.request.json= replays one call (1 model call, no Excel).
+    Editing the posted body (system / tool result / tool schema) and replaying it tests a
+    hypothesis in seconds, before any code change.  R-IP: request bodies stay LOCAL, never pushed.
+
+* MEASURED 2026-10-11T06:03Z
+  - odsp SENSE (c00-c08, c17): lserver :11434 = 200 on all 10; officeagent lanes 1-2 each;
+    rpm-limit 2 (c05: 41).
+  - =room rooms=: dev hub c00wsl, dispatched [c00wsl], 27 joined.
+  - Traces: c02 =/workspace/ssg-sim/pair_t3l_2026-10-11T021720Z= and
+    =pair_p55z3_2026-10-10T221921Z= (events.jsonl paths in the stats doc "Session prg collect").
+    prg dbs + officejs: =c02:/workspace/h4.prgdb/t3l.onx.r2/S4__p54-*/{case.prg.db,schema.prg.json,officejs/}=.
+  - dev-joined odsp boxes: c00 c01 c02 c03 c05 (phases pinned to these; c05 = ORCH).
+  - RE-PIN 06:40Z (MEASURED room-dispatch journal): c00/c03 slots spawned before A was final,
+    =next= printed none, slot released =unclaimed= -> box-pinned task has no other box ->
+    stalled; c01 gated =checkout dirty=1= (askbench/out/*).  B1->c06, B2->c17, B3->c00 (c04 had a live
+    editor diff on this doc, 06:33Z), C->c06
+    (clean checkout, idle, lserver 200).  Old B1-B3/C/Z ids withdrawn and reposted.
+    Inputs live on c02 (A.1(d) stems, pair_* traces, h4.prgdb): scp them to your box first.
+  - CD branch =users/cih/cihc-28= is checked out on all odsp boxes (h4-28/ has the 28 cases).
+
+* MEASURED 2026-10-12T01:45Z -- regression concern (user)
+  :USER_VERBATIM_2026-10-12: "I notice the the h4.93zs,u,v all 100, but 6/6, why not regression on
+    full h4.28 and prg ask bench? the iterlg2 is 60%, has serious regression, previous score is 96"
+  - h4.93zs/u/v = 6/6 runs on the 4 p54 cases ONLY (h4.only24 set excluded them): they prove G2,
+    they are NOT a regression test.  Last FULL h4.28 runs: h4.z93.onx.r1/r2 = 25/28 each (pre-100k).
+    One 28-case run at HEAD -> Z.1.
+  - askbench pass by iter: iter1 17.4, iter1g 27.0, iter1g2 60.8, iter2 67.7, iter3 68.1,
+    iter4 62.4, iter5 90.7 (%).  iter1g2 is NOT a new run: it is the OLD iter1 answers (prg 1d308cc)
+    regraded with the HEAD grader, so it compares to iter1 (17.4 -> 60.8 = grader fixes), not to the
+    96/90.7 of iter5 (prg 71a1d85, grade fdd13a6).  No askbench run exists at a prg sha with plan 93
+    (PRG_BIGTABLE_CELLS route) -> Z.2.
+  - Orch outage 2026-10-11 ~14:00Z -> 2026-10-12 ~00:47Z (c05 orch + c03 backup in session.error /
+    exited CLI): fixed, fix.archive/orch-never-fail.md (lserver e91e010, bin/orch-watchdog 107f3bc).
+
+* Goal [4/7]
+  :USER_VERBATIM_2026-10-12T02:05Z: "step like make sure ... main goal: p54 hard one resolve and h4.28 score
+    almost 100, then gold250 and hold250 no regression by our fix in ask, then the full 3k regression bench,
+    score should > 96%"
+  STAGES, strictly in order; a stage starts only when the one before is [X]; a stage that fails is fixed on
+  ITS small failing set (never by rerunning a bigger bench), then the stage is rerun:
+    S1 = G2 + G5 (p54 + h4.28)  ->  S2 = G6 (gold250 + hold250)  ->  S3 = G7 (full 3k).
+  - [X] G1 the key failing step per case is named with numbers (Phase A table).
+  - [X] G2 each of the 4 p54 cases: succ > fail over >= 6 fresh pair runs (Phase Z).
+  - [X] G3 the 24 non-p54 cases: route off for all of them (gate log), pass count >= baseline - 1.
+  - [X] G4 every p54 query/answer FAIL is attributed bin2md|model (Phase F); causal bin2md defects are fixed
+        in bin2md with fixture tests (F.2: none were causal, so none shipped; D1-D4 = backlog); 
+  - [ ] G5 (S1) full h4.28 at HEAD ~100: >= 27/28 PASS and p54 >= 3/4 in ONE 28-case run (baseline h4.z93.onx.r1/r2 25/28),
+        bigtable=1 on exactly the 4 p54.  (Phase Z.1)
+  - [ ] G6 (S2) prg ask bench, no regression from the 93 ask changes, at the S1 sha: gold250 >= 243/250
+        (base 245 = 98.0%) AND hold250 >= 234/250 (base 236 = 94.4%).  (Phase Z.2)
+  - [ ] G7 (S3) full 3k (3101) at the S2 sha: > 96% = >= 2977/3101 (base full.s90.r2 2997 = 96.6%).  (Phase Z.3)
+
+* Dependencies
+  - Plan 92 (LFS): new p54 =case.prg.db= > 2 MB reach askbench-eval.  Not a blocker:
+    Phase A reads dbs from the live session dirs / c02 h4.prgdb.
+  - OA =ctxcore54/h4cases.py --emit= builds the p54 case tree; ssg_agent
+    =server.py bench --pair --cases DIR --tag T= runs one leg pair per case.
+
+* B recipe (shared by Phases B1-B4)
+  One case per box; each box calls only its OWN lserver (spreads
+  the model load; never point a box at another box's :11434, avoids 509).
+  - B.0 Gate: start only after F.2 has attributed this case.  If cause=bin2md, the B work is
+        F.3 (fix bin2md) plus a rerun.  Never paper over a db defect with a prompt or route edit.
+  - B.1 Take the A.1(d) FAIL request at the key step.  Replay it 3x unchanged
+        (=wserver_leg.py replay=) to get the base fail rate of that one call.
+  - B.2 Edit the posted body, one change per variant, replay each 3x.  Try in this order:
+        (1) the tool result: give the model the sqlite route (table schema + row count +
+            "query case.prg.db with SQL, do not read cells"), not the raw cell dump;
+        (2) the answer/commit size: =t.rowid AS _row= ranges + a formula/range write
+            instead of literal values (the 170 over_budget / write-chunk failure);
+        (3) the system/skill text for the step (column projection rule for 169).
+        Keep the variant that flips most replays to the PASS shape (compare with the
+        A.1(d) PASS request).  Bodies stay local (R-IP); the doc records only the diff idea.
+  - B.3 Write the winning edit as a code change behind the gate (C.1 env name), run the
+        full case 3x on this box (=server.py bench --pair --cases <one-case dir> --tag 93b=).
+        :test_tool: done post: case, key step, variant table (variant, replays pass/3), 3 bench verdicts, sha
+
+
+* DONE Phase A -- per-step success: which step breaks the p54 runs [1/1]
+  :needs: {"tier":"wsl","box":"c02"}
+  - [X] A.1 For every p54 run in reach (c02 pair_* dirs + askbench-eval h4.debug p54 legs, all
+        iters since z9k5), one row: case, run, verdict, and per step ok/bad/absent:
+        intent, ingest (case.prg.db built, tables found), query (NN.sql ran, rows>0, gold
+        columns projected), answer (answer.json size, over_budget), commits (w-NNN.js count),
+        EA write (excel_interact_document errors), finalize (final.xlsx exists).
+        Use =prg-ask-why.sh= for the query class (pick/join/filter-miss).  Model-free.
+        Output: =.github/REPL/fix.archive/93.p54.steps.md= with
+        (a) a case x step success table, (b) first-bad-step histogram per case,
+        (c) the key step per case (the one whose fix flips the most FAILs), and
+        (d) for each case one FAIL and one PASS run with their L-server request stems.
+        :test_tool: =grep -c '^| p54-' .github/REPL/fix.archive/93.p54.steps.md= >= 4 and every case has a key step
+        RESULT ee82609 (c02_67_idle): 74 runs 45P/28F/1E; 86 rows.  Key step: 169=query filter-miss
+        (Ref Document Number, 7/7 F); 170=answer over_budget (6/7 F vs 7/10 P, weak); 65,123=EA
+        model-authored formula (no pipeline step separates F/P; misses Consol!D7/C9, Sensitivity!B3).
+
+* DONE Phase F -- ingest fidelity: separate bin2md defects from model failures [3/3]
+  :after: A
+  :needs: {"tier":"wsl","box":"c02"}
+  Why: a query/answer FAIL caused by a wrong =case.prg.db= looks like a model miss.  If B
+  "fixes" it with prompt/route edits, the bin2md bug stays hidden and later bin2md changes
+  regress silently.  So every B variant must start from a db that has been checked.
+  MEASURED 06:50Z (c02 h4.prgdb t3l.onx.r2): 169/170 =SOURCE_DATA= is ONE table, 61 cols x 14079
+  rows, but sheet row 2 says it holds 5 tables side by side (A-T GL lines, V-Y cost map, AA-AB
+  location map, AD-AT 10+2 forecast, AV-BL budget).  =location_2= is non-null in only 15 rows
+  (mapping tables null-padded onto GL rows).  Source cols K-L (Purchasing Document, Purchase
+  Order Text) are not in the schema -- CORRECTED by F.1: K,L,M,O have a header but 0 data cells,
+  so omitting them is right.  =ref_document_number= IS in the db, so 169's filter-miss
+  is a projection/join choice made on top of this merged table.
+  - [X] F.1 Oracle diff for each p54 case: read every source xlsx with openpyxl (an independent
+        reader).  Per sheet, list the table blocks: header row, column span, last row.  Split
+        on fully blank columns and on title rows (row 3 for 169/170).
+        Compare with =schema.prg.json= + =case.prg.db=: table count, per table the header
+        names, row count, dropped and merged columns, and type affinity (NUM/TEXT/date)
+        on 20 sampled cells each.  Model-free.
+        Output: =.github/REPL/fix.archive/93.ingest.fidelity.md= with one row per
+        (case, table): oracle shape | bin2md shape | defect class
+        (merge-side-by-side / drop-col / hdr-row / type / none).
+  - [X] F.2 Attribute every A.1 FAIL whose key step is query or answer:
+        either (a) bin2md (the gold answer needs a column/table that is missing, merged or
+        mistyped), or (b) model (gold is reachable with plain SQL on this db).  Prove it by
+        running one hand-written SQL on the db against the gold cells (no model).
+        Add a column =cause= (gold|bin2md|model) to the 93.p54.steps.md key-step table.
+  - [X] F.3 Every class-(a) defect goes to bin2md as its own fix + its own fixture test
+        (a minimal xlsx with that layout under the bin2md test dir).  It does NOT go into the
+        Phase C route.  Record the bin2md sha.  B workers rebase their db on that sha.
+        :test_tool: 93.ingest.fidelity.md covers all 4 cases; every A.1 query/answer FAIL has cause=bin2md|model with its SQL proof
+        RESULT ef7cc13 (c02): oracle =.github/skills/prg/p54-ingest-oracle.py= (openpyxl, ~12 s), 26
+        case-table rows.  bin2md 9d7e5d1 defects, none of them causal for a gold cell:
+        D1 169/170 SOURCE_DATA merge-side-by-side(5); D2 65 Sales Flat File merge-side-by-side(2)
+        (side note O-P); D3 123 Assumptions merge-stacked(4); D4 123 Spend_by_Lane_Carrier drop-table.
+        F.2: 169=model (6/6 gold lines reachable by SQL), 170=model by SQL, and B1 d0e0a08 shows the
+        170 FAILs regrade PASS under the current gold => final 170 cause=gold.  65 and 123 = ea, not
+        query/answer.  0 class-(a) => F.3 no causal bin2md fix.  D1-D4 stay as bin2md backlog
+        (fixture + fix outside plan 93); the oracle is the regression net for them (F.1 oracle).
+        (link ".github/REPL/fix.archive/93.ingest.fidelity.md")
+
+* DONE Phase B1 -- p54-finbench-170: replay-and-edit the key step [1/1]
+  :after: A
+  :needs: {"tier":"wsl","box":"c06"}
+  - [X] B1.1 Run "B recipe" (B.1-B.3) for p54-finbench-170 on c06, starting from its A.1 key step.
+        :test_tool: done post: case, key step, variant table (variant, replays pass/3), 3 bench verdicts, sha
+        RESULT d0e0a08 (c06_93_2ecaad): cause=GOLD (stale), not bin2md, not model.  All 7 reachable
+        170 FAIL xlsx missed only Calculations!P2 under the pre-C.5 gold (IFERROR+VLOOKUP required);
+        under the OA e604468fdf C.5 gold (lookup equivalence) every one regrades 4/4.  No variant,
+        no gated code.  After re-emit, c06 bench 93b: 3/3 PASS 4/4.  (link ".github/REPL/fix.archive/93.b1.finbench170.md")
+
+* DONE Phase B2 -- p54-finbench-169: replay-and-edit the key step [1/1]
+  :after: A
+  :needs: {"tier":"wsl","box":"c17"}
+  - [X] B2.1 Run "B recipe" (B.1-B.3) for p54-finbench-169 on c17, starting from its A.1 key step.
+        :test_tool: done post: case, key step, variant table (variant, replays pass/3), 3 bench verdicts, sha
+        RESULT c42ede0 (c17): key step ask_plan round3.  The WHERE picks the wrong rows (budget-block
+        helper col check -> 294 rows); projection is fine.  The new GL lines (rowid 12835-14079, empty
+        location/p_l_category) were invisible to the planner in the merged 14079x57 SOURCE_DATA (F D1).
+        Replays: base 1/3, v1 fill map 3/6, v2 rule 2/3, v3 map+rule 1/3, v4 map+rule+t.rowid 6/6 WIN.
+        Code: prg-ask.sh FILL MAP (column runs -> non-empty rowid range, a single aggregate query) plus
+        a BIG TABLE rule.  Gated: rows*cols > PRG_BIGTABLE_CELLS (50000), and printed only when there
+        are >=2 blocks.  Turn it off with PRG_ASK_FILLMAP=0.  Bench onx 93b on c17: PASS, FAIL 0.833
+        (the agent deduped a gold row), PASS = 2/3 (A: 0/7).  B.0 was not run (it landed after the
+        claim), but F.2 already attributes 169 = model, so B.0 holds.  The C.2 regression check must
+        cover non-p54 tables above 50000 cells: the fill map prints there too.
+
+* DONE Phase B3 -- p54-consulting-bench-65: replay-and-edit the key step [1/1]
+  :after: A
+  :needs: {"tier":"wsl","box":"c00"}
+  - [X] B3.1 Run "B recipe" (B.1-B.3) for p54-consulting-bench-65 on c00, starting from its A.1 key step.
+        :test_tool: done post: case, key step, variant table (variant, replays pass/3), 3 bench verdicts, sha
+        RESULT OA 97af467549 (c00): key step = EA hand-built write (D7 header has literal dates,
+        no EOMONTH).  cause=model: the ctxcore commits wrote only the summary block on the 504k-cell
+        Sales Flat File.  Replays of FAIL msg29 x3: base 0/3, v1 tool-error hint 3/3, v2 user rule 0/3,
+        v3 skill rule 3/3, v4 landed SKILL.md e604468 1/3, v5 ctxcore write-stats hand_build hint 3/3
+        (shipped).  Code: ctxcore-officejs.js write stats add {bigtable:1, hand_build} only when max
+        table cells > PRG_BIGTABLE_CELLS (50000); stats are byte-identical below that.  Bench c00 onx
+        93b3: PASS/PASS/PASS (4/4 formulas).  The earlier 93b r1-r3 FAILs are void: lane off, because
+        c00's wwwrootsdx/oagent-chat.js was stale (no __oagentWsPort).  Fixed by copying in
+        arms/oagent-chat.js.  Other boxes need the same check before C/Z benches.
+
+* DONE Phase B4 -- p54-supply-chain-bench-123: replay-and-edit the key step [1/1]
+  :after: A
+  :needs: {"tier":"wsl","box":"c02"}
+  - [X] B4.1 Run "B recipe" (B.1-B.3) for p54-supply-chain-bench-123 on c02, starting from its A.1 key step.
+        :test_tool: done post: case, key step, variant table (variant, replays pass/3), 3 bench verdicts, sha
+        RESULT c656463 (c02): key step = the model-authored Lane Assignment Base_Optimal_Cost uses
+        INDEX(Feasibility Total_Cost @ min CPM) instead of Min_CPM x lane Total_Miles, so Sensitivity
+        B3/A6 is wrong.  This is EA authoring (F: n/a for bin2md).  Replays x3: base 2/3, v1 sqlite-route
+        line in the prg-ask tool result 3/3 (WIN), v2 shape-commit 1/3, v3 skill rate-x-volume rule 3/3.
+        Code: a prg-ask bigtable stderr line plus answer meta.bigtable when any schema table has
+        rows*cols > PRG_BIGTABLE_CELLS (50000).  Turn it off with PRG_ASK_BIGTABLE=0.  It fired in all 3
+        runs.  Bench 93b onx: PASS 6/6 x3 (askbench-eval ec9fe323/4298f4f1/3043b5b5).  The 10.5 MB answer
+        size (e1e3da) is not causal here.
+
+* DONE Phase C -- the gated big-table route (orthogonal to every other case) [2/2]
+  :after: F,B1,B2,B3,B4
+  :needs: {"tier":"wsl","box":"c06"}
+  - [X] C.1 One gate, computed once at ingest from =case.prg.db=: =max cells in one table >
+        PRG_BIGTABLE_CELLS= (default 50000).  Gate on: the B.3 changes apply.  Gate off:
+        the code path is byte-identical to today (no new branches taken).  Log
+        =bigtable=0|1= in answer.json meta so every run shows which route it took.
+  - [X] C.2 Merge the 4 B.3 changes into that one route (dedupe; a change that only one case
+        needs stays if it is gated and harmless to the others).
+        Input (B done): B1 none (stale gold); B2 c42ede0 prg-ask FILL MAP (PRG_ASK_FILLMAP);
+        B3 OA 97af467549 ctxcore write-stats hand_build hint; B4 c656463 prg-ask sqlite-route line
+        and meta.bigtable (PRG_ASK_BIGTABLE).  All three share PRG_BIGTABLE_CELLS=50000, but each
+        computes it separately (per table in prg-ask, from schema.prg.json in ctxcore).  Make them read
+        the ONE C.1 flag.  Headroom: see Decisions (live non-p54 max 60,333 xlsx cells vs p54 min 228k -> 100k).
+        :test_tool: on the 24 non-p54 cases, tokens-only ask (=prg-ask.sh= K.4 mode): every answer.json has bigtable=0
+        and the same answer as the gate-forced-off run; on the 4 p54 cases bigtable=1
+        RESULT 503f367 + OA 0d955e7890 (c06).  Gate: BIGTABLE = any WORKBOOK sheet
+        (.xlsx/.xlsm/.xlsb/.xls) with rows*cols > PRG_BIGTABLE_CELLS (50000).  prg-ask.sh computes it
+        once, and it drives FILL MAP and the sqlite-route line.  meta.bigtable 0|1 is always written.
+        PRG_ASK_BIGTABLE=0 turns it off.  OA bigTable() uses the same definition.
+        FINDING: "non-p54 max 48,743 cells" counted workbooks only.  7 non-p54 CSV tables (321k-1.49M
+        cells: S3-18618/soc-19-2043, S3-19573, S3-21830, S3-3508, S3-7371, S3-7380) tripped the B-era
+        any-table gate.  The xlsx-only gate separates them: non-p54 max 18,423 cells, p54 228k-641k.
+        :test_tool: =.github/skills/prg/test/ask-bigtable.test.sh= = 28 pass, 0 fail (24 bigtable=0
+        with the same answer as forced-off; 4 p54 bigtable=1).  Positive control: CELLS=15000 makes
+        S3-18618 FAIL.  The other ask tests match base.
+
+* Phase Z -- integrate / E2E: h4.28 -> gold/hold -> full 3k
+  :after: C
+  Test master (prg c2692ec, OA 7df82a1).  Run Z.1 -> Z.2 -> Z.3 in order; each starts only after the one before is [X].
+  A failing step is fixed on its own failing cases, then that step is rerun.  One shard per box, never c00/c02/c08.
+  - [ ] Z.1 (S1, G5) h4.28: all 28 cases in ONE run (one tag, 1 rep), case groups spread one per box.
+        Pass: >= 27/28 AND p54 >= 3/4 (pre-93 h4.z93.onx.r1/r2: 25/28, p54 2/4 and 3/4) AND bigtable=1 on exactly the 4 p54.
+        Fail -> fix each failing case on itself (B recipe), rerun it x3, then rerun the 28 once.
+        93z4 (h4.93z4.onx.r1) ABORTED at 26 rows: FAIL S2/7393 (c06), p54-169 (c04) -> cannot pass; feeds Z.1d only.
+        Running 10-12 02:45Z: tag 93z5 -> askbench-eval h4.93z5.onx.r1, shards /5: c06=1 c04=2 c09=3 c11=4 c12=5,
+        cwd /workspace/ssg_agent, log /workspace/z93z5.log.  This is the Z.1 run; do not start another h4 on these boxes.
+        RESULT 14/28 = INFRA, not plan 93: c06+c04 12/12 PASS; all 16 FAIL/RETRY on c09/c11/c12, where
+        wwwrootsdx pane/oagent-chat.js is missing -> onx port 6030 ignored -> session hits officeagent-dev
+        (old image) without attachments ("no attachments accessible"; c11 pane_connect RETRY).
+        Repair issue 20261012T041950Z-ecd418.  Box precondition: officeagent-on log shows the bench traffic.
+        Rerun 10-12 04:18Z: the 16 as tag 93z5b (--only, shards /2: c06=1 c04=2).  Z.1 = 93z5(c06,c04) + 93z5b.
+        Precondition per h4 box (all 5 checked): ssg_agent ⊇ b48397e, OA 7df82a1, augloop 83cc15459,
+        bin2md src 9d7e5d1, container bin2md sha f6ce6444 (c09/c11/c12 rebuilt), WSL bin2md = PIN 5f575508.
+        :test_tool: 28-row table (case, verdict, bigtable) vs h4.z93.onx.r1/r2; PASS/28; p54 PASS/4
+        Z.1 VERDICT 10-12 04:52Z: 93z5(c06,c04) 12/12 + 93z5b 14/16 = 26/28, p54 3/4 -> FAIL (bar 27).
+        Misses: S2/1153 FAIL (c06, recall 1.0, 7 calls; it was RETRY on c11 in 93z5) and
+        S4/p54-169 ERROR (c04, wall 621.8s = onx cap; owner c06_93_d2df0f).  7393 PASS (was FAIL in 93z4).
+        Infra is fixed: every case moved off c09/c11/c12 ran clean.  Next: Z.1d ssg debug 1153 + 169, then rerun the 28.
+  - [ ] Z.1d ssg debug every FAIL of 93z4 now (7393: c01_67_Z1b_done, 169: c06_93_d2df0f), then of 93z5 (0 model calls), on the box that ran it
+        (run dir lives only there: ledger.jsonl `box`, /workspace/ssg-sim/run_*):
+          cd /workspace/cluster && python3 .github/skills/ssg-sim/server.py debug /workspace/ssg-sim/run_<..>
+        Read FAIL SPLIT (infra error:true vs content) and EXPECTED-FUNCTION CHECK (retrieval vs coverage);
+        infra FAIL = rerun that case only, content FAIL = name the failing step and fix it on that case (Z.1 Fail rule).
+        Write per-FAIL case, run dir, split, key step, fix -> fix.archive/93.z.e2e.md "h4.93z4 debug".
+        rc=1 from debug = the run had failures, not a debug error.
+        :test_tool: one row per FAIL in 93.z.e2e.md with debug split + step; every content FAIL has a fix sha or a repro on itself
+        HARD4 p54 @HEAD (10-12 05:50Z): 65, 170, 123 PASS (93z5/93z5b); 169 = 2/3 PASS on c06 tag 93h169
+        (tmp.93h169.onx.r1..r3: ERROR 623.6s, PASS 295.6s, PASS 253.0s, recall 1.0, 13 calls).
+        169 ERRORs (93z5b c04, 93h169 r1) are NOT a logic miss: onx 600s cap hit by workspace-scope LLM 429s
+        (retry_after 21-57s, 4-6 per run) + slow prg-ask (182-289s vs 112-119s on 10-10).  Fleet was near idle
+        (only c06 + 2 p54 jobs) -> shared-quota throttle (plan 94 C).  The mcp import for `debug` is not needed:
+        ssg_agent server.py defers it (_need_stack); `uv run --with mcp` works for debug.
+        Remaining Z.1 risk = 1153 (S2 FAIL recall 1.0) + 169 timeout under 429.
+  - [ ] Z.2 (S2, G6) prg ask bench at the Z.1 sha: gold250 first, hold250 only after gold passes.
+        ASKBENCH_ARM=agent gpt-5.6-sol PRG_ASK_SCHEMA=strict EVAL_SRC=sets/gold250.jsonl (hold250.jsonl).
+        Any wsl box (no container); 12 shards pinned one per box.
+        Pass: gold >= 243 (base 245) AND hold >= 234 (base 236).
+        Fail -> failing rows to sets/gold93.fail.jsonl (hold93.fail.jsonl), fix there, rerun gold (hold).
+        Early run: gold.93.r1 (room topic, merge c35bb2) at c2692ec; counts if Z.1 passes with no prg change.
+        :test_tool: loop-report.sh gold.93.r1 gold.s90.r5 --flips (then hold) + PASS counts
+        gold.93.r1 DONE 2026-10-12T04:45Z: 247/250 (98.8%) PASS >= 243, flips=0 gains=14 vs gold.s90.r5,
+        prg c2692ec grade ca26df1.  Shards 2/10/12 had "no worker" (c15/c01/c11) and were rerun on
+        cj09/c16/c03 (22/22, 19/19, 18/18).  3 FAIL, all standing (FAIL in s90.r5 too), all join-miss
+        (0 JOIN sql): t8585v2 c3, t3523v2 c1, t796v1 c3.  Gold half of Z.2 passes; hold250 next, after Z.1.
+  - [ ] Z.3 (S3, G7) full 3k (e1224, 3101 rows) at the Z.2 sha, ONE run name, 12 shards one per box.
+        Kill any older full-3k runner first.  Pass >= 2977/3101 (> 96%, base 2997).  Fail -> fix on the failing rows.
+        :test_tool: loop-report.sh full.93.r2 full.s90.r2 --flips ; PASS/3101
+
+* Decisions
+  - Gate on cells per WORKBOOK sheet, not on case id or file size: it is measured at ingest and
+    covers new cases with the same shape.  CORRECTED 2026-10-12: the old text here said "max cells
+    per table" and "0 for every non-p54 case today".  That was false on 2 counts.  (1) C.2 measured
+    7 non-p54 CSV tables of 321k-1.49M cells, so csv/txt are excluded.  (2) Z (d2df0f, 93.z.e2e.md)
+    showed the agent reads the full microcosmo case dir, not the h4-28 .inputs.  There, S3-21830
+    seller_pulse_verbatims_MASTER_tagged.xlsx all_waves = 4641x13 = 60,333 cells > 50000 ->
+    bigtable=1.
+  - PRG_BIGTABLE_CELLS default 50000 -> 100000 (cluster c2692ec, OA 7df82a1).  Live-corpus non-p54
+    max is 60,333 (21830); the next is 18,423 (18618).  The p54 min is 228k.  So 100k leaves ~1.6x
+    margin above the largest non-p54 sheet and ~2.3x margin below the smallest p54 sheet.  Rejected:
+    gating on the case .inputs, because the agent does not see that list at prg-ask time.
+    
+  - Replay first, code second: one replayed call costs seconds; a full leg costs ~10 min
+    plus Excel.  Only a variant that wins replays becomes code.
+  - One case per box keeps lanes and lserver quotas apart (R-BENCHPLACE) and gives each
+    worker its own L-server log to read.
+  - Ingest defects are fixed in bin2md, not in the route (Phase F).  A route edit that
+    hides a db defect leaves the bin2md bug in place for every other caller, and a later
+    bin2md change would regress silently.  The F.1 oracle diff + F.3 fixtures catch it.
+
+* KISS audit
+  - No new service, no new store: the route reuses case.prg.db + the existing SQL step.
+  - One env knob (PRG_BIGTABLE_CELLS); no per-case config.
+  - Phase Z = 3 steps, one per stage; Z.1 runs the 28 h4 cases together.

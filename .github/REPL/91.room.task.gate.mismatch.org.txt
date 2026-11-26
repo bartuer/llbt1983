@@ -1,0 +1,94 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 91 room.task.gate.mismatch -- no task waits on a repo/branch/tier nobody has
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-10T10:39Z (c05, author c05_67_idle)
+  - cli -r: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 8 IDLE 1 DEAD 0 GONE 0|93 live/35 box`
+  - room `repair`: hub c00wsl, 13+ joined (c00_cli_fix, c00_rescue, c15_al_smoke, ...); 3 open tasks.
+    JOIN repair; do not create a group.
+  - Nobody's WORK names bin/room.py or plan 91.  c00_cli_fix / c00_rescue are WAIT and free.
+  - Waves: A and B are independent (2 workers); C after A,B; Z last.
+
+* DONE Goal [3/3]
+  Verified by ORCH 2026-10-10T11:36Z: A d484b20d, B f9c85715, C 85964af, Z 4bbff1ab (all on master);
+  room-clean-report.test.py 0 fail, room-dispatch.test.py OK; 273 plan dry-run -> 11x ssg_agent@master.
+  - [X] G1 `room plan` on a plan that lives outside cluster posts children with that repo's
+        name and its origin HEAD branch, with no `--repo` given.
+  - [X] G2 `post task --repo ssg_agent@main` is refused, naming `ssg_agent@master`.
+  - [X] G3 a task whose passes are all one gate class shows `MISMATCH` in `clean --report`, and
+        its author gets one room `issue`.
+
+* Dependencies
+  - (link "/workspace/cluster/bin/room.py") post validation about l.680; gate() l.900;
+    plan_tree() l.1116; argparse `--repo` defaults l.1808 (help) and l.1816 (plan).
+  - (link "/workspace/cluster/bin/room-clean-report.test.py"), (link "/workspace/cluster/bin/room-dispatch.test.py")
+  - Incident and cause: (link "/workspace/cluster/.github/REPL/fix.archive/room-task-repo-branch-mismatch.md")
+
+* Context
+  - 2026-10-10 incidents.  Plan 55 A/B were posted as `ssg_agent@main` (origin/main = scaffold
+    c4f4e88); every claimant passed `branch master!=main`.  Plan 273 G-K were posted as
+    `cluster@master` by the `room plan` default; the plan lives in ssg_agent, and the tasks
+    sat on `no worker` for over 1 h.
+  - Fixed by hand: repost with `Replaces <id>`, then `clean`.  This plan makes the tool do it.
+
+* DONE Phase A -- room plan / help derive the default --repo from the plan file
+  :needs: {"tier":"wsl","llm":false}
+  - [X] A.1 `--repo` default None.  When unset, use
+        `basename(git -C dir(plan) rev-parse --show-toplevel)` + `@` + origin HEAD branch
+        (`git symbolic-ref --short refs/remotes/origin/HEAD`, strip `origin/`; fall back to the
+        current branch).  `room help` derives the same from cwd.
+  - [X] A.2 test in bin/room-clean-report.test.py (or a new room-plan-repo.test.py): a temp git
+        repo `foo` with origin HEAD `master` -> `room plan --dry-run` prints `foo@master`.
+  - :test_tool: `cd /workspace/ssg_agent && room -c commits plan .github/REPL/273.ssg.debug.skill.org.txt --dry-run --all | grep -c 'ssg_agent@master'` >= 1 and 0 lines with `cluster@master`; the new test passes
+
+* DONE Phase B -- post task refuses a repo@branch that origin lacks or that is a scaffold
+  :needs: {"tier":"wsl","llm":false}
+  - [X] B.1 In `post task` validation: if `{WS}/{name}` exists, run `git ls-remote --heads origin BRANCH`
+        (cached per run, 5 s timeout).  Refuse when the branch is absent.  Refuse when it is a
+        scaffold: `rev-list --count origin/BRANCH` <= 1, or more than 100 behind origin/HEAD.
+        Message: `repo NAME@BRANCH: <why>; use NAME@<origin HEAD>`.
+        `--force-repo` overrides.  If the repo is not cloned locally: warn only.
+  - [X] B.2 test: `ssg_agent@main` is refused with the hint `ssg_agent@master`; `cluster@master` passes;
+        `nope@master` warns.
+  - :test_tool: `room -c dev post task x --repo ssg_agent@main --ref a@b --done-when y` exits non-zero with `ssg_agent@master` in stderr; the test passes
+
+* DONE Phase C -- same-gate MISMATCH detection + one author alert
+  :needs: {"tier":"wsl","llm":false}
+  :after: A,B
+  - [X] C.1 `clean --report`: when an open task has >= 3 passes from >= 2 distinct sessions and every
+        pass's `why` maps to one gate class (`branch`, `repo`, `tier`, `island`, `box`), print
+        `MISMATCH <id> <class>: <sample why>`.
+  - [X] C.2 room-dispatch.py, on each sweep: for each new MISMATCH, post ONE `issue` `--to <task author>`
+        `--reply-to <id>`, with the suggested repost line (e.g. corrected `--repo`, or tier =
+        the tier most members have).  Dedupe on a marker in the room, not on memory.
+  - [X] C.3 tests: a synthetic room jsonl with 3 `branch master!=main` passes -> 1 MISMATCH and 1
+        issue; a 4th pass -> still 1 issue; mixed reasons -> none.
+  - :test_tool: `python3 bin/room-clean-report.test.py` and `python3 bin/room-dispatch.test.py` pass, including the C.3 cases
+
+* DONE Phase Z -- integrate / E2E on the live room
+  :after: A,B,C
+  - [X] Z.1 In a scratch channel (`room -c t91`), post `--repo ssg_agent@main --force-repo` and let
+        3 sessions `next` it -> `clean --report` shows MISMATCH and the author gets one issue.
+        Then `room plan` the 273 doc `--dry-run` -> `ssg_agent@master`.
+  - [X] Z.2 Update the room SKILL.md and fix.archive/room-task-repo-branch-mismatch.md "Fix" with the shas.
+  - :test_tool: Goal G1-G3 observed in room t91 (paste the lines in the done); the 3 unit tests pass

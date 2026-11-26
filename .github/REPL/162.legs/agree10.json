@@ -1,0 +1,214 @@
+{
+ "rule": "7 Chi always-FAIL + 3 Chi always-PASS DSF cases; agreeing graders -> ~30% pass",
+ "user": "we suspect our gradder make the pass rate so high, so we pick from Chi's eval for example alwasy fail 7 and alwasy success 3, our gradder should give 30% pass rate, that means the 2 gradder is agree",
+ "tag": "agree10.FG4",
+ "grader_ours": "AL excel-cihc-grader f79518ff4",
+ "grader_chi": "excel-evaluation 10.20261027.1",
+ "result": {
+  "r1": "7/10",
+  "r2": "6/10",
+  "chi": "3/10"
+ },
+ "cases": [
+  {
+   "id": "S5/analyze-data_69",
+   "chi": "FAIL",
+   "ours": [
+    "FAIL",
+    "FAIL"
+   ]
+  },
+  {
+   "id": "S5/formula-sof_117",
+   "chi": "FAIL",
+   "ours": [
+    "PASS",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/collection-coverage_50",
+   "chi": "FAIL",
+   "ours": [
+    "PASS",
+    "FAIL"
+   ]
+  },
+  {
+   "id": "S5/collection-coverage_19",
+   "chi": "FAIL",
+   "ours": [
+    "PASS",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/moonshot-basic_67",
+   "chi": "FAIL",
+   "ours": [
+    "PASS",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/moonshot-basic_79",
+   "chi": "FAIL",
+   "ours": [
+    "FAIL",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/moonshot-basic_60",
+   "chi": "FAIL",
+   "ours": [
+    "FAIL",
+    "FAIL"
+   ]
+  },
+  {
+   "id": "S5/analyze-data_35",
+   "chi": "PASS",
+   "ours": [
+    "PASS",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/formula-hard_47",
+   "chi": "PASS",
+   "ours": [
+    "PASS",
+    "PASS"
+   ]
+  },
+  {
+   "id": "S5/moonshot-basic_72",
+   "chi": "PASS",
+   "ours": [
+    "PASS",
+    "FAIL"
+   ]
+  }
+ ],
+ "chi_arms": {
+  "src": "chiz.DSFEval20261110 pass-rate.json (excel-evaluation 10.20261027.1); new=With latest prompt change, old=Without",
+  "analyze-data_69": {
+   "dsf_new": "FF",
+   "gpt_new": "PP",
+   "claude_new": "FF",
+   "dsf_old": "FF",
+   "gpt_old": "PP"
+  },
+  "formula-sof_117": {
+   "dsf_new": "FF",
+   "gpt_new": "PP",
+   "claude_new": "PP",
+   "dsf_old": "PP",
+   "gpt_old": "PP"
+  },
+  "collection-coverage_50": {
+   "dsf_new": "FF",
+   "gpt_new": "PP",
+   "claude_new": "PP",
+   "dsf_old": "PP",
+   "gpt_old": "PP"
+  },
+  "collection-coverage_19": {
+   "dsf_new": "FF",
+   "gpt_new": "FF",
+   "claude_new": "FF",
+   "dsf_old": "FF",
+   "gpt_old": "FF"
+  },
+  "moonshot-basic_67": {
+   "dsf_new": "FF",
+   "gpt_new": "FF",
+   "claude_new": "PP",
+   "dsf_old": "FP",
+   "gpt_old": "P-"
+  },
+  "moonshot-basic_79": {
+   "dsf_new": "FF",
+   "gpt_new": "FF",
+   "claude_new": "FF",
+   "dsf_old": "FF",
+   "gpt_old": "FF"
+  },
+  "moonshot-basic_60": {
+   "dsf_new": "FF",
+   "gpt_new": "FF",
+   "claude_new": "FF",
+   "dsf_old": "FF",
+   "gpt_old": "FF"
+  },
+  "analyze-data_35": {
+   "dsf_new": "PP",
+   "gpt_new": "PP",
+   "claude_new": "PP",
+   "dsf_old": "PP",
+   "gpt_old": "PP"
+  },
+  "formula-hard_47": {
+   "dsf_new": "PP",
+   "gpt_new": "PP",
+   "claude_new": "PP",
+   "dsf_old": "PP",
+   "gpt_old": "PP"
+  },
+  "moonshot-basic_72": {
+   "dsf_new": "PP",
+   "gpt_new": "FF",
+   "claude_new": "PP",
+   "dsf_old": "PP",
+   "gpt_old": "FP"
+  }
+ },
+ "ours_on_chi": {
+  "what": "our AL grader (f79518ff43, evnlocal) on Chi's DSF final.xlsx + answer",
+  "per_case": {
+   "analyze-data_35": {
+    "r1": "PASS",
+    "r2": "PASS"
+   },
+   "analyze-data_69": {
+    "r1": "FAIL",
+    "r2": "FAIL"
+   },
+   "collection-coverage_19": {
+    "r1": "FAIL",
+    "r2": "FAIL"
+   },
+   "collection-coverage_50": {
+    "r1": "FAIL",
+    "r2": "FAIL"
+   },
+   "formula-hard_47": {
+    "r1": "PASS",
+    "r2": "PASS"
+   },
+   "formula-sof_117": {
+    "r1": "FAIL",
+    "r2": "FAIL"
+   },
+   "moonshot-basic_60": {
+    "r1": "pending",
+    "r2": "pending"
+   },
+   "moonshot-basic_67": {
+    "r1": "PASS",
+    "r2": "PASS"
+   },
+   "moonshot-basic_72": {
+    "r1": "pending",
+    "r2": "pending"
+   },
+   "moonshot-basic_79": {
+    "r1": "PASS",
+    "r2": "FAIL"
+   }
+  },
+  "agree": "13/16 graded verdicts match Chi (67 PASS x2, 79 r1 PASS differ); 60/72 pending, grader slow on them",
+  "conclusion": "grader agrees with Chi; our 7/10 vs Chi 3/10 is our DSF run quality, not grader leniency"
+ }
+}

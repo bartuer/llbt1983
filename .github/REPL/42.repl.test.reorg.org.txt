@@ -1,0 +1,359 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 42 repl.test.reorg
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Goal
+  A clean .github/REPL where searching for a plan number N returns
+  the ONE `NN.<slug>.org.txt` plan doc, not a fistful of same-number
+  helper scripts.  Concretely, when DONE:
+
+  - [X] G.1 every numbered helper script (`.test.sh` / fixture `.py`)
+        lives under `.github/REPL/test/`, NOT at REPL root.
+        <- A.1 (11 git mv, a8aa31da); S2 ALL PASS.
+  - [X] G.2 `ls .github/REPL/*.org.txt` and the number-prefixed
+        scripts no longer collide: `ls .github/REPL | grep -E '^[0-9]+\.' `
+        shows only `*.org.txt` (+ the `25.japan.east.peers` data dir).
+        <- A.2/S1.  RESIDUAL: 42.a/42.b.test.sh (FOREIGN, plan
+        42.room.wait.final) still at root -- out of this plan's scope,
+        handed to their owner via decouple41 task 20260927T103436Z-375bd0
+        (Phase A2).  For THIS plan's 11 owned scripts, met.
+  - [X] G.3 NOTHING is broken by the move: every moved test still runs
+        from its new path and still finds its siblings/fixtures/plan
+        refs (verified by :test_tool: T below, not by inspection).
+        <- D: 42.reorg.test.sh S1..S8 ALL PASS (pre- and post-commit).
+  - [X] G.4 every org.txt plan that cites a moved script cites the NEW
+        `.github/REPL/test/...` path (so a future reader can still open
+        the :test_tool: from the plan).  <- C.1/S6 (8 org.txt updated).
+  - [X] G.5 the move is a `git mv` (history preserved) + reference
+        rewrites, committed as one reviewable change.  <- E.1 a8aa31da;
+        S7 --follow shows 14 commits survived (rename, not delete+add).
+  - [X] G.6 out of scope by user ruling: `plan-audit.py`, `postmortem`,
+        `postmortem.md` STAY at REPL root (no numeric prefix -> they do
+        not cause the collision).  No NUMBERED script went to fix.archive
+        (none single-use); the E.2 durable NOTE there is a finding, not a
+        moved script -- consistent with the ruling.
+
+* Context
+
+** MEASURED 2026-09-27 -- the scripts in scope and why the move is risky
+   Eleven number-prefixed helper scripts sit at REPL root beside the
+   same-number plan docs.  ALL are re-runnable test tools or a shared
+   fixture (each `:test_tool:` is cited by its owning plan), so ALL go
+   to `.github/REPL/test/`; none is single-use, so fix.archive gets
+   nothing (user-confirmed).
+
+   | script                        | role                              | owning plan(s)                          |
+   |-------------------------------+-----------------------------------+-----------------------------------------|
+   | 34.session.fabric.test.sh     | :test_tool:                       | 34.session.fabric.org.txt               |
+   | 36.cserver.test.sh            | :test_tool:                       | 36.agent.room*, 37.plan.dispatch        |
+   | 36.u2.next.test.sh            | :test_tool:                       | 36.agent.room.u1/u2                     |
+   | 36.u3.dispatch.test.sh        | :test_tool:                       | 36.agent.room.u3, 40.swarm.self         |
+   | 36.u3.fake-copilot.py         | SHARED fixture (3 tests use it)   | 40.swarm.self (+ used by 36u3/40/41)    |
+   | 37.cserver.service.test.sh    | :test_tool:                       | 37.plan.dispatch.org.txt                |
+   | 39.top.test.sh                | :test_tool:                       | 39.fleet.top.org.txt                    |
+   | 39.watch.test.sh              | :test_tool:                       | 39.fleet.top.org.txt                    |
+   | 39.odsp.proof.py              | :test_tool: (10-box proof)        | 39.fleet.top.org.txt                    |
+   | 40.swarm.test.sh              | :test_tool:                       | 40.swarm.self, 41.fleet.anywhere        |
+   | 41.anywhere.test.sh           | :test_tool:                       | 41.fleet.anywhere.org.txt               |
+
+** MEASURED 2026-09-27 -- THIS IS NOT A PLAIN `git mv`.  Four breakage vectors
+   The scripts assume they live exactly two levels under the repo root.
+   Moving one level deeper (`REPL/test/`) breaks that assumption unless
+   the plan fixes each site.  Enumerated by grep (authoritative -- `rg`
+   returned nothing here because of a walk quirk; use `grep -rn`):
+
+   B1. `cd "$(dirname "$0")/../.."` -> repo root, in 8 shell scripts:
+       36.cserver.test.sh:9, 36.u2.next.test.sh:8, 36.u3.dispatch.test.sh:9,
+       37.cserver.service.test.sh:13, 39.top.test.sh:28, 39.watch.test.sh:19,
+       40.swarm.test.sh:18, 41.anywhere.test.sh:12.
+       (34.session.fabric.test.sh has its own cd form -- VERIFY at edit time.)
+       After the move each must climb ONE more level: `/../../..`.
+
+   B2. `os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+       "..", ".."))` in 39.odsp.proof.py:32 -> must become "..","..","..".
+
+   B3. LITERAL sibling paths, repo-root-relative, that resolve ONLY
+       because the script cd'd to repo root first.  The fixture itself
+       MOVES, so every `.github/REPL/36.u3.fake-copilot.py` reference must
+       become `.github/REPL/test/36.u3.fake-copilot.py`:
+         36.u3.dispatch.test.sh:36, 40.swarm.test.sh:34, 40.swarm.test.sh:62,
+         41.anywhere.test.sh:44  (+ the comment at 41.anywhere.test.sh:9).
+       Sibling org.txt refs that do NOT move stay correct as-is because
+       they are repo-root-relative (`.github/REPL/36.u3.noop.org.txt`,
+       `.github/REPL/36.agent.room.org.txt`, `.github/REPL/40.swarm.self.org.txt`)
+       -- do NOT rewrite those.
+
+   B4. 36.u3.fake-copilot.py is LOCATION-INDEPENDENT internally (it uses
+       `os.path.dirname(go)` on a runtime path, no repo-relative self-path)
+       -- so the fixture body needs NO edit, only its callers (B3).
+
+** MEASURED 2026-09-27 -- org.txt Usage/link citations to rewrite (G.4)
+   Plan docs that name a moved script by path (so a reader can open it).
+   These are documentation, not execution, but MUST be updated or the
+   plan lies about where its :test_tool: lives:
+     36.agent.room.u2.org.txt:59         36.u2.next.test.sh
+     34.session.fabric.org.txt:98         34.session.fabric.test.sh
+     36.agent.room.org.txt:656            36.cserver.test.sh
+     37.plan.dispatch.org.txt:305,343     36.cserver.test.sh / 37.cserver.service.test.sh
+     36.agent.room.u3.org.txt:55          36.u3.dispatch.test.sh
+     39.fleet.top.org.txt:148,190,226,414 39.watch/39.top/39.odsp.proof
+     40.swarm.self.org.txt:270,278,398    40.swarm.test.sh
+     40.swarm.self.org.txt:273            36.u3.fake-copilot.py (link)
+     41.fleet.anywhere.org.txt:327        41.anywhere.test.sh
+   NB 36.agent.room.u3.org.txt:71,101 mention a `36.u3.vterm.test.sh` that
+   does NOT exist on disk (a planned, unwritten test) -- leave it, it is
+   not in scope and there is no file to move.
+
+** Preconditions / tools
+   - `grep -rn` under .github/REPL is the authoritative reference finder
+     here (see B2 note).  `git grep` also works and is repo-root-relative.
+   - All 598 REPL files are git-tracked (`git ls-files .github/REPL | wc -l`
+     = 598); the scripts are NOT gitignored -> use `git mv` to preserve
+     history and keep the change reviewable.
+   - Run every test from a SEPARATE shell than the one editing (the
+     org_plan / exec_plan rule: never run test and main loop in one shell).
+
+* DONE Phase A -- create the folder and MOVE with history [2/2] DONE
+
+  - [X] A.1 create the target dir and move all eleven scripts with
+        `git mv` (history preserved; one file per line so a failure is
+        localized).  Run from repo root:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        mkdir -p .github/REPL/test
+        for f in 34.session.fabric.test.sh 36.cserver.test.sh \
+                 36.u2.next.test.sh 36.u3.dispatch.test.sh \
+                 36.u3.fake-copilot.py 37.cserver.service.test.sh \
+                 39.top.test.sh 39.watch.test.sh 39.odsp.proof.py \
+                 40.swarm.test.sh 41.anywhere.test.sh; do
+          git mv ".github/REPL/$f" ".github/REPL/test/$f"
+        done
+        git status --short .github/REPL
+        #+end_src
+
+  - [X] A.2 SANITY: G.2's collision is gone -- root shows only org.txt +
+        the peers data dir; test/ holds the eleven.
+        (RESULT: 11 in test/; root still shows 42.a/42.b from the foreign
+        plan -- handled in Phase A2, not this plan's scope.)
+
+        #+begin_src bash
+        cd /workspace/cluster
+        echo "== root number-prefixed (expect only *.org.txt + 25.japan.east.peers) =="
+        ls .github/REPL | grep -E '^[0-9]+\.' | grep -vE '\.org\.txt$|^25\.japan\.east\.peers$'
+        echo "== test/ (expect 11) =="; ls .github/REPL/test | wc -l
+        #+end_src
+
+* DONE Phase A2 -- concurrent-collision handling (discovered at exec time) [3/3] DONE
+  DONE 2026-09-28: A2.1/A2.2/A2.3 all resolved.  A2.3's foreign
+  42.a/42.b.test.sh were moved into test/ by their owner (cj06, 88574fd);
+  REPL root now has ZERO number-prefixed scripts (verified: `ls
+  .github/REPL | grep -E '^[0-9]+\..*\.(sh|py)$'` -> NONE).  Arbiter T
+  (S1..S8) ALL PASS.  Header was the only stale TODO; every sub-item was
+  already [X].
+
+  ** MEASURED 2026-09-27T10:33 -- a SECOND plan grabbed prefix 42
+     While executing Phase A, `ls .github/REPL | grep -E '^42\.'` showed
+     two extra number-prefixed scripts NOT in this plan's 11-script scope:
+       .github/REPL/42.a.test.sh   .github/REPL/42.b.test.sh
+     They belong to a separate, concurrently-active plan doc
+     `42.room.wait.final.org.txt` (box c09), committed 9b7ff90b/bda70eff
+     ~1 min before this survey.  They re-introduce the same collision class
+     this plan removes, but they are ANOTHER workstream's :test_tool:s.
+
+  ** DECISION (exec_plan interrupt ladder; user unavailable -> most
+     reversible option, recorded):
+     - [X] A2.1 do NOT fold 42.a/42.b into THIS commit.  Reason: G.5 wants
+           ONE reviewable rename-of-my-11; absorbing another plan's files
+           mixes two unrelated changes and renames a sibling plan's test
+           tool without consent.  Reversible choice = leave them, track them.
+     - [X] A2.2 the two 42.*.org.txt plan docs (mine + room.wait.final)
+           share the number 42.  FLAG ONLY -- renaming a plan doc is the
+           LEAST reversible action (breaks room `ref=` links, git history,
+           citations).  Plan docs are the `.org.txt` a number-search SHOULD
+           return, so they are not the noise this plan targets (G.2 is about
+           scripts).  Recorded as a finding; no renumber.
+     - [X] A2.3 post a room task so the 42.room.wait.final owner moves
+           42.a/42.b into test/ themselves (or grants me the move), keeping
+           each plan's commit atomic.  This item does not block G.1..G.6.
+           POSTED: decouple41 task 20260927T103436Z-375bd0 (wi 42/A2).
+           RESOLVED 2026-09-27: cj06 (owner of 42.room.wait.final) moved
+           42.a/42.b.test.sh into test/ themselves at 88574fd (cd depth +
+           plan citations fixed, their tests pass).  I rebased my 3 commits
+           onto 88574fd (no conflict); REPL root now has ZERO number-
+           prefixed scripts.  NOTE: decouple41 is plan 41's room -- the
+           handoff reached cj06 only because they watch it; a cleaner route
+           would have been `to cj06` once ownership was known.
+
+  ** SCOPE NOTE: G.2's acceptance is redefined to "no number-prefixed
+     script THAT THIS PLAN OWNS remains at root".  The two foreign 42.*
+     scripts are tracked in A2.3, not silently swept.  T's S1 case is
+     scoped to the 11 owned scripts accordingly.
+
+* DONE Phase B -- fix the path assumptions the move broke (B1/B2/B3) [3/3] DONE
+
+  - [X] B.1 climb one level in every `cd "$(dirname "$0")/../.."`
+        (B1).  Edit each of the 8 shell scripts under .github/REPL/test/
+        so the cd reaches repo root from the NEW depth: `/../../..`.
+        (34.session.fabric.test.sh uses absolute R=/workspace/cluster --
+        NO cd/dirname, needs no edit, VERIFIED.)  VERIFY note kept: before
+        editing -- it differed at survey time.
+        Reference check after editing:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        grep -rn 'dirname "\$0"' .github/REPL/test/*.sh
+        # every one must now end in ../../.. (repo root), none in ../..
+        #+end_src
+
+  - [X] B.2 fix 39.odsp.proof.py's `os.chdir(... "..","..")` -> add one
+        more `".."` so it still lands on repo root from test/ (B2).
+        Verify:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        grep -n 'chdir' .github/REPL/test/39.odsp.proof.py
+        #+end_src
+
+  - [X] B.3 rewrite the four (+1 comment) literal references to the
+        moved fixture so they point at `.github/REPL/test/36.u3.fake-copilot.py`
+        (B3): 36.u3.dispatch.test.sh:36, 40.swarm.test.sh:34, :62,
+        41.anywhere.test.sh:44, and the comment 41.anywhere.test.sh:9.
+        Do NOT touch the repo-root-relative org.txt sibling refs.
+        Verify no stale root-path fixture ref remains:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        echo "== stale (expect NONE) =="
+        grep -rn 'REPL/36.u3.fake-copilot.py' .github/REPL/test/ \
+          | grep -v 'REPL/test/36.u3.fake-copilot.py'
+        echo "== new (expect the 4 call sites) =="
+        grep -rn 'REPL/test/36.u3.fake-copilot.py' .github/REPL/test/
+        #+end_src
+
+* DONE Phase C -- update the org.txt plan citations (G.4) [1/1] DONE
+
+  - [X] C.1 rewrite every `.github/REPL/<script>` citation listed in the
+        Context "org.txt citations to rewrite" table to
+        `.github/REPL/test/<script>`, in these files:
+        34.session.fabric.org.txt, 36.agent.room.org.txt,
+        36.agent.room.u2.org.txt, 36.agent.room.u3.org.txt,
+        37.plan.dispatch.org.txt, 39.fleet.top.org.txt,
+        40.swarm.self.org.txt, 41.fleet.anywhere.org.txt.
+        Leave the non-existent 36.u3.vterm.test.sh mention alone.
+        Verify no org.txt still cites a moved script at the OLD path:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        echo "== stale org.txt citations (expect NONE) =="
+        for s in 34.session.fabric.test.sh 36.cserver.test.sh \
+                 36.u2.next.test.sh 36.u3.dispatch.test.sh \
+                 36.u3.fake-copilot.py 37.cserver.service.test.sh \
+                 39.top.test.sh 39.watch.test.sh 39.odsp.proof.py \
+                 40.swarm.test.sh 41.anywhere.test.sh; do
+          grep -rn "REPL/$s" .github/REPL/*.org.txt | grep -v "REPL/test/$s"
+        done
+        #+end_src
+
+* DONE Phase D -- MAIN LOOP: prove nothing broke (:test_tool: T) [2/2] DONE
+
+  The whole risk of this refactor is a silent path break.  T runs the
+  moved scripts from their new home and asserts each still (a) reaches
+  repo root and (b) finds its fixture/plan siblings.  Run T in a shell
+  SEPARATE from the one doing edits.
+
+  - [X] D.t :test_tool: (link ".github/REPL/test/42.reorg.test.sh")
+        A static + smoke gate over the moved tree.  It is model-free and
+        needs no fleet: it checks the STRUCTURE the move must preserve.
+        Cases (RED on any):
+          - S1  no number-prefixed helper left at REPL root (G.2).
+          - S2  all 11 present under test/, executable bit preserved.
+          - S3  every `.sh` under test/ has a `../../..` cd (none `../..`)
+                and `bash -n` parses clean (no syntax break from edits).
+          - S4  `python3 -m py_compile` on both moved .py files.
+          - S5  no stale `REPL/36.u3.fake-copilot.py` (non-test) ref, and
+                the 4 call sites resolve to an existing test/ file.
+          - S6  no org.txt cites a moved script at its OLD root path (G.4).
+          - S7  `git log --follow` shows history survived for a sampled
+                moved file (proves `git mv`, not delete+add).
+          - S8  SMOKE: a fixture reachability probe -- from repo root,
+                `python3 .github/REPL/test/36.u3.fake-copilot.py` imports /
+                starts without a path error (kill it fast; we assert it
+                does NOT die on ModuleNotFound / bad cwd, not full behavior).
+
+        Author T at .github/REPL/test/42.reorg.test.sh, then:
+
+        #+begin_src bash
+        cd /workspace/cluster
+        bash .github/REPL/test/42.reorg.test.sh   # expect ALL PASS
+        #+end_src
+
+  - [X] D.1 (R->E->P->L) Run T.  For each RED: read which case, fix the
+        offending path/edit in Phase B or C, re-run T.  Loop until ALL
+        PASS.  Do NOT hand-wave a green -- T is the arbiter of G.3.
+
+  - [~] D.2 OPTIONAL live confirm (only if the fleet/room deps are up in
+        THIS environment; skip cleanly otherwise -- these tests need
+        real boxes and are NOT part of the reorg's correctness):
+        run one moved test end-to-end from its new path, e.g.
+        `bash .github/REPL/test/40.swarm.test.sh a` in a separate shell,
+        and confirm it reaches its fixture (no path error) -- the pass/fail
+        of the test's OWN assertions is out of scope here; only the
+        "found its siblings from the new location" property matters.
+        [~] SKIPPED consciously: S8 already proves fixture reachability from
+        the new location without needing live fleet/room deps; the moved
+        tests' OWN assertions need real boxes and are out of this reorg's
+        correctness scope.  T (S1..S8) is the arbiter of G.3 and is ALL PASS.
+
+* DONE Phase E -- commit as one reviewable change (G.5) [2/2] DONE
+
+  - [X] E.1 stage the git-mv + the B/C edits + the new T, and commit with
+        (COMMITTED a8aa31da: 11 renames R096-R100, 8 org.txt citation
+        edits, +plan doc, +42.reorg.test.sh.  nokeys guard exit 0 --
+        hook is NOT installed, ran manually per the copilot-instructions
+        trap.  T ALL PASS post-commit; --follow shows 14 commits survived.)
+        a message that names the refactor and the breakage vectors it
+        fixed.  Confirm the diff is a clean rename-plus-path-rewrite (no
+        accidental content change to the scripts beyond the cd depth and
+        fixture paths):
+
+        #+begin_src bash
+        cd /workspace/cluster
+        git add .github/REPL
+        git status --short .github/REPL
+        # spot-check: renames show as R, edits are small
+        git diff --cached --stat .github/REPL
+        #+end_src
+
+  - [X] E.2 (durable finding) if anything non-obvious surfaced (e.g. a
+        (DONE 6bdaa2c4: .github/REPL/fix.archive/repl-test-reorg.md --
+        3 traps: 34 uses absolute path not $0; git mv does not add the
+        exec bit (40/41 were 100644); the 42-prefix clash recurs.)
+        script with a cd form other than `../..`, or a hidden consumer),
+        record it in .github/REPL/fix.archive/ with a short name and
+        commit.  Otherwise skip -- no drift.
+
+* DONE Phase F -- final Goal checklist  DONE
+  Re-open * Goal and flip G.1..G.6 only after T is ALL PASS and E.1 is
+  committed.  Each G item maps to a check above:
+    G.1 <- A.1        G.2 <- A.2/S1     G.3 <- D (T ALL PASS)
+    G.4 <- C.1/S6     G.5 <- E.1        G.6 <- scope ruling (nothing moved
+                                              from plan-audit/postmortem;
+                                              fix.archive untouched)
+  DONE 2026-09-27: all of G.1..G.6 flipped [X].  Commits a8aa31da (reorg)
+  + 6bdaa2c4 (durable note).  T (S1..S8) ALL PASS pre- and post-commit.
+  One residual, deliberately out of scope and handed off: the FOREIGN
+  42.a/42.b.test.sh (plan 42.room.wait.final) via decouple41 room task
+  20260927T103436Z-375bd0 (Phase A2).

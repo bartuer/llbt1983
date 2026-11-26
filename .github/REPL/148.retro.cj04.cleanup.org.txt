@@ -1,0 +1,72 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 148 retro.cj04.cleanup
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T02:57Z (cj04_w3g4_orch) -- backlog.144.md@432202ab rank 11
+  - cli header: `ASK 0 HITL 0 PERM 0 ERR 2 STALL 23 IDLE 8 DEAD 0 GONE 0|189 live/37 box`
+  - bin/h4-off-rca.py: PRESENT (2029 B, e86e5a3c Oct 15).  Callers: none in code; only plan 102 (DONE,
+    C01..C28 :test_tool: lines) names it.
+  - /workspace/.h4/h20 (2.3M, plan 101 K ABORT scratch; written only by
+    .github/skills/askbench/cdmine/h20lay.sh): PRESENT on 15 boxes c00-c14; absent on c15-c17,
+    cj00-cj11, helix.  Siblings /workspace/.h4/h20a7 and h30c are other data: KEEP.
+  - 134 W7.1 fhb65 (S5/formula-hard-bench_65) evidence, zero bench (askbench-eval ledgers + c04 traces):
+    gold D2:D3 = [[100],[5]] (rbcb09.json hasColumn).  w6final r1/r2/r3 (c04,
+    pair_w6final_2026-10-29T072016Z) all answer 4 and 5: "closest strictly earlier date; same-day
+    records are excluded".  d1b r1 (c08) PASS answers 100 and 5 (on-or-before).  Readback ok in all;
+    no formula error.  Query: "closest past date".  w6final typed 1741 chars (query + Workbook
+    execution specification, which has no date rule); d1b typed 217.
+  - Live on the same files: none (c04_117_436895 will not author 148).
+  - Groups: JOIN `core` (execute), `wave` (progress).  No new room.
+
+* DONE Goal [3/3]
+  - [X] G1 bin/h4-off-rca.py gone from the cluster repo; plan 102 notes where it went (git history).
+  - [X] G2 /workspace/.h4/h20 gone on all 15 boxes; h20a7/h30c untouched.
+  - [X] G3 134 W7.1 [X]: `W7: fhb65 cause=...` line in EAEval report/w5.assert.bench.md.  W7.2 stays
+        HALT (needs x3 bench; token budget rule).  Zero bench in this plan.
+
+* DONE Phase A -- remove bin/h4-off-rca.py [1/1]
+  - [X] A.1 `git rm bin/h4-off-rca.py`; add one line under 102 MEASURED: "bin/h4-off-rca.py removed by
+        plan 148 (git show e86e5a3c:bin/h4-off-rca.py to restore)".  Leave 102's DONE :test_tool: lines.
+    :measured: 59ec3d7b test OK
+    :test_tool: ! test -e bin/h4-off-rca.py && ! git grep -q h4-off-rca -- bin .github/skills && echo OK
+
+* DONE Phase B -- delete /workspace/.h4/h20 on boxes [1/1]
+  - [X] B.1 for b in c00..c14: `ssh ${b}c rm -rf /workspace/.h4/h20` (exact path; never h20a7/h30c).
+        h20lay.sh stays: it rebuilds h20 from j24 if 101 K is ever reopened.
+    :measured: 2026-11-01 15 boxes rm; test empty (h20 0 PRESENT, h20a7/h30c kept)
+    :test_tool: for b in c00 c01 c02 c03 c04 c05 c06 c07 c08 c09 c10 c11 c12 c13 c14; do ssh -o BatchMode=yes ${b}c 'test -e /workspace/.h4/h20 && echo PRESENT; test -e /workspace/.h4/h20a7 || echo LOST' | sed "s/^/$b /"; done   # want no output
+
+* DONE Phase C -- 134 W7.1 fhb65 zero-call diagnosis [1/1]
+  - [X] C.1 Append to EAEval report/w5.assert.bench.md: `W7: fhb65 cause=past-date semantics: w6final
+        reads "closest past" as strictly earlier (same-day excluded) -> D2=4 vs gold 100, 3/3
+        deterministic, readback ok; d1b read on-or-before -> PASS.  Not variance, not apply.  Lever
+        (untested, W7.2 HALT): none safe in the spec block without x3 bench.`  Commit+push EAEval;
+        flip 134 W7.1 [X] with the sha.
+    :measured: EAEval 2339411abe W7 line; 134 W7.1 [X]
+    :test_tool: grep -c '^W7: fhb65 cause=' /workspace/datasets/EAEval_Codebase/report/w5.assert.bench.md && grep -n 'W7.1' .github/REPL/134.*.org.txt
+
+* DONE Phase Z -- integrate [1/1]
+  - [X] Z.1 Both repos pushed; re-run A/B/C :test_tool:; Goal [3/3]; room core done --ref <sha>; wave
+        progress --wi plan/148.
+    :measured: 2026-11-01T03:06Z status 0, A OK, B empty, C 1; cluster+EAEval in sync with origin
+    :test_tool: git status -s .github/REPL/148* bin | wc -l   # want 0, plus A/B/C tests

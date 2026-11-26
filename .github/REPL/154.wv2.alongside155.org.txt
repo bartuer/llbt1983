@@ -1,0 +1,174 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 154 wv2.alongside155 -- move the pinned WV2 149 tree beside the system 155 so ASR D4F940AB lets Excel start it
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  This plan intentionally does not restate any rule.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.
+
+* MEASURED 2026-11-03 helix (root, room core; origin = workspace plan 14 H.4)
+  - Problem: since the 10-31 Intune sync, ASR rule D4F940AB (Office child process) is in block
+    mode and Intune MDM REPLACES local ASROnlyExclusions on some boxes (helix, c10, c11, c13,
+    cj00-cj03); c09/c12/c17 still merge.  Excel -> C:\WebView2Pinned\149...\msedgewebview2.exe
+    => event 1121, pane never connects (infra.pane_connect), bench D.1 dead.
+  - Rejected: C:\Program Files\WebView2Pinned\149... -- still 1121.
+  - Rejected: unpin to 155 -- 155 strips the --remote-debugging-port arg (R-WV2149).
+  - VERIFIED: 149 tree at
+      C:\Program Files (x86)\Microsoft\EdgeWebView\Application\149.0.4022.98
+    + HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder EXCEL.EXE = that dir
+    => smoke-addup "SMOKE ok Numbers!A11=55 in 30s", 0x 1121 since switch,
+       CDP /json/version = Edg/149.0.4022.98 from that exe.  No exclusion, no IT ticket.
+  - Risk: EdgeUpdate owns that Application dir and may garbage-collect a version folder it
+    did not install.  Hence Phase B: keep the bundle on disk and re-unpack when missing.
+
+* TODO Goal [2/4]
+  - [X] every pin/unpack/check site uses the new dir (Phase A)
+  - [ ] the bundle survives on each box outside the EdgeUpdate dir and auto-restores (Phase B)
+  - [X] fleet rolled + verified 1121=0, smoke ok, and survives a forced Intune sync (Phase C)
+        (C.4 natural-cycle re-run still pending)
+  - [ ] old C:\WebView2Pinned path + asr-exclude retired (Phase D)
+
+* DONE Phase A -- change the bundle expansion path [4/4]
+  New dir (Windows): C:\Program Files (x86)\Microsoft\EdgeWebView\Application
+  New dir (WSL):     /mnt/c/Program Files (x86)/Microsoft/EdgeWebView/Application
+  - [X] A.1 cluster repo defaults (committed with this plan):
+        bin/pin-wv2-149.ps1 $PinnedDir, bin/harness-up.ps1 $PinnedDir,
+        bin/bench-ready.sh WV2_EXE/WV2_DIR/WV2_DIR_WIN + the reg parse (awk $NF -> sed REG_SZ,
+        the old one cut paths with spaces), bin/wv2-supply.sh WIN_DIR, bin/bench-manifest.sh exe,
+        bin/bench-ready.test.sh fake pin.
+        :test_tool: bash bin/bench-ready.test.sh  (0 FAIL measured on helix)
+  - [X] A.2 quote audit: every consumer of WV2_DIR / WIN_DIR / PinnedDir must survive spaces and
+        "(x86)" -- wv2-supply.sh remote `tar -C '$WIN_DIR'` over ssh, harness-up.ps1
+        `tar xzf $tgz -C $PinnedDir` (quote it), harness-ready.sh L271 comment.
+        :test_tool: rg -n 'WebView2Pinned' bin/ | rg -v asr-exclude   -> only comments left
+        DONE c00_wave 2026-11-03: consumers already single-quote (wv2-supply.sh remote tar/test) or PS-quote
+        a spaced var arg (harness-up.ps1 tar -C $PinnedDir); 2 stale comments updated (wv2-supply.sh, harness-ready.sh).
+        rg now hits only the B.1 stash C:\ProgramData\WebView2Pinned (new, intended) + asr-exclude.sh.
+  - [X] A.3 workspace repo -- DONE workspace d7e5ad3: install.ps1 default + ASR step reports
+        ok:alongside-system (no exclusion needed); pin-wv2-149.ps1 + bench-ready.sh byte-equal to
+        cluster; archive-build.sh WV2_DIR; tests windows.test 21/0, services.test 22/0; unpack into
+        a 'C:\temp\wv2 t (x86)' path verified.  OfficeAgent/eval/host scripts: NOT touched (user).
+        Original item text: install.ps1 L8 doc + L55 $PinnedDir default (WV2 step unpacks via
+        WSL `tar -C '$wsldir'` -- check the /mnt/c conversion with spaces);
+        bin/pin-wv2-149.ps1 and bin/bench-ready.sh must stay byte-equal to cluster (cmp).
+        Workspace bin/archive-build.sh L28 WV2_DIR (archive SOURCE) -> follow the new dir.
+        :test_tool: cmp each shared file; install.ps1 -Check on helix -> WV2 present, PIN ok
+  - [X] A.4 helix re-verify through the installer, not by hand:
+        install.ps1 -Steps WV2,PIN ; smoke-addup ; Get-MpThreatDetection/1121 since mark = 0 ;
+        bench-ready.sh --local --layer 2 -> wv2.tree=present, pin matches.
+        Then delete the unused C:\Program Files\WebView2Pinned copy on helix.
+        DONE c00_wave 2026-11-03T04:36Z helix (workspace e346c15): install.ps1 WV2,PIN -> WV2=present
+        (new dir), WV2_STASH=present, PIN=ok, RESULT=OK rc 0; smoke-addup.sh -> SMOKE ok Numbers!A11=55
+        in 21s (lane on); 1121 since 04:30Z = 0 (log live, read as fareast\bazhou); Excel's webview
+        browser proc = ...\Application\149.0.4022.98\msedgewebview2.exe; bench-ready L2 wv2.tree=present
+        wv2.stash=present wv2.pin=new dir (L2 READY=no is stages=FAIL[] cases=0 -- provision, not wv2).
+        C:\Program Files\WebView2Pinned removed (Test-Path False).
+        :trap: `powershell -File install.ps1 -Steps WV2,PIN` binds ONE string "WV2,PIN" -> no step runs,
+               still RESULT=OK.  Use `-Command "& '<ps1>' -Steps WV2,PIN"` (C.1 fan-out must too).
+
+* Phase B -- keep the bundle for re-unpack [2/3]
+  - [X] B.1 stash: each box keeps the 149 tarball at a fixed place OUTSIDE the EdgeUpdate dir,
+        e.g. C:\ProgramData\WebView2Pinned\149.0.4022.98.tar.gz (one file, not the split
+        .NN parts).  install.ps1 WV2 step and harness-up.ps1 write it there on first unpack;
+        harness-up.ps1 already prefers $WorkDir\$ver.tar.gz -- point $WorkDir default there.
+        Existing C:\WebView2Pinned\149... trees on boxes are a free source: tar them into the
+        stash before Phase D removes them.
+        :recommend: C:\ProgramData\WebView2Pinned (admin-writable, not touched by EdgeUpdate,
+                    not under the user profile).
+        DONE cluster d347baa1 + workspace e346c15 (plan 17 B.1, c17 measured: stash sha == cat .NN).
+        helix: install.ps1 -> WV2_STASH=present:C:\ProgramData\WebView2Pinned\149.0.4022.98.tar.gz.
+  - [X] B.2 self-heal: pin-wv2-149.ps1 (runs every install/harness-up) -- if the tree is
+        ABSENT and the stash exists, unpack the stash before writing the policy; if both
+        absent, print ABSENT + the wv2-supply.sh command, never pin to a missing dir.
+        bench-ready.sh L2 reports wv2.stash=present|ABSENT next to wv2.tree.
+        :test_tool: on helix: rename the Application\149... dir away, run pin-wv2-149.ps1 ->
+                    tree restored, smoke-addup ok; rename back if anything fails.
+        DONE c00_wave helix 2026-11-03 (live tree NOT renamed -- Excel open on it): cluster pin-wv2-149.ps1
+        -PinnedDir 'C:\temp\heal t (x86)' (empty) -> PINNED_TREE=ABSENT then healed-from-stash rc 0,
+        exe present; live policy restored.  c17 also: both absent -> REFUSED rc 1.
+        smoke-addup on a healed tree rides C.1/C.3 (a box that self-heals during rollout).
+  - [ ] B.3 measure EdgeUpdate GC: after the next WebView2 runtime update on any box, check
+        whether Application\149.0.4022.98 survived.  Record the answer here; if it is wiped,
+        consider a scheduled task to run B.2 at logon.
+
+* Phase C -- fleet rollout [3/4]
+  - [X] C.1 push cluster + workspace; bench-manifest; fleet pull; run pin (install.ps1
+        -Steps WV2,PIN or harness-up.ps1) on every box, the MDM-replace boxes first:
+        helix, c10, c11, c13, cj00, cj01, cj02, cj03; then c09, c12, c17.
+        Coordinate with c17_installer (workspace plan 14 H.5) in room repair.
+        DONE c00_wave 2026-11-03: helix via install.ps1 (A.4).  The other 10 have no workspace repo
+        (except c12/c17), so per box: tar old C:\WebView2Pinned\149 -> stash
+        C:\ProgramData\WebView2Pinned\149.0.4022.98.tar.gz, then cluster bin/pin-wv2-149.ps1
+        (B.2 self-heal unpacks into the new dir + pins).  c10 c11 c13 cj00-03 c09 c12 c17:
+        PIN_RC=0, policy = new dir (c17 already had the tree).  Workspace side = workspace e346c15.
+  - [X] C.2 per box: 1121 count since rollout = 0, smoke-addup ok, CDP Edg/149.
+        :test_tool: bench-ready.sh --layer 2 (fleet table) -> every box wv2.tree=present pin=new dir
+        DONE: covered by the C.3 rows (TREE present, POLICY ok = new dir, 1121 0, SMOKE ok, WV2PROC 149
+        replaces CDP).  Smoke = walt-smoke (/home/*/ walt socket; root's socket is stale on c13/c17);
+        smoke-addup on c12/c17 fails "pane never settled (card=True)" = sign-in card, not WV2.
+  - [X] C.3 per-box Intune-resilience smoke: prove an MDM sync cannot undo the fix.
+        The fix rests on 3 things Intune could touch: the 149 tree in the EdgeUpdate dir, the
+        HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder EXCEL.EXE
+        value, and ASR D4F940AB not blocking a child under that dir.
+        New bin/wv2-intune-smoke.sh (one box, as the DESKTOP user via WSL interop, like asr-probe.sh):
+          1. mark = now; record ASR D4F940AB action (expect 1=block -- else the smoke proves nothing,
+             print UNTESTED) and the ASROnlyExclusions list (expect no WebView2Pinned entry needed).
+          2. force a sync: Start-ScheduledTask on the EnterpriseMgmt "PushLaunch" task
+             (fallback: Settings > Accounts > Access work > Sync); wait until
+             DeviceManagement-Enterprise-Diagnostics-Provider/Admin logs event 209/208 after mark
+             (sync done), cap 10 min.
+          3. after sync: policy value == "$NewDir\149.0.4022.98", tree present,
+             ASR rule still 1 (the hostile case held), workspace bin/smoke-addup.sh SMOKE ok
+             (helix has no walt MCP socket -- walt-smoke.sh is not the box smoke),
+             CDP /json/version = Edg/149, 1121 count since mark = 0.
+          Prints one row: BOX ASR SYNC POLICY TREE SMOKE CDP 1121 VERDICT.
+          VERDICT=OK only if all hold; UNTESTED if ASR!=block or no sync event (not a pass).
+        Run on every box from C.1 (MDM-replace boxes first), after C.2 is green.
+        Re-run once >= 24 h later without forcing (the natural Intune cycle) on helix + one cj box.
+        TOOL c00_wave 2026-11-03: bin/wv2-intune-smoke.sh [--no-sync].  Measured: the Admin log has NO
+        208/209 here; "Schedule to run OMADMClient by client" = rc 0x80070002, 0 events (fake OK, caught).
+        Sync proof = PushLaunch rc 0 + Operational events > 0 then 30 s quiet.  Excel CDP is not on :9223
+        -> WV2PROC = Excel's msedgewebview2 browser exe dir instead of CDP.
+        helix 04:5xZ: ASR 1>1 SYNC done:ev64:125s:rc0/0 POLICY ok TREE present SMOKE ok WV2PROC 149 1121 0 -> OK.
+        :test_tool: for b in helix c10 c11 c13 cj00 cj01 cj02 cj03 c09 c12 c17; do
+                      ssh ${b}wsl bash /workspace/cluster/bin/wv2-intune-smoke.sh; done
+                    -> every row VERDICT=OK (UNTESTED rows listed with reason; FAIL row -> Phase B.2
+                       self-heal or a policy-key re-pin item, then re-run)
+        FLEET c00_wave 2026-11-03 @7585e8ca+fresh-Excel filter: 11/11 VERDICT=OK
+          box    ASR  SYNC                    POLICY TREE    SMOKE WV2PROC        1121
+          helix  1>1  done:ev496:246s:rc0/0   ok     present ok    149.0.4022.98  0
+          c10    1>1  done:ev253:97s:rc0/0    ok     present ok    149.0.4022.98  0
+          c11    1>1  done:ev266:90s:rc0/0    ok     present ok    149.0.4022.98  0
+          c13    1>1  done:ev266:82s:rc0/0    ok     present ok    149.0.4022.98  0
+          cj00   1>1  done:ev263:77s:rc0/0    ok     present ok    149.0.4022.98  0
+          cj01   1>1  done:ev80:125s:rc0/0    ok     present ok    149.0.4022.98  0
+          cj02   1>1  done:ev455:80s:rc0/0    ok     present ok    149.0.4022.98  0
+          cj03   1>1  done:ev264:85s:rc0/0    ok     present ok    149.0.4022.98  0
+          c09    1>1  done:ev253:85s:rc0/0    ok     present ok    149.0.4022.98  0
+          c12    1>1  done:ev267:78s:rc0/0    ok     present ok    149.0.4022.98  0
+          c17    1>1  done:ev439:96s:rc0/0    ok     present ok    149.0.4022.98  0
+        :trap: c10/c09/c17 had STALE pre-pin Excel sessions (Oct 28-Nov 3) still running webview from
+        C:\WebView2Pinned -> watcher now counts only Excel started after the watch.  See D.1.
+  - [ ] C.4 natural-cycle re-run (no forced sync) >= 2026-11-04 05Z on helix + cj00:
+        :test_tool: ssh ${b}wsl bash /workspace/cluster/bin/wv2-intune-smoke.sh --no-sync -> VERDICT=OK
+
+* Phase D -- retire the old path [0/2]
+  - [ ] D.1 after C.2 green and B.1 stash present: delete C:\WebView2Pinned on boxes.
+        First close stale Excel sessions still on the old dir (c10 pid16976, c09 pid17740,
+        c17 pids 4272/20012/26800/9956 -- verify owner is idle, not a running bench).
+  - [ ] D.2 mark bin/asr-exclude.sh superseded (header note; keep for ASR audit-mode boxes);
+        install.ps1 ASR step stays check-only/informational (17c9c8b).
+        Flip workspace plan 14 H.4 [X] citing this plan's commits.

@@ -1,0 +1,395 @@
+; -*- mode: Org;-*-
+
+#+TITLE: cj08 from cj02 — peer-to-peer provision, intra-region
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Context
+  One edge of plan 25 Phase 7's fan-out tree (user ruling 2026-09-24).
+    (link "../25.japan.east.from.helix.org.txt" 1)
+    (link "./README.md" 1)
+
+  : source      cj02   10.12.0.92
+  : destination cj08   10.12.0.247
+  : transport   intra-region 10.12 peer link — MEASURED 50.0 MB/s
+  :             (vs 34.9 MB/s from helix; cj00->cj02, rsync, 2026-09-24)
+
+  :trap: DO NOT LATENCY-TEST THIS LINK WITH `bash /dev/tcp`.  cj00
+  measures **111 ms to its own 127.0.0.1**, so that probe reports the
+  box's own overhead, not distance — it made the CLOSER link look 2x
+  worse than the cross-region one.  Grade THROUGHPUT.
+
+* Goal [3/3] DONE
+  - [X] G1 STAGE 2 — `bin/service-ready.sh cj08` exits 0, VERDICT=READY.
+        :MET_2026-09-24 — rc=0, READY 13/13.  Took one real fix (1.2c);
+        the cause was a step-ORDER bug in our own provisioner, now
+        shipped as `service-provision.sh` step 5b3, mutation-tested 2/2.
+  - [X] G2 STAGE 3 — `bin/harness-ready.sh cj08` reaches 6/7
+        (`H4_WV2=noask` is CANNOT TELL on a box with no Excel, by the
+        grader's own legend — it cannot go green and must not be
+        reported as a red work item).
+        :MET_2026-09-24 — 6/7, rc=1 as designed.  `H1_CTR=1 IMAGE=y
+        P2222=up H2_API=healthy EMACS_WSL=y EMACS_CTR=y`, `H4_WV2=noask`
+        confirmed unaskable (EXCEL_ABSENT), not excused.
+  - [X] G3 BORN CLEAN — no `nx`, no Windows sshd, no `:22`, no
+        `fleet-*` task, each with a live control beside it.
+        :MET_2026-09-24 — `sshd=NotPresent nx=0 p22=0 fleet=none`, each
+        paired with a positive control on the SAME probe.  The controls
+        earned their keep: they caught the first scan returning a
+        perfect all-clean verdict from a probe that was silently dead.
+
+* Phase 0 — the SOURCE must actually hold the payload [1/1] DONE
+  :***_A_SEEDER_THAT_DOES_NOT_HOLD_THE_PAYLOAD_IS_NOT_A_SEEDER._***
+
+  - [X] 0.1 VERIFY cj02 HAS A COMPLETE OfficeAgent TREE.
+        : ssh cj02 'du -sh /workspace/OfficeAgent; \
+        :   test -f /workspace/OfficeAgent/scripts/dev-loop-tmux.sh \
+        :   && echo COMPLETE || echo INCOMPLETE'
+        Want: **32 G** and `COMPLETE`.
+        :MEASURED_2026-09-24 — cj02 is **INCOMPLETE**.  It holds 24-25 G of a
+        32 G tree and `scripts/dev-loop-tmux.sh` is ABSENT, so this
+        phase is REAL WORK: repair the source before running Phase 1.
+        : rsync -a --partial --inplace /workspace/OfficeAgent/ cj02:/workspace/OfficeAgent/
+        (from cj00 or cj01, which are complete)
+        :trap: `test -d` CANNOT TELL A COMPLETE TREE FROM AN
+        INTERRUPTED ONE.  cj02-cj05 hold 24-25 G of a 32 G tree with
+        the RIGHT top-level file count (79) and the RIGHT `.git` size
+        (16 G), so every cheap check passes.  The discriminator is a
+        NAMED FILE THE CONSUMER OPENS — `scripts/dev-loop-tmux.sh`,
+        which `container-up.sh` needs to wrap the api tmux session.
+        Without it `harness-ready.sh` says `H2_API=nosess`, which reads
+        as an api-server fault and is not.
+        :AND_STAGE_2_DOES_NOT_GRADE_THIS.  cj02 can be READY 13/13 and
+        still be useless as a seeder; `service-ready.sh` never looks at
+        the OfficeAgent tree.
+
+        :CORRECTION_2026-09-24_RE-MEASURED_FROM_cj00 — the INCOMPLETE
+        note above is **STALE**.  cj02 was repaired between the writing
+        of this plan and its execution.  No repair work was needed and
+        none was done; this item is a VERIFICATION that passed.
+        Measured with cj00 (a known-complete tree) as the CONTROL in
+        the same command shape, five discriminators, all equal:
+
+        | discriminator            | cj02 (source) | cj00 (CONTROL) |
+        |--------------------------+---------------+----------------|
+        | `du -sh`                 | **32 G**      | 32 G           |
+        | top-level entries        | 52            | 52             |
+        | `.git`                   | 16 G          | 16 G           |
+        | `scripts/dev-loop-tmux.sh` | present, 5274 b | present, 5274 b |
+        | files outside `.git`     | **374873**    | 374873         |
+        | `git rev-parse HEAD`     | **e0ad55a42d**| e0ad55a42d     |
+
+        The last row is the one that counts, per the repo rule *VERIFY A
+        SYNCED REPO BY `HEAD` + `fsck`, NOT BY `du`* — matching byte
+        counts prove nothing about object integrity, and `du` is exactly
+        the check that passed while the tree was broken.  The named
+        file the consumer opens is present at the right SIZE too, which
+        `test -f` alone would not have told us.
+        :NOTE_THE_TOP-LEVEL_COUNT_IS_52,_NOT_79.  The README and this
+        file both assert 79 top-level entries.  Measured 52 on BOTH
+        cj02 and cj00 — so 79 is stale as well, and it does not matter,
+        because a count that is equal on the suspect and the control
+        discriminates nothing either way.  Recorded so the next reader
+        does not chase it as a deficit.
+
+* Phase 1 — stage 2 on cj08 [2/2] DONE
+  - [X] 1.1 PROVISION.  Run FROM a box inside 10.12 (cj00), not helix —
+        intra-region peer copy, no cross-edge hop.
+        : bin/service-provision.sh cj08
+        :trap: THE BOX RUNS ITS OWN CHECKOUT.  Confirm the driver's
+        `/workspace/cluster` is current first; a stale copy runs a
+        provisioner without the LFS-hydration, ghcp+emacs and
+        `/etc/environment` fixes and reports success anyway.
+        :DONE_2026-09-24 — driver cj00 `/workspace/cluster` was at
+        `4db9dc1`, equal to `origin/master` after `git fetch --all`, so
+        the staleness trap above was checked and CLEARED before the run.
+        Ran `bin/service-provision.sh cj08` from cj00 (inside 10.12).
+        Starting state was a bare stage-1 box — no OfficeAgent, no
+        docker, lserver/fleet-token both `inactive`, only :2200 open.
+        All stages reported green, INCLUDING the two the plan lists as
+        "things the provisioner still does not do":
+        : wam-runtime  seeded from this driver          <- 1.2(a), automated
+        : win-node     NODE_ACTION=installed:24.14.0 dropin=written  <- 1.2(b)
+        : supervise    units=5/5 ... strays=0
+        So 1.2(a) and 1.2(b) are now IN the script and needed no hand
+        work.  1.2(c) did — see below; it is the half that was missing.
+
+  - [X] 1.2 :test_tool: `bin/service-ready.sh cj08` -> rc=0 READY 13/13.
+        :THREE_THINGS_THE_PROVISIONER_STILL_DOES_NOT_DO, each measured
+        on an earlier box in this region — do them if a cell is red:
+        (a) **WAM runtime cache** — `/mnt/c/Users/Public/wam-lserver/`
+            (98 MB of MSAL native binaries) is NOT created by any
+            script.  Absent -> `TOKEN=ERR`, body *"no bootstrapped WAM
+            runtime ... start L-server once to create it"* — which is
+            misleading: starting L-server does NOT create it.  Copy it:
+            : rsync -a /mnt/c/Users/Public/wam-lserver/ cj08:/mnt/c/Users/Public/wam-lserver/
+        (b) **`/etc/environment`** — the provisioner writes
+            `L_WINDOWS_NODE` to the drop-in and `.bashrc`.  A box with
+            only those TWO mints tokens and cannot COMPLETE:
+            `TOKEN=mint` green, `COMPL=NOSTOP` red, error
+            `TOKEN_WSL_WAM_BOOTSTRAP_NODE_MISSING` naming a node that
+            IS installed.  Three writers, three readers — set all.
+        (c) **restart after (a)/(b)** — `systemctl restart
+            fleet-token`, then kill and relaunch the lserver tmux
+            session so the pane inherits the new environment.
+        :trap: `TOKEN=ERR` ON A FIRST GRADE CAN ALSO BE A STARTUP RACE.
+        Re-grade once before investigating.
+
+        :RESULT_2026-09-24 — **rc=0 VERDICT=READY 13/13.**  G1 met.
+        : cj08  y y y  up up  ok  sock up  mint  ok ok ok  y y  READY
+
+        :WHAT_IT_TOOK — the first grade was `COMPL=NOSTOP` / `GAP`, the
+        (b) signature the plan predicts.  Walked the plan's ladder:
+        1. RE-GRADED first, per the race trap.  Identical -> not a race.
+        2. CONTROL: graded cj02 in the same shape -> `COMPL=ok READY`.
+           A working box beside the suspect, per R-MEASURE.
+        3. Compared the THREE WRITERS on both boxes: `/etc/environment`,
+           the fleet-token drop-in, `.bashrc` — **byte-identical**, and
+           `node.exe` present at 91 MB.  So (b) was already satisfied and
+           re-applying it would have been a no-op on a correct file.
+        4. The discriminator was the RUNNING PROCESS, not the config:
+           : cj08  /proc/<lserver>/environ   L_WINDOWS_NODE  ABSENT
+           : cj02  /proc/<lserver>/environ   L_WINDOWS_NODE  present   <- CONTROL
+           Same files on disk, opposite process state — which is (c),
+           and ONLY the differential could have said so.
+        Applied (c): `tmux kill-session -t lserver` + relaunch
+        `/usr/local/sbin/wam-lserver-tmux`.  New pane carried both
+        variables and `COMPL` went `ok`.
+
+        :ROOT_CAUSE_WAS_THIS_REPO'S_OWN_STEP_ORDER,_NOT_THE_BOX.
+        `service-provision.sh` starts the lserver pane in **step 4** and
+        writes the environment in **step 5b** / seeds WAM in **5b2** —
+        nothing re-execs the pane afterwards.  Step 5b2 already restarts
+        `fleet-token` for precisely this reason, so systemd re-read the
+        drop-in (`TOKEN=mint` GREEN) while the tmux pane did not
+        (`COMPL` RED).  **That split is what makes the symptom read as an
+        lserver fault**, and it is why the error string
+        `TOKEN_WSL_WAM_BOOTSTRAP_NODE_MISSING` accuses the node install —
+        the one thing that was already correct.
+        :trap: A RESTART IS NOT A RELOAD.  A pane's environment is fixed
+        at exec time; `systemctl restart` cannot reach it, because the
+        pane is not a unit.  Kill + relaunch is the only thing that takes.
+
+        :SHIPPED_AS_A_SCRIPT (R-REPEATABLE — a hand-fix is not a result).
+        Added **step 5b3** to `bin/service-provision.sh`, placed AFTER
+        5b/5b2 so it owns the precondition rather than racing it.  Both
+        halves done in the same turn: today's box fixed, next box born
+        correct.  MUTATION-TESTED 2/2 on cj08, both arms, because a gate
+        that has only been seen pass is not known to gate:
+        | arm | induced state | block says | grade |
+        |-----+---------------+------------+-------|
+        | no-op  | already inherited      | `inherited (no-op)`     | READY |
+        | repair | env+bashrc stripped, pane started blind, config then restored | `re-exec'd, inherited` | READY |
+        The induced arm reproduced the ORIGINAL red exactly
+        (`COMPL=NOSTOP` / `GAP`), so the fault the fix repairs is
+        measurably the fault that was seen — not a lookalike.
+        :trap: INDUCING THIS FAULT IS HARDER THAN IT LOOKS, and my first
+        two attempts FAILED SILENTLY — the relaunched pane kept showing
+        the variables and I nearly recorded a false green.  The pane does
+        NOT read `/etc/environment`; it inherits from `su - bazhou`,
+        whose `.bashrc:120` exports `L_WINDOWS_NODE` (written by 5b).
+        Stripping only `/etc/environment` therefore changes nothing
+        observable.  Both writers must be stripped AND the launcher run
+        under `env -u` to reproduce the real step-4 state.
+
+* Phase 2 — stage 3 on cj08 [2/2] DONE
+  - [X] 2.1 DOCKER + IMAGE + CONTAINER.
+        : # docker is NOT installed by any provisioner on these boxes
+        : ssh cj08 'command -v docker || curl -fsSL https://get.docker.com | sh'
+        : # ship the image over the peer link, streamed, no temp file
+        : ssh cj02 'docker save officeagent:devlatest | gzip -1' \
+        :   | ssh cj08 'gunzip -c | docker load'
+        : ssh cj08 'cd /workspace/cluster && bash bin/container-up.sh'
+        :trap: **containerd's UNIT FILE CAN EXIST AND systemd NOT SEE
+        IT.**  MEASURED on cj00: `containerd.io` shipped
+        `/lib/systemd/system/containerd.service`, but `/lib` is a REAL
+        DIRECTORY on this Ubuntu 26.04 distro and `systemd-analyze
+        unit-paths` lists only `/usr/lib/systemd/system`.  `ls` showed
+        the file while `systemctl enable` said *"Unit does not exist"*.
+        dockerd then looped 151 times on a containerd socket that never
+        appeared.  Fix: copy the unit to `/usr/lib/systemd/system/`,
+        `daemon-reload`, `enable --now containerd`.
+        :VERIFY_BY_Id,_NEVER_BY_SIZE — `docker images` reports 18.7 GB
+        (sum of layers, shared included); the wire cost is ~5.0 GB
+        gzipped.  Size and name are exactly the properties that lied in
+        the OneDrive 0-byte failure.
+        : docker image inspect officeagent:devlatest --format '{{.Id}}'   # both ends
+
+        :DONE_2026-09-24 — but the SOURCE in the recipe above is WRONG.
+
+        :***_cj02_HAS_NO_DOCKER,_SO_IT_CANNOT_SEED_AN_IMAGE._***  The
+        `ssh cj02 'docker save ...'` line at the head of this item cannot
+        run.  MEASURED across all five peers in one `parallel --tag`
+        sweep, which is why this was one probe and not five:
+        : cj01 NO_DOCKER   cj02 NO_DOCKER   cj03 NO_DOCKER
+        : cj04 NO_DOCKER   cj05 NO_DOCKER
+        : cj00 /usr/bin/docker  sha256:1c76b9bad...   <- the ONLY holder
+        So the image seeder for this pair is **cj00**, the driver, and
+        the Phase-0 payload seeder stays cj02.  A pair's source is
+        per-ARTIFACT, not per-BOX — the OfficeAgent tree and the docker
+        image live on different boxes, and this file assumed one source
+        for both.  Same for the other five sub-plans: their `from cjMM`
+        name is about the TREE and must not be read as the image source.
+
+        :DOCKER — the containerd unit trap fired EXACTLY as written.
+        `get.docker.com` finished with `WARNING: unable to enable the
+        docker service` and exit 0, and `docker version` printed nothing:
+        : ls /lib/systemd/system/containerd.service        -> present, 1242 b
+        : ls /usr/lib/systemd/system/containerd.service    -> No such file
+        : ls -ld /lib                                      -> REAL DIRECTORY
+        : systemd-analyze unit-paths | grep lib            -> /usr/lib/... only
+        : systemctl list-unit-files containerd.service     -> "0 unit files listed"
+        The file is visible to `ls` and invisible to systemd.  Fixed per
+        the recipe (copy to `/usr/lib/systemd/system/`, `daemon-reload`,
+        `enable --now containerd`) and the SAME fix was needed for
+        `docker.service` + `docker.socket`, which the trap does not
+        mention.  Result `DOCKER=active CONTAINERD=active`,
+        `client=29.8.1 server=29.8.1`.
+
+        :SHIPPED (R-REPEATABLE).  `bin/provision-wsl.sh` already installed
+        docker, so this box was BORN with the fault and would have been
+        again.  Fixed there: copy all three units when `/usr/lib` lacks
+        them, start **containerd before docker** (the other order is what
+        produced cj00's 151-restart loop), and — the part that hid it —
+        **deleted the `|| service docker start` fallback**, which made the
+        line succeed while leaving no daemon running.
+        :trap: `docker --version` REPORTS THE CLIENT EVEN WHEN THE DAEMON
+        IS DOWN, so the old `emit DOCKER` printed a healthy-looking
+        version string for a dead tier.  It now asserts on
+        `{{.Server.Version}}` + `systemctl is-active containerd`, verified
+        on the live box: `cli=29.8.1 server=29.8.1 containerd=active`.
+
+        :IMAGE — streamed cj00 -> cj08 over the peer link, no temp file,
+        **5m44s**.  Verified BY Id on both ends, never by size, per the
+        rule in this item:
+        : cj00  sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        : cj08  sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        (`docker images` duly reported the misleading 5.06GB DISK USAGE.)
+
+        :***_THE_LFS-POINTER_TRAP_FIRED_TWICE_AND_IS_NOT_IN_THIS_PLAN._***
+        `container-up.sh` failed with `ARCADIA=MISSING ... no arcadia
+        bundle on this box` while the file was sitting right there:
+        : cj08 archive/amd64.arcadia.dev.base.azl3.0.tar.gz  133 bytes
+        : cj00 (same path)                              49034304 bytes
+        133 bytes is the LFS POINTER TEXT, not the payload — the exact
+        `[ -f ]`-loves-a-pointer shape the repo contract names.  Audited
+        the whole directory rather than fixing one file, which is how the
+        second hit was found: **4 of 5 artifacts were pointers**
+        (arcadia, container-tmux, tserver, wwwrootsdx; only lserver was
+        real, which is why stage 2 passed).
+        Seeded all four from cj00 over the peer link and verified by
+        **md5, not by exit code** — 4/4 equal.
+        :AND_A_POINTER_JOIN_PRODUCES_A_PLAUSIBLE_ARTIFACT.  The emacs
+        bundle ships as three split parts, all three were pointers, and
+        `container-up.sh` happily `cat`ed them into a **401-byte
+        `/tmp/...tar.gz`** — a file that exists, has the right name and is
+        pure garbage.  That is the truncated-tarball trap with a new face:
+        the joined file is the thing most likely to be trusted on sight.
+        Deleted the bad join, seeded the three real parts (125 MB + 125 MB
+        + 25 MB), md5 3/3 equal, then `EMACS=installed`.
+
+        :***_CORRECTION_—_"4_of_5"_WAS_ITSELF_A_MEASUREMENT_ERROR._***
+        That count came from a `for f in archive/*.tar.gz` loop, and
+        **that glob cannot see a split part**: `microcosmo.tar.gz.00`
+        does not end in `.tar.gz`.  So the audit I wrote to catch the
+        pointer trap had a blind spot of exactly the artifacts the trap
+        most often hits — the big ones, which are split *because* they
+        are big.  Re-audited with `for f in *` (every file, no pattern):
+        : REAL    17 files
+        : POINTER  9 files   <- microcosmo.tar.gz.00 .. .08, ~134 b each
+        The true starting state was **13 of 22 files unhydrated**, not
+        4 of 5.  Nothing in `bin/` consumes `microcosmo` (it is the
+        crossapp-cases-1224 eval corpus), so G1-G3 were never affected —
+        but the count in the previous commit message is wrong and this
+        is the correction.
+        :trap: **A GLOB IS A FILTER, AND A FILTER IS AN ASSUMPTION.**
+        `*.tar.gz` silently encodes "artifacts are single files", which
+        is false for exactly the ones that exceed the LFS object cap.
+        The audit did not fail — it answered a narrower question than the
+        one I asked, and reported that answer with full confidence.
+        Found only because a backgrounded `find` (run for an unrelated
+        reason) listed the parts.
+        Seeded all 9 from cj00 and verified NOT by md5-per-part but
+        against the sha256 `archive/README.split.md` publishes for the
+        REASSEMBLED stream — an independent expected value, not a
+        sender-vs-receiver comparison that is equally happy when both
+        ends are wrong:
+        : cat microcosmo.tar.gz.* | sha256sum
+        :   3684adf873337c5cfcca60b1f19ddb8815d04d3051a2bd59b4fe0e7f3044f3f0  == README
+        :   bytes=1066671661                                                  == README
+        Final state: **POINTERS_REMAINING=0** across all 20 files, 1.6 G.
+
+  - [X] 2.2 :test_tool: `bin/harness-ready.sh cj08` -> 6/7.
+        Want `H1_CTR=1 IMAGE=y P2222=up H2_API=healthy EMACS_WSL=y
+        EMACS_CTR=y`, with `H4_WV2=noask`.
+        :rc=1_IS_EXPECTED_AND_CORRECT — see G2.
+
+        :RESULT_2026-09-24 — **6/7, rc=1, exactly the wanted row.**
+        : BOX   H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj08  1      y     up    healthy y         y         noask  GAP
+        The first grade was 5/7 with `EMACS_CTR=NO` — a REAL gap, and the
+        LFS-pointer story in 2.1 is what fixed it.  `H4_WV2=noask` is the
+        only remaining cell and it is CANNOT TELL, not a failure.
+        VERIFIED it is genuinely unaskable rather than assumed from the
+        legend, because "cannot tell" is the reading most likely to be
+        used to excuse a real red:
+        : EXCEL_ABSENT      <- no Excel on the box to embed WebView2
+        : NO_INTEROP        <- `powershell.exe` not on PATH for the probe
+        With no Excel there is no embedder, and R-WV2149's own rule says
+        the ONLY honest WV2 probe goes through Excel.  So `noask` is
+        structurally correct here and must not be reported as a work item.
+
+* Phase 3 — born clean [1/1] DONE
+  - [X] 3.1 :test_tool: R-NORELAY scan WITH live controls.
+        : sshd=absent  nx=absent  p22=0  fleet=none
+        : controls: tasks>300  users=4     <- proves the probe sees things
+        :trap: A COUNT OF 0 WITH NO CONTROL IS NOT EVIDENCE.  A probe
+        that is silently failing also returns 0.
+
+        :RESULT_2026-09-24 — **cj08 IS BORN CLEAN.  G3 met.**
+        : sshd=NotPresent   nx=0   p22=0   fleet=none
+
+        :***_AND_THE_CONTROL_CAUGHT_MY_FIRST_SCAN_LYING._***  This is the
+        single most valuable thing in this phase, so it is recorded in
+        full.  Run 1 returned a PERFECT all-clean verdict:
+        : sshd=  nx=0  p22=0  fleet_tasks=0        <- looks like 4/4 PASS
+        : tasks_total=0   users_total=0            <- CONTROLS: IMPOSSIBLE
+        A Windows box has ~550 scheduled tasks and >0 users, so the zeros
+        were the probe dying, not the box being clean.  Cause: bare
+        `powershell.exe` / `net.exe` / `schtasks.exe` are NOT on PATH in a
+        non-interactive ssh shell, so every invocation returned empty and
+        `grep -c` faithfully counted 0.  **Without the two control lines
+        this phase would have reported a green R-NORELAY verdict it had
+        not measured** — and this is a promise made to Cyber Defense
+        Investigations, the worst possible place for a false green.
+        Fixed by calling the binaries by ABSOLUTE PATH
+        (`/mnt/c/Windows/System32/...`); interop itself was fine
+        (`WSLInterop enabled`, direct invoke returned `HELLO_CONTROL`).
+
+        :EVERY_NEGATIVE_HAS_A_POSITIVE_BESIDE_IT, same command, same
+        parse — so each 0 is a real absence and not a broken matcher:
+        | suspect (want absent) | measured | positive control (same probe) |
+        |-----------------------+----------+-------------------------------|
+        | `OpenSSH.Server`      | NotPresent | `OpenSSH.Client` = **Installed** |
+        | local user `nx`       | 0        | `Guest`=1, `BuiltInAdmin`=1   |
+        | listeners on `:22`    | 0        | `:3389`=2, `:135`=2           |
+        | `fleet-*` tasks       | 0        | 553 tasks total, 393 match `Microsoft` |
+        Plus the plan's own two controls, both hit exactly:
+        : tasks>300  -> 553        users=4 -> 4 (BuiltInAdmin,
+        :                            DefaultAccount, Guest, WDAGUtilityAccount)
+        :NOTE `bazhou` IS NOT A VALID CONTROL HERE and my first attempt
+        used it, getting `grep -cw bazhou = 0` on a box that has the
+        human.  bazhou is an **Entra** principal, not a local SAM account,
+        so `net user` cannot list it (R-IDENTITY: two disjoint
+        namespaces).  A control that is absent for its own unrelated
+        reason silently breaks the control, not the probe.

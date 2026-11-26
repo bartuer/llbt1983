@@ -1,0 +1,251 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 180 share.file.via.wx -- give an outside meeting attendee the demo files through WeChat File Transfer, by QR
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* HOLD LIFTED 2026-11-23T09:31Z (owner: "after the plan 180 done, /exec_plan 180 in room core")
+  Run in room =core= (not topic): =room -c core plan .github/REPL/180.share.file.via.wx.org.txt --dry-run=, then for
+  real.  Hold history: authored 04:25Z on hold ("hold not exec it immediately").
+
+* USER VERBATIM 2026-11-23T09:31Z (owner via CLI, cj05_106_orchbak; /org_plan + /exec_plan)
+  "audit the plan 180 and /org_plan update add such rule, if a meeting have external user (except bartuer, it is me on
+  mac) then when a all turn finish and the demo post the zip, also generate the QR code for wechat file transfer
+  assistant, anyone scan the QR code could download the full zip, quickly, but when there is no other external
+  attendance, no QR at all but for test purpose, if barture (me on mac) join, show QR, after the plan 180 done,
+  /exec_plan 180 in room core"
+
+* USER VERBATIM 2026-11-23T12:5xZ (meeting 51069d46, spoken; routed to cj07_teams_meeting_qa, turn 21)
+  "哦，我明白了，会议聊天里不能发图，怪不得我们收不到png呢? ... 我有办法了，我们可以在后端把二维码直接发到飞书群里。 我们修改一下计划1 8 0。
+  如果遇到要下载二维码的情况，就给它发到飞书群里。"
+  (translated from Chinese: "Oh, I see -- the meeting chat cannot carry images, no wonder we never got the PNG ... I have
+  a way: the backend sends the QR straight to the Feishu group.  Let's change plan 180: whenever a QR for a download is
+  needed, send it to the Feishu group.")
+  Applied (cj07_teams_meeting_qa): R-QR "where" + G2 + B.2 + B.3 + Z.1 now say Feishu group for the QR IMAGE; the
+  meeting chat keeps ONE text line pointing at it.  Open: which group (see B.3 :decision:).
+
+* RULE R-QR (owner 09:31Z; WHERE changed 12:5xZ: the QR image goes to the Feishu group) -- when the QR is shown, and what it gives
+  - Trigger = the demo's =zip_uploaded= milestone with ok=true (cluster =bin/playbook_run.py= line ~453: every turn
+    finished and the final zip is posted).  Not =brief_pushed=, not per turn.
+  - Shown iff the meeting chat has at least one member OUTSIDE the owner's tenant: an
+    =anonymousGuestConversationMember=, or an aadUser / federated member whose tenantId != the owner's.  Two kinds:
+    - external = any such member whose display name is not =bartuer=  -> QR (the real case);
+    - test     = the only outside member is =bartuer= (the owner himself on his Mac, joined as an anonymous guest,
+                 demo_issues D2 MEASURED) -> QR too, the line says "(test)".
+    - none     = tenant-only meeting -> NO QR, no line, no WeChat login attempted.
+  - What it gives: the FULL zip of that run (no =share zip= gate -- the owner ruled the zip may go to outside
+    attendees).  The one who scans gets it in HIS OWN WeChat File Transfer.  ONE QR per =zip_uploaded=, posted ONCE:
+    no fresh QR after a send, no 30-min loop (owner 11:07Z, below).  The guest dir is logged out + deleted right after
+    the send, or when the QR expires unscanned (WeChat web QR ~2-5 min), or at =meeting_ended=.
+    :USER_VERBATIM_2026-11-23T11:07Z: (owner via WeChat, c07_chhk_wx; translated from Chinese) "No need for the 30-minute
+      loop; just once is enough."
+  - Where (owner 12:5xZ): the QR IMAGE goes to the Feishu QR group (chathook =bin/feishu.mjs send --chat oc_.. --image
+    PNG=, an inline image, plan 16); the meeting chat gets only ONE text line "QR for <zip> is in Feishu group <name>"
+    -- the Teams meeting chat shows no image (owner 12:5xZ; 178 F.11 / 19 rules: no PNG in the meeting chat).
+  - Quickly: QR in the Feishu group <= 30 s after =zip_uploaded=; the zip in the scanner's File Transfer <= 60 s after
+    he confirms on his phone.
+
+* USER VERBATIM 2026-11-23T04:25Z (owner via CLI, cj05_106_orchbak; /org_plan)
+  "maybe we can use wechat file transfer to show a QR code for external user, /org_plan
+  179.share.file.via.wx.org.txt but hold not exec it immediately"
+  -- pointing at (link "/workspace/cluster/.github/REPL/fix.archive/demo_issues.md" 3576) = demo issue D2.
+
+* MEASURED 2026-11-23T09:3xZ (cj05_106_orchbak; SENSE per ~/.fleet/cluster.md)
+  - =cli -r= header: "ASK 0 HITL 5 PERM 0 ERR 0 STALL 25 IDLE 0 DEAD 0 GONE 0|178 live/33 box".
+  - Room =core= (owner's choice): hub cj00wsl, dispatched, many =*_67_idle= / =*_19_*= members joined.
+  - Same code, live: =frp.core.debug= (177/178 orch; demo.json recipe), =c07_meeting_qa= (meeting worker, B.1
+    lives in its process -> restart after B.1), =c07_chhk_wx= (WeChat sender).  Tell them via topic.
+
+* MEASURED 2026-11-23T04:2xZ (cj05_106_orchbak; SENSE per ~/.fleet/cluster.md)
+  - =cli -r= header: "ASK 0 HITL 5 PERM 0 ERR 0 STALL 25 IDLE 0 DEAD 0 GONE 0|173 live/33 box".
+  - Sessions touching the same code / plans (join, do not duplicate):
+    - =frp.core.debug= (cj10, topic + wave): orch of plans 177 + 178 since owner 03:57Z.  178 "Live bug intake"
+      owns the demo_issues D-rows; D2 is NOT filed there yet -> this plan is D2's fix; tell frp.core.debug.
+    - =c07_chhk_wx= (c07, chathooks): the WeChat chathook (ClawBot + File Transfer); owns =bin/wechat-*= behaviour.
+    - =cj03_chhk_u4= (cj03, chathooks, BUSY): a WeChat user backend (plan 15 pattern: a user's own File Transfer
+      login in his own state dir).
+    - =helix_chhk_teams= (helix): Teams 48:notes answerer; posts the QR to Teams today (14 B.2).
+  - Group to join: room =topic= (where 177/178 live); no new room.
+  - Free workers: the =*_67_idle= wsl sessions (cj00 c01 c05 c06 c08 c09 c11 c12 ...), no box pin needed except
+    Phase B (the box that runs the meeting worker, c07).
+  - D2 MEASURED 2026-11-22T17:26Z (demo_issues.md): the meeting chat had an =anonymousGuestConversationMember=
+    (no email, no tenant); =teams.ts attach()= invites by email with requireSignIn -> the guest cannot open the brief.
+
+* TODO Goal [0/4]
+  - [ ] G1 An attendee OUTSIDE the tenant (anonymous guest, or a live.com account) gets the run's FULL zip on his
+    phone with no tenant sign-in: he scans ONE QR shown in the meeting chat, and the zip arrives in HIS OWN WeChat
+    File Transfer <= 60 s after he confirms (R-QR).
+  - [ ] G2 It is automatic and gated by R-QR: on =zip_uploaded= ok, a meeting with an outside member (external, or
+    =bartuer= = test) gets the QR image + "Scan this code with WeChat to get <zip> in your File Transfer" in the Feishu
+    QR group <= 30 s later, and the meeting chat ONE text line pointing at that group (owner 12:5xZ: no image in the
+    meeting chat); a tenant-only meeting gets nothing -- no operator
+    step either way.
+  - [ ] G3 Safe: every guest gets an ISOLATED state dir (=~/.chathook/wechat-guest-<meeting>-<n>=), logged out and
+    deleted right after its send, when its QR expires unscanned, or at =meeting_ended= (178 D.2 cleanup row); only the zip(s) THIS meeting's runs posted go out
+    (=zip_uploaded= of this meeting, nothing else); the owner's own File Transfer session is never used.
+  - [ ] G4 One event trail: =milestone name=external_member= {kind: external|test, members} (seen), =guest_qr_shown=,
+    =guest_logged_in=, =guest_files_sent=, =guest_logged_out= on chathooks (177 E schema, vocabulary added only).
+
+* AUDIT 2026-11-23T09:3xZ (cj05_106_orchbak, against chathook + cluster HEAD)
+  - D1 OK: =wechat-filehelper-probe.py= has =--qr-hook CMD= (line ~19/32) and =OUT= (line ~36, made 0700).
+  - D2 OK: =wechat-turn-relay.sh= ~55-58 =RELAY_FH_STATE= / =RELAY_FH_QR_HOOK=.
+  - D3 OK: =teams.ts= ~137 =msg.hostedContents= from =images=.
+  - D4 OK, code exists: =teams.ts= ~172 and ~193 already GET =/chats/{chat}/members= -- B.1 reuses it, no new Graph.
+  - GAP 1 (fixed in this update): the old trigger was "an attached file / brief_pushed"; the owner's rule is the
+    final zip -> trigger = =zip_uploaded=.  =share zip= gate and "text files inline" dropped (R-QR, D6 closed).
+  - GAP 2 (fixed): the zip lives on the FIELD box (=playbook_run.py= cdir) and the sender runs on the meeting box
+    (c07) -> A.1 takes =BOX:PATH= and scp's it first (=wechat-turn-relay.sh= already does this per turn).
+  - GAP 3 (fixed): one QR = one login, but "anyone scan" -> A.1 loops: after each send, a fresh QR, while outside
+    members remain (cap = number of outside members, max 5), each in its own state dir.
+  - GAP 4 (fixed): =external_member= was a =problem=; it is a fact, not a failure -> =milestone= (schema additive).
+  - GAP 5 (fixed): no "none" path test -> B.2 / Z.1 now assert NO QR in a tenant-only meeting.
+  - GAP 6 (fixed): =bartuer= test path -> B.1 labels kind=test; Z.1 runs with the owner on his Mac.
+  - The plan runs in room =core= (owner), not =topic=; HOLD lifted.
+
+* Dependencies
+  - [X] D1 WeChat File Transfer sender with a QR login: chathook =bin/wechat-filehelper-probe.py=
+    (=--files=, =--qr-hook CMD= runs =CMD qr.png= on a dead session and waits <= 300 s; state in =$OUT=, delete
+    to log out).  Proven for big zips (chathook 14 B.1/B.2).
+  - [X] D2 A per-user File Transfer state dir works: =RELAY_FH_STATE= / =RELAY_FH_QR_HOOK= in
+    =bin/wechat-turn-relay.sh= (chathook 82b70f8; user2 got a garage zip in HIS File Transfer, 14 G6).
+  - [X] D3 Teams can post an image into a chat: =teams.ts message()= builds =hostedContents= (send / update).
+  - [X] D4 External members are visible: Graph =/chats/{meeting}/members= returns =anonymousGuestConversationMember=
+    (D2 MEASURED).
+  - [X] D5 Meeting lifecycle events + cleanup row: 177 E =meeting_started= / =meeting_ended=, 178 D.2 =meeting_ended=
+    -> meeting_stop, abort, leftovers.
+  - [X] D6 Owner approval of the data rule in G3 (what may leave the tenant).
+    :interrupt_TAKEN_AND_CLOSED: owner 09:31Z (verbatim above): "anyone scan the QR code could download the full zip"
+    -- the full zip of the run goes out, no =share zip= gate; the 04:25Z :recommend: (md only, zip on =share zip=) is
+    superseded by R-QR.
+  - [X] D7 The trigger exists: =zip_uploaded= {zip: <case dir>.zip on the FIELD box, ok} is emitted by cluster
+    =bin/playbook_run.py= (~453) and is in the 177 E schema milestone enum; the recipe has no row for it yet.
+
+* Context
+  - Why WeChat File Transfer and not a OneDrive link: D2 options 2 (anonymous link) and 3 (external invite) both
+    need tenant policy the owner does not control (Microsoft corp blocks "Anyone" links; an anonymous guest has no
+    email).  File Transfer needs only the guest's own WeChat: the QR is a WeChat WEB login for HIS account, so the
+    file lands in HIS File Transfer, on his phone.
+  - Scan rule (14 B.2, USER 06:00 translated from Chinese): "must use the Scan camera" -- a QR shown on the same
+    phone cannot be scanned, so the QR must be on a SCREEN the guest can see: the shared meeting chat (PC Teams) or
+    the shared screen.  The guest scans it with his phone's WeChat Scan.
+  - The QR is a login, not a file link: anyone who scans it logs in HIS account into our probe.  So one QR = one
+    guest, one state dir, a short life (300 s to scan, logout at meeting end).  Never reuse the owner's dir.
+  - Files: what =playbook-demo.sh= / =playbook_run.py= already attach (brief md, turn reports, final zip).
+  - Code homes: chathook (=bin/wechat-filehelper-probe.py=, =src/providers/teams.ts=, the meeting worker
+    =src/providers/meeting.ts=); cluster (recipe rows in =archive/orchd-recipes/demo.json=, schema vocabulary,
+    =fix.archive/demo_issues.md= D2 status).
+  - Rejected: a public file host (out-of-tenant data with no per-guest control); emailing files (anonymous guest has
+    no email); a bot account (a second WeChat identity to maintain).
+
+* USER VERBATIM 2026-11-24T00:52Z (Feishu p2p to c16_chhk_lark, translated from Chinese)
+  - (translated) "1, 180, this one does not need to be done.  2, restart."  -> plan 180 HALT (all phases); the c12_74_E
+    HITL (2-minute owner scan test for A.2) is withdrawn.  Kept as is: bin/wechat-guest-share.sh (a89a5e4) and the
+    F.31 meeting-chat QR path (chathook 1b59348).
+
+* HALT Phase A -- guest share CLI: QR per guest, the full zip to HIS File Transfer [1/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 chathook =bin/wechat-guest-share.sh <meeting> <BOX:PATH|file>.. [--qr-out PNG] [--guests N]=: scp's a
+        =BOX:PATH= (the field zip) to a temp dir first; then makes
+        =~/.chathook/wechat-guest-<meeting>-<n>= (0700), runs =wechat-filehelper-probe.py --qr-hook= with a hook
+        that copies qr.png to =--qr-out= and prints its path, waits for the scan, sends the files, prints one JSON
+        line per step (qr, scan, sendfile per file, done), then logs out (deletes the dir).  =--guests N= (default
+        1, max 5): after each successful send, the next guest gets a NEW dir + a NEW QR (=-<n+1>=), until N sends,
+        a 300 s scan timeout, or =meeting_ended=.
+        :test_tool: =bash test/wechat-guest-share.test.sh= with the probe stubbed: dir created 0700 and isolated
+                    from =~/.chathook/wechat=; QR copied; files sent in order; dir gone after; owner dir untouched;
+                    =--guests 2= -> two QRs, two dirs, both gone; a =BOX:PATH= arg is scp'd (stubbed ssh).
+        :measured: 2026-11-23T09:5xZ orch (cj05) reran on chathook a89a5e4 (c12_67_idle, room core 781f4d):
+                   =test/wechat-guest-share.test.sh= 25 PASS 0 FAIL.
+  - [ ] A.2 Live once by hand: a phone (any WeChat account, the owner's own is fine) scans the PNG from a PC screen;
+        a real garage zip (>= 5 MB) arrives in that account's File Transfer <= 60 s after confirm.
+        :test_tool: JSON shows scan 200 + sendfile ok; send ts - confirm ts <= 60 s; the account owner opens the zip.
+
+* HALT Phase B -- meeting hook: outside member + zip_uploaded -> QR in the meeting chat (R-QR) [0/3]
+  :LIVE_BUG_2026-11-23T11:57Z: (routed by demo_heartbeat, 177 F.4 triage) bugs 20261123T115703Z-7ae88c (t152) and
+    20261123T115734Z-a7fc4a (t153), meeting 51069d46: the owner saw c5a61.zip posted (zip_uploaded 11:55:17Z ok) with NO
+    WeChat File Transfer QR beside it.
+    :USER_VERBATIM_2026-11-23T11:57:1xZ: (meeting, spoken) "还有最近post的这个zip，它应该有一个下载的二维码呀，为什么下载的二维码没有出现
+      呢? 就是我现在看到的这个C 5 A 6 1. z ip，它旁边应该出现一个微信文件传输助手的Q R。 这个功能应该是计划180完成的，我们没有集成吗?"
+      (translated from Chinese: "And the zip just posted should have a download QR code -- why didn't it appear? The
+      c5a61.zip I see now should have a WeChat File Transfer QR next to it. Plan 180 should have done this -- did we not
+      integrate it?")
+    :state: not integrated yet -- A.1 done (chathook a89a5e4, 25/25), A.2 (live scan) waits on the owner; B (866fe6) and C
+      (d399b6) were posted with --deps on A (781f4d, failed/HITL on A.2), so no worker took them.  The fix event for both
+      bugs is posted when B.2/B.3 show the QR on a zip_uploaded in a live meeting.
+  :needs: {"tier":"wsl","island":"main","box":"c07"}
+  :after: A
+  - [ ] B.1 Meeting worker: on =meeting_started= and on each member change, read =/chats/{meeting}/members= (reuse
+        =teams.ts= ~172); outside members (R-QR) -> post =milestone external_member= (src S2, payload {kind:
+        external|test, members:[display names]}) when the set changes; kind=test iff every outside member's display
+        name is =bartuer= (case-insensitive).
+        :test_tool: chathook =npm test= fixtures: [owner, anon "bartuer"] -> one event kind=test; [owner, anon
+                    "Alice"] -> kind=external; [owner, anon "bartuer", live.com "Bob"] -> kind=external;
+                    tenant-only -> no event.
+  - [ ] B.2 Recipe rows (cluster =archive/orchd-recipes/demo.json=, data only, R3): =external_member= -> =set
+        outside: {ev.payload.kind}, outside_n: len(members)=; =zip_uploaded= ok with state.outside set -> =run
+        guest_share <meeting> <field box>:<ev.payload.zip>= (one QR, =--guests 1=, owner 11:07Z: once, no loop);
+        state.outside unset -> nothing.
+        The QR -> =run feishu_qr <png> <zip>= (image + scan line to the Feishu QR group, B.3) and =say meeting_chat=
+        the one pointer line, text only (+ " (test)" when kind=test).  =meeting_ended= ->
+        =run guest_logout <meeting>=.  Schema vocabulary (R7, additive): the G4 names.
+        :test_tool: =orch_core.test.py= cases: external_member(test) + zip_uploaded ok -> run guest_share;
+                    external_member(external) + zip_uploaded ok -> run guest_share; NO external_member +
+                    zip_uploaded ok -> no run, no say; zip_uploaded ok=false -> no run; meeting_ended -> run
+                    guest_logout; =git diff -- bin/orch_core.py bin/orchd= empty (177 G7 holds).
+  - [ ] B.3 Feishu side (owner 12:5xZ, replaces "Teams hostedContents"): the QR PNG + scan line go to the Feishu QR
+        group via =bin/feishu.mjs send --chat $FEISHU_QR_CHAT --md <line> --image <png>= (bot token, the box that
+        holds ~/.chathook/feishu = c16 today, over ssh); the meeting chat gets the text pointer only.
+        :decision: target group = =FEISHU_QR_CHAT= (one config value, not in the repo).  Candidates on c16
+                   groups.txt: oc_08aa.. (external group, external sharing approved 08:58Z, plan 16 C.1b) and
+                   oc_f1e9.. (internal group).  An OUTSIDE attendee can only see an external group -> default
+                   oc_08aa..; the owner confirms the group and that the attendee is a member (open, HITL).
+        :test_tool: =npm test= fixture: guest_share's qr-out -> one feishu send with --image <png> + the scan line
+                    to FEISHU_QR_CHAT, and the meeting-chat post is text only (no hostedContents); live: one send to
+                    the chosen group shows the image inline (msg id in feishu sent.txt).
+
+* HALT Phase C -- data rule + cleanup [0/2]
+  :after: A
+  - [ ] C.1 Only a zip named by a =zip_uploaded= of THIS meeting is shareable: =guest_share= refuses any other path
+        (outside =/workspace/explore/<case>.zip=, or not in this meeting's zip_uploaded list) with =problem refused=.
+        :test_tool: guest_share with =/etc/passwd= or another meeting's zip -> refused + problem event, no QR.
+  - [ ] C.2 Every guest dir is gone right after its send, when its QR expires unscanned, or at =meeting_ended=,
+        whichever first; =demo-heartbeat.sh= row =guest-sessions= = DRIFT when a =wechat-guest-*= dir is older than
+        10 min (a QR lives ~2-5 min, so anything older is a leak).
+        :test_tool: plant a 31-min-old guest dir -> heartbeat DRIFT -> orchd fix (rm) -> ok next tick.
+
+* HALT Phase Z -- integrate E2E: rehearsal, test path (bartuer on Mac) + none path [0/1]
+  :after: A,B,C
+  - [ ] Z.1 Two runs in the coding-meeting rehearsal.  (a) TEST path: the owner joins from his Mac as anonymous
+        =bartuer=; a playbook runs to its zip; <= 30 s after =zip_uploaded= the Feishu QR group shows the QR "(test)" and the meeting chat its pointer line;
+        the owner scans with his phone; the full zip arrives in his File Transfer <= 60 s after confirm;
+        =meeting_ended= deletes the dir.  (b) NONE path: same playbook, tenant-only meeting -> no QR line at all.
+        Mark demo_issues D2 FIXED with the evidence.
+        :test_tool: (a) chathooks trail external_member(test) -> zip_uploaded -> guest_qr_shown -> guest_logged_in ->
+                    guest_files_sent -> guest_logged_out in order, ts gaps within R-QR; (b) zip_uploaded with no
+                    guest_qr_shown in that meeting; =ls ~/.chathook/wechat-guest-*= empty after both; the owner's
+                    =~/.chathook/wechat= session.json md5 unchanged.
+
+* Main Loop
+  - (R) read the probe JSON + the chathooks event trail: which step did not happen (QR not shown / shown when it
+    must not be, scan timed out, zip not sent, dir not removed)?
+  - (E) fix the one script / recipe row that owns that step; rerun its :test_tool: in a separate shell.
+  - (P) read the JSON + events again.
+  - (L) until the trail is complete and the guest dir is gone, then the Phase :test_tool:.

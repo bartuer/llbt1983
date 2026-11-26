@@ -1,0 +1,146 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 123 8pickup.G1.follow.up -- follow-up of 118 G1 (hc3b gate 3/8) and G3 (3 r0 onx PASS lost)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-24T12:31Z (orch cj01_w3g1_orch, 122 W.1 group 1)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 85 IDLE 0 DEAD 0 GONE 0|200 live/36 box".  No live session names
+    118, 123 or hc3b.  Plan numbers 120-122 are taken, so this plan is 123.
+  - Parent 118 is final at Goal [2/4] (cluster 42a13558; fix.archive/118.hc3b.climb.md @536e9b07).  c118 (tag c118,
+    onx gpt-6.1-sol, EAEval report/hc3b.c118.md @86bda28c40):
+    - G1 gate 3/8: PASS cc50, cc6 (B.2 route), ad70 (model plan + drift, not B.1).
+      FAIL f77 .13, f56 .07, f61 .16, mb138 0, f216 .65.
+    - G3 full onx 14/44 (r0 onx 12, offp 14), but lost f174 (.83 -> .26), f125 (.91 -> .15), cc62 (1.0 -> 0).
+  - Causes found by 118 Z (measured on c118 traces):
+    - B.1 (ask-rank.py) never fired live.  prg-ask.sh gates it with `[ "$BY" != model-plan ]` (~L2033).  Live runs
+      take by=model-plan on 11/15 traces; the 118 tests ran PRG_ASK_NO_MODEL=1 (by=keyword) and were green.
+    - A.3 cached formula values reach the trace (f77 `B51 3,808.00`) but not the written answer ("EBITDA zero").
+    - A.2 row-label pick (`answer.labels`, PRG_ASK_LABEL_K, ~L2295-2312) is in the f174 and f125 traces; not ablated.
+    - cc62 "Create a rainbow ... by highlighting cells": no B.2 object word, so no officejs route; target moved to
+      `Rainbows!A1` (121 A.1) and no fills applied.
+
+* Goal [2/4] DONE -- G1 3/8 MISS, G3 17/44 lost 2 MISS (archived fix.archive/123.hc3b.followup.md @213163eb)
+  - [ ] G1 the same hc3b gate (EAEval report/hc3b.handoff.md Z2), onx only:
+        finbench_77 finbench_56 finbench_61 collection-coverage_50 collection-coverage_6 moonshot-basic_138
+        analyze-data_70 finbench_216 -> >= 4/8 PASS (c118 3/8).
+        :measured: c123 3/8 MISS (+mb138 A.1, -cc50 regressed to FAIL 0.00, no 123 line).
+  - [X] G2 controls formula-sof_3 and collection-coverage_19 stay PASS.
+  - [ ] G3 full hc3b onx >= 14/44 and none of the 12 r0 onx PASS lost.  Any still lost is attributed by a
+        measured ablation (not "probable").
+        :measured: c123 onx 17/44 (r0 12, c118 14) but r0 PASS lost cc62 (VLLM 0) and f125 (.905 -> .153) -> MISS.
+                   B.2 attributes the f125 loss (apply-pass gate on raw-row write) -> next follow-up.
+  - [X] G4 every delta of this plan that is credited with a case has its `prg-ask 123 <wi>` stderr line in that
+        case's live c123 trace (118 lesson: a replay alone does not prove a live delta).
+        :measured: credited flips mb138 (`A.1: model-plan dump -> rank rank-group`), f205 .65 -> .85 (A.2 line);
+                   ad415/f174 flipped with no 123 line -> not credited.
+
+* Dependencies
+  - Parent 118 (final), fix.archive/118.hc3b.climb.md (delta -> case table, lessons).
+  - EAEval_Codebase report/hc3b.handoff.md, src/hc3b_judge.py, src/hc3b_table.py, src/hc3b_causes.py.
+  - Plan 121 owns the target-sheet change (cc62 side); this plan does not edit 121's code paths, it routes cc62.
+  - Plan 116 owns the join (f216); measure only.
+
+* Distribution (room candidate, 122 W.1 group 1; orch cj01_w3g1_orch, backup c00_wave)
+  - A and B on wsl boxes (0 model calls); C on odsp boxes (hc3b onx shards, R-BENCHPLACE).
+  - Workers never edit this plan; they post `done --ref <sha>` with the :test_tool: output.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool: + the 118 tests (ask-hc3b-phaseA/B.test.sh) + 116 assert-no-fanout.sh
+  - (L) until green; orch flips, commits, `room -c candidate post progress "123 <wi> [X] ..."`
+
+* DONE Phase A -- live-path deltas (0 model calls, model plan simulated) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 B.1 runs on the model-plan path.  When the model plan's SQL for an agg/compare/rank ask is a dump or
+        ignores the asked dim, ask-rank.py's pick replaces it; log `prg-ask 123 A.1 ...` on stderr.
+        Test: with PRG_ASK_PLAN fixtures (by=model-plan) on moonshot-basic_138, analyze-data_70, moonshot-basic_103,
+        the SQL is GROUP BY/compare (not `t.*`) and the `prg-ask 123 A.1` line is present.
+  - [X] A.2 cached formula values (118 A.3) and labeled rows (118 A.2) reach the answer/WRITE payload, not only the
+        trace.  Log `prg-ask 123 A.2 ...`.
+        Test: by=model-plan replay of finbench_77 -> the answer payload has EBITDA 3808 (non-0); finbench_56/61 ->
+        the asked labeled rows are in the payload.
+  - [X] A.3 B.2 route also covers fill/highlight/color commands (no measure term, no '?') -> officejs.  Log
+        `prg-ask 123 A.3 ...`.  Test: collection-coverage_62 exits to officejs; formula-sof_3, collection-coverage_19
+        and the 118 B.2 non-route cases are untouched.
+  - :test_tool: bash .github/skills/prg/test/ask-hc3b-123.test.sh (new; PRG_ASK_PLAN fixtures, by=model-plan asserted)
+                + ask-hc3b-phaseA.test.sh + ask-hc3b-phaseB.test.sh + 116 assert-no-fanout.sh, all green.
+  - :verified: orch 2026-10-24 -- 77dee076 (c10_123_12deea): ask-hc3b-123 63/0, phaseA 31/0, phaseB 53/0, no-fanout 5/5.
+                Regression (cj08_w3g7_orch bisect): A.2 label pick on a filtered plan broke ask-plan-shape 13/4 ->
+                fixed a0ceabe8 (label pick only when no table has where/agg): ask-plan-shape 17/0, ask-hc3b-123 63/0.
+                Pre-existing (same on 77dee076~1): ask-check 22/2, ask-shape 84/1, ask-unsample, clean-spec.
+
+* DONE Phase B -- A.2 label-pick ablation on the lost cases (0 model calls) [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] B.1 replay finbench_174 and finbench_125 with PRG_ASK_LABEL_K=0 vs default (by=model-plan fixtures);
+        record which payload rows the label pick adds or displaces.
+  - [X] B.2 if the pick displaces needed rows, fix it (e.g. labels only fill rows the block pick missed); log
+        `prg-ask 123 B.2 ...`.  If it does not, record that A.2 is cleared and name the measured cause instead.
+  - :test_tool: the B.1 table (case, rows K=0, rows K=8, displaced) pasted here + the Phase A :test_tool: green.
+  - :verified: orch 2026-10-24 -- 3c88ea7b (c10_123_4b3c94, room ad9af9):
+        | case | rows K=0                        | rows K=8                                  | displaced |
+        | f174 | 1 pick 59 rows, page 20729B     | same 59 rows (groups hash =) + labels[4], 23606B | 0  |
+        | f125 | 1 pick 96 rows, page 16331B     | same 96 rows (groups hash =) + labels[1], 16615B | 0  |
+        B.2: A.2 CLEARED.  Measured cause (r0 vs c118 traces): c118 apply=pass on a raw-row write -> next='reply now
+        from values' -> 0 agent excel calls; r0 apply=incomplete/fail -> agent built the compare (PASS).  Cause = the
+        apply-pass gate accepting a raw-row write as the answer.  Phase A green at a0ceabe8 (hc3b-123 63/0).
+
+* DONE Phase C -- measure on hc3b [2/2]
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: B
+  - [X] C.1 onx gate run (8 + 2 controls), tag c123, via bin/h4-wide.sh, graded with EAEval src/hc3b_judge.py
+        -> G1, G2.
+  - [X] C.2 full hc3b onx run, graded, table from src/hc3b_table.py -> G3; grep `prg-ask 123` in the c123 traces
+        of every flipped case -> G4.  Re-run src/hc3b_causes.py.
+  - :test_tool: the gate table (case, r0, c118, c123, `prg-ask 123` line) pasted here; controls PASS; EAEval
+                report/hc3b.c123.md committed.
+  - :verified: orch 2026-10-24 -- EAEval ce59acfddd (c04_123_947a8c, room 81109a); recount of
+        subset/hc3b.c123.grade.jsonl: 17 PASS / 43 graded + cc55 ERROR; gate 3/8; controls PASS.
+        Recipe deviation: server.py bench as c118, not h4-wide (44 cases do not fit bench-gate/28-pool on 8 boxes).
+        | case                   | r0   | c118 | c123      | prg-ask 123 line                          |
+        | finbench_77            | F    | F    | F .13     | none                                      |
+        | finbench_56            | F    | F    | F .13     | A.2 cached values; A.2 row-label cols     |
+        | finbench_61            | F    | F    | F .21     | none                                      |
+        | collection-coverage_50 | F    | P    | F .00     | none                                      |
+        | collection-coverage_6  | F    | P    | P 1.0     | none                                      |
+        | moonshot-basic_138     | F    | F    | P 1.0     | A.1 model-plan dump -> rank rank-group    |
+        | analyze-data_70        | F    | P    | P 1.0     | A.1 model-plan dump -> rank rank-compare  |
+        | finbench_216           | F    | F    | F .65     | A.2 row-label cols                        |
+        | formula-sof_3 / cc19   | P    | P    | P / P     | controls                                  |
+
+* DONE Phase Z -- archive [1/1] (213163eb)
+  :after: C
+  - [X] Z.1 fix.archive/123.hc3b.followup.md: which delta moved which case (live line cited), measured vs estimated,
+        and the ablation verdict for f174/f125/cc62.
+  - :test_tool: the archive exists, every gate/lost case has a row, and the Goal line here matches it.
+
+* Tracked for the next 118/123 follow-up (w3g7 119 G.3 route, fix.archive/119.audit.md §G; primary owners 113/115 = w3g6)
+  - G-04 uncovered[] ignored by ctxcore (3 FAIL/2 PASS, soc-19-2041 x3).  gate: grep -q uncovered ctxcore-officejs.js (FAILs on HEAD).
+  - G-06 clean-spec REJECT reports-only (115.D cd13/cd23/cd25).  gate: spec_rejected surfaced in answer.json meta.
+  - Also carried: cc62 judge _cf fill reads fgColor not bgColor (Z ablation, re-judge 0 -> 1.0); f125 apply-pass gate on raw-row write.
+
+* Kiss review (2026-10-24, pre-execution)
+  - Same gate, same grader, same model as 118; onx only.  offp is not re-run (r0 offp is the bar).
+  - Three code deltas, each aimed at a measured 118 miss; no new classes.  f216 (join) stays 116's.
+  - Model-plan simulation (PRG_ASK_PLAN) closes the 118 test hole without a model call; the live trace line (G4)
+    is the proof.

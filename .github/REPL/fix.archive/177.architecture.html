@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;background:#fff;font-family:"Segoe UI",Arial,sans-serif}
+text{font-size:15px;fill:#1f2328}
+.t{font-size:13px;fill:#57606a}.h{font-size:16px;font-weight:600}.title{font-size:24px;font-weight:700}
+.box{rx:10;stroke-width:2}
+</style></head><body>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="980" viewBox="0 0 1600 980">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z" fill="#57606a"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0L10,5L0,10z" fill="#0969da"/></marker></defs>
+<text x="40" y="45" class="title">Plan 177 orchd -- architecture (2026-11-23)</text>
+<text x="40" y="72" class="t">5 sources -> 2 hubs (L1 pull + L2 classify) -> ONE log (room chathooks) -> symbolic FRP core (orchd) -> effects -> L3 sessions. Models only at the edges.</text>
+
+<!-- column labels -->
+<text x="60" y="115" class="h">Sources</text><text x="330" y="115" class="h">L1 + L2 hubs</text><text x="700" y="115" class="h">Log + core (cj00)</text><text x="1150" y="115" class="h">L3 handle</text>
+
+<!-- sources -->
+<g><rect x="40" y="135" width="230" height="60" class="box" fill="#ddf4ff" stroke="#54aeff"/><text x="55" y="160">S3 owner notes chat</text><text x="55" y="180" class="t">48:notes (Teams)</text></g>
+<g><rect x="40" y="225" width="230" height="60" class="box" fill="#ddf4ff" stroke="#54aeff"/><text x="55" y="250">S1 meeting voice</text><text x="55" y="270" class="t">Work IQ transcript</text></g>
+<g><rect x="40" y="315" width="230" height="60" class="box" fill="#ddf4ff" stroke="#54aeff"/><text x="55" y="340">S2 meeting chat</text><text x="55" y="360" class="t">typed lines, commands</text></g>
+<g><rect x="40" y="420" width="230" height="60" class="box" fill="#ddf4ff" stroke="#54aeff"/><text x="55" y="445">S4 field boxes</text><text x="55" y="465" class="t">c04 c07 c01 c08 milestones</text></g>
+<g><rect x="40" y="510" width="230" height="60" class="box" fill="#ddf4ff" stroke="#54aeff"/><text x="55" y="535">S5 probe + timer</text><text x="55" y="555" class="t">demo-heartbeat, tick</text></g>
+
+<!-- hubs -->
+<g><rect x="320" y="135" width="290" height="80" class="box" fill="#dafbe1" stroke="#4ac26b"/><text x="335" y="160">inbox (helix)</text><text x="335" y="180" class="t">link serve -- ONE reader of 48:notes</text><text x="335" y="198" class="t">[live] receipt, route, meeting link</text></g>
+<g><rect x="320" y="240" width="290" height="110" class="box" fill="#dafbe1" stroke="#4ac26b"/><text x="335" y="265">meeting-qa worker (c07) = QUICK</text><text x="335" y="285" class="t">ONE reader of voice + meeting chat</text><text x="335" y="303" class="t">judge (gpt-6.1-sol): ANSWER / IDK / HANDOFF</text><text x="335" y="321" class="t">FAQ fast answer + holding post</text><text x="335" y="339" class="t">owner verbs -> typed cmd (no model)</text></g>
+
+<!-- log -->
+<g><rect x="680" y="200" width="330" height="90" class="box" fill="#fff8c5" stroke="#d4a72c"/><text x="695" y="228" class="h">room chathooks = ONE event log</text><text x="695" y="250" class="t">jsonl, schema-validated events (9 fields)</text><text x="695" y="270" class="t">ask | task | milestone | problem | fix | effect | tick</text></g>
+<!-- core -->
+<g><rect x="680" y="350" width="330" height="140" class="box" fill="#fbefff" stroke="#c297ff"/><text x="695" y="378" class="h">orchd -- symbolic FRP core</text><text x="695" y="400" class="t">step(state, event) -> (state, effects)  [Elm]</text><text x="695" y="420" class="t">reconcile(state, observed) on tick  [K8s]</text><text x="695" y="440" class="t">state = replay of the log  [Temporal]</text><text x="695" y="460" class="t">rules = recipe JSON (demo, classroom)</text><text x="695" y="478" class="t">NO model, NO clock inside</text></g>
+<g><rect x="680" y="540" width="330" height="70" class="box" fill="#f6f8fa" stroke="#8c959f"/><text x="695" y="565">orchd shell: 3 effects</text><text x="695" y="587" class="t">post | say(role) | run(action)</text></g>
+<g><rect x="680" y="650" width="330" height="60" class="box" fill="#f6f8fa" stroke="#8c959f"/><text x="695" y="675">room-dispatch</text><text x="695" y="695" class="t">wakes the target CLI (tmux send-keys)</text></g>
+
+<!-- L3 -->
+<g><rect x="1100" y="135" width="440" height="190" class="box" fill="#ffebe9" stroke="#ff8182"/><text x="1115" y="160" class="h">SLOW-thinking session pool (6)</text><text x="1115" y="185" class="t">c07_meeting_qa, cj02_, cj07_, c06_, c12_, cj09_teams_meeting_qa</text><text x="1115" y="207" class="t">IDK / handoff -> least-loaded session (pickOp)</text><text x="1115" y="229" class="t">answer edits the holding post in the meeting chat</text><text x="1115" y="251" class="t">its "fact" frees the session; FAQ learns it</text><text x="1115" y="290" class="t">models: CLI sessions (claude-opus-5-5)</text></g>
+<g><rect x="1100" y="355" width="440" height="60" class="box" fill="#ffebe9" stroke="#ff8182"/><text x="1115" y="380">helix_chhk_teams = owner_chat</text><text x="1115" y="400" class="t">answers the owner notes chat</text></g>
+<g><rect x="1100" y="440" width="440" height="60" class="box" fill="#ffebe9" stroke="#ff8182"/><text x="1115" y="465">demo_heartbeat = escalation + bug triage</text><text x="1115" y="485" class="t">problems with no recipe row; files plan 178 bugs</text></g>
+<g><rect x="1100" y="525" width="440" height="60" class="box" fill="#ffebe9" stroke="#ff8182"/><text x="1115" y="550">field CLIs cNN_main (c04 c07 c01 c08)</text><text x="1115" y="570" class="t">run playbooks svb / scout / garage / audience</text></g>
+<g><rect x="1100" y="610" width="440" height="60" class="box" fill="#f6f8fa" stroke="#8c959f"/><text x="1115" y="635">run: whitelisted commands</text><text x="1115" y="655" class="t">playbook-demo, meeting-qa start/stop, lane-model, abort</text></g>
+
+<!-- arrows sources->hubs -->
+<g stroke="#57606a" stroke-width="2" fill="none" marker-end="url(#a)">
+<path d="M270,165 L318,170"/><path d="M270,255 L318,275"/><path d="M270,345 L318,320"/>
+<path d="M270,450 C470,450 560,300 678,265"/><path d="M270,540 C480,540 560,330 678,280"/>
+<path d="M610,175 C650,175 650,215 678,225"/><path d="M610,295 L678,255"/>
+<path d="M845,290 L845,348"/><path d="M845,490 L845,538"/>
+<path d="M1010,575 C1060,575 1050,640 1098,640"/>
+<path d="M680,575 C620,575 620,690 678,690"/>
+<path d="M1010,575 C1040,560 1030,470 1098,470"/>
+<path d="M1010,690 C1060,690 1060,230 1098,230"/><path d="M1010,690 C1070,690 1070,385 1098,385"/><path d="M1010,690 C1075,690 1075,555 1098,555"/>
+</g>
+<!-- effects back to log -->
+<path d="M1010,560 C1060,520 1060,260 1012,250" stroke="#0969da" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#b)"/>
+<text x="1020" y="330" class="t" style="fill:#0969da">effects logged</text><text x="1020" y="346" class="t" style="fill:#0969da">(cause = trigger)</text>
+<!-- answers out -->
+<path d="M1320,325 C1320,800 160,800 155,378" stroke="#0969da" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#b)"/>
+<text x="560" y="785" class="t" style="fill:#0969da">slow answer edits the holding post in the meeting chat</text>
+<path d="M320,330 C280,400 290,380 272,365" stroke="#0969da" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#b)"/>
+<text x="285" y="400" class="t" style="fill:#0969da">fast answer</text>
+
+<!-- legend -->
+<g transform="translate(40,850)"><rect width="1520" height="100" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="20" y="30" class="h">Design rules</text>
+<text x="20" y="55" class="t">R1 core names no platform/box/model  .  R2 core speaks roles; recipe binds role -> session  .  R3 scenario = recipe JSON  .  R4 start verb picks the recipe</text>
+<text x="20" y="77" class="t">R5 chat capabilities stay in chathook providers  .  R6 every recipe has a replay fixture  .  R7 event schema = the only contract  .  R-AWAIT: time is a tick event</text>
+</g>
+</svg></body></html>

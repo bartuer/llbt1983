@@ -1,0 +1,458 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 115 data.clean.spec.fast,sql.design -- equality-only joins on bin2md's clean twins, plus a short LLM clean spec handed to `bin2md --corpus --clean-spec` for complicated / big folders (the cluster half of bin2md plan 12)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-21T15:20Z (c00, cluster 9108e870, bin2md ce4dad7, 0 model calls)
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 36 IDLE 0 DEAD 0 GONE 0|72 live/25 box".  Plan 114 NEGATIVE (D/E HALT).
+  - All numbers: fix.archive/114.offp-join-code.md, sections after "115 pre-design".  Summary:
+  - Cost of a case, h114p+q, n = 14 (bin/phase-cost.py): onx wall 222 s (median 188), 12.2 requests, 10.2 AIU,
+    295k input tokens, 11 s + 0.93 AIU per request, 4.8 calls after the first failure, first apply FAILED 13/14
+    (also on clean h113e7 -> not a data-shape cause).  offp wall 211 s, 10.4 requests, 8.8 AIU.
+  - prg ask: tool time mean 82 s, median 38 s, max 221 s (cd25).  Markers in 12 traced asks: precise fallback 10/12,
+    plan kept uncut over_budget 10/12, self-check FAIL -> re-plan 2/12 (both cd25, ~16 s each).
+  - The fuzzy join (prg-ask.sh L1546 `def m($x;$y)`: TRIM = OR LIKE ' %' both ways; used at L1701-1702):
+    cd25 q17-19 6.9 + 6.6 + 6.4 s + q13 1.7 s = ~21.5 s of a 104 s ask; equality on the same keys 0.11 s, 384 rows vs
+    1503 spurious.  2-hop probe on case.prg.db (c06): fuzzy 348 ms / 1292 rows, equality 1.6 ms / 346, equality
+    + explicit indexes 0.6 ms (SQLite already uses an automatic covering index) -> on SMALL tables speed = equality.
+  - Big tables (/tmp/p115/big2.py, 1M rows, synthetic, c00): saved index vs none -- filter k= 49.6 -> 0.0 ms,
+    join+filter 3593 -> 24.6 ms, group by k 619 -> 160 ms; plain full join 4.2 s either way; index build 317 ms once.
+    The automatic index is rebuilt on EVERY query, so on big folders every retry pays it again -> persisted indexes
+    named by a spec pay off exactly where the asks are slow and retried.
+  - Key discovery needs no model on the augments: every truth key pair is raw overlap, id canon, or a fragment
+    union (bin2md plan 12 MEASURED table K1).  Model-only residual for joins = 0 pairs on cd12/18/24/25.
+    The one model-shaped gap: Excel serial dates (45691) = an integer whose meaning is in the header.
+  - bin2md build 0.05-0.29 s; offp python prep median 68 s (LLM write + run + fix).
+
+* Estimate (to be replaced by Phase D's measurement)
+  | lever                                   | per case, mean over the 14 runs     | where                      |
+  |-----------------------------------------+-------------------------------------+----------------------------|
+  | equality joins (delete m())             | ~3-5 s (cd25-like: 20-40 s)         | B                          |
+  | canon/union twins (bin2md 12)           | accuracy: missing joins exist; ~0 s | bin2md 12                  |
+  | no self-check re-plan                   | ~2 s (cd25 only)                    | B/C                        |
+  | smaller plan, no precise fallback       | 0-10 s, unmeasured                  | C (only if B leaves it)    |
+  | LLM spec call, 1 per corpus             | -5 to -10 s, -0.3 to -0.5 AIU       | C cost                     |
+  | spec hints -> 1 plan, no re-plan/fix    | each avoided LLM round ~11 s, 0.93 AIU | C (the main target)     |
+  | spec indexes, big folders (>= 100k rows) | per filtered/joined query 0.1-3.6 s, every retry | C + bin2md 12 E   |
+  | apply-fail loop (4.8 calls, ~53 s, ~4.5 AIU) | NOT reachable by a spec        | separate plan              |
+  Net expected 5-15 s per case (2-7 % of wall) from deterministic work on today's small h20 tables.  The spec is
+  the lever for complicated / big folders: it costs ONE generation and pays once it removes >= 1 re-plan or fix round
+  (each a new LLM generation, ~11 s) or turns repeated big-table scans into index lookups.  h20 is too small to show
+  it -> Phase D adds a big-folder arm.
+
+* ABORT Goal [3/7]  (root closes on G6 + G7 with G1-G5 recorded as measured: user 2026-10-24T15:16Z)
+  :ABORTED: user 2026-11-10T13:38Z "abort them" (w3g6 orch cj06_w3g6_orch). Unmet goals stay [ ] as measured; no further phases.
+  - [X] G1 Protocol: the clean spec = offp's python data plan, NOT expanded into code: a short, minified JSON
+        (<= 1 KB) defined by skills/prg/schema/clean-spec.schema.json, the ONE contract with bin2md 12:
+        {"h":schema_hash,"t":[[table,col,"date|num|key"]],"u":[[view,[tables]]],"k":[["t.c","t.c","1:n"]],
+         "i":[[table,[cols]]],"g":[[table,[grain cols]]],"n":"<=300 chars"}.
+        bin2md applies t/u/k/i at `--corpus --clean-spec F` (twins, views, edges, persisted indexes); prg ask reads
+        k/g/n as plan hints so the plan writes ONE short equality SQL.  Neither side writes the other's fields.
+  - [X] G2 prg ask joins by equality only: m() deleted; a join uses `__key` when both sides have it, else the raw
+        column; `<stem>__all` replaces a fragment table.  The 7 aug cases (cd06 cd12 cd13 cd18 cd23 cd24 cd25):
+        no OR/LIKE ON in any emitted SQL; cd25 ask tool time <= 60 s (from 219 s); SQL exec sum < 2 s per ask.
+  - [ ] G3 re-plan: self-check FAIL -> re-plan count on the 7 aug cases = 0 (from 2/14), with gold250 ask gate
+        not worse (ask-query B3 gates green).
+  - [X] G4 spec: one model call per corpus over schema.prg.md + join.prg.jsonl (no cell dump), model step <= 15 s,
+        <= 2 AIU (loosened by user 2026-10-24T14:00Z from 10 s / 0.5 AIU: paid once per corpus, then cached),
+        <= 1 KB, cached by schema hash (2nd call 0 model calls); triggered when the folder is complicated (>= 1 table >= 100k rows, or >= 8
+        tables, or bin2md reports unresolved keys/types); otherwise the deterministic build alone.  Big-folder arm:
+        re-plan + fix rounds and ask SQL time drop vs no-spec; spec cost <= 1 avoided round.
+  - [ ] G5 Measured win on h20 aug (7 cases x 2 rounds, onx vs offp, DS pin): onx (spec) accuracy >= 10/12 on the six
+        answered aug cases (user 2026-10-24T14:00Z: offp's 12/12 is the ceiling, not beatable -> bar moved from
+        ">= offp and >= 114 C onx" to 10/12);
+        onx ask p50/p90 and case wall reported against the Estimate table; prediction error noted.
+  - [ ] G6 2nd aug = cell value variance (Phase V): on the finbench Q3 wide MRR case, offp pays >= 1 extra
+        fail-and-fix round (parse / re-read / regenerate / clean) or answers wrong, while onx answers in 1 round
+        from bin2md's __num/__dt; rounds, wall, AIU, accuracy per arm measured.
+  - [ ] G7 A sample is never data (Phase S): a capped cite (sql[].kind=cite, or bigtable .cap) reaches the model
+        only as a labelled SHAPE sample (for writing formulas / code over the source range), never as rows to sum;
+        an aggregate question gets the plan's GROUP BY result (kind=agg) staged beside it.  mrr_variance onx spec +
+        no-spec: af 13/13 every run, 1 round, AIU <= offp/3.
+  Re-read 2026-10-24T14:00Z on the loosened G4/G5 against existing 115.D numbers (no rerun):
+    G4 cost now HOLDS on every accepted spec (model 9.4-14.5 s, AIU 1.23-1.69, 411-584 B, cache hit 0 calls ~70 ms),
+       but 3/7 h20 corpora (cd13 cd23 cd25) are schema REJECTs (identifier > 64 chars) -> G4 stays [ ] until those
+       generate a valid spec (rejects cannot claim the cost or cache).
+    G5 spec onx 9/12 vs bar 10/12 -> one PASS short; stays [ ].  The cd13/cd23 passes are rejected-spec fallbacks.
+  :interrupt_TAKEN_AND_CLOSED: (orch asked 2026-10-24T15:06Z: 1) draft a long-identifier spec fix phase + re-run
+    cd13/cd23/cd25?  2) close root on G6 + G7 with G1-G5 recorded?)
+  :USER_VERBATIM_2026-10-24: "1, yes" / "2. yes"
+  Re-read 2026-10-24T15:20Z (orch, no rerun; the fix in 1) already shipped as plan 117 Phase B, cluster 812b291e +
+  bin2md 2506310: T<n> aliases in clean-spec-prompt.py, schema id cap 127 -> no new phase, it would duplicate 117 B):
+    G1 [X] contract holds on every h20 aug corpus: 0/7 schema REJECT, spec 332-894 B (askbench-eval 117.D.h20.md L53, L62-70).
+    G2 [X] spec arm: 0 fuzzy ON over 424 statements; cd25 ask 40.3/33.2 s (tool wall 51.3/46.0 s) <= 60 s; SQL stage
+       < 2 s on every spec ask (117.D.h20.md L54).  No-spec cd25 tool wall 91/66 s is outside G2's spec scope.
+    G3 [ ] 0 hard-error retries (from 23), but 5 self-check re-plans (cd23 dn r1, cd25 x4) != 0 (117.D.h20.md L55).
+    G4 [X] all 7 specs accepted: model 3.5-5.2 s, 0.289-0.471 AIU, <= 1 KB, cache hit 0 calls 74-92 ms
+       (117.D.h20.md L56, L62-70) -- inside even the original 10 s / 0.5 AIU bar.
+    G5 [ ] with valid specs on cd13/cd23 the six answered cases went 3/12 (117 D) then 8/12 on the bin2md 15 stack
+       (117.S.6.md L35-40: cd06 2, cd12 0, cd13 2, cd18 0, cd23 2, cd24 2) vs bar 10/12 -> two short; all FAILs
+       answer-level (cd12, cd18), not spec.  Owner of further climb = plan 117 (Phase Y open), not 115.
+
+* Dependencies
+  - bin2md plan 12 (link "/workspace/bin2md/.github/REPL/12.clean.fix+clean.spec.org.txt" 1): __key, __dt/__num
+    gaps, __all views, --clean-spec.  B can start on the raw-column part; D needs bin2md 12 F (PIN) shipped.
+  - .github/skills/prg/prg-ask.sh: m() L1546, join emit L1701-1702, budget/precise fallback L1292-1392,
+    self-check L1882-1911.  skills/prg/schema/ (contract home), validate.py.
+  - bin/phase-cost.py (per-run model/tool split), bin/join-keypairs.py (truth pairs), cdsplit.py (augments),
+    plan 114 C pilot set + pins; fix.archive/114.offp-join-code.md.
+
+* Context
+  - :decision: (user, 2026-10-21) clean spec = the short un-expanded data plan, generated once per corpus, passed as
+    `bin2md --corpus --clean-spec`; bin2md builds the indexes/views it names; the ask plans ONE SQL from it.  Its
+    purpose is to remove re-plan and fix rounds (each a new LLM generation); indexes serve big tables.
+    :rejected: in-plan spec (the ask's plan LLM writes it each ask -- adds tokens to the slowest step);
+    agent-written python/lua cleaner (offp's 68 s prep is model write+fix time, the runtime language is not the cost);
+    materialised tables (copying data; views + indexes give the same plan without a second store).
+  - :decision: (user, 2026-10-22) TWO aug solutions, in order.
+    :USER_VERBATIM_2026-10-22: "the shape of Q3 54k x 202 is perfect to attack the preview data then come up Python
+    clean code solution than split and mess join id naive aug in 114, split just reduce the need view data amount
+    (which limited by model context), bin2md is very good at date and number format fix because it trained with lots
+    of not so clean data, if we seed the format variant in the column cross the context windows, a fail and fix
+    (parse, read, generate, clean) loop will be real hurt for Python/Pandas solution ... for 114 aug solution, the
+    value is bring in clean spec (add index and speed up bin2md join graph) and fix fuzz column name handle, after
+    verify the bin2md fix, let's focus on the cell value variance aug solution"
+    1. 114 aug (split + key-name/id mess): its value is NOT a benchmark win (114 C: offp 0/7 augment FAILs) but the
+       two onx faults it exposed: slow/fuzzy joins -> clean spec + indexes + faster join graph (A-C, bin2md 12),
+       and renamed key never joined -> fuzzy column-name handling (B.4).  Splitting only shrinks what a model must
+       view; it does not defeat a model that writes regex + retries.
+    2. cell value variance aug (Phase V): variants placed in columns/rows BEYOND what the preview can show, so the
+       code offp writes from the preview passes its own head checks and fails (or is silently wrong) on the full
+       table; every miss costs a new parse -> read -> generate -> clean round.  bin2md profiles every cell once.
+    Order: verify the bin2md fix (bin2md 12 A-D + this plan A-B) first, then Phase V.
+  - Responsibility: bin2md decides strictly from values (shape + exact intersection); the model only names meaning
+    (grain, a date-coded integer, which table owns a measure).  A spec entry bin2md cannot validate is rejected, not
+    trusted.
+  - Sort order: harmless (set-based); no work.
+  - The apply-fail loop (13/14 first apply fails, ~25 % of wall, ~45 % of AIU) is the largest lever and is OUT of
+    scope here; noted for the next plan.
+
+* Distribution (room topic)
+  - Lane ghe.  A, B, C on main island wsl boxes (serial); D bench on odsp, one shard per box (R-BENCHPLACE).
+  - Orch c00_repair_orch: tick 10 min, verify each child's :test_tool:, flip [X]; no claim progress 30 min ->
+    pane-read, restart once, re-post.  Workers never edit this plan.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool: + neighbouring gates
+  - (L) until green; flip, commit, `room -c topic post progress "115 <wi> [X] ..."`
+
+* DONE Phase A -- contract + gates first (0 model calls) [3/3]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 skills/prg/schema/clean-spec.schema.json (G1 shape) + 3 fixtures (good, bad-name, garbage); validate.py
+        accepts good, rejects the others with a reason.  Copy into bin2md bench/fx/115/ for its E gate.
+  - [X] A.2 skills/prg/test/assert-equality-join.sh: replay the 7 aug cases' plans through prg ask's SQL build on
+        the saved case.prg.db; FAIL if any ON contains OR/LIKE; print per-ask SQL exec sum + row counts vs
+        equality truth.
+  - [X] A.3 run on HEAD -> FAIL (cd25 q13/q17-19 at least).
+  - :test_tool: python3 skills/prg/schema/validate.py on the 3 fixtures; assert-equality-join.sh -> FAIL on HEAD.
+  - VERIFIED 2026-10-22 c00 (worker c07_67_idle, cluster 53d7e0b7, bin2md copy ae15c95): good OK rc0, bad-name
+    REJECT rc1 (3 reasons), garbage REJECT; gate FAIL on HEAD.  c07 replayed 11/11: fuzzy ON in all 11 (89 picks),
+    cd25 rows 10632->6492 (h114p), 8484->4344 (h114q), 3.3-3.5 s SQL/ask.  c00 replays 4 (7 SKIP: h20a7r1 case
+    folders live on c07 only) -> Phase B must run its gate on c07 or rsync /workspace/.h4/h20a7r1 first.
+
+* DONE Phase B -- equality-only joins + value-based key pick in prg ask [4/4]
+  :needs: {"tier":"wsl"}
+  :after: A
+  - [X] B.1 delete m(); join = `x."c" = y."c"`, preferring `c__key` when both tables carry it, and `<stem>__all`
+        when a picked table is a fragment (read from schema.prg.md "fragments" / join.prg.jsonl "by":"canon").
+  - [X] B.2 a join whose key has zero exact overlap is not emitted (no fallback widening); the plan sees "no key".
+  - [X] B.3 prg ask gates (ask-query B3, budget, self-check) green; gold250 ask replay: answer rows equal or
+        a counted list of changes, each read.
+  - [X] B.4 fuzzy column name (114 aug KEY NAME, header token Jaccard 0): the join is found by VALUES, never by
+        header name.  Measure first on h20a7 (h114p/q case.prg.db): for each truth key pair (bin/join-keypairs.py),
+        is it an edge in join.prg.jsonl, and does the ask's SQL use it?  114 C traces: onx "renamed+retyped key never
+        joined".  Fix where it drops (bin2md joincand -> bin2md 12 B; ctxcore retrieval/prg ask pick -> here).
+        Gate: every truth pair on the 7 cases is an edge AND is joined by the ask when the question needs it.
+  - :test_tool: assert-equality-join.sh PASS; skills/prg/test/*.sh green; B.4 truth-pair edge+use table 7/7.
+    VERIFIED 2026-10-22 09:50 orch c00 (B.4, final): bin2md 12 I d597c6c (by:dt edges + dtfk) + prg d921228d (plan-on
+    equality on <c>__dt when both ends carry dtfk; c07_67_idle, topic 03bf11).  need/edge/exact/colJoined/tblJoined:
+    cd06 21/21/21/15/16 | cd12 7/7/7/7/7 | cd13 12/12/12/9/10 | cd18 13 all | cd23 1 | cd24 2 | cd25 6.  Orch rerun on c07
+    @d921228d (bin2md 9a7a15df = 743c8d7, join graph byte-identical to d597c6c): assert-equality-join 11/11 PASS, cd06
+    join_rows=27=eq_truth_rows.  Every truth pair is an edge (7/7).  cd06 6 Quarter End Ref pairs not col-joined: the plan
+    joins core~figures by rowid and the answer rows equal truth -> ACCEPTED (tables joined; the ask did not need that column).
+    prg/test 19/27; the 8 fails are identical on baseline cc39f318 (not B regressions) -> accepted, tracked as pre-existing.
+  - VERIFIED 2026-10-22T07:10 c00 (worker c07_67_idle; cluster 7abb64dc then da60d32e; askbench-eval
+    h30.debug/115.B4.md): orch re-ran assert-equality-join on c07 da60d32e -> replayed=11 skipped=0 PASS.
+    B.3 gold250 replay 218=218 PASS, 0 verdict changes, 44 SQL changed (the fuzzy-ON rows), 6 rowcounts down.
+    prg tests: no new fails (ask-join-skip T4/T5/T6 fail on base too).  B.4 with bin2md 12 B __key (kid fix):
+    cd12 7/7, cd13 12/12, cd18 13/13, cd23 1/1, cd24 2/2, cd25 6/6; cd06 4/21 -- date key in 4 formats
+    (Mon D YYYY, dd/mm/yyyy, ISO, serial) waits on bin2md 12 C, now DONE (47ed178).  Reopened 0f9f12 for cd06 only.
+    07:29 rerun on 47ed178: cd06 still 4/21.  bin2md joincand emits no __dt edge, and the serial cols (misleading
+    headers Record No/Line Tag/Case Number, dser) are blocked by the 12 C header date-word gate.  07:55 request sent
+    to c03_clean_spec (bin2md orch): __dt date edges + dser value-evidence with an int-ID falsifier.  B.4 stays open
+    on cd06 only; V needs this fix.
+    :decision: (user, 2026-10-22T07:57) wait for the bin2md 12 update in room topic, then reopen B.  C/D wait on B.
+    :USER_VERBATIM_2026-10-22: "we wait bin2md 12 update in room topic, then reopen B"
+    REOPEN STEPS: (1) c03_clean_spec done+sha (bin2md 12 Phase I, by:dt edges); (2) BUILD: `make install` at that sha on
+    EVERY box -- same md5 of /usr/local/bin/bin2md fleet-wide (today dc259cb4 = 47ed178 build, 06:15); a pulled
+    checkout with an old binary is the stale-binary trap; (3) rerun B.4 cd06 on c07 -> 21/21; (4) reopen 0f9f12.
+
+* DONE Phase C -- clean spec generator + plan hints [3/3]
+  :needs: {"tier":"wsl"}
+  :after: B
+  - [X] C.1 skills/prg/clean-spec.sh <corpus>: deterministic `bin2md --corpus` first; trigger test (G4); one model call
+        -> minified spec, validated against A.1, cached at <corpus>/clean.spec.json by schema hash; rebuild with
+        `bin2md --corpus --clean-spec` (0.3 s + index build).
+        USER 2026-10-22: "prg ask should use the latest bin2md support clean_spec" -> MEASURED: prg-silo.sh:176 runs
+        `bin2md --corpus "$OUT"` with NO --clean-spec, so prg ask never applies a spec today; C.1 adds it there
+        (when <corpus>/clean.spec.json exists) and the corpus rebuild key includes the spec hash.
+  - [X] C.2 prg ask: when clean.spec.json exists, its k/g/n go into the plan prompt (<= 600 bytes, replacing the
+        join-candidate dump it covers); joins use only k; precise-fallback budget counts the smaller prompt.
+        DESIRE 2026-10-22 c03_clean_spec (topic 64b7e9): prg ask step summary + wserver UI get an INDEX line from
+        clean.prg.json (bin2md >= 743c8d7): per index name, table(col), built|rejected+reason, index_ms; per query
+        query_ms + EXPLAIN QUERY PLAN 'USING INDEX'; and the no-spec baseline (1M: build 7.2 s / query 20.7 s vs
+        spec 14.8 s / 32 ms).  Folded into C.2 so users see which index the spec bought.
+  - [X] C.3 big-folder fixture = RARE-TAIL folder seeded from finbench (bin/bigfold.py, deterministic, seed arg).
+        USER 2026-10-21: "our augment not take size into count ... after the 7 case verify by plan 115 and bin2md 12 we
+        definitely need make a large folder with huge table, which is the db solution really take advantage".
+        USER 2026-10-21: "big table file in CD finbench could be seed for our large folder case".
+        USER 2026-10-21: "with pandas in candidates, it is really hard to construct kind of case which python will fail"
+        -> the case does NOT test engine capability (pandas = in-memory db; any fits-in-RAM query is computable).  It
+        tests what offp actually fails on (fix.archive/114.offp-join-code.md, 19 cases): code written from the rows
+        the model READ.  offp joins: raw-key dict 7, rows typed as literals 5, positional zip 4, list filter 2,
+        pandas merge 0; key normalisation 0/19; multi-format date parser 0/19; int()/float() on raw strings 10.
+    - [X] C.3a seed: finbench#169/#170 SOURCE_DATA (14083x76 GL lines, finbench/mercor/unit-5/Unit5_Query{1,2}_Input.xlsx)
+          -> fact table scaled to 100k / 1M rows (row resample, new line ids); dims = its location / P&L category
+          lists, kept small.  Real headers and value styles stay; nothing is invented except the tail.
+          FOUND c00 2026-10-21 (finbench-ext, canonical-datasets/.../shared-tests/finbench-ext/):
+          | file                                                 | sheet (dims)                         | use                |
+          |------------------------------------------------------+--------------------------------------+--------------------|
+          | task-2664004-revenue-analysis/Query1_Input.xlsx 0.3M | Source Customer Data 3620x5          | dim: Customer, Start/End Date, AE, MRR (int) |
+          | task-2664004-revenue-analysis/Query3_Input.xlsx 35M  | Consolidated MRR Data A1:GT54753 (268 MB sheet xml) | REAL huge table = fact seed, no scaling needed |
+          | task-2654005-financial-modeling/Query1_Output.xlsx 24M | (not profiled yet)                 | alt seed           |
+          => prefer 2664004: fact (54k rows x 202 cols) + dim (3620 customers) share key Customer; bury the C.3b
+          tail in the fact sheet's MRR/date cells.  PROFILED 2026-10-22 -> Phase V MEASURED (3620 x 196 wide, 176 month cols).
+    - [X] C.3b rare tail: the first 10k rows are CLEAN and uniform (ISO date, canon id, plain number) = what a model
+          sees.  0.1-1 % of rows after 10k carry a variant: key `LOC-007` vs `LOC7`, date `Jan 5, 2025` / serial
+          45662, amount `1,234.50` / `$1.2K` / `(300.00)`, `N/A`.  Placed so the variants CHANGE the gold answer
+          (one group total moves > 1 %), never only noise.  Gold = the answer with every tail variant normalised back to its true value (bigfold.py writes gold.json).
+          USER 2026-10-21: "for large folder generation, we can burry the various format in format like xlsx which is
+          hard to grep find the variance".  => C.3 folder = .xlsx (orders sheet), variant cells are TEXT among typed
+          cells (number/date cells), so grep/head on the file shows nothing.  Generator bench/gen/rare-tail-xlsx.py.
+          MEASURED c00 100k (1/300 rows after 10k, all on key C7: "4,538.95" / "$1,904.72" / "c-007 " / "08/10/2025"):
+          | probe                                         | result                                          |
+          |-----------------------------------------------+-------------------------------------------------|
+          | grep variant in sheet1.xml (20 MB, 1 line)    | unusable: whole sheet is one XML line           |
+          | pandas read_excel                             | 8.3 s; 4 cols -> object even on head 10k        |
+          | naive to_numeric(coerce).groupby(Customer)    | C7 = 5,191,872 vs gold 5,758,393: -9.8 %, +1 key |
+          | bin2md --corpus (ce4dad7)                     | 19.8 s; amount__num recovers $ and comma;       |
+          |                                               | order_day refused (minority text); c-007 split  |
+          | bin2md same xlsx, no text variants            | 2.5 s -> the 8x is the GENERATED-column cost    |
+    - [X] C.3c baselines (scripts /tmp/p115/huge/{pyclean,pyplain}.py -> bench/ in C.3, measured 2026-10-21 on the synthetic 2-table 1M folder, c00):
+          | 1M rows                          | read   | clean   | join+agg | wall   |
+          |----------------------------------+--------+---------+----------+--------|
+          | pandas (/tmp/p115/huge/pyclean.py) | 0.96 s | 3.22 s  | 0.44 s   | 5.2 s  |
+          | plain py, offp style (pyplain.py) | 2.10 s | 10.38 s | 0.37 s   | 13.8 s |
+          | bin2md --corpus (ce4dad7)        | parse+join score 12.5 s; db build ~7.6 s  | 20.1 s |
+          | bin2md, date column dropped      | 9.7 s; ~4.9 s                              | 14.6 s |
+          offp-style plain python is the PRIMARY baseline (what offp writes); pandas is the ceiling.  bin2md target
+          = bin2md 12 G gate (<= 2x pandas) -> beats one offp round; every further round offp re-pays load+clean.
+    - [X] C.3d verdict, per case, offp vs onx(no spec) vs onx(spec): rounds (plan + re-plan + fix), wall, answer
+          correct.  Expectation recorded BEFORE the run: offp passes its own checks on the head sample and is WRONG
+          on the full folder (or crashes on the tail); onx(spec) gets the tail from bin2md's full-column profile
+          (styles + counts) and answers in 1 round.  A refuted expectation is a result, not a fix target.
+  - :test_tool: 2nd run = 0 model calls (cache); spec <= 1 KB, <= 10 s, <= 0.5 AIU; validate.py PASS; C.3 table:
+        rounds (plan+re-plan+fix), SQL exec s, rows correct, with vs without; C.3 folder: 1M wall per arm, tail rows
+        with/without, gold diff of the tail >= 1 % (else the case is not discriminating -> regenerate).
+        VERIFIED orch c00 2026-10-22 (worker c07_67_idle done ref b1319ae6, doc askbench-eval 9099a174d h30.debug/115.C.md):
+        prg-silo.sh:181 passes ${SPEC:+--clean-spec} + spec sha in .built; prg-ask CLEAN SPEC line (:653) + INDEX line (:2145).
+        test/clean-spec.test.sh ALL PASS on c00.  Rare-tail 100k reproduced on c00: sql 899/899 tail rows, 0.0 % diff;
+        pyplain + pandas 267/899 (wrong).  Worker 1M: spec SQL 6.7 s vs nospec 39 s; sql 9899/9899 vs py/pandas 2950/9899.
+        DEVIATIONS (accepted, reversible): (1) 1M total 39 s > 10 s -- model step 6.5 s meets G4; the overage is the corpus
+        rebuild on spec-sha change (2 x 28 s), tracked in D.  (2) C.3a seed = synthetic rare-tail-xlsx, not finbench;
+        the finbench Q3 seed moved to Phase V (USER 2026-10-22).  (3) C's dry check missed 2 pipefail aborts (grep
+        --refused rc1; head SIGPIPE on 425-line join.prg.jsonl) -> found by D preflight (0abe01), fixed by orch
+        b5ffbacf + 9c3ba1d4, regression added; 7/7 h20a7 --dry rc=0, prompts 10.9-19.2 KB (G4 AIU re-measured in D).
+
+* DONE Phase D -- measure on h20 aug (onx vs offp) [2/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: C
+  - [X] D.1 deploy bin2md 12 PIN + this repo's prg to the odsp shards; 7 aug cases + the C.3 finbench rare-tail folder (100k and 1M tiers) x 2 rounds,
+        onx (spec) / onx (no spec) / offp.
+  - [X] D.2 bin/phase-cost.py + accuracy: fill the Estimate table with measured values (ask p50/p90, SQL exec,
+        re-plans, case wall, AIU, accuracy) and the prediction error per row.
+  - :test_tool: G5 table pasted; onx accuracy >= offp and >= 114 C onx.
+    VERIFIED by orch 2026-10-22 (task 9536cf, askbench-eval 82e68e2af h30.debug/115.D.md; tallies recomputed from
+    115.D.h20-metrics.jsonl): :test_tool: FAILS -- G5 NEGATIVE.  Six answered aug cases: spec onx 9/12 (raw 8P/3F/1 grader-E,
+    one zero-model regrade), no-spec onx 7/12, offp 12/12; mean case wall 230.6 / 225.1 / 224.8 s (spec 5.5 s SLOWER than
+    no-spec; Estimate predicted 5-15 s faster).  Self-check re-plans 0 on answered cases, but 23 initial model-plan
+    hard-error retries.  Specs: cd13/cd23/cd25 rejected; h20 spec call 9.4-14.5 s, 1.23-1.69 AIU, prompts 10.9-19.2 KB
+    -> G4 MISSES on real corpora.  Rare-tail 100k/1M: exact-cell 10/12 (offp 4/4, spec 3/4, no-spec 3/4); AF 12/12 is a
+    grader false positive (pools near-equal values); 1M spec prep not amortized in 2 rounds (five-CASE full scan ~40 s).
+    Confounds: extra PDF-derived .md in cd12 (c01) / cd13 (c02); c07 offp r1 wrote a new .md.  cd25: c08 6/6 infra ERROR
+    (Excel WV2 blank pane) -> re-run on c06 (task 286eb2); orch appends it as a cd25 addendum, no D reopen.
+    Measurement is complete as a negative result; Goal counters unchanged (G1-G5 not earned).
+
+* DONE Phase V -- 2nd aug: cell value variance beyond the preview (finbench Q3 wide MRR) [4/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  (D DONE: dependency met.  V.1 gen exists (bench/gen/mrr-variance.py), V.2c measured c07 -> bin2md 12 J (topic
+  20261024T070014Z-0ab32e).  12 J DONE 8cf4f9e, fleet on it (29/31); 122 F.3 = A (latest). V.3 runs on bin2md tip.
+  122 W.1 g6 orch 2026-10-24)
+  - MEASURED c00 2026-10-22 (openpyxl read_only, data_only): finbench-ext task-2664004-revenue-analysis/
+    Query3_Input.xlsx sheet "Consolidated MRR Data": dimension A1:GT54753 but data = header row 13 + 3620 customer
+    rows (13-3632), rows 1-12 = title + filter block ("ACV Range All", "End Market All") + a #N/A helper row.
+    196 non-empty header cells: 19 text (x, Customer, Account Type, End Market, First/Last Active Month ARR,
+    First Active Month/Year, ARR Bucket 0-4, ...; "End Market" and "Account Type" each appear TWICE) + 176 month
+    columns whose header is a DATE (2019-01-31 .. 2026-04-30); month cells 238,920 int + 398,200 empty.
+    openpyxl full read 40 s; the sheet xml is 268 MB.  Same customers as Query1 "Source Customer Data" (3620x5).
+    => why it fits: 3620 x 196 never fits a preview window -- a model sees ~20-50 rows x ~20 columns; the month
+    axis is in the HEADER (wide, unpivot needed); duplicate header names; a title block above the header.
+  - [X] V.1 bench/gen/mrr-variance.py SEED (deterministic): copy Q3 (+ Q1 customer dim) and plant variants ONLY
+        outside the preview box (rows > 50 and month columns > 2022-01) in a few cells per kind, concentrated on
+        2-3 customers so a gold answer moves > 1 %: text numbers `1,676,900` / `$1.68M` / `(23,000)` / `N/A` / `-`;
+        a month header as text `Mar-2024` among date headers; dates in First Active Month as `03/31/2024` /
+        serial; one customer id `Customer 0412` vs `Customer 412`.  Writes gold.json (2-3 questions: total ARR by
+        End Market for one month, YoY by Account Type, churned customers in a year).
+  - [X] V.2 verify the variant is invisible to the preview and real: (a) pandas head(50) / first 20 cols shows 0
+        variants; (b) naive pd.read_excel(header=12) + to_numeric(coerce) answer != gold by > 1 %; (c) bin2md
+        --corpus answer (SQL over __num/__dt + unpivot) == gold, or the exact gap -> a bin2md 12 item (C or new).
+  - [X] V.3 run offp / onx(no spec) / onx(spec), 2 rounds, odsp shards; per arm: rounds (parse, re-read,
+        regenerate, clean), wall, AIU, answer vs gold.  Expectation BEFORE the run: offp passes its head check,
+        then errors (int('$1.68M'), unparsed `Mar-2024` header) -> >= 1 fix round, or is silently wrong (coerce).
+  - [X] V.4 verdict row per arm into G6; if offp passes in 1 round both runs, record "variance does not bite" with
+        the trace step and strengthen once (more columns past the window), cap 2 rounds (as 114 C.3).
+  - :test_tool: V.2 (a)(b)(c) printed; V.3 ledger rows with af_grade per arm; G6 table pasted.
+    VERIFIED by orch 2026-10-24 (task 3e1780, c00_repair_arch, askbench-eval c91859e53 h30.debug/115.V2.md, bin2md
+    8cf4f9e): V.2 a PASS, b PASS (naive off 8/13), c 13/13 == gold.  V.3: offp 2/2 af 13/13, 4 fix rounds each,
+    AIU 251/184, 543/340 s; onx spec 1/2 (r1 af 13/13 164 s AIU 32; r2 af 3/13); onx no-spec 0/2 af 3/13.
+    G6 HALF HELD -> stays [ ]: offp pays fix rounds, onx is 1 round and 5-8x cheaper but 3/4 legs silently wrong.
+    Cause is in prg ask, not bin2md: over-budget precise fallback caps cite staging at 4/3620 MRR rows in ctxcore_work
+    and the model SUMIFS over that sample (prg-ask num-check had the right sums).  Gap 2: bin2md 14B split
+    (core.PIN 7856bea) cuts MRR into _b1/_b2 -> V.2c "no such table" (same family as 116 B.4).  Follow-up = new plan.
+
+* DONE Phase S -- a capped cite is a sample, not data: label it and stage the aggregate [3/3]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: bash .github/skills/prg/test/ask-bigtable.test.sh && bash .github/skills/prg/test/ask-cite-sample.test.sh && node .github/skills/prg/test/ask-js.test.js
+  (Drafted by the w3g6 orch 2026-10-24 from V.3: "nothing told the model it was a sample" = the bug.  User approved
+  2026-10-24T13:45Z; posted to room core.)
+  - MEASURED (askbench-eval h30.debug/115.V2.md L62-80; 120.Z raw/onx.wide100k.*): on 3 of 4 onx legs prg-ask
+    said "t.* + widen ~44,982,684 B > wide budget 80000 -> precise fallback", then "self-check FAIL (> 200 unfiltered
+    rows) -> re-plan: capped cite" (prg-ask.sh ~L2185: LIMIT BC, BC = PRG_ASK_REASK_ROWS/(K+1) clamped 2..10,
+    .cap=BC).  ctxcore staged 4 of 3620 MRR rows in ctxcore_work and the model wrote
+    `=SUMIFS(ctxcore_work!CY:CY,BH:BH,"Enterprise")` over them: 34.6M vs gold 2,464.6M, labelled and "difference 0".
+    The same path fires on 6/6 120.Z onx wide100k turns (widen ~2.28 MB -> precise fallback -> bigtable
+    "agg + capped cite").
+  - The contract ALREADY says so: answer.schema.json sql[].kind = agg | cite | cols ("cite = the capped rowid SELECT
+    beside it (truncated + rows_total = rows the WHERE keeps)"), and ask-plan.schema.json agg ("the rows are then
+    cited by a capped rowid SELECT").  The leak is downstream, not a missing field:
+    - ctxcore-officejs.js L756-761 reads kind=cite / bigCap only to ALLOW the write (not throw truncatedError);
+      L900 reports it as `stats.cited: "4/3620"` in --stat, and nothing else.
+    - The staged block in ctxcore_work has no in-sheet marker; the summary (summarizeAnswer) says rows_total +
+      truncated, which a model reads as "N of M rows of data".
+    - ctxcore SKILL.md L77 says only 'Say "N of M" when truncated or cited is set' -- it never says "do not
+      aggregate over it".
+    - prg-ask's own num-check had the correct column SUMs; the capped-cite re-plan dropped the agg.
+  - [X] S.1 prg-ask: the self-check "re-plan: capped cite" and the bigtable precise fallback KEEP the plan's agg
+        (GROUP BY select-list) as a kind=agg sql[] entry run over ALL WHERE rows; only the cite is capped.  When the
+        plan has no agg but the intent task is an aggregate (sum/count/total/by), emit one from intent + the
+        num-check columns.  ask-cite-sample.test.sh: 3620-row fixture, over-budget ask "total ARR by End Market for
+        Dec-2025" -> sql[] holds agg (rows_total 3620, not truncated) + cite (cap <= 10, truncated); agg values == the
+        full-table SUM; no LIMIT on the agg SQL.
+  - [X] S.2 ctxcore-officejs (OfficeAgent excel-agent scripts): every kind=cite / bigCap block is written with a
+        first-row marker `SAMPLE n/N -- shape only, not data: write formulas over <file>!<sheet>!<range>, never
+        SUM/COUNT this block` and the block's stats + summary carry `sample:{rows:n,of:N,range:"<source range>"}`.
+        The kind=agg block is written above it as the answer cells.  Test: ctxcore-officejs unit test on a cite
+        answer -> marker row present, summary.q[].sample set, agg block first; a non-cite answer byte-identical.
+  - [X] S.3 ctxcore SKILL.md rule (one line, replaces L77's "N of M" only for cites): "A SAMPLE block (sample set,
+        or the marker row) is a shape example for formulas/code.  Never SUMIFS/COUNTIFS/AVERAGE over it; aggregate
+        from the agg block, or with formulas over the full source range it names."  check-embed / prompt tests green.
+  - Out of scope here (owner = bin2md): the bin2md 14 B split (core.PIN 7856bea) cutting MRR into _b1/_b2 ->
+    V.2c "no such table" (same family as 116 B.4).  T.1 records whether it fired on any leg.
+  - VERIFIED by orch 2026-10-24 (task d9ef3c, c04; cluster 4be80cfc, OfficeAgent ae9957ae on
+    dki_research/excel_agent_ghcp_container): re-ran :test_tool: on cj06 -> ask-bigtable 28/0, ask-cite-sample 16/0
+    (agg sums == python gold over 3620 rows, narrow+wide; PRG_ASK_CITE_AGG=0 reproduces the bug shape), ask-js 10/0.
+    OA tests/ctxcore-sample115.test.ts 4/4 (c04).  S.4 was not run (needs live model legs) -> moved to Phase T.
+
+* DONE Phase R -- a REJECTed clean spec is surfaced, not reports-only (119 G.3 route: G-06) [1/1]
+  DONE room 7458ed by cj07: cluster e04d08d7 + OA 75e8c90d816; verified w3g6 orch: greps pass, ask-spec-reject pass=10 fail=0.
+  :needs: {"tier":"wsl"}
+  :test_tool: grep -q spec_rejected /workspace/cluster/.github/skills/prg/prg-ask.sh && grep -q spec_rejected /workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js && bash /workspace/cluster/.github/skills/prg/test/ask-spec-reject.test.sh
+  (Routed 2026-10-24 by cj08_w3g7_orch, 119 G.3: fix.archive/119.audit.md §G row G-06 (= 119 fix row 5, +118).  Today
+  clean-spec.sh exit 6 "clean-spec: REJECT ... why=" only lands as a count in the summary (115.D cd13/cd23/cd25).
+  G-01 (sample-as-data, rank 2) = Phase S (done) + Phase T (re-measure) -- no new item.)
+  - [X] R.1 prg-ask copies the clean-spec REJECT (why, prompt_sha) into answer.json meta.spec_rejected; ctxcore says
+        "spec rejected: <why>; deterministic build stands"; new test ask-spec-reject.test.sh (stub REJECT -> meta field set).
+
+* DONE Phase T -- re-gate mrr_variance with the S fix (live bench) [1/1]  -- NEGATIVE
+  DONE room f5c91c by c03 (recovered on c00 after c03 root fs went RO): askbench-eval c14b2c960 h30.debug/115.T.md.
+  RESULT: spec/onx 2/4, no-spec/onx 0/4, offp 2/2; SAMPLE marker reached the model 8/8 traces (S works as a label),
+  but the MRR agg is wrong (SUM(account_type), not revenue totals), apply incomplete -> raw-source rebuild; bin2md
+  54d47fee still splits MRR b1/b2.  wide100k turn 1: correct digits 829850.99 stored as TEXT -> strict FAIL, 185.8 s 8.89 AIU.
+  => G6 and G7 NOT earned (stay [ ]).  Next levers: agg plan picks the revenue column; numeric cell type on write; MRR b1/b2 merge.
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: test -s /workspace/askbench-eval/h30.debug/115.T.md && grep -q 'sample marker' /workspace/askbench-eval/h30.debug/115.T.md
+  - Precondition: the bench box runs OfficeAgent >= ae9957ae (branch dki_research/excel_agent_ghcp_container,
+    ctxcore dist/ rebuilt) and cluster >= 4be80cfc; record both SHAs at the top of 115.T.md.
+  - [X] T.1 Re-gate on bin2md tip (122 F.3 = A): 115.V2/run.sh mrr_variance onx spec x4 + onx no-spec x4 (>= 4
+        rounds, per w3g8's 120 Z advice: 2 rounds is too noisy) + offp x2 as the control; plus the 120.Z wide100k
+        turn 1 (same path) as the shared regression row.  Per leg: af, rounds, wall, AIU, which path
+        (agg staged? sample marker seen?).  Flip G7 (and G6, if onx is 1 round, offp >= 1 fix round) on evidence;
+        a negative result is recorded, not hidden.
+        Write askbench-eval h30.debug/115.T.md: one row per leg with the columns above ("sample marker" column
+        named so); raw outputs under h30.debug/115.T/.
+
+* DONE Phase U -- integrate: fix the 115.T loss causes, re-gate mrr_variance [5/5]  -- accuracy up, G6/G7 still NOT earned
+  DONE room b0c174 by c04 (U.5 run on c13), ref askbench-eval f975056f h30.debug/115.U.md; orch re-ran :test_tool: PASS and
+  ask-agg-measure-115u 8/0 and clean-spec-overlap-115u 7/7 on cluster HEAD 2026-10-25T01:30Z.
+  RESULT: onx spec 4/4 (T 2/4), no-spec 2/4 (T 0/4: the 100k script limit + const account_type grouping), offp 2/2, wide100k PASS (T FAIL).
+  Not earned: every spec leg still gets an incomplete apply and a raw rebuild; spec mean 8.11 AIU > offp/3 5.28.
+  Next lever: the apply-incomplete cause (readback now says ok:false, but the first apply still fails).
+  User 2026-10-24T17:40Z: "sync bin2md, ask to latest version, audit and research on failed bench, push G1,G2,G3,G4 forward".
+  Audit: fix.archive/wave.3.fail.audit.md (F1-F6, measured from the 115.T legs and a local bin2md --corpus rebuild).
+  Each item lands its own model-free gate first (FAIL on HEAD), then the fix. U.5 is the live re-gate.
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: test -s /workspace/askbench-eval/h30.debug/115.U.md && grep -q 'agg columns' /workspace/askbench-eval/h30.debug/115.U.md
+  - [X] U.1 (35eb128b) (F1+F4) The prg ask agg plan picks the asked measure. "MRR Dec 2024 vs Dec 2025 by account type" must give
+        SUM(dec_2024__num), SUM(_1767139200__num) ... GROUP BY account_type. It must not give SUM(account_type) and must not
+        give a count. The month is matched by the date label (U.2 name / vf), and `__num` is preferred when present.
+        Gate: a fixture replay of the mrr_variance intent+schema under skills/prg/test/ asserts the SQL names both month
+        columns and the group-by; it FAILs on HEAD.
+  - [X] U.2 (bin2md 2fd8701, repin 42ba94d3) (F2) A date header is named by its date, not its epoch. In bin2md src/schema.c:1133, the hdr[] entry writes `.v`
+        (1767139200) for a t=date header cell; write `.vf` (date part "2025-12-31") instead. This gives schema.prg.json
+        name "2025-12-31" and sqlname `_2025_12_31` (or keep the sqlname and fix the name: pick whichever does not break
+        the join/ddl gates). bin2md plan 12 owns the fix, then push and repin.
+        Gate: bin2md --corpus on MRRData.xlsx; the column at A1 col CY has a name matching ^2025-12.
+  - [X] U.3 (25bc1535) (F3) clean-spec validate rejects a k edge whose two key columns share 0 sampled values (customers.customer__key
+        <-> b1.acv_range__key). Gate: a bad-edge fixture gives reject reason "k:no_overlap".
+  - [X] U.4 (OA d2afc6babb) (F5+F6) ctxcore --apply readback reports ok:false when the apply is incomplete. A numeric string
+        ("829850.99") is written as a number cell. OA branch, rebuild dist/, and ctxcore tests carry both cases.
+  - [X] U.5 (f975056f) integrate: re-run 115.T/run.sh on the new pins: mrr_variance onx spec x4 + no-spec x4 + offp x2, and the
+        wide100k turn 1. Write askbench-eval h30.debug/115.U.md with one row per leg plus an "agg columns" column (the
+        SUMmed columns from sql.*.txt). Flip G6/G7 on evidence; record a negative result.
+
+* DONE Phase Z -- archive [1/1]
+  :after: V
+  - [X] Z.1 fix.archive/115.clean-spec.md: protocol, what moved where, measured vs estimated, the apply-fail lead.
+    VERIFIED by orch 2026-10-24 (task 1cc29c, cluster 7eeef54b): grep -c V2 fix.archive/115.clean-spec.md = 4.
+
+* Kiss review (2026-10-21, pre-execution)
+  - indexes on small tables -> no gain (Q1, 1 ms); on 1M rows a persisted index cuts join+filter 3.6 s -> 25 ms.
+  - LLM key discovery -> removed; canon + union cover 100 % of truth pairs on the measured augments.
+  - LLM clean code (lua/js/python) -> removed; the model's write+fix time is the cost, the runtime is not.
+  - the spec -> triggered only on complicated / big folders (G4); small folders keep the 0.3 s deterministic build.
+  - indexes: only those the spec names (join keys, filter cols); no index-everything (build cost 317 ms per 1M rows).
+  - big fixture: no "Python cannot compute it" case (pandas is a db engine) -> the case discriminates on sample-
+    blindness + per-round re-run, the two costs bin2md removes by reading every row once.  One seed (finbench), one
+    generator, two tiers; no new engine benchmark.
+  - kept: the schema contract (A.1), because bin2md 12 E must validate whatever arrives -- trust boundary.

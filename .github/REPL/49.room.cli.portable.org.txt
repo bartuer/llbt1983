@@ -1,0 +1,211 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 49 room.cli.portable — cli + room run from a dot-emacs clone; cluster stays the one source
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY THIS PLAN EXISTS
+  :USER_VERBATIM_2026-09-28: "prg dependency already in build folder bundle,
+    how about the room? the chat room facility setup should decouple with
+    project cluster ... finally use can have cli and access to sessions by
+    tmux simply clone dot-emacs, you can setup the test environment by
+    containers clean pure ubuntu image without cluster checkout ... make the
+    plan distributable cross odsp island, use as possible box as you need,
+    like one for test 24, one for test 26, still use the session_top room,
+    and try your best to keep cli and room update in cluster repo not fork
+    one, push to github.com and run the session swarm in a cooperation one
+    change, one pack, one test, one review/monitor git commits and fire
+    issues ... and a new session to fix the cli input can not quote problem"
+  :USER_VERBATIM_2026-09-28_b: "beware we have 2 session in the room, one on
+    dot-emacs repo, another on cluster repo, split and organize the tasks in
+    coherence way, finally the goal will achieve by many sessions in the group"
+
+  This is the CLUSTER half.  Its twin is dot-emacs
+  .github/REPL/49.make.room.decouple.org.txt, which owns the root task, the
+  vendoring, the install, the clean-container tests and the bundles.  This
+  half owns every byte of cli and room: the code is changed HERE only, and
+  dot-emacs receives a byte copy plus a manifest (49-D1).
+
+* MEASURED 2026-09-28 07:40 (dot-emacs-38 session, SENSE per cluster.md)
+  - cli -r header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 1 IDLE 0 DEAD 0 GONE 0|10 live/8 box`.
+    Busy: c01 (c01_39-fleet-top, cluster, session_top) and the dot-emacs-38
+    session (session_top).  WAIT 1h+: c02..c05, cj06, cj07, cj10 (groups
+    decouple41 / room_implment).  Free: 23 boxes, 9 of them odsp
+    (c00, c02..c08, c17; c01 busy).
+  - room rooms: session_top joined=[c01_39-fleet-top, dot-emacs-38-dot-emacs-cli-bundle],
+    dispatched on all 3 hubs.  JOIN it; no new group (user ruling).
+  - No live session names plan 49.  Plan 41 (decouple41) did the ~/.fleet +
+    any-folder recipe; this plan builds on it and does not reopen it.
+  - :49-F1: CLOSURE.  Copy cli-sessions.sh cli-feed.py fleet-top.py
+    orch-collect.py room.sh room.py into an empty dir, run from /tmp:
+    `room rooms` OK, `cli -V` OK, `cli -r` OK (10 live).  ONE break:
+    room.gate() (`room next`) imports bin/fleet.py (3662 lines) for just
+    GATE_SH + _refuse + SLOT_CAP -> FileNotFoundError.  room-dispatch.py
+    needs fleet.py for much more; it stays hub-side, not portable.
+  - :49-F2: fleet-top.py default_boxes() falls back to HERE/fleet-ips.json,
+    not ${FLEET_HOME:-~/.fleet} (41 A.1 missed it); it also shells
+    fleet-route.sh (absent -> region fallback, fine).
+  - :49-F3: CLEAN CONTAINER WORKS.  On c06, `docker run --network host -v
+    /root/.ssh:/root/.ssh:ro ubuntu:26.04` + apt openssh-client python3 git
+    tmux: `ssh c00wsl wc -l /var/lib/agent-room/session_top.jsonl` -> 9,
+    Python 3.14.4, anonymous `git ls-remote github.com/bartuer/dot-emacs`
+    OK.  Without --network host the hub (127.0.0.1:22201 via ProxyCommand
+    sea) is refused.  So a test container = host network + ~/.ssh + ~/.fleet
+    mounted read-only; no cluster checkout.
+  - :49-F4: QUOTING.  send() itself round-trips `it's "quoted" $HOME \`x\`
+    a;b & c!` through printf %q + ssh + tmux send-keys -l byte-exact
+    (/workspace/tmp/qtest.sh).  So the loss is BEFORE send(): the user's
+    shell parses `cli c04 it's ...` (an apostrophe opens a quote, `;` `&`
+    end the command, `!` history-expands) and cli only sees what survives.
+    Phase Q measures it and adds an input path that needs no shell quoting.
+  - dot-emacs is PUBLIC on github (anonymous API 200).  Nothing under
+    ~/.fleet (IPs, hostnames, network matrix) may be exported (49-D2).
+
+* Goal [3/3] DONE
+  - [X] G1 the portable set runs with NO cluster checkout: `room next` in a
+        clean container gates without fleet.py (Phase A).
+        :evidence: 08:40 c06 ubuntu:24.04 + c07 ubuntu:26.04 @dot-emacs 61a063c
+        (install/fleet = cluster 44d06fd): 49.ctr.test.sh room-gate `refused: tier
+        wsl!=ctr` via /d/install/fleet/room.py, no /workspace/cluster; PASS 7/7 both.
+        Twin plan dot-emacs d1a415c Goal [4/4] DONE.
+  - [X] G2 one export command writes the portable set + MANIFEST for
+        dot-emacs; the twin's check proves byte identity (Phase A).
+  - [X] G3 a message with ' " $ ` ; & ! reaches the CLI pane exact (Phase Q).
+
+* Design record
+  - :49-D1: ONE SOURCE.  cli and room are edited in cluster bin/ only.
+    dot-emacs install/fleet/ is `bin/room-export.sh` output, never hand
+    edited; its MANIFEST carries the cluster sha and a sha256 per file.
+    Rejected: a git submodule (ADO needs auth; a public clone could not
+    fetch it) and a runtime fetch from ADO (same).
+  - :49-D2: FACTS ARE NOT CODE.  fleet-ips.json / fleet-connection.json /
+    cluster.md stay in ~/.fleet (plan 41 A).  The export refuses to copy
+    them; a box without ~/.fleet gets a clear "no fleet facts" error.
+  - :49-D3: extract, don't copy.  GATE_SH, _refuse and SLOT_CAP move to
+    bin/room_gate.py; fleet.py does `from room_gate import *` (re-export),
+    room.py imports room_gate.  One definition (37-F10/F11 rule kept).
+  - :49-D4: PORTABLE SET = cli-sessions.sh cli-feed.py fleet-top.py
+    orch-collect.py room.sh room.py room_gate.py sessions.schema.json +
+    the room skill dir.  room-dispatch.py, fleet.py stay cluster-only.
+
+* Dependencies
+  - plan 41 DONE (~/.fleet facts, skills in ~/.copilot/skills, any-folder recipe).
+  - room group session_top (dispatched on c00wsl, cj00wsl, c16wsl).
+  - bin/39.cli.test.sh (90 cases) is the regression net for cli.
+
+* Work split (one room task each, group session_top, island odsp)
+  | task            | repo       | session                         | deps     |
+  |-----------------+------------+---------------------------------+----------|
+  | A (this plan)   | cluster    | dispatcher slot (cluster@master)| -        |
+  | Q (this plan)   | cluster    | NEW spawned slot, odsp          | -        |
+  | twin D/T/P/V    | dot-emacs  | see twin plan                   | A        |
+
+* DONE Phase A — portable set + export  (G1 G2) [4/4]
+  - [X] A.1 bin/room_gate.py: move GATE_SH, _refuse, SLOT_CAP out of
+        fleet.py (49-D3).  fleet.py re-exports them; room.py `_fleet()`
+        becomes an import of room_gate from its own dir; room-dispatch.py
+        keeps using fleet.py (unchanged behaviour).
+        :test_tool: in a SEPARATE shell: the 49-F1 closure probe with
+        room_gate.py added -> `python3 -c` gate import prints ok; and
+        `python3 -c "import sys;sys.path[:0]=['bin'];import fleet;print(fleet.GATE_SH is __import__('room_gate').GATE_SH)"` -> True.
+  - [X] A.2 fleet-top.py default_boxes(): read fleet-ips.json through the
+        same fleet_home() rule as room.py (49-F2).
+        :test_tool: FLEET_HOME=/tmp/empty -> falls back to bin copy; with
+        ~/.fleet present the region list comes from it.
+  - [X] A.3 bin/room-export.sh DEST: copy the 49-D4 set + skills/room into
+        DEST, write DEST/MANIFEST (`cluster <sha>` then `<sha256>  <file>`),
+        refuse any path matching fleet-*.json|cluster.md (49-D2).
+        `room-export.sh --check DEST` exits 1 on any drift.
+        :test_tool: export to /tmp/x; `--check /tmp/x` rc 0; append a byte
+        to /tmp/x/room.py -> rc 1; `ls /tmp/x | grep -cE 'fleet-.*\.json|cluster\.md'` = 0
+        (corrected: a bare `grep fleet-` also counts fleet-top.py, which is IN the set).
+  - [X] A.4 cli version bump + 39.cli.test 90/0; room-e2e.sh ALL PASS;
+        commit, push origin (ADO).  Post `done --ref <sha>` on task A so the
+        twin's D task (deps A) opens.
+
+* MEASURED 2026-09-28 A (cluster@master session, c00-side checkout)
+  - A.1: closure dir /tmp/p49 (the 7 files incl. room_gate.py), cwd /tmp:
+    `room._gate_mod()` import -> ok; room.gate(cluster@master) -> 'checkout
+    ahead=0 dirty=2' (a real verdict, not FileNotFoundError); repo nope ->
+    'repo nope absent under /workspace'.  fleet.GATE_SH is room_gate.GATE_SH
+    -> True; room-dispatch.py still loads (uses fleet.py re-export).
+  - A.2: FLEET_HOME=/tmp/empty -> bin/fleet-ips.json; default -> ~/.fleet/fleet-ips.json;
+    portable copy with no facts anywhere -> "fleet-top: no fleet facts (...)" rc 1.
+  - A.3: export /tmp/x = 12 files (8 bin + 4 skills/room); --check rc 0; +1 byte in
+    room.py -> rc 1; unlisted fleet-ips.json in DEST -> rc 1; SKILL.md edit -> rc 1;
+    a fleet-probe.json in the source skill dir -> export REFUSED rc 2.
+    :trap: comm under a UTF-8 locale != sort's order -> "not in sorted order";
+    the script pins LC_ALL=C.
+  - A.4: CLI_VERSION 2026.09.28.3; 39.cli.test 90 pass 0 fail; room-e2e.sh ALL PASS
+    (8b 100/100 with cj06c sshd killed).  G1's clean-CONTAINER half is the twin's T.
+
+* DONE Phase Q — cli input that survives the shell  (G3) [4/4]
+  Run by a NEW session (user ruling), spawned by the dispatcher on odsp.
+  - [X] Q.1 measure: reproduce from an interactive bash, typed the way a
+        human types it: `cli <scratch-tmux> it's a "test"; & !x`.  Record
+        what cli receives (logerr / set -x) vs what was typed.  A scratch
+        tmux session running `cat > /tmp/q.out` is the target (no copilot
+        pane is disturbed).
+        :49-Q1: MEASURED 2026-09-28 c17, `bash --norc -i` in tmux, cli() = argv logger:
+          typed `cli T it's a test`          -> NOTHING runs; ' opens a quote, PS2 `>`
+                                                then swallows every later line typed
+          typed `cli T say "hi" $HOME `echo x` a;b` -> [T][say][hi][/root][x][a]; `b` ran as a cmd
+          typed `cli T x & y`                -> [T][x]; cli backgrounded, `y` ran
+          typed `cli T fix it!x now`         -> nothing: !x history event not found
+          typed `cli T back\slash  two  spaces ` -> [backslash][two][spaces]
+        So every loss is the shell's; cli never sees the original bytes (49-F4 confirmed).
+  - [X] Q.2 fix, laziest that passes: `cli <T> -` (and `cli <T>` with stdin
+        not a tty) reads the message VERBATIM from stdin, e.g.
+        `cli c04 - <<'EOF' ... EOF`, and `cli <T> -e` opens `read -e -r`
+        with readline for a one-off line.  Document both in --help.  No
+        change to send()'s transport (49-F4: it is already exact).
+        DONE cli 2026.09.28.4: main() message mode; one trailing newline is
+        dropped (heredoc); empty stdin -> rc 1, nothing sent.
+  - [X] Q.3 test: add cases to bin/39.cli.test.sh — a heredoc with
+        ' " $ ` ; & ! \ and a trailing space lands byte-exact in the scratch
+        pane.  39.cli.test all pass; bump CLI_VERSION; push; post done.
+        :test_tool: bash bin/39.cli.test.sh (separate shell)
+        DONE cases_q (q1..q5): stub ssh runs the remote half against a private
+        tmux server whose pane is `cat > q.out`; `cli T -`, a quoted heredoc and
+        piped stdin all land byte-exact, empty stdin refuses, argv mode unchanged.
+        `all` 96 pass 0 fail, twice.  One earlier run failed "h plain cli same
+        rows" once (it compares two reads of a live registry; `h` alone 32/0,
+        reruns clean) -- a flake, NOT caused by Q.  `-e` (readline) is interactive
+        and not in the suite.
+  - [X] Q.4 (added) the whole 39.cli.test in a CLEAN container, no checkout.
+        :49-Q4: MEASURED 2026-09-28 c17, docker ubuntu:24.04 (bash 5.2.21) and
+        ubuntu:26.04 (bash 5.3.9), apt tmux jq python3 git procps only, bin files
+        copied in, no /workspace, no ~/.fleet.  q cases 6/0 at once, but `all`
+        was 85/11.  Three causes, none of them Q:
+          - cli BUG: regroup() `g[$1] = ($1 in g) ? ..` -- mawk (the ONLY awk on
+            a clean ubuntu) creates g[$1] before the `in` test, so every GROUP
+            read ",G,H".  Fixed: test, then assign (cli 2026.09.28.6).
+          - test assumed a checkout: e "plan from name" and g WORK stems looked in
+            /workspace/*/.github/REPL.  e now accepts the stem when no plan file
+            exists; g runs a copy of cli with its own stub plan dir.
+          - "h plain cli same rows" flake = ages ticking between two reads (5/25:
+            ASK 5s vs ASK 6s).  Masked ages; 0/30, a real row change still REDs.
+        Result: host 96/0; 24.04 5/5 x 96/0; 26.04 5/5 x 96/0.
+
+* Main loop
+  (R) run the item's :test_tool: in its own shell  (E) edit bin/ here only
+  (P) read the output  (L) until clean, then push and post done on the
+  room task so dependent tasks in session_top open.

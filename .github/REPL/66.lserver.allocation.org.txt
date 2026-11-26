@@ -1,0 +1,256 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 66 lserver.allocation -- room hands out the shared LLM RPM so most requests per minute succeed
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  Multi-machine; read ${FLEET_HOME:-$HOME/.fleet}/cluster.md first.
+  Room hub cj00wsl; dispatchers cj00wsl/c00wsl/c16wsl (`room-dispatch.py --all --watch`).
+  lserver source: /workspace/lserver (ADO MSRADKI/Excel/_git/wam, master).
+  Upstream-patch rule R-UPSTREAM (ssg_agent copilot-instructions): change lserver
+  on its proper branch, verify, push, pull on every box -- no patch-UUID folders.
+
+* DONE Goal [3/3]
+  :USER_VERBATIM_2026-10-02: "if the throttle rate is so high, our goal to achieve:
+  unit time most request will fail" -- read as: today most requests per minute
+  FAIL once the fleet is busy; the goal is the inverse.
+  - [X] G1 fleet-wide, any 15-min bucket with >=100 requests has 429 rate <= 10%
+        (today 70-90% after 2026-10-02T03:30Z).  Measured by :test_tool: T1.
+  - [X] G2 goodput does not collapse under load.  REDEFINED 2026-10-02T07:26Z
+        (cj02): the old form "ok/min at fleet RPM >= 100" cannot be exercised once
+        A+B gate RPM below L (see RESULT).  The collapse came from too many BUSY
+        sessions, so the testable form is: the dispatcher admits a new busy
+        session only while busy x rpm/sess < L, and defers the rest (Phase G).
+        Measured at redefinition: cli llm 40/41 rpm, busy 31 -> at L, so new
+        spawns should defer.  :test_tool: Phase G (room-dispatch.test.py).
+  - [X] G3 the predictor (bin/l429-fit.py) is refit by T2 and its hard-cap L
+        drives the room's RPM budget (no hand-tuned magic number).
+  RESULT 2026-10-02T06:37Z:
+  - G1 MET: F3 broadcast (21 sessions) T1 31 min: max 48 rpm, 0/455 429 (0%);
+    before 48-90% per 15-min bucket, after 0-4%.  fix.archive/lserver-scenario-rpm-429.md
+  - G2 NOT EXERCISABLE: with A's RPM_WAIT gate + B's shares the fleet no longer
+    reaches 100 rpm (max 48).  Historical bins (pre-gate): ok/min 45 @40-60 vs 42 @100-150.
+    Re-test only if a future load pushes fleet RPM past 100 under the gate.
+  - G3 MET: T2 refit (bin/l429-collect.sh /tmp/l429g3 = 30 boxes, 10123 box-min)
+    -> l429-fit L=41, logistic K=.0236 X0=134; rpm-alloc.py budget DIR wrote
+    rpm_budget.json {L:41, src:"l429-fit ..."} to all 3 hubs (was src:hand L=44).
+  - F3 pred fix: cli llm pred used busy x 3 rpm/sess (84 vs 20 real, 4x).  Now
+    busy x MEASURED rpm/sess (15-min mean/busy, clamped [0.5,3]) capped at L:
+    live 06:40Z pred 7 vs real 8 (within 30%).
+
+* Dependencies
+  - lserver telemetry at /workspace/L-server/server.jsonl* (5MB x3 rotation)
+    and stored prompts /workspace/L-server/<ts>_<reqId>.json on every box.
+  - room hub + cserver (plan 36), room-dispatch (wake path), fleet_ssh skill.
+  - python3-numpy on the analysing box (cj04: apt python3-numpy installed).
+
+* Context
+** C1 the throttle is ONE shared quota, not per box
+   - upstream body: `LLM API: [Scenario RPM] Throttling enforced ... scenario GUID
+     Default and scenario name Excel Agent ... Policy limit was exceeded`,
+     retryAfter=60s.  Every box sends the same taxonomy (config.ts SUBSTRATE_TAXONOMY_*),
+     so all 31 boxes draw on one RPM bucket -> 429 onset is simultaneous fleet-wide.
+   - lserver's only limiter is input-TPM (L_RATE_INPUT_TPM=20M, `RATE_ACQUIRED`
+     remaining ~19.8M) -- it never sees RPM.
+     (link "/workspace/lserver/L-server/src/substrate/config.ts" 2400)
+   - on 429 lserver emits RATE_LIMIT_TERMINATED attempts:1 cumulativeWait:0 -> no
+     retry, no backoff; the CLI retries immediately -> more load into a full bucket.
+     (link "/workspace/lserver/L-server/src/substrate/client.ts" 22000) terminateRateLimit ~L582,
+     callSubstrate ~L1098.
+
+** C2 data + fitted curve (bin/l429-fit.py /tmp/l429, 2026-10-02T04:40Z)
+   5174 fleet-minutes 2026-09-12..10-02, 31 boxes, ~33.8k stored prompts.
+   | fleet RPM | minutes | 429 rate | ok/min median | boxes active |
+   |-----------+---------+----------+---------------+--------------|
+   |      0-30 |    4904 |   <=0.3% |          4-24 |          1-5 |
+   |     30-40 |      86 |     1.3% |            34 |            7 |
+   |     40-60 |      58 |     7.3% |            46 |            9 |
+   |     60-80 |      20 |    26.1% |            60 |           11 |
+   |    80-100 |      18 |    51.1% |            40 |           15 |
+   |   100-200 |      44 |   62-73% |         41-48 |        18-22 |
+   |   200-300 |      42 |    85.6% |            30 |           28 |
+   |      300+ |       2 |    93.9% |            20 |           31 |
+   - hard-cap model 429/min = max(0, rpm - L): L = 44 (best SSE).
+   - logistic P429(rpm) = 1/(1+exp(-0.0266*(rpm-144))): 10% at 61, 50% at 144,
+     90% at 227.  The logistic underfits the sharp knee; use L for budgeting and
+     the logistic only as the alarm curve.
+   - GOODPUT PEAKS ~60 ok/min at 60-80 RPM and FALLS beyond it: over-admission
+     destroys throughput (429s still burn the per-minute policy window).
+     => admitting <= ~50 RPM fleet-wide is strictly better than admitting 300.
+
+** C3 who sends the 429s (caller attribution, 14.7k 429s, prompts of 10-01..02)
+   classified by system prompt + last human message of each stored prompt:
+   | caller                          |   ok |  429 | share of 429 |
+   |---------------------------------+------+------+--------------|
+   | CLI resumed/compacted session   | 7641 | 6007 |        40.9% |
+   | CLI agent tool loop (no human)  | 5193 | 2887 |        19.7% |
+   | CLI human free text             | 2579 | 2415 |        16.4% |
+   | CLI /org_plan                   |  884 | 2175 |        14.8% |
+   | CLI compaction summary call     |  257 |  563 |         3.8% |
+   | CLI /room                       |  409 |  340 |         2.3% |
+   | EVAL (Excel Agent eval/grade)   | 1258 |  190 |         1.3% |
+   | CLI /exec_plan, continue, other |  ~930|  110 |         0.8% |
+   - NOT eval/grade: eval is 1.3% of 429s; grader prompts ~8 total, zero 429.
+   - NOT the broadcast itself: /fleet_ssh "cli all" is ssh-only (2 429s);
+     room-dispatch wake text "Room task offered" matched 0 prompts.
+   - IS the swarm of concurrent GHCP CLI agent sessions (~97%): each human/room
+     prompt fans out into a long tool loop (RESUME+TOOLLOOP = 61%); when many
+     sessions are woken / continued at once (broadcast /org_plan, /room, continue
+     to many boxes) the loops overlap -> fleet RPM 100-300 vs ceiling ~44-60.
+   - broadcast acts as a SYNCHRONISER: it is not the request source, it is what
+     lines ~30 boxes' loops up in the same minutes (03:30Z onset = fan-out time).
+
+* Frontier decisions 2026-10-02 (user asked: ~5 heavy CLI sessions/box -> 150-session
+  ceiling?  realtime + predicted cluster LLM usage chart, htop-like TUI, to help allocate)
+  :MEASURED: busy box sends 3 RPM median / 5 p75 / 9 p95 (minutes with no 429);
+   fleet ceiling L~44 RPM -> ~10-15 CONCURRENTLY BUSY sessions, not 150.
+   Live now: 19 sessions / 13 boxes, 4 BUSY (recipes.sh ghcp).  Most sessions WAIT,
+   so session count is not the load; busy count x 3-5 RPM is.
+  :decision: the chart is a VIEW of plan 66's allocator, not a second control loop --
+   gating lives in B (hard RPM share); the chart reads the same hub numbers.
+   (user unavailable; recommended option taken, revisit on review)
+  :decision: (org_plan 2026-10-02 user: "visible tool (prefer TUI) or simple tool like
+   `watch -n 2 cli`") -- NO new curses program.  Extend the existing htop path:
+   orch-collect.py (per-box, streamed by fleet-top.py --stream) already tails
+   server.jsonl incrementally in lserver_box(); add per-minute rpm/429 counters there,
+   render them as `cli llm` (a view in cli-sessions.sh), run `watch -c -n 2 cli llm`.
+  :decision: prediction = BUSY sessions (ACT column, same feed) x per-session RPM
+   (T2) -> expected RPM -> P429 via the C2 logistic; no ML, refit by l429-fit.py.
+  :decision: data source = the fleet-top stream -- it is ALSO B2's per-box usage
+   signal, so B2 reads the same merged map instead of a new heartbeat.
+  :rejected: web dashboard / Grafana -- new service + port for one operator; TUI suffices.
+  :rejected: sizing by session count (150 ceiling) -- WAIT sessions draw ~0 RPM; 15
+   busy ones already saturate.  Allocate by busy-session RPM.
+  :rejected: orchestrator acting on the forecast alone (no hard cap) -- forecast misses
+   tool-loop bursts; the B cap is what keeps 429 <= 10%.
+
+* Main Loop
+** :test_tool:
+   - T1 15-min 429 sweep (G1):
+     #+begin_src sh
+     F=/workspace/cluster/.github/skills/fleet_ssh/fleet-ssh.sh; D=/tmp/l429; mkdir -p $D
+     FLEET_SSH_CMD_TIMEOUT=60 $F -b all -j 16 'bash -s min' < bin/l429-probe.sh  # per box -> $D/<box>.min
+     python3 bin/l429-fit.py $D        # binned table + fit; G1/G2 read the post-change minutes
+     #+end_src
+   - T2 attribution + refit (G3): probe `req` -> $D/all.tsv (box-prefixed), then l429-fit.py.
+   - T3 live view: `watch -c -n 2 cli llm` (built in E; validated against T1 in F2).
+   - phases A, E, B, C are independent children (B codes against E1's documented
+     `llm.min` shape and A2's L_RATE_RPM_FILE); F integrates after all of them.
+   - criteria: G1 + G2 on >= 1 busy day after rollout; T2 class table shows no
+     single class > 50% of 429s caused by synchronised wake.
+
+* DONE Phase A -- lserver: honour retryAfter + per-box RPM bucket (repo lserver) [3/3]
+  (done c10 lserver@74354ee, room 8a968d)
+  :needs: {"tier":"wsl","island":"main"}
+  Work in /workspace/lserver (ADO wam, master) per R-UPSTREAM; nothing under cluster.
+  - [X] A1 on upstream 429, honour retryAfter: hold the request (bounded by
+        requestDeadlineMs) and gate ALL outgoing calls on this box until
+        now+retryAfter, instead of RATE_LIMIT_TERMINATED attempts:1.
+        Log `RPM_BACKOFF {until}`.  client.ts terminateRateLimit ~L582 / callSubstrate ~L1098.
+  - [X] A2 RPM bucket next to the TPM bucket (config.ts rateLimit): env L_RATE_RPM
+        (0 = off, default), queue (not reject) when exceeded, log `RPM_ACQUIRED {used,limit}`;
+        a file override L_RATE_RPM_FILE (re-read every 30 s) for Phase B3.
+  - [X] A3 vitest: 429 -> backoff gate; RPM cap queues; file override applied.
+        :test_tool: cd /workspace/lserver/L-server && npx vitest run test/rate.rpm.test.ts && npx tsc --noEmit
+
+* DONE Phase E -- cli llm: realtime + predicted cluster LLM usage, watch-able [2/2]
+  (done c11 @62fc2de, room 0ebbe7)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] E1 orch-collect.py lserver_box(): in the same incremental tail, count
+        SUBSTRATE_RESP and status 429 per UTC minute; ship last 60 min as
+        `"llm": {"min": [[HH:MM, resp, n429], ...]}` (bounded; a new minute is a change).
+        (link "/workspace/cluster/bin/orch-collect.py" 5300) lserver_box ~L143.
+  - [X] E2 `cli llm` in cli-sessions.sh (bump CLI_VERSION): reads the feed's
+        merged map ($REG.top feed, started lazily by the htop view), <= 80 cols,
+        no network per frame:
+          LLM rpm 37/44 L  429 4%  ok 35/min  P429(15m) 12%  busy 9 sess
+          real  ▁▂▂▃▅▇█▆▅▃  (60 min, 1 char = 6 min)
+          pred  ▃▄▅▅        (next 15 min: busy x rpm/sess -> C2 logistic)
+          BOX   rpm 429% busy  share
+          c07    6   0%   2      5       (sorted by rpm desc; share blank until B)
+        :test_tool: python3 bin/l429-llm.test.py  (fixture server.jsonl -> E1 counts; fixture merged map -> `cli llm --once` rows)
+
+* DONE Phase B -- room allocator: fleet RPM budget -> per-box share [3/3]
+  (done c12 @7d48c9f, room 622fd8)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B1 budget = L from bin/l429-fit.py (hard-cap fit) -> hub file
+        rpm_budget.json {L, fit_utc}; start at 44.
+  - [X] B2 bin/rpm-alloc.py (runs beside the main-island dispatcher): reads
+        `fleet-top.py --stream` (E1's llm.min, ACT BUSY counts); boxes with
+        traffic in the last 2 min share the budget: share_i = max(2, L*w_i/sum w),
+        w = last-5-min rpm; idle boxes return theirs.  Writes {box: share} to the hub.
+  - [X] B3 per box: svc-reconcile (or a 30 s timer) copies the box's share into
+        A2's L_RATE_RPM_FILE.  Hub unreachable -> keep last share (never 0, never off).
+        :test_tool: python3 bin/rpm-alloc.test.py  (fixture merged maps -> shares sum <= L, idle -> 0 kept >= 2 for active)
+
+* DONE Phase C -- de-synchronise the wakers [1/1]
+  (done cj02 @c8a0d68, room 045b9a)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] C1 room-dispatch.py: wake at most ROOM_WAKE_PER_MIN sessions/minute
+        (default L / avg session RPM from T2 ~ 10), queue the rest.  Broadcast
+        fan-outs need no change: B caps what they can draw.
+        (link "/workspace/cluster/bin/room-dispatch.py" 26000) send/prompt ~L652-693.
+        :test_tool: python3 bin/room-dispatch-wakecap.test.py  (fake clock: 25 queued wakes, cap 10 -> 10/min, rest next minutes)
+
+* DONE Phase F -- integrate + E2E: roll out, broadcast test, close out [4/4]
+  (done c10 @2514184, room 9cb709; F3 pred fix + G3 refit by orchestrator, see Goal)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] F1 roll out: lserver (A) pulled + restarted on every box (recipes svc shows
+        the sha); rpm-alloc (B2) running; cluster pulled fleet-wide.
+        - helix (59/H 888303, cj00): rpm-roll.sh SKIPped helix, so svc kept
+          helix old:e8d7e30. New helix_roll: ff-pull /mnt/c/wam to the bundle sha
+          + respawn tmux `lserver` pane (tsx --watch on /mnt/c missed the pull);
+          helix 42b6160 up; 16/16 boxes lserver ok.
+  - [X] F2 `watch -c -n 2 cli llm` 15 min next to T1: per-minute fleet rpm/429
+        equal T1's .min sums (+-1 per box).
+  - [X] F3 broadcast test: `cli all continue` to >= 20 sessions; T1 over the next
+        30 min: fleet RPM <= 1.2*L, 429 <= 10%, ok/min ~= L; `cli llm` pred
+        within +-30% of real.
+  - [X] F4 fix.archive/lserver-scenario-rpm-429.md: C1-C3 durable + refit + F3
+        before/after table.
+        :test_tool: FLEET_SSH_CMD_TIMEOUT=60 .github/skills/fleet_ssh/fleet-ssh.sh -b all -j 16 'bash -s min' < bin/l429-probe.sh && python3 bin/l429-fit.py /tmp/l429  (G1: post-rollout 15-min buckets <= 10% 429)
+
+* MEASURED 2026-10-02 -- more sessions != more output (user ruling)
+  :USER_VERBATIM_2026-10-02: "so throw more box session resource actually will
+   not increase the output and maybe inefficient"
+  - Confirmed by l429-fit bins (fix.archive/lserver-scenario-rpm-429.md):
+    ok/min median 45 @8 active boxes, 47 @12, 41 @15, 30 @27, 19 @30.
+    Output saturates at L=41 rpm; each busy session uses ~3 rpm unthrottled,
+    so ~L/3 = 14 concurrently BUSY sessions is the useful ceiling, not 150.
+  - Snapshot now: 57 live sessions, 5 BUSY -> fleet far below L; idle sessions
+    cost nothing in rpm, but waking them all at once (cli all) is what blew L.
+  - Rule: allocate by open WIs, not by boxes. Busy sessions <= L / rpm_per_session;
+    surplus boxes stay parked (no wake, no spawn).
+
+* MEASURED 2026-10-02T07:33Z -- plan-66 sessions released (user ruling)
+  :USER_VERBATIM_2026-10-02: "for those working on 66 plan, the cli llm already
+   work, they can leave the room and focus on new WI"
+  - Released: cj02_66_045b9a, c10_66_8a968d, c11_66_0ebbe7, c12_66_622fd8
+    (officeagent_merge) -- told to leave and claim one open swarm_loop WI
+    (msgs officeagent_merge f8e8be, swarm_loop ee08aa).
+  - Phase G posted as ONE room task swarm_loop 519dfe (done_when
+    room-dispatch.test.py); fleet copy b86636 closed (misposted).
+  - Open WIs for them (cap <= 14 BUSY fleet-wide, L=41): 66/G 519dfe,
+    256/G9 818a29, 255/P6 537f33 (08f900 closed as dup), 260/1.2e 25b876,
+    261/6.1 d7d943.  Surplus sessions park idle.
+
+* DONE Phase G -- session admission by LLM budget [2/2]
+:needs: {"tier":"wsl","island":"main"}
+  - [X] G.1 room-dispatch spawn()/wake admits a new session only while
+        fleet_busy * rpm_per_session (cli-feed 15-min mean) < L (rpm_budget.json);
+        otherwise leave the task open and log `defer why=llm-budget`.
+  - [X] G.2 a task released note=unclaimed is re-placed on another eligible box
+        on the next tick (today it sits open until a manual wake).
+        :test_tool: python3 bin/room-dispatch.test.py  (fake rpm_budget L=6, 3 busy @2rpm -> spawn deferred; L=41 -> spawn; unclaimed release -> re-placed)
+  DONE ref 9703ae5: bin/room-dispatch.test.py OK 0 failures (G2 met via Phase G).

@@ -1,0 +1,128 @@
+diff --git a/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid b/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
+index 2c04ec90dda..4fe0b5f6423 100644
+--- a/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
++++ b/agents/office-agent/src/apps/excel/prompts/partials/_deliverable.liquid
+@@ -1,15 +1,7 @@
+ ### Craft the workbook, don't just answer the query
+ 
+-Answering correctly is the floor. Deliver a workbook someone would be glad to open — every sheet and section you add earns its place with real content and a clear role, never a half-filled placeholder; for an open-ended analysis, design a deliberate multi-sheet narrative — a summary or cover that leads (only when several substantive sheets would otherwise leave the reader unsure where to start; skip it when the tab strip already reads clearly), then supporting detail sheets in a logical sequence, each named so the tab strip reads as a table of contents, not one crowded sheet and not a scatter of sparse ones — all in the visual register the request implies:
++Answering correctly is the floor. Every sheet and section you add earns its place with real content and a clear role, never a half-filled placeholder; for an open-ended analysis, use a few clearly named sheets that lead with the finding, then the supporting detail.
+ 
+-- Executive / professional — restrained palette, strong typographic hierarchy, generous whitespace, one confident accent, precise number formatting.
+-- Modern / product — clean hierarchy, bold KPI tiles, ample negative space, a crisp two-tone accent, subtle dividers.
+-- Editorial / artistic — expressive color, a distinctive headline treatment, a layout with rhythm and a clear focal point.
+-- Dense / analytical — the data is the star; quiet chrome, tight but legible spacing, color only where it guides the eye.
+-- Friendly — a warmer palette and approachable labels, when the context invites it.
++Keep formatting minimal and functional: a bold header row, number formats that match the values (currency, percent, dates), and column widths that show each value in full. Do not add title banners, merged cells, fills, borders, custom fonts, color themes, KPI tiles, or chart styling unless the user asked for that look. Add a chart only when the task asks for one or a single chart carries the point the numbers cannot. Every formatting statement is a chance for a script to fail and cost another call.
+ 
+-When the query gives no signal, default to clean and professional and let the subject tip the balance.
+-
+-Design the whole surface to that register: a focal point and hierarchy that put the headline before the detail, values in their natural units, source data kept clear of the summary, and charts, tiles, and tables composed into a balanced canvas that fills the page. Size every column and row so each value shows in full. When the task is analysis, reach past tables for the charts, diagrams, or shapes that carry the argument — the few complementary visuals that each surface a distinct piece of the real evidence (a trend, a distribution, a ranked comparison, a breakdown, a flow) and make the point at a glance — because a picture the reader groks at once beats a table they have to decode; add each to carry a facet the others don't, never to decorate or to restate a point already made. Make the tables themselves speak where it adds meaning: conditional formatting — data bars, color scales, icon sets — and sparklines turn a grid into something the eye reads at a glance, at near-zero layout cost. Spend color only where it carries meaning, and keep text legible against its fill — light on dark, never near-tone-on-tone (e.g. navy on black) — because a title no one can read is worse than none. Align each column by its role — numbers and dates right, text left — so the eye tracks one clean edge. When the task calls for a workbook, build the complete one and trim only filler, never the substance or the visuals that carry the point.
+-
+-Keep visible support sheets quieter but polished. On substantial presentation sheets, plan non-overlapping zones around the user's decision, make the main finding dominant, and preserve those zones after autofit and chart resizing. Establish a clear title > section > table-header > body hierarchy through typography, spacing, and alignment; a body-sized header distinguished only by fill or bold is unfinished. Prefer neutral surfaces, one restrained accent family, and semantic exception colors over separate colored blocks for every section. Include intended visuals in the print surface, but do not claim rendered balance, clipping, wrapping, or pagination from structural metadata alone. Use decision-useful units and precision, and add a comparison, visual, or supporting view only when it materially clarifies the goal.
++When the task calls for a workbook, build the complete one and trim only filler, never the substance.
+diff --git a/plugins/xlsx_js/src/plugin.ts b/plugins/xlsx_js/src/plugin.ts
+index af04cdbd66f..0ca92708822 100644
+--- a/plugins/xlsx_js/src/plugin.ts
++++ b/plugins/xlsx_js/src/plugin.ts
+@@ -640,6 +640,8 @@ const configSchema = createConfig({
+      * date-like text, unsupported APIs) plus the fix-first script-error notice. Off by default.
+      */
+     officeJsReliabilityGuidance: ConfigEntry.bool(false).flighted('OfficeAgent.XlsxJs.OfficeJsReliabilityGuidance'),
++    /** Concrete rules for the most frequent failing Office.js statements (shape, arguments, chart paths, missing methods). Off by default. */
++    officeJsFailureGuidance: ConfigEntry.bool(false).flighted('OfficeAgent.XlsxJs.OfficeJsFailureGuidance'),
+     /**
+      * Enables the dedicated existing-external-Pivot mutation surface and its
+      * deferrable AugLoop approval flow. Off by default.
+@@ -1096,6 +1098,7 @@ export const xlsxJsPlugin = defineSessionPlugin(configSchema, {
+                 powerQueryConnectivity: powerQueryConnectivityEnabled,
+                 enableSlowRoundTripGuard: cfg.enableSlowRoundTripGuard,
+                 officeJsReliabilityGuidance: cfg.officeJsReliabilityGuidance,
++                officeJsFailureGuidance: cfg.officeJsFailureGuidance,
+                 requirePythonInExcelTelemetry: isPythonInExcelSkillAvailable(cfg),
+                 enableConservativeDocumentContextRefresh:
+                     cfg.enableDocumentContext
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+new file mode 100644
+index 00000000000..605948510c1
+--- /dev/null
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -0,0 +1,11 @@
++<script_failure_guidance>
++These exact statements failed most often in earlier runs. Each failed call costs a full retry, so check the program against this list before you run it:
++- **Shape mismatch on `values`, `formulas`, `numberFormat`.** One string or number applies to every cell: `range.numberFormat = '#,##0'`, `range.format.fill.color = '#DDEBF7'`. A 2D array must match the range exactly: count the items before you run. `getRange('H2:K2').values` takes 4 items, not 5 or 3; `getRange('I3:I20').numberFormat` is `'#,##0'`, never `[['#,##0']]`. Never write `[['Title']]` to a multi-cell range. A merged range still has every cell: after `getRange('A1:F1').merge()`, writing `[['Title']]` to `A1:F1` fails. Write the title to `A1` only: `sheet.getRange('A1').values = [['Title']]`. For rows built in code, take the range from the data: `sheet.getRangeByIndexes(r, c, rows.length, rows[0].length)`, not a typed address such as `` `A${r}:C${r}` ``. `table.columns.add(index, values)` needs exactly one value per table row, including the header, or no values at all.
++- **Invalid argument.** `range.clear()` takes one of `'All'`, `'Contents'`, or `'Formats'`. Never pass `'contents,formats'`; call `clear()` for everything. Colors are `'#RRGGBB'` strings. Borders are `format.borders.getItem('EdgeBottom')` (also `'EdgeTop'`, `'EdgeLeft'`, `'EdgeRight'`, `'InsideHorizontal'`, `'InsideVertical'`), and `weight` is `'Thin'`, `'Medium'`, or `'Thick'`. A color scale is `cf.colorScale.criteria = { minimum: { formula: null, type: 'LowestValue', color: '#F8696B' }, maximum: { formula: null, type: 'HighestValue', color: '#63BE7B' } }`. A cell-value rule is `cf.cellValue.rule = { formula1: '=100', operator: 'GreaterThan' }`, where `formula1` is a string. A custom rule is `cf.custom.rule.formula = '=$E9="Yes"'`, written for the top-left cell of the range. Every formula must be valid Excel text that starts with `=` and has balanced quotes; check string concatenation such as `">"&D9` before you run. Build every address you pass to `getRange()` from known values only, never from an undefined variable. `charts.add(type, sourceRange, 'Auto')` needs one contiguous source range that includes its header row and category column.
++- **Chart properties that do not exist** (they throw "Cannot set properties of undefined"). Axes are `chart.axes.valueAxis` and `chart.axes.categoryAxis`, never `chart.valueAxis`. Axis tick-label font is `axis.format.font.size`, and axis number format is `axis.numberFormat`; `tickLabelFont` and `tickLabels` do not exist. Chart-wide font is `chart.format.font`, title font is `chart.title.format.font`, and fill is `chart.format.fill.setSolidColor('#FFFFFF')`. Chart border is `chart.format.border.color`; there is no `border.setSolidColor`. Series fill is `series.format.fill.setSolidColor(...)`, never `fill.color =`. The reverse holds for cells: a range fill is `range.format.fill.color = '#DDEBF7'`, and `range.format.fill.setSolidColor` does not exist.
++- **Methods that do not exist.** `sheet.setTabColor()`: use `sheet.tabColor = '#1F3864'`. `sheet.getRow()`, `getColumn()`, `getColumns()`: use `sheet.getRange('3:3')` or `sheet.getRange('B:D')`. `range.getRowCount()`: use `rowCount` after `load`. `series.setCategoryNames()`: include the category column in the chart source range. `range.sort()`: use `range.sort.apply([{ key: 0, ascending: true }])`. `format.columnsAutoFit()`: use `format.autofitColumns()`.
++- **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read. This fails: `src.load('values'); const rows = src.values;`. This works: `src.load('values'); await context.sync(); const rows = src.values;`. If data you read decides what you write, run the read and the write as one program with `await context.sync()` between them.
++- **Core first, then optional formatting in its own guarded block.** Write the data, formulas, and any table or sheet the task asks for, then `await context.sync()`. Put cosmetic work that is not required by the task (fonts, fills, borders, column widths, chart styling, axis or series formatting, trendlines) after that sync, inside `try { ...; await context.sync(); } catch (e) { console.log('format skipped: ' + e.message); }`. A failed cosmetic statement then costs nothing: do not make another call to retry it.
++- **New table column.** Never pass a header-only array to `table.columns.add`: `table.columns.add(1, [['Name']])` fails. Add it empty and name it, then fill its body from the body's own size: `const col = table.columns.add(null, null, 'Name'); const body = col.getDataBodyRange(); body.load('rowCount'); await context.sync(); body.formulas = Array.from({ length: body.rowCount }, () => ['=[@Data]*2']);`. A structured reference such as `[@Data]` is the same for every row, so build each row from it rather than from a row number you computed.
++- **No read-back after a write.** Once the write is done, end the program: `await context.sync();` then return a short literal summary you already know (row count, the formula text, the target address). Do not `load()` the cells you just wrote, their headers, or source columns again to report them; a script that writes and then re-reads is the most common way a correct write still ends in a failed call.
++</script_failure_guidance>
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
+index f926c567098..c58b0d47ce9 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
+@@ -19,6 +19,9 @@ await Excel.run(async (context) => {
+ {% endif -%}
+ {% if officeJsReliabilityGuidance %}{% include 'excel-interact-document/_script-reliability' %}
+ 
++{% endif -%}
++{% if officeJsFailureGuidance %}{% include 'excel-interact-document/_failure-guidance' %}
++
+ {% endif -%}
+ **Critical Requirements:**
+ {%- if workbookCraftSkill %}
+diff --git a/plugins/xlsx_js/src/tools/excel-interact-document.ts b/plugins/xlsx_js/src/tools/excel-interact-document.ts
+index 953147e897d..c833584c1d0 100644
+--- a/plugins/xlsx_js/src/tools/excel-interact-document.ts
++++ b/plugins/xlsx_js/src/tools/excel-interact-document.ts
+@@ -327,6 +327,7 @@ export async function readProgramFile(
+  * Direct callers opt in; the plugin supplies its resolved change gate.
+  * @param enableCustomConditionalFormatPrompt - Include custom-rule proxy and verification guidance.
+  * @param officeJsReliabilityGuidance - Include the write-path script-reliability rules. Ignored when `readOnly`.
++ * @param officeJsFailureGuidance - Include the frequent-failure statement rules. Ignored when `readOnly`.
+  */
+ export function buildExcelInteractDocumentParameters(
+     enableLocalScriptExecution: boolean,
+@@ -347,6 +348,7 @@ export function buildExcelInteractDocumentParameters(
+     enableChartAltTextPrompt = false,
+     enableCustomConditionalFormatPrompt = false,
+     officeJsReliabilityGuidance = false,
++    officeJsFailureGuidance = false,
+ ) {
+     const effectiveEntityKeyTargeting = enableEntityKeyTargeting && enableHeadlessExecution;
+     const programParameter = z.string().describe(renderPromptTemplate(
+@@ -368,6 +370,7 @@ export function buildExcelInteractDocumentParameters(
+             enableChartAltTextPrompt,
+             enableCustomConditionalFormatPrompt,
+             officeJsReliabilityGuidance: officeJsReliabilityGuidance && !readOnly,
++            officeJsFailureGuidance: officeJsFailureGuidance && !readOnly,
+             allowedUrlHyperlinkRule: ALLOWED_URL_HYPERLINK_RULE,
+         },
+     ));
+@@ -609,6 +612,8 @@ export interface ExcelInteractDocumentToolOptions {
+     enableSlowRoundTripGuard?: boolean;
+     /** Write-path reliability rules in the program description and the fix-first script-error notice. */
+     officeJsReliabilityGuidance?: boolean;
++    /** Rules for the most frequent failing Office.js statements in the program description. */
++    officeJsFailureGuidance?: boolean;
+     /** Test/tuning override for what counts as a slow local Excel round-trip. */
+     slowRoundTripThresholdMs?: number;
+     /** Number of additional local document calls allowed after a slow successful write. */
+@@ -686,6 +691,7 @@ export function createExcelInteractDocumentTool(options: ExcelInteractDocumentTo
+         powerQueryConnectivity = false,
+         enableSlowRoundTripGuard = false,
+         officeJsReliabilityGuidance = false,
++        officeJsFailureGuidance = false,
+         slowRoundTripThresholdMs = DEFAULT_SLOW_ROUND_TRIP_THRESHOLD_MS,
+         postSlowWriteCallBudget = DEFAULT_POST_SLOW_WRITE_CALL_BUDGET,
+         enableConservativeDocumentContextRefresh = false,
+@@ -725,6 +731,7 @@ export function createExcelInteractDocumentTool(options: ExcelInteractDocumentTo
+         enableChartAltTextPrompt,
+         enableCustomConditionalFormatPrompt,
+         officeJsReliabilityGuidance,
++        officeJsFailureGuidance,
+     );
+     type InteractArgs = z.output<typeof parameters>;
+     const renderDescription = (template: string) => renderPromptTemplate(

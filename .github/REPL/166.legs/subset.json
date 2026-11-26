@@ -1,0 +1,347 @@
+{
+ "rule": "With zips (m57h,q58r,9bj7,17jp); dsf+gpt61sol pass every rep; DSF mean xlsx_js calls >= 2x gpt and gap >= 3",
+ "cases": [
+  {
+   "id": "analyze-data_525",
+   "dcalls": 22,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "formula-sof_74",
+   "dcalls": 8,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "collection-coverage_2",
+   "dcalls": 33.5,
+   "gcalls": 4.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_120",
+   "dcalls": 11,
+   "gcalls": 1.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_429",
+   "dcalls": 14.5,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_415",
+   "dcalls": 14.5,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_314",
+   "dcalls": 12.5,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_293",
+   "dcalls": 12.5,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_46",
+   "dcalls": 6,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "collection-coverage_5",
+   "dcalls": 6,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "formula-hard_14",
+   "dcalls": 9,
+   "gcalls": 1.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_484",
+   "dcalls": 12,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_130",
+   "dcalls": 8.5,
+   "gcalls": 1.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_382",
+   "dcalls": 22,
+   "gcalls": 4,
+   "in162": true
+  },
+  {
+   "id": "collection-coverage_71",
+   "dcalls": 5.5,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "formula-hard_30",
+   "dcalls": 5.5,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_447",
+   "dcalls": 13.5,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_76",
+   "dcalls": 16,
+   "gcalls": 3,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_96",
+   "dcalls": 12.5,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "commanding_6",
+   "dcalls": 5,
+   "gcalls": 1,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_209",
+   "dcalls": 7.5,
+   "gcalls": 1.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_411",
+   "dcalls": 22,
+   "gcalls": 4.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_242",
+   "dcalls": 9.5,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_177",
+   "dcalls": 11.5,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_392",
+   "dcalls": 13,
+   "gcalls": 3,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_440",
+   "dcalls": 13,
+   "gcalls": 3,
+   "in162": true
+  },
+  {
+   "id": "formula-hard_47",
+   "dcalls": 6,
+   "gcalls": 1.5,
+   "in162": false
+  },
+  {
+   "id": "moonshot-basic_36",
+   "dcalls": 10,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_203",
+   "dcalls": 10,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_235",
+   "dcalls": 8,
+   "gcalls": 2,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_148",
+   "dcalls": 9.5,
+   "gcalls": 2.5,
+   "in162": true
+  },
+  {
+   "id": "analyze-data_138",
+   "dcalls": 7.5,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "formula-sof_93",
+   "dcalls": 7.5,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "analyze-data_70",
+   "dcalls": 9,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "formula-sof_6",
+   "dcalls": 7,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "analyze-data_159",
+   "dcalls": 8.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "formula-sof_47",
+   "dcalls": 5,
+   "gcalls": 1.5,
+   "in162": false
+  },
+  {
+   "id": "formula-hard_65",
+   "dcalls": 10,
+   "gcalls": 3,
+   "in162": false
+  },
+  {
+   "id": "analyze-data_42",
+   "dcalls": 6.5,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "formula-sof_63",
+   "dcalls": 6.5,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_51",
+   "dcalls": 9.5,
+   "gcalls": 3,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_34",
+   "dcalls": 9.5,
+   "gcalls": 3,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_61",
+   "dcalls": 7.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "baseline-compete_7",
+   "dcalls": 7.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "formula-sof_72",
+   "dcalls": 7.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_28",
+   "dcalls": 11.5,
+   "gcalls": 4,
+   "in162": false
+  },
+  {
+   "id": "commanding_55",
+   "dcalls": 11.5,
+   "gcalls": 4,
+   "in162": false
+  },
+  {
+   "id": "formula-hard_6",
+   "dcalls": 7,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "analyze-data_13",
+   "dcalls": 5,
+   "gcalls": 2,
+   "in162": false
+  },
+  {
+   "id": "moonshot-basic_132",
+   "dcalls": 11,
+   "gcalls": 4.5,
+   "in162": false
+  },
+  {
+   "id": "formula-hard_55",
+   "dcalls": 8.5,
+   "gcalls": 3.5,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_44",
+   "dcalls": 9.5,
+   "gcalls": 4,
+   "in162": false
+  },
+  {
+   "id": "collection-coverage_79",
+   "dcalls": 9.5,
+   "gcalls": 4,
+   "in162": false
+  },
+  {
+   "id": "analyze-data_301",
+   "dcalls": 7,
+   "gcalls": 3,
+   "in162": false
+  },
+  {
+   "id": "formula-hard_2",
+   "dcalls": 5.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "commanding_66",
+   "dcalls": 5.5,
+   "gcalls": 2.5,
+   "in162": false
+  },
+  {
+   "id": "commanding_54",
+   "dcalls": 6,
+   "gcalls": 3,
+   "in162": false
+  }
+ ]
+}

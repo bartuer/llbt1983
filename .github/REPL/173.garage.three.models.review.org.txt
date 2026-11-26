@@ -1,0 +1,63 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 173 garage.three.models.review
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-16T13:22Z (Teams, relayed by c17_installer)
+  :USER_VERBATIM_2026-11-16: "very helpful review, we need garage on 3 models and turn by turn review like jev and svb,
+   do it in room wave, topic,"
+
+* MEASURED 2026-11-16T13:25Z (c17_installer)
+  - garage = .github/REPL/160.playbook.garage.md (5 turns T0-T4, case garage_of_real_estate_research, zh policy).
+    Box c01 (CPC-bazho-6YW5D, field linked, corpus cached).  sol runs so far (chathook plan 10 Z.1): ce931 760 s,
+    c7fac 680 s, cacb9 750 s agent time; T1-T3 cells pass, T4 split (oracle 8/6/1) is the weak turn.
+  - Reusable, measured in plans 171/172: 171.legs/arm.sh (hold lane on MODEL + post the `follow playbook` line),
+    queue.sh (arms in sequence on one box), hold.sh; bin/playbook-audit.py collect (debug folder + turns.tsv);
+    reviews 172.svb.review.md / 172.scout.review.md are the template.  Traps already fixed: lane_ready accepts the
+    held model (b740574), dev-loop pgrep (1c89df17), session close after zip (2ee0f971), pane fallback (b2b7637).
+  - Models: sol = gpt-6.1-sol, opus = claude-opus-5-5, gpt6astra = gpt-6-astra (MODEL_FLIGHTS, ssg_agent 610c7cf).
+
+* TODO Goal [0/3]
+  - [ ] G1 garage run 3 times on c01, one per model (sol fresh rerun, opus, gpt6astra), each 5 turn reports + zip in
+        48:notes, lane verified per arm (rec.json lane on + model).
+  - [ ] G2 askbench-eval/playbook171/garage/{sol,opus,gpt6astra}/<case>/T<n> + turns.tsv (playbook-audit.py collect).
+  - [ ] G3 fix.archive/garage/173.garage.review.md: turn-by-turn, 3 arms side by side (same layout as 172 reviews), posted
+        inline to 48:notes in chathook report format; the 172 table extended with 3 garage rows.
+
+* TODO Phase A -- run the 3 arms on c01 (sequential, one box) [0/1]
+  :needs: {"tier":"wsl","island":"odsp","box":"c01"}
+  :test_tool: grep -c '^PLAYBOOK garage live turns=5' /tmp/pb173-garage-{sol,opus,gpt6astra}.log in c01 officeagent-on -> 1 each
+  - [ ] A.1 `bash .github/REPL/171.legs/queue.sh c01 CPC-bazho-6YW5D garage gpt-6.1-sol claude-opus-5-5 gpt-6-astra`
+        with logs /tmp/pb173-garage-<arm>.log; check each arm's rec.json lane=on and the held model before trusting it.
+
+* TODO Phase B -- collect + review [0/1]
+  :after: A
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: test -s askbench-eval/playbook171/garage/INDEX.md && test -s .github/REPL/fix.archive/garage/173.garage.review.md && grep -c '^## T[0-4]' it -> 5
+  - [ ] B.1 playbook-audit.py collect for the 3 cases (+ garage oracle cells from the playbook pass lines); write the
+        turn-by-turn review (per turn: ask, each arm's numbers vs pass rule, sheet, officejs apply/cells, errors, wall).
+
+* TODO Phase Z -- integrate E2E: review in Teams [0/1]
+  :after: A,B
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: the review posted inline (chathook link send --report) to 48:notes; 172.arm.audit.md table has garage rows
+  - [ ] Z.1 post the review + the 3-row garage table; lanes back on gpt-6.1-sol on c01 (no flock held).

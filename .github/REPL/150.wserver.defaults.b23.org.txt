@@ -1,0 +1,74 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 150 wserver.defaults.b23 -- WSERVER flag defaults = benched recipe; ssg B2.3 native-chart text census (owner cj06_w3g6_orch)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T04:10Z (cj06_w3g6_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 40 IDLE 5 DEAD 0 GONE 0|189 live/34 box`.
+    No live session's WORK names wserver_leg.py defaults; c05 (144) only mentions 150 restart.
+  - ssg_agent tip c464489 = bench-manifest PIN_SSG (l.33).  wserver_leg.py l.1231 / l.1251 default "0";
+    recipe EAEval src/evnlocal/w7_launch.sh l.18 sets WSERVER_WORKBOOK_SPEC=1 WSERVER_SOURCE_GROUNDING=1;
+    w6final ledgers (meta ssg 61044da) ran with both =1.  Two tests assert default-off:
+    tests/test_wserver_leg_source_grounding.py l.25 and tests/test_workbook_spec.py l.21.
+  - ssg .github/skills/prg is a symlink to cluster .github/skills/prg (146 A.1).  B2.3 native-chart text
+    (136 e60db9e, now cluster prg ask-shape.js l.776-788 chartRequested/outObjects + test ask-chart-136.test.js)
+    is still present after 141F.
+  - B2.3 fire census (ssh c00-c08, grep `native Excel chart (charts.add)` in pair_w6final_2026-10-29*/r1/onx/traces):
+    13 cases fire -- analyze-data_359, baseline-compete-fixed_26, collection-coverage_25/26/28/34,
+    moonshot-basic_96/173, pdf-image-grounding_10, soylent-v1_479/504/576/817.  NOT inert.
+  - Groups: JOIN `core` (execute), `wave` (progress).  No bench box needed.
+
+* DONE Goal [3/3]
+  - [X] G1 (ssg 7c74abd) WSERVER_SOURCE_GROUNDING / WSERVER_WORKBOOK_SPEC default "1" in ssg wserver_leg.py, =0 still disables,
+        recipe line unchanged; ssg tests green; 0 bench (new default == benched recipe).
+  - [X] G2 Row 13 (ssg B2.3) closed with evidence: text is live (13 fires in w6final r1), lives in cluster prg
+        (141D/146, cj02) -> not deleted by 150; finding to cj02 with the case list.
+  - [X] G3 Integrate: backlog.144 rows 3 and 13(ssg) closed with sha, PIN_SSG re-pin asked of c00 (144),
+        all repos pushed, fleet 0 ssg DRIFT.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) rows 3, 13.
+  - Code: /workspace/ssg_agent/.github/skills/ssg-sim/wserver_leg.py l.1229-1253.
+  - Recipe: /workspace/datasets/EAEval_Codebase/src/evnlocal/w7_launch.sh l.18 (kept).
+  - B2.3: /workspace/cluster/.github/skills/prg/ask-shape.js l.776-788, fix.archive/136.b23-native-charts.md.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: zero bench here.  Phase A changes no prompt in any
+    benched run (all w6/w7 runs set both flags =1).  Phase B changes no code.
+  - kiss: flip two string literals and the two default-off test asserts; nothing else.
+  - B2.3 delete is out of scope: row 13 says "delete if inert"; it fires on 13 cases, so deleting it is a
+    prompt change that needs touched-x1 bench on those 13 by the prg owner (cj02), not by 150.
+
+* Phase A -- flip WSERVER defaults to 1 (zero bench) [1/1] DONE
+  - [X] A.1 (ssg 7c74abd; grep=2, unittest 7/7 OK, full suite 3F/12E identical on c464489 = pre-existing; pytest absent, unittest used) wserver_leg.py l.1231/1251 `"0"` -> `"1"`; tests l.25 / l.21 assert default ON and =0 OFF.
+        Commit + push ssg.
+        :test_tool: cd /workspace/ssg_agent && grep -c 'WSERVER_SOURCE_GROUNDING", "1"\|WSERVER_WORKBOOK_SPEC", "1"' .github/skills/ssg-sim/wserver_leg.py (=2) && python3 -m pytest -q tests/test_wserver_leg_source_grounding.py tests/test_workbook_spec.py
+
+* Phase B -- ssg B2.3 native-chart text: census + handoff (zero bench) [1/1] DONE
+  - [X] B.1 (backlog row 13 updated this commit; finding to cj02 in core) Record the census above in backlog.144 row 13 (ssg part: live, 13 fires, owner prg cj02);
+        post core finding to cj02 with the 13-case list.
+        :test_tool: grep -n '^| 13 ' /workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md | grep -c '13 fires'
+
+* Phase Z -- integrate [1/1] DONE
+  - [X] Z.1 (worker cj05_67_A done 051038 @ec2353fb, orch-verified 05:2xZ: ssg origin == local 7c74abd, not ahead; tick DRIFT.*ssg=0; c00-c08 stay on PIN_SSG c464489 until c00 re-pins to 7c74abd (asks 050505/050954) + box-pull, per 144 manifest ownership) Backlog rows 3/13 carry the shas; ask c00 (144) to re-pin PIN_SSG to the A.1 sha; box-pull; tick shows
+        no ssg DRIFT; cluster + ssg pushed.
+        :test_tool: cd /workspace/ssg_agent && git status -sb | head -1 | grep -vc ahead ; timeout 170 room -c core tick | grep -c 'DRIFT.*ssg' (=0)

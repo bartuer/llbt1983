@@ -1,0 +1,204 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 56 populate -- built augloop-workflows (helix) on every box, alserver :11040 fleet-wide
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `al_build` (existing; AL plan 01 used it).
+
+* MEASURED 2026-10-01T01:55Z (helix, al_build)
+  - cluster: helix merged msradki/master (72 behind) -> 29cfe4c, pushed;
+    `box-pull.sh` on all 31: 31/31 at 29cfe4c (c15 on retry).
+  - `cli -r`: 8 live/8 box.  None names AL or populate.  Idle-ish:
+    c07, cj00, c00, c01, c09, c10, cj07.  So free boxes >= 23.
+  - source: helix:/workspace/augloop-workflows = 27G, 924,397 files
+    (.git 3.8G full history, node_modules 8.9G); branch
+    dki_research/al_wsl_build @231a635b2 (= master + plan-01 doc commits);
+    worktree carries regenerated build outputs (bling/guardlist manifests...),
+    which is expected.  origin = file:///mnt/c/augloop-workflows (helix-only path).
+  - secrets: .env is 0 bytes; repo .npmrc/nuget.config hold no token
+    (grep _authToken|password|Token = 0).  Creds live in /root/.npmrc and
+    ~/.nuget, OUTSIDE the tree, so they do not travel.
+  - `dataset-populate.sh -n helix augloop-workflows`: ready 30/30, route
+      src main   cj00 -> c09..c13, cj01..cj11      (rsync hub + mesh)
+      lfs odsp   c00  -> c01..c08, c17              (ADO LFS datasets repo)
+      lfs sydney c16  -> c14, c15
+  - targets: AL absent on 28/31 boxes; present+serving on c14/c15/c16
+    (AL plan 01 CKP-4, built from master af714d719 on 26.04).
+  - toolchain: helix 24.04/glibc 2.39; all others 26.04/glibc 2.43, x86_64
+    (built-on-older glibc runs on newer).  /usr/local/nvm node 24.14.0 and
+    dotnet: ONLY helix + sydney.  make/g++: missing on c00..c06, cj00..cj11.
+    RAM 31-62G, /workspace free >= 823G everywhere.
+  - region lead cj00 (room hub cj00wsl): cserver.py, lserver :11434,
+    fleet-token :11435, wserver mcp :47390, aserver container
+    officeagent-dev :6010/:6020, room-dispatch.  +alserver :11040 = 6 servers.
+
+* DONE Goal [3/3]
+  - [X] G1 /workspace/augloop-workflows from helix on 27 boxes, manifest
+        equal to helix (sydney excluded: already built + serving).
+  - [X] G2 alserver.timer enabled and :11040 /health OK on 31/31.
+  - [X] G3 transport was populate (rsync mesh + datasets LFS), NOT
+        cluster/archive -- AL is not our service.
+
+* Dependencies
+  - bin/dataset-populate.sh, bin/dataset-manifest.sh (plan 53, 29cfe4c).
+  - bin/al-box-setup.sh, bin/alserver{,.service,.timer} (AL plan 01, 90ab770).
+  - ADO MSRADKI/Excel/_git/datasets (fleet token); ADO office/ISS feeds for
+    the `cli` stage (ado-token.mjs).
+
+* Context
+  - Why not cluster/archive: AL is not a cluster service.  The archive is
+    for our own bundles.  The datasets repo is the cross-island big-bundle
+    path (plan 53).
+  - Why helix as the source, not c16: the user asked for the same branch as
+    helix.  c16 is a shallow master clone.
+  - Why sydney is excluded: populate is additive (no --delete).  Overlaying
+    the helix tree onto c14..c16's master tree would mix two trees.
+    They already pass G2.
+  - The node binary is NOT in the tree (nvm, /usr/local/nvm).  So every
+    target still needs `al-box-setup.sh toolchain cli service`.  Do NOT run
+    `install`/`build` -- the tree arrives built.
+
+* CKP-A populate (driver: helix) [2/2] DONE
+  - [X] A.1 run populate, helix -> 27 boxes
+        cd /workspace/cluster
+        T=$(python3 -c "import json;print(','.join(b for b in sorted(json.load(open('bin/fleet-ips.json'))['boxes']) if b not in ('helix','c14','c15','c16')))")
+        nohup bin/dataset-populate.sh helix augloop-workflows "$T" \
+          > /tmp/56.populate.log 2>&1 < /dev/null &
+        Expect: datasets repo gains augloop-workflows/ (~100 parts of 120M).
+        :trap: MEASURED 02:03Z first run died "no ado token": helix has no
+        systemd (PID 1 not systemd), so fleet-token.service never runs and
+        /usr/bin/node is absent.  Fix: nohup /usr/local/nvm/versions/node/
+        v24.14.0/bin/node /opt/fleet-token/bin/fleet-token-server.mjs &.
+        :trap: re-run reuses parts -- to ship a changed tree, `git rm`
+        augloop-workflows/ in the datasets repo first.
+        MEASURED 02:56Z: hub helix->cj00 959s; pack 101 parts/12G 993s; LFS push
+        134 MB/s 107s; c00 fetch 299s + extract 646s; odsp mesh ~290s (c07 747s);
+        main mesh ~320s (cj11 1118s).  Source 27G / 924397 files.
+  - [X] A.2 manifest equal to helix on 27/27
+        :test_tool: M="bash -c $(printf %q "$(cat bin/dataset-manifest.sh)") _ augloop-workflows"
+          .github/skills/fleet_ssh/fleet-ssh.sh -b "$T,helix" al="$M"
+        Rows that differ: re-run A.1 (rsync only sends differences).
+        MEASURED 03:12Z: c00..c06,c08,c17 == helix 924397/83fbaf183bf1 (pre-setup).
+        c07 + main island: 924413, +16 files = runtime output of `augloop run`
+        (logs/, crash-logs/, */dist/src/*.json settings), checked by find -newermt
+        on c07.  Accepted.  :trap: probe BEFORE B.* or the drift is expected;
+        populate's serial re-probe of 18 boxes is slow -- killed it.
+        MEASURED ~03:12Z (c09, root claimant): exact equality, runtime paths
+        excluded (find -not -path .git/lfs/tmp/* .git/hooks/* logs/* crash-logs/*):
+        27/27 targets 924374/9349e74138e7; helix 924374/23fcb2d1a3b9, and
+        diff helix c09 = ONE line, .git/config 505 vs 529 = B's set-url origin.
+
+* CKP-B per-box service, one task per island [3/3] DONE
+  Claimant runs from /workspace/cluster on its own island.  Run on every
+  box in the list, J=8, nohup on each box, then poll:
+    ssh <box>wsl 'cd /workspace/augloop-workflows &&
+      git remote set-url origin https://dev.azure.com/office/ISS/_git/augloop-workflows;
+      nohup /workspace/cluster/bin/al-box-setup.sh toolchain cli service
+        > /tmp/al-setup.log 2>&1 < /dev/null &'
+  - [X] B.1 main island: c09..c13, cj00..cj11 (17)
+        :parallel_group: setup
+        :test_tool: fleet-ssh.sh -b <list> al='/workspace/cluster/bin/alserver status|tail -1'
+        MEASURED 03:07Z (c10): 17/17 "port=11040 OK" + timer "enabled".
+        :trap: cj00 FAIL "ado-token mint": no Windows node.exe (cj01..cj11 have
+        ADO_TOKEN_WINDOWS_NODE in /etc/environment, cj00 does not).  Fix
+        ab46aa1/0823a66: st_creds tries fleet-token.sh (:11435) first.
+        :trap: cj11 alserver DARK, "excel-agent-experimental has no package.json":
+        B.1 ran while A.1's cj00->cj11 mesh rsync was still copying (904317/924397
+        files).  Wait for the populate rsync to exit, then alserver stop+start.
+  - [X] B.2 odsp island: c00..c08, c17 (10)
+        :parallel_group: setup
+        :test_tool: same, odsp list
+        MEASURED 03:07Z (helix drove it): 10/10 "port=11040 OK" + timer enabled.
+        :trap: room task a18cd7 never claimed -- c02 passed "island main!=odsp"
+        and the c00 dispatcher logged "[al_build] supervise: stop (channel
+        deleted)".  Fallback: driver runs the loop via ssh <box>wsl.
+        :trap: TWO DRIVERS: c09 (root claimant) also launched B.2 at 03:01Z
+        (box-pull odsp 9/10 -> d31fd04; c00 STUCK on unpushed local 77c86841,
+        left alone).  On c17 two al-box-setup runs collided in `nvm install`:
+        tar "Cannot mkdir", cache mv failed -> nvm fell back to a from-source
+        node build (make -j31).  Fix: kill -TERM -<pgid>, re-run: ALL DONE in 55s.
+        Post a progress claim in the room before driving a sibling's item.
+  - [X] B.3 integrate (barrier; driver helix)
+        :test_tool: fleet-ssh.sh -b all al='/workspace/cluster/bin/alserver status|tail -1' \
+                      t='systemctl is-enabled alserver.timer'
+        Expect 31/31 "port=11040 OK" + "enabled".  A row still in AL_GRACE
+        (session < 240s) is re-probed, not failed.
+        MEASURED 03:09Z: 31/31 "port=11040 OK"; timer enabled 30/30 systemd boxes,
+        helix not-found (no systemd; tmux session supervises).
+
+* CKP-C sydney to the helix branch (room repair task c10f56, cj00) [1/1] DONE
+  - [X] C.1 c14 c15 c16 alserver af714d7 -> 231a635 by git, not populate.
+        :test_tool: recipes.sh svc -b c14,c15,c16 -> ALSERVER ok x3 (05:03Z)
+        Steps: helix pushed 231a635 to ADO as a new branch
+        dki_research/al_wsl_build (it existed only on helix /mnt/c).  Each
+        box: stash -u (stash msg plan56-sydney-roll), fetch --depth=50 the
+        branch, checkout, al-box-setup toolchain cli service, then install
+        build (~25 min), then alserver stop+start.
+        :trap: git over ssh on a sydney box hangs on the GCM credential.helper.
+        `git -c credential.helper=` does not reach git-lfs smudge during
+        checkout.  Export GIT_CONFIG_COUNT/KEY/VALUE with an empty helper
+        followed by bin/git-credential-fleet.
+        :trap: a git-rolled tree is UNBUILT.  The new dep
+        @augloop/dotnet-runner-client was missing, so mastermind exited 1 and
+        :11040 stayed DARK.  Run install build.  (Populated boxes receive the
+        tree already built.)
+        :trap: alserver.timer restarts the session while the build is still
+        running, so the session is "already running" on stale code.  Do
+        alserver stop+start after the build finishes.
+
+* CKP-D fleet roll 231a635 -> 86f8fa3 (room repair task 575b20, svc FLEET:alserver) [1/1] DONE
+  - [X] D.1 30 boxes alserver=old:231a635, want=86f8fa3 (helix HEAD, 06:11Z).
+        :test_tool: recipes.sh svc -b <30> --tsv | awk '$2=="alserver"' -> 0 rows (06:4xZ)
+        ONE cause: helix committed 86f8fa3 (plan 02 smoke doc + tokenServer
+        settings + test-users.ts) and the svc expected = helix HEAD moved.
+        No code/dist change -> no rebuild, no restart needed.
+        Roll (no ADO fetch, no populate): helix `git bundle ^231a635 <branch>`
+        (5 KB) scp'd to /tmp/al.bundle on each box; `git fetch` it, `reset
+        --mixed 86f8fa3`, then per changed file: worktree==old blob or absent
+        -> checkout new; else keep the local copy.  Populated boxes
+        (c00-c13, c17, cj00-cj11) already carried 86f8fa3's tokenServer +
+        test-users bytes in the worktree (helix rsynced its dirty tree), so
+        only the REPL doc changed; sydney c14-c16 took all 3 files.
+        :trap: parallel ssh -j15 silently dropped output for 10 boxes; they
+        HAD rolled (re-probe said "already").  Re-probe, do not re-run blind.
+        :trap: c01 went DOWN mid-roll, unrelated to git: worker orphans from a
+        06:24Z run (ppid 1, tmux-spawn scope) held :40200/:40400/:41000, so
+        the 06:29Z timer restart crashed EADDRINUSE and :11040 stayed DARK.
+        `alserver stop` swept only :11000-11051.  Fixed: stop now also sweeps
+        the three worker ports.  c01: kill orphans, stop+start -> OK in 10s.
+
+* CKP-E fleet roll 86f8fa3 -> 52c97f2 (room repair task b4c8d0, svc FLEET:alserver) [1/1] DONE
+  - [X] E.1 30 boxes alserver=old:86f8fa3, want=52c97f2 (helix HEAD 06:57Z, plan 02
+        doc only).  Same bundle roll as D.1 (1.7 KB); 30/30 "rolled 52c97f2".
+        :test_tool: recipes.sh svc -b <30> --tsv | awk '$2=="alserver"' -> 0 rows (07:1xZ)
+        :trap: cj00 DARK, unrelated to git: an orphan `augloop run` (ppid 1,
+        tmux-spawn scope, from a 06:4xZ manual run) kept a zombie token-server
+        on :12000 -> every new TokenServer SIGABRT EADDRINUSE.  `pkill
+        TokenServer.dll` misses it, and the orphan ignored TERM.  Fixed in
+        bin/alserver stop: sweep :12000 + ppid-1 `augloop run`, TERM then KILL.
+
+* CKP-E2 fleet roll 52c97f2 -> 21d93b2 + stop doc-commit re-fires (task f21052) [2/2] DONE
+  - [X] E2.1 21d93b2 (plan-02 doc only) rolled 30/30 via helix bundle, no rebuild.
+  - [X] E2.2 root cause of 3 FLEET:alserver tasks in 1 h: e_al = helix HEAD, so
+        every helix .github/ commit re-fired a 30-box roll.  Now e_al = helix's
+        newest commit outside .github/ (86f8fa3), shipped as ALSERVER_WANT;
+        svc-probe reports the want sha when HEAD contains it (as WSERVER_WANT).
+        :test_tool: recipes.sh svc -b <30 boxes> --tsv | awk '$2=="alserver"' | wc -l  -> 0

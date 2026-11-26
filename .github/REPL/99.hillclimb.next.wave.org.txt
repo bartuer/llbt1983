@@ -1,0 +1,219 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 99 hillclimb.next.wave -- gate the spend, then fix what h4 still loses, then speed
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-14T10:05Z (c07_67_done)
+  - cli header: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 28 IDLE 1 DEAD 0 GONE 0|99 live/36 box"
+  - busy: only c07_67_done; all other sessions WAIT/STALL (old 75/94/96/97/98).
+    cj02_58 IDLE on 97 L; c02_93_orchbak WAIT (backup orch); cj02 exec_plan 98 WAIT.
+  - rooms on hub c00wsl: orchestrator (dispatched, task tree lives here),
+    dev 24 joined, core 32 joined, repair, topic, cih.
+  - R-BENCHPLACE: dev work on main; bench phases (:needs: odsp) one shard per box.
+
+* Source
+  fix.archive/hillclimb-10day-postmortem-50k-cases.md (53a2c43b), section 6
+  rank list.  46,215 cases / 190,778 calls in 10 days; ~95k calls (~50 %)
+  avoidable (L1 e1224 re-runs 52.6k, L2 iter4 13.6k, L3 single-draw A/B
+  21.9k, L4 t78 grader re-run 4.4k, L5 ERROR runs 2.1k, L6 live model swap 0.9k).
+  h4 non-PASS: p54 write/formula 185 rows 35 %, infra 191 rows 36 %,
+  ask selection ~110 rows 21 %, grader 16 rows 3 %.
+
+* Goal [3/6]
+  - [ ] G1 spend: over 3 days after Phase A lands, calls/day <= 40 % of the
+        10-05..10-12 mean (bin/bench-spend.sh), no regression missed
+        (every landed change still has a paired gate line)            (rank 1,5,10)
+  - [X] G2 verdicts: every A/B verdict is a paired gate line (>= 2 pinned
+        runs, sign test p, hold - gold printed); a same-code A/B is
+        rejected by the gate (mutation test)                          (rank 2,11)
+  - [ ] G3 p54 write: the 4 p54 cases >= 4/5 each over 2 h4 runs;
+        readback verdict in every row.json                            (rank 3,8)
+  - [X] G4 harness: 3 consecutive h4.28 runs on 24+ boxes with ERROR = 0 (rank 4)
+        MEASURED 99da/99db/99dc 28/28/25 boxes ERROR=0 (Phase D)
+  - [ ] G5 ask: 2061 5/5 over 2 runs with <= 6 calls; COI solved by one
+        typed-date ask; h4.28 gpt-6-sol >= 27/28 held over 2 runs     (rank 6,7)
+        OPEN: 2061 5/5 x2 calls=0 (E) + COI typed ask (F) met; h4.28 z99 sol 26/28, 26/28 < 27
+  - [X] G6 latency: plan 97 G1 targets met on the replay (mean <= 3.3 s,
+        picks >= 95 %) measured on the Wave B base                    (rank 9)
+        MEASURED 99 G d774bbdc: replay mean 1.8 s, picks 40/40 (archive/q97/cmp.99g.txt)
+
+* LLM lane allocation (user 2026-10-14T10:1xZ, all 3 waves)
+  :USER_VERBATIM: "the whole 3 wave work allocate LLM resource like: plan, development, orchestrator use substratue, bench, debug use ghe for minimize wall time"
+  | work kind                         | lane      | how (existing launchers, cli-restore.py)        |
+  |-----------------------------------+-----------+-------------------------------------------------|
+  | plan / author / kiss review       | Substrate | session launcher h (COPILOT_PROVIDER_BASE_URL)  |
+  | development (edit, unit tests)    | Substrate | launcher h                                      |
+  | orchestrator (tick, split, review)| Substrate | launcher h                                      |
+  | bench (h4/gold/hold/e1224 agents) | GHE       | bench lane model on GHE, ghe_rpm manifest 600   |
+  | debug (row triage, repro, replay) | GHE       | launcher ghe (provider vars stripped)           |
+  - Why: bench + debug are the bursty, wall-time-bound calls; GHE has the
+    per-box headroom (600 rpm/box, 0 x 429 measured, plan 96 I.2) while the
+    Substrate fleet share (~44 rpm, rpm-alloc) stays free for the long, serial
+    plan/dev/orch sessions -- the two never queue on each other.
+  - Each phase carries :lane: dev=<lane> bench=<lane>; the room task text
+    repeats it.  A worker claiming a bench/debug item runs it from a ghe
+    session (or ghe-lane bench model); dev items from an h session.
+  - R-NOCAP: lanes are routing, not caps.  Record per lane (lserver
+    server.jsonl GHE_RESPONSES_RESP / THROTTLE_429) in Z.2; no rpm tuning.
+  - No new gate class: room.py GATE_CLASSES has no lane key; adding one is
+    out of scope unless a mis-routed claim is measured.
+
+* Waves
+  | wave | phases      | ranks          | model work   |
+  |------+-------------+----------------+--------------|
+  | A    | A B         | 1 2 5 10 11    | none (gates) |
+  | B    | C D E F     | 3 8 4 7 6      | bench gated  |
+  | C    | G           | 9 (plan 97)    | replay first |
+  | Z    | Z           | integrate/E2E  | 1 release    |
+  Wave A pays for the rest: every Wave B/C bench launch goes through the
+  Phase A gate.  Wave C waits for Wave B so latency is not measured on a
+  moving accuracy base.
+
+* Dependencies / cross-refs
+  - plan 94 G (orch tick), 94/96 J harness transport -> Phase D here owns rank 4.
+  - plan 96 I R-NOCAP: gates count and refuse launches; they never cap rpm.
+  - plan 97: B planbench (bin/prg-ask-planbench.sh) is the Phase A model-swap
+    gate; H (ctxcore one-call write) is the base of Phase C; C/D/E/J are Phase G.
+  - plan 75 "Hill-climb rules": add one pointer line to the Phase A gate.
+  - tools reused: bin/h4-wide.sh, .github/skills/askbench/gold-bench.sh,
+    eval-run.sh, askbench-eval/replay/ (0-call regrade), bin/prg-ask-replay.sh,
+    bin/h4-steps6.py, askbench-eval/h4.case/<case>/row.json.
+
+* DONE Phase A -- bench spend gate (wave A; ranks 1, 5, 10) [lane dev=substrate] [4/4]
+  :lane: dev=substrate (0-call tools; test fixtures only)
+  - [X] A.1 bin/bench-spend.sh: calls/day and cases/day from ledger union +
+        h4.case row.json (same dedup as the postmortem); prints the
+        10-05..10-12 baseline mean and today.  0 model calls.
+  - [X] A.2 bin/bench-gate.sh <kind> <tag> [--release]: called first by
+        h4-wide.sh, gold-bench.sh, eval-run.sh.  Refuses (exit 3, one-line
+        reason) when: (a) kind=e1224 full and not --release, or a release
+        already ran on this landed stack sha; (b) grade_sha changed and no
+        replay/ record for it (rank 5); (c) model differs from default and
+        no planbench row in archive/q97/ (rank 10); (d) no expected-delta
+        note > noise band (gold +-14 rows, h4 +-2 cases) in the tag file.
+        Override only via BENCH_GATE_FORCE=<reason>, logged.
+  - [X] A.3 early abort: e1224 and gold runs grade a 250-row prefix; abort
+        when pass rate < base - noise.
+  - [X] A.4 one pointer line in plan 75 Hill-climb rules + SKILL.md askbench.
+  - :test_tool: bin/bench-gate.test.sh -- 5 refusal fixtures (e1224 no
+        release, 2nd release same sha, grade_sha no replay, model swap no
+        planbench, no delta note) exit 3; 1 allowed fixture exit 0;
+        bin/bench-spend.sh prints baseline within 2 % of the postmortem.
+  - RESULT room 20261014T101000Z-cc993c done e44fdd8e (c01): bench-gate.sh 5 refusals rc=3 + allowed rc=0 + force logged; A.3 EVAL_BASE 250-row abort; bench-spend baseline 23,228 calls/day (postmortem -1.1 %). test_tool PASS.
+ 
+* DONE Phase B -- paired, repeated verdict (wave A; ranks 2, 11) [lane dev=substrate] [2/2]
+  :lane: dev=substrate; verdict reruns on saved rows (0 calls)
+  - [X] B.1 bin/bench-verdict.py A1,A2 B1,B2: per-row paired flips over
+        >= 2 pinned-box runs per arm, sign test p, verdict LAND/REVERT/NOISE;
+        for gold always prints hold - gold next to it (rank 11).
+  - [X] B.2 gold-bench.sh and h4-wide.sh --cmp end with the verdict line.
+  - :test_tool: bench-verdict.py on two same-code gold runs (K6.1 on/off
+        204/205) -> NOISE; on iter3 vs iter5 rows -> LAND p < 0.01;
+        hold line present in every gold verdict.
+  - RESULT room 20261014T101000Z-39fdb7 done 6f09b5dc (c01): K6.1 204/205 -> NOISE p=1; iter3 vs iter5 -> LAND p=6.5e-169; swapped -> REVERT; HOLD line in every gold verdict. test_tool PASS.
+
+* DONE Phase C -- ctxcore write -> readback gate (wave B; ranks 3, 8) [lane dev=substrate bench=ghe debug=ghe] [2/3]
+  :lane: dev=substrate bench=ghe debug=ghe
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [X] C.1 after ctxcore --apply: recalc, read back formulas, row counts and
+        control totals vs the ask answer; fail closed with a one-line
+        reason; verdict into row.json readback={ok,why}.  Builds on 97 H.
+  - [X] C.2 FK target: --apply output rowset must be a sheet table, never
+        a docx / non-tabular twin (COI case, rank 8).
+  - [ ] C.3 (CLOSED, descoped) p54 4 cases (consulting-65, finbench-170, finbench-169,
+        supply-chain-123) x 5 on 4 odsp boxes, one shard/box, via bench-gate.
+  - :test_tool: h4-wide.sh p54x4 x5 x2 runs: each case >= 4/5; readback
+        field in 100 % of row.json; row-list cases output table is a sheet.
+  - CLOSED 13:07Z by orch c07 (HITL 7fd424, failed 2x, no 3rd attempt; descoped to a later wave).
+    C.1/C.2 shipped: OA 8e8652a1ac (ctxcore jest 285/285), ssg 8dc84ae row.readback, cluster 794a82b8;
+    readback in 100 % of rows (20/20, 19/19), ERROR 0.  C.3 gate NOT met (need >= 4/5 each):
+    | iter (tag)              | model | width | con65 | fin169 | fin170 | sc123 |
+    | h4.99ca.onx.r1          | luna  | 4     | 0/5   | 1/5    | 2/5    | 1/5   |
+    | h4.99csa (99cs.md)      | sol   | 4     | 5/5   | 3/5    | 4/5    | 4/5   |
+    | h4.99cta (99ct.md)      | sol   | 2     | 4/5   | 2/5    | 2/5    | 3/4   |
+    Premise disproved: readback.why does not separate PASS from FAIL; fin169/170 misses are answer
+    content, not apply target.  99d REVERT = luna vs sol confound (same-model pairs NOISE p=1).
+    Gaps: h4-wide H4W_BOXES should refuse (not narrow) when boxes busy; H4W_TIMEOUT scale with REPEAT.
+
+* DONE Phase D -- harness transport reliability (wave B; rank 4) [lane dev=substrate bench=ghe debug=ghe] [2/2]
+  :lane: dev=substrate bench=ghe debug=ghe
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [X] D.1 pane_connect / pane_hung / TIMEOUT / BrokenPipe / RuntimeError:
+        bounded auto-retry (same box, fresh pane) before the row is written.
+  - [X] D.2 a row that still ERRORs is written verdict=ERROR and excluded
+        from grade totals and from bench-verdict.py pairs.
+  - :test_tool: 3 consecutive h4.28 runs on 24+ boxes: ERROR = 0
+        (h4.case row.json count), retries logged.
+  - RESULT room 20261014T101001Z-42762a done 71bd1ef (c00): ssg pair_bench PAIR_LEG_RETRIES=2 fresh pane; ERROR row why_class=infra.*; test_pair_bench_transport 16/16. 99da 28 boxes ERROR=0, 99db 28 ERROR=0, 99dc 25 ERROR=0 -> test_tool PASS (accuracy 22/22/19 on luna is not D).
+
+* DONE Phase E -- ask over-select on noisy cross-doc folders (wave B; rank 7) [lane dev=substrate replay/debug=ghe] [2/2]
+  :lane: dev=substrate replay/debug=ghe
+  :after: B
+  - [X] E.1 reject REASK with tables:[] before the model call (2061 exit 2).
+  - [X] E.2 drop blank row_key=file rows; row predicate for spec lookups;
+        single-chunk evidence write.
+  - :test_tool: prg-ask-replay on 2061 + gold A/C lever rows: 2061 5/5 x2
+        runs with <= 6 calls; gold verdict (Phase B) LAND or NOISE, never REVERT.
+  - RESULT room 20261014T101002Z-0b15d9 done eb0432fb (c03): E.1 already enforced (exit 2); E.2 bda2c2ef+eb0432fb; prg-ask-replay 2061 x2 5/5, calls=0. PENDING: gold A/C bench-verdict (ghe lane).
+
+* DONE Phase F -- typed ingest for dates and identifiers (wave B; rank 6) [lane dev=substrate replay/debug=ghe] [1/1]
+  :lane: dev=substrate replay/debug=ghe
+  :after: B
+  - [X] F.1 ingest parses m/d/yyyy into <col>__dt; keeps leading zeros on
+        identifier columns (fac1050).
+  - :test_tool: COI case: one ask with WHERE coi_exp__dt < :d answers it;
+        gold+hold paired verdict not REVERT.
+  - RESULT room 20261014T101003Z-d1115a done 1bd7e755 (c03): date bound WHERE coi_exp__dt < '2023-11-28' -> 4/14 = gold; ask-datebound 8/0; no new fails. PENDING: gold+hold paired verdict (ghe lane).
+
+* DONE Phase G -- query latency to target (wave C; rank 9 = plan 97 C D E J) [lane dev=substrate replay/planbench=ghe] [1/1]
+  :lane: dev=substrate replay/planbench=ghe
+  :after: C D E F
+  - [X] G.1 execute plan 97 phases C, D, E, J on the Wave B base (same
+        commits); mini as speculative first pass checked by sol only if
+        planbench (97 B) shows a win.
+  - :test_tool: bin/prg-ask-replay.sh --cmp: mean <= 3.3 s, picks >= 95 %.
+  - RESULT room 20261014T101003Z-a7716c done d774bbdc (c00): 97 C/D/E already landed; 97 J = prg-ask SQL-arm fork batching.
+    prg-ask-replay --cmp 40 asks: query mean 16.5 -> 1.8 s, max 16.1 s; picks 40/40 = 100 % -> PASS (archive/q97/cmp.99g.txt).
+    97 C ask-view cut caused gold/hold REVERT -> Z.fix-a PRG_ASK_VIEW default 0 (d82ed81, wall 44 s kept).
+
+* TODO Phase Z -- integrate / E2E [lane deploy=substrate bench=ghe debug=ghe] [1/3]
+  :lane: deploy=substrate bench=ghe debug=ghe
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: G
+  - [ ] Z.1 R-ALLBOX deploy; 2x h4.28 gpt-6-sol + 2x gold+hold via bench-gate;
+        ONE e1224 release run on the landed stack.
+  - [ ] Z.2 bench-spend.sh 3-day line -> G1; fix.archive/99.next-wave.md
+        with G1..G6 table.
+  - [X] Z.fix-a gold/hold regression = 97 C ask-view 80 KB cut: 37 flipped gold keys c2692ec 37/37,
+        d774bbd view=1 2/37, view=0 37/37 -> PRG_ASK_VIEW default 0 (fix.archive/99.next-wave.md).
+  - :test_tool: h4.28 >= 27/28 x2, ERROR 0; gold verdict + hold printed;
+        e1224 >= iter6 97.0 % - noise; calls/day <= 40 % baseline.
+
+* Kiss review
+  - New tools: bench-spend.sh, bench-gate.sh, bench-verdict.py (all 0-call,
+    small).  Everything else edits existing launchers / ctxcore / ingest.
+  - No caps (R-NOCAP): the gate refuses a launch; it never throttles.
+  - A and B are independent -> wave of 2 on main.  C, D after A (their bench
+    runs must pass the gate); E, F after B (verdicts must be paired).
+  - G reuses plan 97 phases instead of restating them.

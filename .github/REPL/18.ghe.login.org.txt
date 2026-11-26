@@ -1,0 +1,242 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 18 ghe.login — which ACCOUNT does `ghe` authenticate, and how
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Branch and merge contract
+  :OWNS: bin/ghcp-ghe-auth.sh · the GHCP-auth section of
+         .github/copilot-instructions.md
+  :DO_NOT_TOUCH: other NN.*.org.txt · bin/service-*.sh ·
+         bin/container-*.sh · .github/skills/**
+
+* Goal [0/4]
+  `ghe` runs on all 10 endpoints (5 distros + 5 containers) against the
+  account the fleet is SUPPOSED to bill — and the next reader can tell
+  which account that is without re-running this investigation.
+
+  - [ ] G1 THE ACCOUNT QUESTION IS ANSWERED, in writing: does the fleet
+        bill a personal seat or a Microsoft/org seat, and which GitHub
+        login owns it.
+  - [ ] G2 A working credential exists on ONE box, verified by a BILLED
+        call, with its account and quota recorded.
+  - [ ] G3 That credential reaches all 10 endpoints and survives a
+        container `docker rm -f`.
+  - [ ] G4 The repo's GHCP-auth rule matches reality — three of its
+        statements are measurably false today (see 1.1).
+
+  :USER_RULING_2026-09-19: "the 69% means I am use personal account,
+  hold the token spread".  G3 is therefore BLOCKED BY CHOICE, not by a
+  defect: the working credential is a PERSONAL subscription and must not
+  be fanned out until G1 says it is the right one.
+
+* Dependencies
+  - Stage 2 green (plan 13): `copilot` on PATH 5/5, `ghe` alias present.
+  - `bin/ghcp-ghe-auth.sh` — login capture, verify, stage (this plan owns it).
+  - The `-t ctr` tier (fleet_ssh) for container-side probes.
+
+* Context
+  :WHAT_`ghe`_ACTUALLY_IS, because the NAME is the whole confusion.
+
+  The alias is:
+
+      alias ghe="env -u COPILOT_PROVIDER_TYPE -u COPILOT_PROVIDER_BASE_URL \
+                     -u COPILOT_PROVIDER_API_KEY -u COPILOT_MODEL \
+                 copilot --model gpt-5.6-sol --effort high \
+                         --context long_context --allow-all --resume"
+
+  It strips the four provider vars so `copilot` leaves the local L-server
+  proxy and talks to **github.com**.  Plan 06 item 3.1b says exactly this:
+
+      | entry | provider           | credential                     |
+      | `h`   | L-server :11434    | COPILOT_PROVIDER_API_KEY       |
+      | `ghe` | github.com (stock) | GHCP OAuth login               |
+
+  :SO_`ghe`_MEANS "GitHub instead of our proxy", NOT "GitHub Enterprise".
+  The name reads as the second and is the first.  MEASURED 2026-09-19: the
+  working credential stores `host: https://github.com`, not a `.ghe.com`
+  tenant, and a repo-wide search for any `*.ghe.com` hostname returns
+  NOTHING.  Three different things were conflated all session:
+
+  |---+--------------------------------+---------------------------------|
+  | # | meaning                        | real here?                      |
+  |---+--------------------------------+---------------------------------|
+  | 1 | the `ghe` ALIAS                | YES — github.com vs the proxy   |
+  | 2 | GHE Cloud w/ data residency    | NO — no *.ghe.com anywhere      |
+  |   | (`copilot login --host ...`)   |                                 |
+  | 3 | an ORG/enterprise Copilot seat | UNPROVEN — one commit mentions  |
+  |   | on github.com                  | `login=bazhou_microsoft`        |
+  |---+--------------------------------+---------------------------------|
+
+  :THE_ONLY_EVIDENCE_A_SECOND_ACCOUNT_EXISTS is commit `d026f21`
+  (2026-09-08), which records `login=bazhou_microsoft` working on C01/C02.
+  That is a DIFFERENT GitHub account, not a different login mode for the
+  one we have.
+
+  :WHAT_IS_ON_THE_FLEET_TODAY — MEASURED 2026-09-19, both tiers, 5/5:
+
+      wsl tier   copilotTokens=0, login=none, config 246-298 bytes
+      ctr tier   3 of 5 have no config at all; the other 2 are 0 tokens
+
+  So nothing is staged and nothing leaked.  That is the correct state
+  while G1 is open.
+
+* Phase 1 — the rule the repo states is WRONG, and it cost this session
+  :GOAL_G4.  Fix the doc before the next reader repeats the loop.
+
+  - [ ] 1.1 CORRECT THE GHCP-AUTH SECTION of copilot-instructions.md.
+        Three statements are measurably false today:
+        |---+---------------------------------+------------------------|
+        | # | the rule says                   | MEASURED 2026-09-18/19 |
+        |---+---------------------------------+------------------------|
+        | a | "there is **no `--device-code`  | `copilot login          |
+        |   | flag**.  Do not try to automate | --device-code` EXISTS   |
+        |   | it."                            | and is what worked      |
+        | b | "Sign in once (on `helix`)"     | helix's WSL distro is   |
+        |   |                                 | DELETED — `wsl` reports |
+        |   |                                 | "no installed           |
+        |   |                                 | distributions"; its     |
+        |   |                                 | Windows config is 299 B |
+        |   |                                 | preferences-only        |
+        | c | (silent on storage)             | there is NO KEYCHAIN on |
+        |   |                                 | these boxes, so login   |
+        |   |                                 | PROMPTS for plaintext   |
+        |   |                                 | and DISCARDS the token  |
+        |   |                                 | if nothing answers      |
+        |---+---------------------------------+------------------------|
+        :WHY_THIS_IS_ITEM_ONE — (a) sent this session to hand-roll a PAT
+        route that could not persist; (b) sent it hunting a box whose
+        credential no longer exists.  Both are cheap to fix in prose and
+        expensive to re-derive.
+        :test_tool: `rg -n 'device-code' .github/copilot-instructions.md`
+        no longer returns a line DENYING the flag, and the section names
+        the keychain constraint.
+        :THE_FILE_ALREADY_CONTRADICTS_ITSELF, which is why this is a doc
+        bug and not a judgement call:
+            :347  "how the GHCP credential was solved — one device-code
+                   login, then `scp`"          <- describes USING it
+            :897  "there is **no `--device-code` flag**.  Do not try to
+                   automate it."               <- denies it exists
+        Both are in copilot-instructions.md today.  Line 897 is the one
+        that is wrong: `copilot login --help` lists `--device-code`.
+        :must_not: do not delete the "one human login for the fleet"
+        principle — it is still right; only its mechanics are stale.
+
+  - [ ] 1.2 RECORD THE STORAGE TRAP in fix.archive.
+        :THE_FAILURE_SHAPE, twice in one session, each time reading as
+        success: the user authorizes correctly, GitHub says
+        `Signed in successfully as <user>`, and the CLI then prints
+            "Login succeeded, but the token was not saved.  Install a
+             system keychain or rerun login and accept plaintext storage."
+        and exits **0** with `copilotTokens=0`.
+        :ROOT_CAUSE — no `secretstorage`, no `gnome-keyring`, no
+        `secret-tool` on these distros, so the CLI falls back to an
+        INTERACTIVE "(y/N)" prompt.  A wrapper that pipes stdout
+        (`| tee`) makes stdout a non-tty and the prompt never appears; a
+        wrapper that also redirects stdin leaves `fd/0 -> /dev/null` and
+        the prompt cannot be ANSWERED.  Both were hit, in that order.
+        :THE_FIX_THAT_WORKED: run under `script -qfc` (a real pty) AND
+        feed stdin from a FIFO carrying `yes y`.  Redirect only stdout.
+        :test_tool: the writeup names both halves; a reader who has only
+        the pty half still fails.
+
+* Phase 2 — settle the ACCOUNT question
+  :GOAL_G1.  Everything else waits on this.
+
+  - [ ] 2.1 :interrupt: WHICH SEAT SHOULD THE FLEET BILL?
+        This is the one genuinely human, genuinely unmeasurable decision
+        in this plan — it is about MONEY and ENTITLEMENT, not about a
+        command that can be run.
+        :WHAT_IS_KNOWN, measured, not inferred:
+          working credential  login=bartuer, gho_ OAuth, 40 chars
+          plan                individual_max (PERSONAL subscription)
+          enterprise_list     []            <- no enterprise
+          organization_list   []            <- no org seat
+          only org membership `hackist`
+          quota               chat/completions UNLIMITED;
+                              premium_interactions **69% left**,
+                              6,181 credits used, resets 2026-10-01,
+                              overage_permitted=false
+        :WHY_69%_MATTERS — `overage_permitted: false` means calls FAIL
+        rather than bill extra.  Fanning a personal seat to 10 endpoints
+        multiplies the burn with ~13 days left in the cycle.
+        :USER_VERBATIM_2026-09-19: "the 69% means I am use personal
+        account, hold the token spread"
+        :SO_THE_GATE_IS_OPEN and the answer needed is narrow: is there a
+        `bazhou_microsoft` (or other org-funded) seat we should use
+        instead?  One page settles it —
+        https://github.com/settings/copilot signed in as that account.
+        :recommend: if that page shows an org/enterprise seat, use it and
+        this plan continues at 2.2.  If it shows the same individual
+        plan, `bartuer` IS the right credential and 2.2 is skipped.
+
+  - [ ] 2.2 AUTHENTICATE AS THE ACCOUNT 2.1 NAMES.
+        :depends_on: 2.1
+        :trap: THE BROWSER PICKS THE ACCOUNT, NOT THE CLI.  MEASURED
+        FOUR TIMES: the device flow binds to whoever github.com is signed
+        in as, and Edge profile sync RESTORED the previous session even
+        after an explicit sign-out — GitHub reported `Signed in
+        successfully as bartuer` anyway.  A private window is not
+        sufficient if it inherits the session.
+        :the_discriminator: if the device page does NOT prompt for
+        credentials, it is reusing the old session — back out before
+        entering the code, or the attempt is wasted.
+        :test_tool: `bin/ghcp-ghe-auth.sh login`, then
+        `grep -oE '"login": *"[^"]*"' ~/.copilot/config.json` names the
+        EXPECTED account, and a billed call returns AUTHOK.
+
+* Phase 3 — spread, once the account is right
+  :GOAL_G2_and_G3.  BLOCKED BY 2.1 by user ruling, not by a defect.
+
+  - [ ] 3.1 STAGE to all 10 endpoints.
+        :depends_on: 2.1 (and 2.2 if it fires)
+        :test_tool: `bin/ghcp-ghe-auth.sh stage m01 m02 m03 m04 m05`;
+        every row reports STAGED and a billed AUTHOK per endpoint.
+        :the_guard_that_already_exists: `stage` REFUSES a config with
+        `copilotTokens=0` rather than overwriting peers with a
+        credential-free file that would look like success.
+        :trap: a config that exists but has no `copilotTokens` is
+        PREFERENCES-ONLY, not a login (the repo rule is right about
+        this one).  3 of 5 containers have no config at all today.
+        :degrades_per_box: a dead box is reported and skipped, never
+        fatal — PROVEN 2026-09-18 against a deliberately bogus host.
+
+  - [ ] 3.2 SURVIVE A COLD CONTAINER.
+        :WHY — the credential lands in the container LAYER, which
+        `docker rm -f` destroys, exactly like emacs and the tmux wrap
+        (plan 15's loss table).  A credential that only works warm is
+        not provisioned.
+        :test_tool: `docker rm -f officeagent-dev` on one box, then plan
+        15's one command, then a billed AUTHOK inside that container
+        with NO manual step.
+        :likely_fix: a stage in `container-up.sh` — but that file is
+        plan 15's, so hand the finding over rather than editing it here.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the SCRIPT or the DOC — never hand-place a credential on a box;
+      a credential placed by hand is destroyed by the next rebuild and
+      teaches the next reader nothing
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :THE_LESSON_THIS_PLAN_EXISTS_TO_KEEP.  Six device codes were spent
+  before anything persisted, and NOT ONE of those failures was the user's
+  or GitHub's:
+    codes 1-2  the wrapper piped stdout, so the storage prompt never showed
+    code  3    stdin was /dev/null, so the prompt could not be answered
+    codes 4-6  the mechanism worked; the BROWSER kept authorizing the
+               wrong account
+  Each failure printed something that read like success.  "Login
+  succeeded" is not "token saved", and "token saved" is not "the account
+  you meant".  Assert the ACCOUNT and a BILLED call, never the exit code.

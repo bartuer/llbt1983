@@ -1,0 +1,97 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 144 latency.control.manifest
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T02:50Z (c00_wave)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 41 IDLE 8 DEAD 0 GONE 0|191 live/37 box`
+  - Busy: the STALL rows are retro-era sessions, 5h stale, with no live bench.  Bench boxes
+    c00-c08 (odsp, R-BENCHPLACE) have no running w7* tag.
+  - Same plan/files: none.  Rows 3/10/16 of backlog.144 are owned by 150/147/153 and must not be
+    touched here.
+  - Groups: JOIN `core` (to execute) and `wave` (progress).  Do not create a new room.
+
+* TODO Goal [2/3]
+  - [X] G1 Settle 141's "cut latency" goal with a same-hour paired control: 141F HEAD vs the
+        w7z3 setting on the 41 F-touched cases x1.  Verdict = calls + wall, drift-free.
+        DONE 2026-11-01 (c08_12_1d3515, EAEval dc3e023c7e): 144C MET -- 141F 31/41 389 calls 108.0s vs w7z3 30/41 397 calls 108.7s; 141 ZF gap = endpoint drift.
+  - [X] G2 bench-manifest.sh pins: one live PIN line per repo; pin history moved to fix.archive;
+        generated manifest byte-identical.
+  - [ ] G3 Final ledger line for the 144-153 series in report/w7.final.md (union of touched cases
+        x1; the one full 161x1 only if that union exceeds 80).  Fleet 0 DRIFT, all repos pushed.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) rows 1-2.
+  - Ledger: (link "/workspace/datasets/EAEval_Codebase/report/w7.final.md" 9000) 141 ZF line l.132
+    (wall 109.5s vs 90.3s, s/call 12.0 vs 9.8, calls 397 vs 407).
+  - Touched list: (link "/workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md" 9000) "## touched cases".
+  - Launcher: (link "/workspace/datasets/EAEval_Codebase/src/evnlocal/w7_launch.sh" 1) (TAG, CASES, W7_ENV; dry-run without --go).
+  - Manifest: (link "/workspace/cluster/bin/bench-manifest.sh" 1500) l.28-38.
+
+* Context
+  - HARD RULE: never trade accuracy for latency.  TOKEN BUDGET: the 41 touched cases x1 per arm,
+    no x3.  The full 161x1 is allowed only in Phase C, and only under its condition.
+  - w7z3 setting = prg 77a64803 + lane files corpus.on.askmode/.bypass/.sqlbatch
+    (/workspace/.ctxcore.141F.bak) + OA 32448c8 + W7_ENV as logged in w7.final.md l.86-96.
+    F setting = cluster HEAD prg, no lane files, no W7_ENV.
+  - The lanes are box-global, so the arms split by box, not by time: w7z3 on c00-c03, F on c04-c07,
+    both launched within the same 10 min.  c08 is spare.
+
+* DONE Phase A -- bench-manifest pin hygiene (zero bench) [3/3]
+  - [X] A.1 Snapshot: `bin/bench-manifest.sh --print > /tmp/m144.before.json`.
+  - [X] A.2 Delete the dead l.28 w5final PIN_SSG/PIN_OA line (l.32 overrides it).  Move the
+        trailing pin-history comments on l.28/l.37/l.38 (8 KB / 5 KB / 1 KB) verbatim to
+        fix.archive/bench-manifest.pins.md, and leave a one-line pointer.  Edit only comments and
+        the dead line.
+  - [X] A.3 Push cluster, then converge the fleet (box-pull) so no DRIFT rows appear.
+        A DONE caa16c11: --print byte-identical, 0 lines >300, 1 PIN_SSG, fleet 31/31 caa16c11, 0 DRIFT.  Pre-existing: --check MISMATCH bundles.cserver (archive a30dc6c vs manifest d5a66c2), same before the edit -> regenerate in C.2.
+        :test_tool: cd /workspace/cluster && bin/bench-manifest.sh --print | diff - /tmp/m144.before.json && [ $(awk 'length>300' bin/bench-manifest.sh | wc -l) -eq 0 ] && [ $(grep -c '^PIN_SSG=' bin/bench-manifest.sh) -eq 1 ] && echo A-PASS
+        :test_tool: room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo NODRIFT
+
+* DONE Phase B -- same-hour paired latency control (41 cases x1 x 2 arms) [4/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] B.1 Pre-launch (w7_launch.sh header): bench-ready READY on c00-c07, and the onx
+        api-server restarted after the OA pin.  c00-c03: check out prg at 77a64803 in a worktree,
+        point the box at it the way w7z3 did, and restore the 3 lane files from .ctxcore.141F.bak.
+        c04-c07: HEAD, no lanes.  Record both settings in the run meta (prg_sha must differ).
+  - [X] B.2 Launch both arms within 10 min, CASES = the 41 touched, W=4 boxes each
+        (TAG=w144c3 on c00-c03 with the w7z3 W7_ENV, TAG=w144cf on c04-c07).  Dry-run each first.
+  - [X] B.3 Grade with w7_z.py on both.  Report per arm: PASS n/41, model calls, wall median,
+        s/call.
+  - [X] B.4 Restore c00-c03 (remove the lanes, prg back to HEAD) and re-check bench-ready.
+        Verdict to w7.final.md as the line `144C: ...`:
+          - MET if F calls <= w7z3 calls AND F wall median <= w7z3 wall median x1.05 AND F PASS >= w7z3 PASS.
+          - Else R-loop: name the slower stage from the traces and open a 144 item for it.  Never
+            re-add a deleted flag to win latency at an accuracy cost.
+        :test_tool: grep -E '^144C: .*(MET|NOT MET)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && ssh c00wsl 'ls /workspace/corpus.on.* 2>/dev/null | wc -l' | grep -qx 0 && echo B-PASS
+
+* TODO Phase C -- integrate / E2E: series 144-153 final gate [0/3]
+  :after: A,B
+  - [ ] C.1 Wait until plans 145-153 are DONE or ABORT (room -c core tasks).  Collect their
+        touched-case lists into a union U.
+  - [ ] C.2 Run U x1 on c00-c08 with HEAD of every repo (manifest --check exit 0 first).  Only if
+        |U| > 80, run the single full 161x1 instead.  Pair against the w6final and offp ledgers
+        with w7_z.py.
+  - [ ] C.3 Write the line `144-153: ...` to w7.final.md: acc, regress list (must be 0 net or
+        flip-rerun cleared), calls, wall vs offp.  Close backlog.144.md rows with their sha.
+        Fleet converge.
+        :test_tool: grep -E '^144-153: .*REGRESS 0' /workspace/datasets/EAEval_Codebase/report/w7.final.md && bin/bench-manifest.sh --check && room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo C-PASS

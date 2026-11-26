@@ -1,0 +1,134 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 110 h30c agentic-rubric hill climb (34 cases, fixed grader)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Goal [3/3]  (E.1 h110e1.onx 28/34 AL vs 23/34 onx, 19/34 offp)
+  - [X] G1 Explain every onx FAIL on the 34 h30c cases under the fixed grader (AL 5e6e0b26b, af_grade).
+        The explanation is written to askbench-eval/h30.debug/110.rca.md.
+  - [X] G2 Raise the onx pass rate on the 34 cases above the h30r2.onx baseline of 23/34 (offp is 19/34),
+        using the same grader.  The gain counts only if it holds over 2 runs or is larger than the
+        noise (±2–4 flips per run, per fix.archive/105.h30.hc.md).
+  - [X] G3 Every OA change sits behind askmode (intent.slots.askmode).  With askmode off the output
+        is byte-identical (jest test).
+
+* Substrate budget (user: "limited substrate bandwidth")
+  - Spend 0 calls on analysis.  Use regrades, the unhide counterfactual, and trace reads.
+  - Re-bench only the residual FAIL rows plus 2 regression guards (mc23, cd39).  Run one shard per odsp box
+    (c01–c07) and never more than 13 cases per round.
+  - Make one change per round.  Bench the full 34 cases ONCE, at the end (E), and only if C+D show a gain.
+  - Before each round, read fix.archive/hillclimb-10day-postmortem-50k-cases.md: never spend on a run that
+    cannot change a decision.
+
+* Context
+  - h30r2.onx ran on OA 0d032e5.  That build predates the 105 CIH-04 empty-target re-ask (20c6ed1) and the
+    109 r2 no_visible rule (a03f0dc).  Bench PIN_OA is now a03f0dc, which contains both.
+  - The S4 soc rows and CIH-04 have never been benched on a03f0dc.  h109c2 ran S5 only.
+  - The hc1a/b runs lost 15 finals per run (dark boxes) and cannot be regraded, so they are not used.
+  - The hc lessons we reuse: 105 (noise verdict, CIH-04), 109 E/H (askmode, dump-then-stop), 104 (per-case review),
+    and the postmortem (do not spend on undecidable runs).
+
+* MEASURED 2026-10-20 (zero calls; askbench-eval 135f14212)
+  | run | OA | score |
+  |---|---|---|
+  | h30r2.offp | 0d032e5 | 19/34 |
+  | h30r2.onx | 0d032e5 | 23/34 (the bench verdict said 31) |
+  | h109c2.onx S5 | a03f0dc | 18/22 |
+  - The 11 onx FAILs fall into 4 classes:
+    - A: hidden-only answer (7 cases): soc-15-1241, soc-15-2051, soc-19-2041, soc-19-2043, soc-19-4061, mc06, mc36.
+      If the hidden sheets are unhidden, all 7 PASS at 1.0.
+    - B: partial build: cd23, cd03.
+    - C: negative hit: mc33.
+    - D: CIH-04 template rows.
+  - On a03f0dc (h109c2): mc36 and cd23 already PASS.  mc06 (.206), mc33 (neg 2), and cd03 (tier miss) still FAIL.
+    cd10 flipped to FAIL (.88, util miss); this is noise-class.
+  - Caveat: the 3 S4 p54 rows have no final.xlsx, so their PASS is the stale bench verdict.
+
+* DONE Phase A -- offline RCA (0 calls) [2/2] DONE
+  - [X] A.1 Regrade h30r2.onx with AL 5e6e0b26b.  Result: 23/34 (askbench-eval 135f14212).
+  - [X] A.2 Write h30.debug/110.rca.md: the 34-row table, the 11-fail taxonomy, and the unhide counterfactual.
+        - :test_tool: `grep -c '^| [ABCD] ' h30.debug/110.rca.md` returns 4.
+
+* DONE Phase B -- readiness check (0 calls) [1/1] DONE
+  :needs: {"island":"odsp"}
+  - [X] B.1 Check c01–c07: OA at a03f0dc, AL at 5e6e0b26b, and the gpt6sol lane smoke green (bench-ready).
+        Fix any box that is behind with fleet-ssh (fetch + ff-merge).
+        - :test_tool: bench-ready shows 7/7 boxes with the gpt6sol lane OK and OA sha a03f0dc.
+        - RESULT 02:00Z: ssh c01-c07 OA a03f0dc, AL 5e6e0b26b.  bench-ready: c01 and c05 have bench devloop=false, so the h4-wide pool used 5 boxes (c02 c03 c04 c06 c07).
+          The gate needed the replay record askbench-eval/replay/h30r2.onx.g5e6e0b2 (gitignored, local) and tags/h110r0.md expected_delta 5.
+
+* DONE Phase C -- round 0: current OA + askmode on the 11 FAILs + 2 guards (~80 calls) [2/2] DONE
+  :after: B
+  :needs: {"island":"odsp"}
+  - [X] C.1 Run the h4-wide bench (H4W_NAME=h110r0, H4W_ARMS=onx) with H4W_ONLY set to 13 cases:
+        - the 11 FAILs;
+        - the 2 guards, mc23 and cd39.
+        Grade with AL 5e6e0b26b.  Copy the finals into h30.debug/h110r0.onx.r1.
+        - :test_tool: 13 ledger rows, each with a final.xlsx and an AL grade.  Report per-class flips versus h30r2.
+        - RESULT (askbench-eval 0bbe37334): 13/13 finals collected via cihc/debug-collect.py --all on c02/c03/c04/c06/c07.
+          AL 5e6e0b26b: 7/13 PASS (same rows on h30r2.onx: 2/13; the bench in-row verdict said 6/13 -- stale grader;
+          ledgers rewritten with verdict_bench kept).  PASS: CIH-04 soc-15-1241 soc-19-2043 soc-19-4061 cd23 cd39 mc36.
+          FAIL: soc-15-2051 soc-19-2041 cd03 mc06 mc23(guard regressed) mc33.  Projected 34: 23+6-1 = 28/34 (one run; noise +-2-4).
+  - [X] C.2 Re-run the unhide counterfactual on the round-0 FAILs.  Update the residual taxonomy in 110.rca.md.
+        - :test_tool: every residual FAIL has a class (A, B, C, D, or new) and an evidence line.
+        - RESULT: unhide flips soc-15-2051 soc-19-2041 mc06 mc23 to PASS; cd03 (af .662) and mc33 (neg 2) stay FAIL.
+          New residual classes (110.rca.md 'Round 0'): A2 answer in chat + visible sheet is a source dump (soc-15-2051);
+          A3 visible target left empty (soc-19-2041, mc06); E provenance-tagged visible dump, grader drops _PROV rows (mc23);
+          B tier miss (cd03); C negative hit, no SHIP<QTY filter (mc33).
+
+* DONE Phase D -- fix rounds on the residuals (one change per round; re-bench only the residuals + guards) [3/3] DONE
+  :after: C
+  :needs: {"island":"odsp"}
+  - [X] D.1 Class A2/A3/E residual (visible-but-not-an-answer; C.2 shows hidden-only is no longer the failure).
+        With askmode on and apply=pass, return incomplete + "build the answer table" when the only visible
+        write is a provenance-tagged source dump, or the asked target sheet is still empty.
+        This is OA ctxcore-officejs mainApply.  Add a jest test that checks byte-identical output when askmode is off.
+        - :test_tool: jest ctxcore-apply97 passes.  On the residual A rows, the re-bench writes a visible answer
+          (grade hidden sheets are not needed).
+        - RESULT (OA be93b945e8, pin 36ca550b; askbench-eval e2805192d): h110r1 AL+af 8/11 -- mc23, soc-19-2041, mc06
+          FAIL->PASS; guards 5/5; soc-15-2051 still A2 (16-row dump < rule floor).  The runtime rule fired 0/11, so
+          the flips are within noise and not attributed to it.  Kept (off = byte-identical).  Projected 31/34.
+          PITFALL: c00 CopilotDatasets was stale (no gold.af.json), so AL silently fell back to vr; pull before grading.
+  - [X] D.2 Class C, mc33 filter: fix only if the trace shows a missed status filter.  Make the change in the SKILL text,
+        under askmode.
+        - :test_tool: on the mc33 re-bench, neg=0 and af_recall >= 0.9.
+        RESULT (h110r2, OA b8069f9, 3/7): test NOT met.  mc33 still neg2.  r1 trace showed it listing all 3 rows with a
+          Finding column (not a missed filter).  The fix went into the askmode no_visible text, but r2 hit apply=pass
+          and left a visible ctxcore dump, so the text was never shown (fired 0/1).  Closed as not met; kept because
+          it is askmode-only.  Guards: 3/4 (mc06 af .206, empty_target path, which D.2 does not touch, so noise).
+  - [X] D.3 Class B, cd03 tier / cd10 util: build-completeness self-check (every asked column is filled).
+        Only do this if C.2 still shows B.
+        - :test_tool: the re-bench of cd03 and cd10 PASSes, or the record explains why not.
+        RESULT: no change made.  cd03 is not Class B: every asked column is present as a live formula.  It misses
+          af .75 because the gold tier labels (Watch List/Stable/Outperforming) appear neither in the query nor in
+          the workbook, so a rule to guess them would overfit.  This is a gold-ambiguity case; see h30.debug/110.rca.md.
+
+* DONE Phase E -- integrate: one full 34-case onx run versus offp 19/34 [2/2] DONE
+  :after: D
+  :needs: {"island":"odsp"}
+  - [X] E.1 Run the full 34-case onx bench on the final OA pin and grade it with AL 5e6e0b26b.  Write a verdict that
+        includes noise: compare the residual-round evidence with the full run.
+        - :test_tool: 34 rows are graded.  The onx score is reported against 23/34 (h30r2.onx) and 19/34 (offp),
+          with n and the flip list.
+        RESULT h30c.h110e1.onx.r1 (OA b8069f9): AL 28/34, n=1, +5 over h30r2.onx, +9 over offp.  +7 -2 flips; see 110.rca.md.
+  - [X] E.2 Bump PIN_OA if D changed OA.  Write fix.archive/110.h30c.hc.md and commit + push all repos.
+        - :test_tool: every repo is clean and pushed, and the room has a `done` post with the shas.

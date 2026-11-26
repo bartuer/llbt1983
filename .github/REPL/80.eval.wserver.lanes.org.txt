@@ -1,0 +1,135 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 80 eval.wserver.lanes -- wserver/aserver/lserver benches in the same `cli eval`, 2 aserver lanes per Excel box
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-06: "they run in different environment, but should show in the same cli
+    eval, so there should have cluster change also we need another /org_plan create plan for
+    cluster"
+  `cli eval --ls` (bin/eval-ls.py) knows only prg/agent iters.  ssg_agent plan 271 adds a
+  wserver pair bench (Excel + aserver + L-server) that writes askbench-eval iters with
+  env=wserver; cluster must (a) show them, (b) host the 2nd aserver lane per Excel box.
+
+* MEASURED 2026-10-06T16:39Z (cj00, author cj00_75_65f02d)
+  - `cli -r`: ASK 0 HITL 1 PERM 0 ERR 0 STALL 21 IDLE 39 DEAD 0 GONE 0|86 live/34 box|feed 0s
+  - askbench-eval: 260 iters (e.g. gold.t78k62on.r2: meta {schema,iter,arm:agent,model,prg_sha,
+    grade_sha,source,started_utc,owner}, shard.1/ledger.jsonl {iter,case,q,verdict,recall,box,
+    run,arm,model,calls,wall_s}); .gitignore whitelists */meta.json + */shard.*/ledger.jsonl.
+  - eval-ls.py columns: started_utc iter set PASS/n % ERR prg grade -- no env/arm/box column;
+    `set` = basename(meta.source) or "full".
+  - container-up.sh: NAME=officeagent-dev, API_PORT 6010, fixed -p 5000 6020, SSH_PORT 2222,
+    flight from bin/ctr-llm.env OAGENT_ENV_FLIGHT_OVERRIDES (no CtxCore => OFF).
+  - officeagent-dev 9.2 GiB (cj05); avail mem cj02 22G cj03 21G cj04 20G; 6030/2223/5001/6021 free.
+
+* Interface contract -- verbatim copy from ssg_agent 271 (change it in all three plans)
+  - lane off = officeagent-dev :6010 (2222 5000 6020), CtxCore false, pointer /workspace/.ctxcore/corpus
+  - lane on  = officeagent-on  :6030 (2223 5001 6021), CtxCore true,  pointer /workspace/.ctxcore/corpus.on
+  - iter `<set>.<tag>.<arm>.r<n>`; meta += {env:"wserver", arm, set, boxes[], oa_sha, ssg_sha, image, model};
+    ledger rows += {scen, lane, tok}; pushed by .github/skills/askbench/ae-sync.sh push.
+
+* Goal [3/3]
+  - [X] G1 `cli eval --ls` shows env + arm for every iter (prg iters: env=prg, unchanged numbers);
+        `cli eval --ls --env wserver` filters; a wserver iter shows set (cihc.24/cihc.S1) and boxes.
+  - [X] G2 lane on: `bin/container-up.sh --lane on` on an Excel box brings officeagent-on :6030
+        HEALTHY with ExcelAgent.CtxCore:true, and officeagent-dev stays untouched (CtxCore off);
+        svc grid reports both (aserver, aserver-on).
+  - [X] G3 `cli eval --ls 'cihc.z271*'` on cj00 lists ssg 271's Z iters after `ae-sync` pull.
+
+* Dependencies
+  - (link "bin/eval-ls.py" 0), (link "bin/container-up.sh" 0), (link "bin/ctr-llm.env" 0),
+    (link ".github/skills/askbench/ae-sync.sh" 0), (link "bin/svc-debug.sh" 0)
+  - ssg_agent plan 271 (producer) (link "/workspace/ssg_agent/.github/REPL/271.wserver.pair.cluster.bench.org.txt" 0)
+  - OA plan 52 (the cihc set + baseline iters cihc.z79.*)
+
+* DONE Phase A -- eval-ls: env-aware listing (0 model calls) [2/2]  b4d9e0c (cj02)
+  :needs: {"tier":"wsl","llm":false}
+  - [X] A.1 eval-ls.py: env = meta.env or "prg"; add columns env, arm; set = meta.set if present;
+        `--env E` filter; boxes from meta.boxes or ledger `box` (wserver only, shortened)
+  - [X] A.2 fixture test: tmp ASKBENCH_EVAL with 1 prg iter + 1 wserver iter (2 shards) -> both rows,
+        prg row numbers identical to today's output
+  :test_tool: bash .github/REPL/test/80.eval-ls.test.sh && cli eval --ls 'gold.t78*' | head -3
+  :DONE_2026-10-06: b4d9e0c (cj02_67_idle, task 20261006T172958Z-fadba2): test 6/6 PASS; prg rows
+    token-identical to pre-A snapshot /tmp/80.preA.txt (245 lines, cj02).  Columns now
+    started_utc iter env arm set PASS % ERR prg grade [boxes]; boxes only for non-prg iters.
+    Live wserver rows await Z (no cihc.* iters in local askbench-eval yet, 2026-10-07).
+
+* DONE Phase C -- second aserver lane per Excel box (0 model calls) [3/3]  f798e29 (cj02)
+  :needs: {"tier":"wsl","excel":true,"llm":false}
+  - [X] C.1 container-up.sh `--lane on`: NAME=officeagent-on, API_PORT 6030, SSH 2223, -p 5001:5000
+        6021:6020, env OAGENT_ENV_FLIGHT_OVERRIDES = ctr-llm.env value + ";ExcelAgent.CtxCore:true",
+        CTXCORE_POINTER=/workspace/.ctxcore/corpus.on; same image + L-server as lane off; default
+        (no flag) path byte-identical in behaviour
+  - [X] C.2 svc-debug/svc-probe: report aserver-on only where officeagent-on exists (no new repair
+        task on boxes without it)
+  - [X] C.3 bring up lane on, on the 3 cih boxes (cj02 cj03 cj04): health 200 on :6030, flight
+        check `docker inspect officeagent-on` has CtxCore:true, officeagent-dev unchanged
+  :test_tool: for b in cj02 cj03 cj04; do ssh $b 'curl -s localhost:6030/health | head -c 40; docker inspect officeagent-dev -f "{{.Config.Env}}" | grep -c CtxCore:true'; done   # health json, 0
+  :DONE_2026-10-06: f798e29 (cj02_67_idle, task 20261006T172958Z-fadba2).  test_tool on cj02/03/04:
+    {"status":"healthy",...} on :6030, officeagent-dev CtxCore count 0 (officeagent-on 1).
+    - Inside the container the app still listens on 6010; host 6030 -> ctr 6010 (dev-loop PORT unchanged).
+    - node /proc/PID/environ verified: CTXCORE_POINTER=.../corpus.on, flights += ExcelAgent.CtxCore:true.
+    - Lane on uses its own state root /root/.officeagent-on (copilot sqlite WAL must not be shared);
+      box-level ssh/tmux alias fixers (devcontainer, host alias, tmux-conf) skipped -- lane-off aliases kept.
+    - Lane off docker-run args byte-identical (docker shim cmp vs HEAD~).
+    - svc-probe emits `aserver-on=` only where officeagent-on exists; not in svc-reconcile SVCS -> no
+      repair tasks; svc grid `aserver-on` row NOT added (G2 "svc grid reports both" = probe line).
+    - container-up.timer still runs lane off only; lane on is re-run by hand after a reboot/rebuild
+      (restart policy unless-stopped keeps it across reboots).
+
+* MEASURED 2026-10-07T03:10Z -- cih sync (cj05_67_idle); hub table + finding in OA 52
+  (link "/workspace/OfficeAgent/.github/REPL/52.cihc.bench.org.txt" 0) `* MEASURED 2026-10-07`.
+  chain: ssg -> wserver -> aserver (lane on) -> ctxcore -> prg ask -> bin2md -> sql -> JSON ->
+  officejs -> workbook; monitor `cli eval --ls 'cihc*'`; grades in askbench-eval, EVN = OA 52 E.
+  | cluster 79 A S1-S4 Z (J0/J1 -> OA 52) | cluster 80 A C | OA 52 P B | ssg 271 W.1-3 R |
+  z79 finding: ON fires prg ASK 23-24/24 but writes the ctxcore sheet on 5/24 only -> "on" =
+  offered, not used.  New arm onx (OA 52 K, velixo method: the prompt names ctxcore) measures the
+  capability; on vs off stays the uptake number.
+
+* DONE Phase Z -- integrate / E2E [1/1]
+  :needs: {"tier":"wsl","llm":false}
+  - [X] Z.1 after ssg 271 Z (= OA 52 Z, arms off/on/onx): on cj00 `ae-sync` pull, then G3; prg rows unchanged vs pre-A snapshot
+  :test_tool: cli eval --ls 'cihc.z27*' (r1-r3 x off/on/onx, rows == cases, ERR 0) && every pre-A row of /tmp/80.preA.txt (cj02) has the same PASS/%/ERR in `cli eval --ls --env prg`   # line count grows with new prg iters, so compare per iter
+  :MEASURED_2026-10-07T08:20Z (cj02 + cj00 after ae-sync pull 797baf55):
+    - prg: 244/244 pre-A iters present, 0 PASS/%/ERR diffs; 6 newer prg iters (iter5, gold/hold.final.r*, *.t78k62on.r*) -> 250 rows.
+    - G3 path works: cj00 lists cihc.z272.{off,on,onx}.r{1,2,3} env=wserver, set cihc.24, impl fc3344f,
+      grade 13db4021f (al_sha), data 98d61b8d62.  271 Z is now run as 272 Z (tag z272, 271 pair runner).
+    - NOT DONE: z272 is mid-run (cj04 shard 3/3 r1 8/8, r2 6/8, r3 0; cj02/cj03 shards dropped 797baf55, rerun by
+      cj05_cih_orch); r3 rows show 0/0.  Flip Z.1 when room cih posts done on task 271-verify (root 9f165b).
+  :MEASURED_2026-10-07T09:55Z (cj00, askbench-eval 0f98e8d7): 9/9 cihc.z272 iters, ERR 0 on all:
+    onx r1-r3 16/13/12 of 24, on 14/13/10, off 1/2/3; off.r3 + on.r3 = 15 rows, NOT 24, because
+    cj05_cih_orch cut r3 to onx-only (room 8c4338) -- a bench-scope decision outside plan 80, so the
+    lanes/listing contract (G3) holds.  prg: 244/244 pre-A iters present, 0 PASS/ERR diffs (250 rows now).
+    Closed by cj02_80_lanes; reopen if a full off/on r3 is rerun and does not list.
+  :ready_2026-10-07: 271 W (51bc3ae) + R (a255c94) done; 52 B regrade cihc.z79* pushed (askbench-eval
+    a4d34ff6).  Z.1 waits ssg 271 Z live smoke (W.4 waits this C -- now unblocked).
+
+* Decisions
+  - Room gate: tasks spec'd `cluster@main` / `ssg_agent@main` are passed by `room next` with
+    "branch master!=main" (cluster has only master; ssg origin/main stale) -- all 3 cih workers
+    claimed by manual ack on 2026-10-06.  Fix the task repo spec or bin/room.py ~l.920 gate.
+  - Lanes are containers, not per-session flights (see ssg 271 Decisions).
+  - No new store: wserver results are askbench-eval iters; whitelist already covers them.
+  - Lane on is opt-in per box (`--lane on`), not fleet-wide: only the cih Excel boxes get it.
+  - 2026-10-07 R-BENCHPLACE (3bd16c8): bench shards go to odsp cNN, one per box -- rule in
+    (link "bin/fleet-cluster.md" 0) "Placement"; so lane on is brought up on the odsp boxes that take a shard.
+  - 2026-10-07 umbrella: ssg_agent 272.cih.hillclimb (6-repo map: cases -> CopilotDatasets branch, grader -> AL branch, ctxcore -> OA skill; hc loop + staffing). This plan keeps its phases.

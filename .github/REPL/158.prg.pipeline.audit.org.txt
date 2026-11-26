@@ -1,0 +1,97 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 158 prg pipeline audit -- purl / bin2md / prg-raw / prg-mine / prg-ask as ONE coherent, cheap pipeline (search first, mine second)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-09 (c00_wave)
+  - "mining like search the recall problem actually can be fix by prg search on prg.md, by expand term to cover the
+    long tail 'facts', mine is a way to convert the abvious data and facts in paragraph (token stream) but not in
+    table into fact/data to cell stream, /org_plan update the plan 157 with such purpose consider and audit and
+    review the wholw prg, purl, ask, mining, bin2md actually work in conheerency and high efficient way, if
+    necessary create another audit org plan by /org_plan then /exec_plan it"
+  - Parent: (link "157.prg.facts.mining.org.txt" 0) section "Purpose -- search first, mine second".
+
+* MEASURED 2026-11-09T08:12Z (c00, cluster @ d03f976b)
+  - cli -r: `ASK 0 HITL 1 ERR 1 STALL 42|183 live/35 box`.  No live WORK names 158, term expansion or prg-mine;
+    nearest = 75.prg.ask.hillclimb (c12, idle 19h), 267.prg.bin2md (c03/c12, idle).
+  - The pipeline today (prg-ask.sh 2963 lines):
+      fetch   purl: 106 T.3 (:150-200, question names a source) and 157 C (:2890-2930, thin facts.csv evidence)
+      parse   bin2md via prg-silo.sh corpus (once, + once more when mining changed facts.csv, :236)
+      mine    prg-mine.sh (:232) -- gate = ANY doc/docx/pdf/md/txt/eml sidecar exists; 1 model call / 12 KB chunk
+      intent  prg-llm slots term/task (:304) "content words as written"; fallback scan("[a-z0-9]+") (:312)
+      scope   prg-scope.py BM25 over prg.md (:244)
+      tokens  prg-raw.sh TERMS (:572, rg -F, model-free) and again ETERMS for join edges (:1484)
+      SQL / cells / assemble
+  - Term handling: 0 expansion anywhere (rg over skills/prg for synonym|expand term = 0 hits).  The keyword fallback
+    yields 0 terms for a CJK question (jq scan on the garage question = 0) -> prg-raw is skipped (:571).
+    157 C grounding matches the same unexpanded terms against facts.csv topic/subject/metric with substring.
+  - PRG_MINE_MIN: code default 1 (:2903), plan 157 G2 text says 3.
+  - Garage replay (157 Z, c07): 244 s, mining = most of it; rbcb (161 cases) has 1 prose case -> no bench covers
+    prose (fix.archive/prg-mine.regression.scope.md).
+
+* TODO Goal [2/3]
+  :decision: RECALL = prg-raw over *.prg.md with EXPANDED terms (model-free).  SHAPE = prg-mine (token stream ->
+             cell stream) only when the ask needs prose numbers as SQL cells.  One term list, built once at intent,
+             feeds every consumer (prg-raw, prg-scope, 157 C grounding, purl gap query).
+  :rejected: a second model call for expansion -- the intent call already runs; add a slot to it.
+  :rejected: a synonym dictionary file -- long tail is corpus-specific; the model slot + CJK n-grams cover it.
+  - [X] G1 fix.archive/prg.pipeline.map.md: one table, stage -> {input, output, model calls, rebuilds, fetches,
+        term source}; every duplicate/incoherence named with file:line and a verdict (keep / merge / gate).
+  - [X] G2 Intent emits `alias` (synonyms, units, other-language forms) next to `term`; TERMS = term + alias;
+        keyword fallback splits CJK into 2-grams.  A prose fixture whose fact is worded differently from the
+        question is found by prg-raw (hit) with 0 extra model calls.
+  - [ ] G3 Prose A/B on a garage copy: PRG_ASK_MINE=0 vs 1 (both with G2 terms) -- wall time, model calls,
+        R1a/R1b answered + cited.  Mining default (on / on-numeric-task / off) decided from these numbers.
+
+* DONE Phase A -- pipeline map (model-free audit) [1/1]
+  :needs: {"tier":"wsl"}
+  :test_tool: test -s .github/REPL/fix.archive/prg.pipeline.map.md && grep -c 'verdict' .github/REPL/fix.archive/prg.pipeline.map.md
+  - [X] A.1 Write fix.archive/prg.pipeline.map.md from prg-ask.sh, prg-raw.sh, prg-scope.py, prg-mine.sh,
+        prg-silo.sh, purl.sh, bin2md --corpus.  Must cover: the 3 term consumers, the 2 purl fetch paths,
+        the 2 corpus builds, every prg-llm call site (count per ask), PRG_MINE_MIN 1 vs 3, eml (106 Y) parse path.
+        :MEASURED: c07_67_idle 4ae9b311; orch verified 08:30Z: 12 verdict lines.  Findings: intent call (:304) dead
+                   under ONECALL=1 -> alias went on the plan schema too; .eml mined as raw RFC822 until 106 Y lands.
+
+* DONE Phase B -- one expanded term list [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: bash .github/skills/prg/test/ask-intent.test.sh && bash .github/skills/prg/test/ask-rawskip.test.sh && bash .github/skills/prg/test/prg-mine.test.sh gap
+  - [X] B.1 schema/ask-intent.schema.json slots: optional `alias` array; the intent prompt (:304) asks for
+        synonyms / units / other-language forms of each term.  TERMS (:558) = term + alias, deduped.
+        KWTERMS fallback: CJK runs -> 2-grams.  157 C grounding and its purl gap query use the same TERMS.
+  - [X] B.2 test: fixture .md says "停车位配建比例 1.0" while the question says "车位配比"; fake prg-llm returns
+        alias -> prg-raw hit; with PRG_ASK_NO_MODEL=1 the CJK 2-gram fallback also hits.
+        :MEASURED: c08_67_idle 554ebd9d; orch re-ran 08:30Z: ask-intent 13/0 (I5 alias, I6 2-gram), ask-rawskip 15/0,
+                   prg-mine gap 13/0.
+
+* TODO Phase C -- prose A/B and mining gate [0/2]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: B
+  - [ ] C.1 On a garage copy (no facts/): run the 157 Z question with PRG_ASK_MINE=0 and =1; record wall s,
+        prg-llm calls, rows/sources, R1a/R1b cited, here.  Plain question with no numeric task too (find).
+  - [ ] C.2 From C.1: set the mining gate (default on / numeric task only / off) and PRG_MINE_MIN to one value
+        in code + plan 157 G2.  :test_tool: bash .github/skills/prg/test/prg-mine.test.sh && bash .github/skills/prg/test/prg-mine.test.sh gap
+
+* TODO Phase Z -- integrate [0/1]
+  :after: A,B,C
+  - [ ] Z.1 Goal G1-G3 checked against the map + C.1 numbers; plan 157 Purpose section links the verdict;
+        SKILL.md (prg) one paragraph "search first, mine second".  Push; post `done --ref <sha>`.

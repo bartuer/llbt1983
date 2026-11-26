@@ -1,0 +1,365 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 37 plan.dispatch — a desire becomes a plan, routed to many boxes, reported back
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  Child of plan 33 (link ".github/REPL/33.mesh.orchestrator.org.txt" 1).
+  User 2026-09-26: "we can send out the desire, orchestrator resume or
+  pick up new session to finalize the plan (in distributed way, create
+  repo or push to existing one, populate to the boxes those cooperation
+  sessions will land on, then distribute the plan to sessions, trigger
+  it exec_plan, and report back ...)".
+
+  Plan 27 routes ONE plan to named boxes.  This plan adds: choosing the
+  boxes (scheduling on the 33 resource model), splitting one plan into
+  parallel work-item groups, resume-vs-new, and a fleet-wide registry.
+
+* Goal [4/4] — 2.1-2.3 (fleet.py dispatch, toy run [3/3])
+  - [X] G1 PLACEMENT — pick box+slot from live data: free CLI slot (34),
+        lserver headroom (35), and the test-server the WI needs
+        (wserver = one Excel per box).  An integer gate per resource,
+        not a bin-packer (orchestration-shape.md).
+  - [X] G2 SPLIT — one plan -> N routable units.  Unit = a work-item
+        GROUP (`* Phase`), because groups are the plan's own
+        dependency boundary.  Units declare deps; dispatch in order.
+  - [X] G3 RESUME OR NEW — a dead unit is re-routed to the same plan
+        file (33-D2); a live-but-HITL unit is left alone and flagged.
+  - [X] G4 FLEET REGISTRY — replaces the driver-local
+        `/tmp/plan-route.registry` (33-F6) with state any box can read.
+
+* Phase 1 — research [4/4] DONE
+  - [X] 1.1 CONCURRENT EDITS TO ONE PLAN FILE.  N sessions flipping
+        `[ ]`->`[X]` in one org file on N boxes = git conflicts.
+        Options: (a) one plan file per unit (parent links children —
+        this plan family is already that shape); (b) branch per unit,
+        orchestrator merges; (c) only the orchestrator edits the plan,
+        units report via the room (36).  Measure (a) vs (b) on a toy
+        plan with 3 units.
+        :MEASURED: 2026-09-26, toy 3-unit plan against a real bare
+        remote (/tmp/p37/exp*).  Write-up:
+        (link ".github/REPL/fix.archive/plan-dispatch.md" 1) §1.
+        - :37-F1: **THE FIRST EXPERIMENT WAS A FALSE GREEN, 3/3.**
+          Round 1 gave each unit a well-separated phase, so (a), (b)
+          and even "everyone pushes master" all returned 6/6 [X].  It
+          tested nothing: no two writers touched the same line.
+        - :37-F2: **S2 ADJACENT ITEMS — loud failure.**  Three units
+          flipping X.1/X.2/X.3 in ONE group: 1 push ok, 2 REBASE
+          CONFLICTs.  git needs >=1 unchanged line between hunks and
+          three consecutive `- [ ]` lines have none.  => G2's unit
+          MUST be a `* Phase` group, never an item.  The plan's
+          dependency boundary and git's merge boundary coincide.
+        - :37-F3: **S1 SHARED COUNTER — silent failure, the bad one.**
+          Three units each bumping `* Goal [N/3]`: 0 conflicts, 0
+          rejected pushes, and master reads `[1/3]` with all three
+          phases DONE.  Rebase replays a DIFF, and `[0/3]->[1/3]` onto
+          a file already at `[1/3]` is an already-applied patch git
+          drops silently.  A counter is a read-modify-write with no
+          compare-and-swap = lost update.
+          POSITIVE CONTROL: same three edits SERIAL -> `[3/3]`.  So
+          the concurrency loses it, not the editor.
+        - :37-F4: **OPTION (a) ALONE DOES NOT FIX IT.**  Per-unit files
+          + each box APPENDING to a shared rollup still conflicted
+          (rows=1, want 3).  "Append-only" is a property of the WRITER,
+          not of the MERGE; three appends after the same last line is a
+          content conflict.  (a) moved the collision, it did not remove it.
+        - :37-F5: **THE FIX IS ONE LINE** — `report.jsonl merge=union`
+          in `.gitattributes`, per-unit files, and NO stored counter
+          (parent `[N/M]` DERIVED at read time).  3/3 rows, 3/3 [X], 0
+          markers; 10/10 clean over ten repeated 3-way waves.
+          NEGATIVE CONTROL: delete `.gitattributes`, same wave -> rows=1.
+          Union's interleaving hazard is void here because each line is
+          a self-contained JSON object and order is not load-bearing.
+        :RULING: unit = `* Phase` group, one file per unit; no shared
+        counter is ever stored; rollup = JSONL + merge=union.  (b) buys
+        nothing (a) does not and adds a merge step that must run
+        somewhere; (c) is rule-2 plus full serialisation.
+        This retires 33-F6's /tmp/plan-route.registry -> feeds 1.4.
+  - [X] 1.2 REPO BOOTSTRAP — "create repo or push to existing one":
+        where do new repos live (ADO / GHE), which identity pushes
+        (tserver mints ADO tokens — fix.archive/ado-push-use-the-token-
+        server.md), how the box gets it (plan-route pull already).
+        :MEASURED: 2026-09-26 from CPC-bazho-S71MJ.  Write-up:
+        (link ".github/REPL/fix.archive/plan-dispatch.md" 1) §2.
+        - :37-F6: ADO full lifecycle is non-interactive: REST create
+          201 -> bearer push rc=0 -> ls-remote tip == HEAD -> DELETE
+          204 -> GET 404.  CreateRepository bit = true.  CONTROL:
+          unauthenticated list -> 302.
+        - :37-F7: per box, tserver token + ls-remote cluster rc=0 on
+          cj01 cj06 cj07 cj10 c01 (tok_len 2463-2471).
+        - :37-F8: github.com: credential fill rc=128, no gh, no env
+          token; plan 18 says `ghe` = stock github.com, no GHE tenant.
+        :RULING: new repos -> ADO MSRADKI/Excel, created by REST,
+        pushed via `credential.helper=` + bearer header; box gets it via
+        plan-route's pull (unchanged).  Use the explicit MSRADKI URL,
+        never a checkout's `origin` (ardincubation trap).
+  - [X] 1.3 PLACEMENT INPUTS — read 35's JSON + 28's banner; define the
+        gate per resource; islands (main/odsp/sydney) as affinity since
+        cross-island dials hop the sea relay (MaxStartups limits).
+        :MEASURED: 2026-09-26, 9 boxes / 3 islands from cj01.  Write-up:
+        (link ".github/REPL/fix.archive/plan-dispatch.md" 1) §3.
+        35's JSON and 28's banner are NOT shipped yet (35 [0/3], 28
+        Phase 1 [0/4]); gates read raw sources until they do.
+        - :37-F9: 7/9 boxes lserver=200 tserver=200 wserver_rpc=1;
+          c09 + c14 rc=255 (unreachable) -> per-box refusal rows.
+        - :37-F10: THREE FALSE "DOWN" PROBES: `pgrep -x copilot`=0
+          (comm is MainThread), tserver `/`=404 (use /token/ado),
+          wserver :47390 is raw-TCP JSON-RPC, not HTTP (curl 000).
+        - :37-F11: process count != slot count — cj06 12 procs vs 6
+          tmux sessions (7 ppid=1 children).  Slot gate reads `tmux ls`.
+        :RULING: gates = reach rc==0, tmux slots <5, lserver inflight
+        <6, tserver 200, wserver present AND 0 Excel units if
+        needs:excel; CPU/MEM ungated.  Island = soft affinity (main 18 /
+        odsp 10 / sydney 3), spill cross-island only if home island
+        refuses.
+  - [X] 1.4 REGISTRY — git-tracked `orch/registry.jsonl` vs the room as
+        the log of record vs a file on the hub.  Pick with 36.1's
+        transport so there is ONE source of truth.
+        :MEASURED: 2026-09-26, 5 writer boxes on 3 islands, scratch ADO
+        repo (deleted; sits in ADO recycle bin).  Write-up:
+        (link ".github/REPL/fix.archive/plan-dispatch.md" 1) §4.
+        - :37-F12: git+union on REAL ADO remote, 5 boxes x4 concurrent:
+          20/20 rows, 0 markers, 0 lost; worst push 21.5 s (14 retries).
+          NEGATIVE CONTROL no union: 4/5 boxes REBASE_FAIL.
+        - :37-F13: hub file via ssh+flock, 5x20: 100/100 rows.  p50
+          259 ms same-island, ~2.06 s odsp, 3.49 s sydney.  Faster, but
+          a SPOF, not in history, and spends sea-observer dials.
+        :RULING: registry = `orch/registry.jsonl` + merge=union in the
+        plan's repo, lifecycle events only, state derived.  The room (36)
+        is notification, never state — so one source of truth regardless
+        of 36.1's transport.
+        :SUPERSEDED_BY_3: user 2026-09-26 — registry is a hub file next
+        to the room, never checked in (12/15 `orch:` commits were noise).  F13 handed to 36.1 as its option (a) data.
+        36.1 is still [ ], so this ruling does not wait on it.
+
+* Phase 2 — build [3/3] DONE
+  - [X] 2.1 `bin/orch-dispatch.sh <plan>` — split, place, route (calls
+        plan-route.sh / orch-slot.sh), post `dispatched` rows to room.
+        :BLOCKED_ON: 2026-09-26 — `bin/orch-slot.sh` absent (plan 34 2.1;
+        its slot test was live on cj06 at 08:18, 5 `cj06+cluster+34,…`
+        tmux sessions) and `bin/room.sh` absent (plan 36 [0/3]).  Per
+        1.4 the room is notification only, so 2.1 can ship writing the
+        registry and treat the room post as optional; the slot gate
+        (1.3) must wait for 34's grammar, not a guessed copy of it.
+        :UNBLOCKED: 2026-09-26 — plan 34 DONE (9355f59); `bin/orch-slot.sh`
+        = exec `plan-route.sh slot`.  Room (36) still absent; optional.
+        - :37-F14: **`--resume` WITHOUT `-i` RESUMES INTO AN IDLE
+          PROMPT.**  MEASURED cj10: unit killed mid-tool-call (`sleep
+          40`), `h M --resume=SID --autopilot` -> CLI up, 0 new events
+          in 45 s, work never finished.  Same kill + `-i continue` ->
+          `session.resume`, agent re-checked state, redid the killed
+          step, finished (log SLEPT+SECOND).  Fixed in plan-route.sh
+          `slot start` (ORCH_RESUME_PROMPT, default `continue`) — this
+          is G3's resume path, so it was a silent G3 failure.
+        - :37-F15: a fresh `--session-id` in an UNTRUSTED cwd blocks on
+          the folder-trust dialog (no events.jsonl written until
+          answered).  /workspace/cluster is trusted on cj06/cj08/c01;
+          dispatch must target a trusted repo path.
+        :NOTE: repo rule "a FLEET operation is a `fleet.py` VERB, not a
+        new file" — land this as `fleet.py dispatch`, not
+        `bin/orch-dispatch.sh`.
+        :DONE: landed as `fleet.py dispatch --plan P --boxes a,b [--dry|
+        --watch|--status]` (bin/ rule).  split -> one `<plan>.uN.org.txt`
+        per open Phase + `:UNIT:` link in parent (idempotent, never
+        rewrites a unit file); `:DEPS: 1,2` / `:needs: excel` per Phase;
+        gates = 1.3 ruling; place = spread, then home island, then load;
+        route = `plan-route.sh slot start`; record = orch/registry.jsonl
+        (union, committed+pushed per event) + room.sh post (36 shipped).
+        Dry run MEASURED: cj08 refused `tserver 000`, c14 refused
+        `reach` -- real refusals, not a green-only gate.
+  - [X] 2.2 `--watch` fleet-wide: EXITED -> re-route (with 27 2.2's
+        backoff); HITL -> post to room, never restart.
+        :DONE: event-driven, no poll (R-AWAIT): per unit one ssh stream
+        of `inotifywait` on events.jsonl + `tail --pid` on the CLI.  On
+        each event the box's events.jsonl is re-derived: task_complete
+        -> `done` + slot stop; open ask_user/permission -> `hitl` row +
+        room post, NOT restarted; CLI gone -> `exited`, resume via slot
+        start (37-F14 `-i continue`), backoff 30->1800 s.  A re-run of
+        dispatch REATTACHES units already in the registry (orchestrator
+        restart = resume, not re-place).
+        - :37-F16: **A PID MATCH ON THE BINARY PATH IS A FALSE EXIT.**
+          c01's CLI runs as `copilot --model ...`, cj07's as
+          `.../copilot-linux-x64/copilot ...`; the path pattern read c01's
+          live unit as EXITED 3x in 2.3 (slot start then said "not
+          restarted", so harmless, but 3 bogus rows).  Match the session
+          flag `(--session-id |--resume=)SID` instead.
+  - [X] 2.3 :test_tool: a 3-unit toy plan dispatched to 3 boxes on 2
+        islands; kill one unit mid-run; it is resumed and the parent
+        plan reaches [3/3]; the room shows one row per unit per event.
+        :MEASURED: 2026-09-26, fixture (link ".github/REPL/37.dispatch.toy.org.txt" 1)
+        -> u1 cj06 (main), u2 cj07 (main), u3 c01 (odsp).  u2's CLI
+        pkill'd 1 s into its first tool call -> registry `exited`
+        (last=session.shutdown) -> `resumed` (same sid b51d127a) ->
+        unit committed its [X] -> `done`.  `--status` (derived from
+        unit files at origin/master) -> `parent [3/3]`, rc=0.  Every
+        unit ran on the box placed (hostnames in /tmp/p37toy.N matched
+        cj06/cj07/c01).  Registry: one dispatched + one done per unit;
+        u2 exited+resumed once (the kill); u3's 3 exited/2 resumed are
+        37-F16, fixed and re-run as a reattach.  Room: 13 posts.
+        Slots stopped on done: 0 toy sessions left on any box.
+        :NEGATIVE: same fixture + `:DEPS: 1,2` on Phase 3, `--dry` ->
+        only u1,u2 placed; u3 held.
+        - :37-F17: a unit on a box with no repo git identity committed
+          as `root` (u2, 3a60d47).  Unit template now names the identity.
+
+* Phase 3 — clean: registry off git, onto the hub next to the room [4/4] DONE
+  :USER_VERBATIM_2026-09-26: "I notice lots of commit like orch:
+  37.dispatch.toy.u3 are we commit orch message? the orch folder
+  shouldn't be like the room folder in /var and never check in?"
+  :SUPERSEDES: 1.4 :RULING: (option G).  Measured cost of G: 12 of 15
+  `orch:` commits on master were lifecycle rows (dispatched/exited/
+  resumed/done) — noise in history, one push per event.  Option H
+  (hub file, 37-F13: 100/100 rows under flock) is taken instead; its
+  SPOF cost is the room's own, which the fleet already accepts.
+  - [X] 3.1 `_record`/`_registry` in (link "bin/fleet.py" 1) append/read
+        `/var/lib/agent-room/orch.registry.jsonl` (now /var/lib/orch/registry.jsonl, 3.4) on the room hub via
+        room.py's `hub_argv` + `flock` (same transport as the room).
+        No git commit per event.  `ORCH_REGISTRY` overrides the path.
+        :DONE: `_hub()` imports room.py's `hub_argv` (one ssh mux/box).
+  - [X] 3.2 Migrate the 13 existing rows to the hub file; `git rm -r
+        orch/`; drop the `merge=union` line from .gitattributes and the
+        code that re-adds it; update plan-dispatch.md §4 + 1.4.
+        (Pushed history is NOT rewritten: other sessions' commits sit on
+        top of it.)
+        :DONE: 13/13 rows on cj10wsl, `_registry()` -> u1..u3 done.
+  - [X] 3.3 :test_tool: `fleet.py dispatch --plan 37.dispatch.toy.org.txt
+        --boxes cj06,cj07,c01 --status` still prints `parent [3/3]` and
+        reattach sees all 3 units as done from the hub file; a
+        `_record` of a probe event adds a row on the hub and ZERO git
+        commits (`git rev-list --count HEAD` unchanged).
+        NEGATIVE: with `ORCH_REGISTRY` pointed at an empty path the
+        dry run re-places all 3 units (registry really is the hub file).
+        :MEASURED: 2026-09-26: `--status` -> `parent [3/3]` rc=0; real
+        re-run rc=0, 0 placements, 0 commits; probe `_record` -> row on
+        hub, `rev-list --count` 1226 -> 1226 (probe row removed after).
+        :NEGATIVE: ORCH_REGISTRY=/tmp/p37-empty.jsonl --dry -> would-run
+        u1 cj06, u2 cj07, u3 c01 (all 3 re-placed).
+  - [X] 3.4 Move the orch FOLDER to /var: `orch/registry.jsonl` ->
+        `/var/lib/orch/registry.jsonl` on the hub (same shape as the old
+        repo folder, sibling of /var/lib/agent-room), not a file squatting
+        in the room's dir.  :USER_VERBATIM_2026-09-26: "move the orch
+        folder to var".  Move the live file + its .lock; fix fleet.py,
+        plan text, plan-dispatch.md.
+        :test_tool: `--status` -> parent [3/3]; `_registry()` reads 13
+        rows from /var/lib/orch/registry.jsonl; old path gone on hub.
+        :MEASURED: 2026-09-26 parent [3/3] rc=0; 13 rows, u1..u3 done;
+        /var/lib/agent-room holds only room.jsonl(+lock) -> old-gone.
+
+* Phase 4 — build as a service: cserver + the room dispatcher [4/4] DONE
+  :RENAMED_2026-09-26 (driver cj08, d5573f0): the dispatcher is
+  bin/room-dispatch.py (imports bin/fleet.py), not `fleet.py dispatch
+  --room` -- user: "do not use the name fleet.py conflict with the one in
+  bin".  4.2 below follows it.
+  :USER_VERBATIM_2026-09-26: "previoulsy we manually copy and paste the
+  message between sessions, now we have the comminity of agents/sessions,
+  all task, plan, and exec result the commit visible cross cluster
+  sessions, so we name the room mcp server as community the cserver"
+  :USER_VERBATIM_2026-09-26_b: "update plan 37 with build as service WI
+  need a seperate repo, or just inside the cluster repo?"
+  :decision: INSIDE THE CLUSTER REPO, no new repo.  Measured / derived:
+    - cserver is ~130 stdlib lines that shell to bin/room.py; room.py,
+      fleet.py `_gate`/`_watch_unit` and plan-route.sh `slot` are all
+      here.  A second repo would vendor or submodule them (a 2nd copy
+      drifts: 34 1.2's "a 2nd truth drifts").
+    - the checkout is already on every box: cj06 cj07 cj01 c01 c16 helix
+      all have /workspace/cluster/bin/room.py (probe 2026-09-26 10:5xZ).
+      Other repos reach cserver by absolute path (4.3), not by cloning.
+    - precedent: repos of their own are for services with their own
+      runtime + release (lserver = Python+WAM, wwwrootsdx = node MCP,
+      ADO msradki).  Cluster-owned units (orch-collect, fleet-token,
+      lserver-supervise) are bin/*.service config artifacts (bin/ rule:
+      "a config artifact that is data rather than code") installed by
+      service-provision.sh.
+    - reversible: `git mv` + `git filter-repo --path` extracts it the
+      day it needs its own release cadence.
+  :decision: TWO SHAPES, NOT ONE.  cserver is NOT a per-box daemon like
+    l/w/tserver: those hold a shared resource (LLM credential + rate,
+    Excel, token mint); the room client holds nothing (state = hub file,
+    the ssh mux persists itself).  So:
+    - cserver = stdio MCP child of each CLI session (starts/dies with it,
+      no port, no unit) — V3 life span for free;
+    - the DISPATCHER is the service: ONE per room hub, systemd, running
+      bin/room-dispatch.py (36 B.2, unit u3 on cj01).
+  - [X] 4.1 `bin/cserver.py` — stdio MCP, stdlib JSON-RPC (the `mcp`
+        package is on no box; pip works on helix only).  Tools
+        community_post / community_read / community_wait over room.py.
+        Workspace registration `.github/mcp.json`.
+        :MEASURED_2026-09-26: raw JSON-RPC: initialize echoes the
+        client's protocolVersion; tools/list = 3; post -> id; read --all
+        --peek returns it; bad kind -> isError=true with argparse text.
+        LIVE: BYOK `copilot --model claude-opus-5-5 -p` in
+        /workspace/cluster -> `copilot mcp get cserver` = Source
+        Workspace; the agent called community_post and the line landed
+        on the hub (from=cserver-live kind=finding plan=36).
+        :test_tool: (link ".github/REPL/test/36.cserver.test.sh" 1) -- 10/10
+        PASS with LIVE=1 (2026-09-26 10:59Z); item 9 SKIPs until u2 lands
+        `room.sh tasks`.  cserver's kind enum is room.KINDS (imported),
+        so u2's new kinds reach MCP with no cserver edit; community_tasks
+        / community_next are thin argv over u2's verbs.
+  - [X] 4.2 `bin/room-dispatch.service` (config artifact): Type=simple,
+        ExecStart=/usr/bin/python3 /workspace/cluster/bin/room-dispatch.py
+        --room fleet, Restart=on-failure (a restart is
+        a reattach, 37 2.2), User=root (sessions.json is root 0600, 35).
+        Blocked on 36 B.2 (the `--room` source); ship the unit with it.
+        :SHIPPED: 4fd94fd (u3, cj01).  DEVIATION: the CLI is
+        `room-dispatch.py fleet --watch` (channel positional), not
+        `--room fleet`; + KillMode=control-group (its tail/ssh children
+        die with it), Environment=ROOM_BOXES= (empty = never spawns).
+        No User= line: system units default to root, which is the ask.
+  - [X] 4.3 service-provision.sh step 8 "community":
+        (a) every box: `copilot mcp add cserver -- python3
+            /workspace/cluster/bin/cserver.py` for root AND the human
+            (R-IDENTITY: two ~/.copilot), so sessions in ANY repo join,
+            not just /workspace/cluster (workspace .github/mcp.json);
+        (b) ROOM_HUB boxes only: install + enable room-dispatch.service.
+        Idempotent (`copilot mcp get cserver` first).  Per-box rows.
+        :SHIPPED: b746f2d (u3).  DEVIATION: (b) is the PRIMARY hub only
+        (ROOM_HUBS[0]=cj10) -- every post lands on both hubs (36 u1), so a
+        dispatcher on cj11 too would place every task twice.
+        :trap: `copilot mcp add` on an existing name EXITS 1 ("already
+        exists"), so `add || true` would also swallow a real failure --
+        hence get-first.  MEASURED 2026-09-26 in a scratch HOME (cj07).
+        :ROLLED_OUT_2026-09-26 (cj07, step-8-only run of the same block):
+        30/31 boxes root+human ok|added; cj10 dispatch=active/enabled;
+        c13 UNREACHABLE (ssh :2200 timed out on mesh AND relay) -- the
+        next full service-provision of c13 converges it.
+  - [X] 4.4 :test_tool: per box (R-FLEET): `copilot mcp get cserver`
+        user-scope for root + human; a BYOK `copilot -p` from a NON-
+        cluster cwd (/workspace/dot-emacs) posts via community_post and
+        the id is on the hub; on the hub `systemctl is-active
+        room-dispatch` and `kill -9` of its pid -> it comes back and
+        reattaches with 0 new placements.
+        (link ".github/REPL/test/37.cserver.service.test.sh" 1)
+        :MEASURED_2026-09-26T12:31Z (cj07): A 30/31 root=ok human=ok
+        (c13 UNREACHABLE, box down, not a cserver fault); B LIVE
+        `copilot -p` in /workspace/wwwrootsdx (no workspace mcp.json;
+        Source: User) posted 20260926T123102Z-152e68, on cj10; C cj10
+        active/enabled, kill -9 1782165 -> restarted as 1789107
+        (NRestarts 0->1), 0 new `dispatched` rows; cj11 has no 2nd
+        dispatcher.  C awaits systemd's "Started" journal line -- no
+        sleep (R-AWAIT).
+        DEVIATION: /workspace/dot-emacs is on no probed box (cj07 cj10
+        cj06), so B takes the first non-cluster repo present.
+
+* Deliverable
+  fix.archive/plan-dispatch.md — split rule, placement gates,
+  conflict strategy with measurement.
+
+* Open questions :interrupt:
+  - [X] 37-I1 New repos: ADO or GHE by default?  Needs user ruling.
+        :interrupt_TAKEN_AND_CLOSED: by measurement (ladder rung 2+4),
+        see 1.2 :37-F6..F8:.  ADO works end-to-end with no human; GitHub
+        has no non-interactive credential and no GHE tenant exists.
+        Default = ADO MSRADKI/Excel.  Reversible (git remote set-url);
+        user may override.

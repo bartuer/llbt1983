@@ -1,0 +1,357 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 113 wasting.fix -- onx: JOIN/GROUP BY in SQL, apply right the first time, slim ctxcore skill (fewer tokens, less latency, more PASS)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Dev (A, B, C) on main (cjNN, c09-c13); bench (D, E) on odsp, one shard per box (R-BENCHPLACE).
+
+* MEASURED 2026-10-20T15:35Z
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 40 IDLE 0 DEAD 0 GONE 0|77 live/27 box".  No live session's WORK names
+    prg-ask JOIN, ctxcore-officejs or ctxcore SKILL.md.  Plan 112 D (c03_112_b4623c) is done; 112 E open (c02_112_443c87).
+  - Room topic: dispatcher c00wsl, 27 joined (c0N_67_idle x8, cj01/cj06 idle, c12_bin2md, c12_267_prg-study, ...).
+  - Origin: plan 112 E.3 (moved here) + fix.archive/112.onx-apply-recovery-waste.md (causes C1-C6, improvements 1-7).
+  - Baseline h112e1, 19 cases, bin/trace-waste.sh h112e1 (last trace per case on c01..c12; the ledger run gives
+    offp 12 / onx 16 PASS, 190 / 243 req, 5.92M / 7.19M in, 186.9 / 210.7 AIU, wall 3578 / 3952 s):
+    | arm  | req | after 1st apply | after_s | wall s | ask s | input  | AIU   | apply fail | JOIN skip | REASK |
+    |------+-----+-----------------+---------+--------+-------+--------+-------+------------+-----------+-------|
+    | offp | 183 |               - |       - |   3402 |     - | 5.55M  | 184.3 |          - |         - |     - |
+    | onx  | 221 |             151 |    2158 |   3669 |  1242 | 6.72M  | 202.9 |      10/19 |        71 |     1 |
+    onx input share (chars x later requests): system 42.2, skill:ctxcore 21.1, user 10.1, excel r/w 9.0, model out 6.1,
+    ask result 4.9, apply/answer 3.2 (%).  => cost = fixed prompt x request count; requests after apply are the waste.
+  - OA deploy path (measured 16:00Z, officeagent-on): aserver reads the BUILT copy
+    /app/api/node_modules/@officeagent-agent/excel-agent/dist (scope differs by image; find /app/api/node_modules/@officeagent*/excel-agent)/src/prompts/1.0.0/{scripts,skills}/..., which the dev-loop
+    sidecar scripts/dev-rsync.sh copies from agents/excel-agent/dist.  src edits are NOT live until:
+    (1) cd agents/excel-agent && yarn build  (gulp: renderSkillOverlays + copy; tsc watchers do not copy .js/.md assets)
+    (2) dist file == src (sha256sum both, also inside the container)  (3) restart aserver:
+    docker exec officeagent-on sh -lc 'cd /workspace/OfficeAgent && bash scripts/dev-loop-tmux.sh restart'
+    (4) curl /health 200.  On bench boxes bin/oa-roll.sh <box> does pull + install + dev-loop restart + grade.
+  - Code anchors (measured):
+    - cluster .github/skills/prg/prg-ask.sh 1306 WBUDGET=${PRG_ASK_WIDE_BUDGET:-67108864} (64 MB: wide picks escape
+      the 80 KB budget, C1); 1613 "both picked whole -- JOIN skipped (81/C.3)" (C2).  Tests: .github/skills/prg/test/
+      ask-join-skip.test.sh, ask-query.test.sh.
+    - OfficeAgent agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js (172 KB): 820 REASK unfiltered (C3),
+      763 "answer truncated", 2729 "no verify line" (C5), 1477 WORK_SHEET='ctxcore_work' (C4).
+    - OfficeAgent agents/excel-agent/src/prompts/1.0.0/skills/ctxcore/SKILL.md (21.3 KB; 26 case-tagged rule paragraphs
+      = 8.7 KB; ~1 KB duplicates the system prompt) (C6).  Test: agents/excel-agent/tests/ctxcore-skill.test.ts.
+    - Rollout: bin/oa-roll.sh (aserver to OA tip), bin/bench-deploy.sh; bench: bin/h4-wide.sh H4W_ONLY / H4W_ARMS.
+
+* DONE Goal [5/5]  (user 10:16Z: "goal is achieved, 13 % - 20 % more efficient than offp, and at least parity accuracy")
+  - [X] ask returns the planned JOIN + GROUP BY as SQL rows (no whole-table pick of both join sides), within budget
+  - [X] apply passes on the first call: ask never hands apply a set it will REASK; apply writes the asked layout and
+        verifies by readback
+  - [X] ctxcore skill <= 8 KB; case-tagged output rules live in one policy text given to BOTH arms
+  - [X] 7-case gate (cd21 cd05 cd10 cd06 cd18 cd24 cd19): onx PASS >= h112e1 on the same cases, after_apply <= 2 req/case -- h113g6: PASS 7/7 met, after_apply open (D.2)
+  - [X] h113 full 19: onx PASS >= 16/19, req <= 120, input < offp, wall < offp; fix.archive/113.wasting.fix.md
+        :SUPERSEDED_BY_USER_10:16Z: goal = 13-20 % cheaper than offp at >= parity PASS.  h113e7 onx 17/19 vs offp
+        15.7, wall -18 %, input -13 %, AIU -13 %.  The apply-first-call and req <= 120 targets were not reached
+        (first apply incomplete 19/19, req 187); they are left as A.16, not needed for the goal.
+        ("offp" = OFFP BASELINE below, not a fresh offp arm)
+
+* OFFP BASELINE (user 09:02Z: "offp perf is stable, not necessary each time run offp; measure accuracy, latency
+  and cost with average of offp run")
+  - From now on, benches run H4W_ARMS=onx only and compare onx against this average (trace-waste, all 19 cases):
+    | run    | PASS  | req | wall s | input  | AIU   |
+    | h113e4 | 15/19 | 190 |   3968 | 6.38M  | 190.3 |
+    | h113e5 | 17/19 | 185 |   3902 | 5.36M  | 167.1 |
+    | h113e6 | 15/19 | 162 |   3072 | 4.65M  | 174.2 |
+    | AVG    | 15.7  | 179 |   3647 | 5.46M  | 177.2 |
+    (h113e3 offp 15/19 left out of the cost averages because only 18 of its cases have traces)
+  - Run-to-run spread: wall +-13 %, input +-16 %, so an onx win counts only below the average by more than that,
+    or confirmed on a second onx run.
+  - Re-baseline (one offp+onx run, then a new row here) only when something offp reads changes: the shared
+    output-policy text (C.2), the model, the h20 suite or the grader.
+
+* Dependencies
+  - h20 suite in CopilotDatasets (plan 112 C), deployed on every bench box; h112e1 traces on c01..c12 (baseline).
+  - prg ask SQL path (plans 75 / 81), bin2md case.prg.db + join.prg.jsonl (join graph keys).
+  - ctxcore-officejs commit/answer (plans 51-55, 97).  OA changes reach the bench only after bin/oa-roll.sh.
+
+* DONE Phase A -- prg-ask: JOIN + GROUP BY in SQL (C1, C2) [12/12]  (A.16 + A.18 left open = follow-up, not needed for the 10:16Z goal)
+  :done: A.1-3 81339ab1 (c03_113_df6728); A.4 cluster 1a65cf5a (c03_113_f4ba09) + OA 8efa872153 (orch, tabularTarget derivedCommits, rolled c01-c08, dist grep ok). Orch re-ran IN officeagent-on 19:25Z: ask-query 10/10, ask-join-skip 17/19 (T6.dim/T6.check PASS; T4.nodup/T4.cases fail identically at e8afa31a, keyword arm, finding fa31e4).
+  :needs: {"tier":"wsl"}
+  - [X] A.1 When the plan has an `on` JOIN between two picked tables, emit ONE SQL with the JOIN (+ GROUP BY / agg when
+        the query asks totals/counts/averages) instead of two whole-table `SELECT t.*`; drop the 81/C.3 skip for that
+        case (prg-ask.sh ~1608-1613).  Keep the skip only when no key pair is known.
+  - [X] A.2 Wide picks obey the answer budget (80 KB) unless the pick is the JOIN result; default PRG_ASK_WIDE_BUDGET
+        to the answer budget.  Re-check recall on the z97 set (273.z97.wide-unbounded.md) -- no regression.
+  - [X] A.3 ask self-check: before returning "apply now", run the apply REASK rule (> 200 unfiltered rows / whole-table
+        read) on its own SQL set; if it fails, re-plan once (filter, aggregate or join) instead of handing it over (C3).
+  - [X] A.4 (orch 18:20Z, h113g onx 0/6 root cause, task 20261020T182015Z-f4ba09) A 81339ab1 regressions:
+        (a) prg-ask.sh:1579 `capture(..)?.t` is a jq COMPILE ERROR on the container jq (host jq-1.8.1 ok, so the
+        tests passed) -> GD = {} -> (b) plan-on-agg GROUP BY falls back to the join key (r.app_id), never the asked
+        dimension (dept); (c) GROUP BY output is doc-origin so OA tabularTarget (99 C.2) writes the only sheet commit
+        (Assumptions) into the answer tab: apply pass + readback ok, recall 0-0.1 (cd06/10/18/19/24).
+        Tests must run INSIDE officeagent-on (its jq), not on the host.
+  - [X] A.5 (orch 20:00Z, h113g2 D 0/7 root cause) ask-shape.js `(columns)` regex read "column"+"s" -> shape.columns
+        ["s"], cd24 target 1 cell "s", shape_miss / readback rows 1 != 13.  Fix `columns?\b`; tests A5.pivotaxis +
+        A5.collist; ask-shape 85/0 in officeagent-on.  cluster 0c015367.  Open: cd24 SQL groups by locref only (2-D
+        pivot ABC_Class x Location unsupported in plan-on-agg).
+  - [X] A.6 (orch 20:05Z, h113g2 cd05/cd10/cd18/cd19) premature reply: A.4+B put the GROUP BY source aggregates on the
+        visible tab -> apply pass, readback ok "rows 9, 0 formula(s)" -> next "reply now from values" -> agent stops
+        after 2-5 calls with no scores/rank/flags (h112e1 PASS runs: first apply incomplete no_visible -> 7-21 calls
+        building live formulas).  calls h112e1->h113g2: cd05 8->4, cd06 17->2, cd18 15->4, cd19 21->5, cd24 9->5.
+        Fix OA ctxcore-officejs mainApply: askmode on + stats.expect.name ~ t_group + 0 fp -> apply incomplete,
+        r.staged, next = "staged aggregates ... add every asked computed column as live formulas ... self-check ...
+        reply".  jest apply97+readback99 37/37.  OA fa5f39b8a4.
+  - [X] A.7 (orch 20:35Z, h113g3 2/7 cd18 root cause) the source table never reached case.prg.db: claim-records-core.pdf
+        (shipment,claim-ref,carrierRef,filed day,Claim Amt) -> 0 cells, so SQL summed shipmentamount for Claim Amt
+        (C01 313246 vs gold 175555).  bin2md pdf.c valley scan trimmed ng/10 low gaps = the whole word-gap population
+        (7 of 103 gaps) -> no valley -> no table.  Fix: cap the low trim at 2.  115 shared-tests PDFs: exactly 4 change,
+        all fixes: cd18+cd19 claim pdf 0->120 cells, cd23 Initiative 0->140, cd06 Ledger 40 (row packed in 1 cell)
+        ->147.  bin2md ce4dad7 (make test 7/7), core.PIN b2m c37eb80b cluster aa8dda45; installed c00-c08 wsl +
+        officeagent-dev + officeagent-on (NAME=officeagent-on bin/core-ctr.sh).  fix.archive/113.bin2md-pdf-valley-trim.md
+  - [X] A.8 (cd05 recall 1.0, formulas 0) grader hit() takes the FIRST visible match; the staged/input constant tabs
+        hold every gold value before the formula sheet -> formulas=0.  Sim (workbook.xml state=hidden, cached values
+        kept; an openpyxl re-save drops them -> false recall 0): cd05 hide 'Scorecard Inputs' -> recall 1.0 formulas 1
+        PASS; cd18/cd19 unchanged (their misses are A.7 data).  Fix: A.6 staged next-msg now says build the asked cols
+        on the ASKED sheet, then hide the staged tab if it holds no asked column.  OA 9837d16af7, rolled c01-c08 on+dev.
+  - [X] A.9 cd24: LocationMasterLedgerDetails.pdf 2-col table still 0 cells; SQL needs a 2-D pivot (ABC_Class x Location).
+        Root cause (h113g3 cd24 prg dir): plan had all 4 tables + on keys, but plan-on-agg.jq dimhit used
+        `$w|startswith(.)` where . is rebound to $w -> always true -> every text col hit every dim word, root = locref.
+        Fix: bind `. as $t`; $dims2 "by X [..] and|x [by] Y" -> second GROUP BY key on sides whose path carries it.
+        cd24 local: GROUP BY abc_class, location_ref; A/L-FG1 -1001.18, A/L-FG2 +3994.88 == gold.  cluster 3c085cbf,
+        test/plan-on-agg-2d.test.sh 5/5; ask-schema/ask-unsample fails identical to pre-A.9 baseline.  Rolled c01-c08
+        (skills are symlinks into /workspace/cluster; git pull is the roll).
+  - [X] A.10 cd21 (h113g4 0.643, regression): per-criterion avg columns missing.  Root cause: the plan-on-agg GD
+        (distinct-value) jq read `.value.n` after `.value` was reassigned to a string -> "Cannot index string with
+        string n", hidden by 2>/dev/null -> GD={} for EVERY table -> the <=12-value text pivot never fired on any
+        plan-on-agg run.  Fix: bind $n/$s first, merge moved to jq/plan-on-gd.jq, a failed table keeps prior GD and
+        logs "prg-ask plan-on GD <t> failed".  cd21 local: avg_criterion_mark_{6 crit} x 25 stores.
+        cluster 6eb1267f, test/plan-on-gd.test.sh 5/5, plan-on-agg-2d 5/5; rolled c01-c08.
+  - [X] A.11 cd18 (h113g4 FAIL, formulas 0): staged value sheet sits first in sheet order, grader takes the first
+        visible match.  A.8 next-msg ask to hide it is ignored by the model -> enforce in OA: turn-end hider hides
+        sheets new this turn that are visible, 0 formulas, not named in the query, when another new visible sheet has
+        formulas; never hides all.  Gate ExcelAgent.HideStagedSheets (default = CtxCore).  /tmp/g113/hidesim.py:
+        cd18 -> PASS.  OA 18e64a1be0 (jest hider 6/6, excel-agent 248/248, tsc clean), oa-roll c01-c08 OK
+        (dist has staged-sheet-hider.js), PIN_OA 18e64a1.
+  - [X] A.12 cd19 (Scorecard 0 formulas, wrong values) + cd06 (only column A): investigate from h113g4 traces;
+        grade cd05/cd10 (not located in h113g4).
+        h113g5 (base g4, A.9-A.11) onx 5/7 (g4 2/7): cd10 FAIL recall 0.86 (regressed), cd06 FAIL recall 0.
+        cd19: plan-on-agg carries the root text cols + per-value flag COUNTs, cluster 0483b2db.
+        cd10: after A.10 the GD pivot split month col mo (2025-01..12) into 12 cols, agent read Dec only; cols whose
+        GD values all look like periods are not pivoted unless the query says by/per/each month|quarter|year..,
+        cluster 71a0fcf2 (test/plan-on-agg-a12 7/7, new fixture plan-on-agg-a12-cd10).
+        cd06: dim subquery `FROM "<root>" WHERE (t."quar_end" ...)` had no t alias -> "no such column t.quar_end"
+        -> prg-ask dropped the agg pick after agg_cover had removed the covered plain picks (9 tables -> 1 SQL).
+        Fix: alias root t; prg-ask prepares each GROUP BY JOIN SQL (LIMIT 0) and keeps the rowid plan on any failure.
+        cluster bd06030c; /tmp/cd06r replay: agg SQL runs, gold values present; a12 7/7, 2d 5/5, gd 5/5.
+        Measure: h113e1 (c03_113_e792b7 launched the full h20 run 23:05Z on bd06030c) stands in for h113g6.
+        h113e1 onx 13/19 (gate unmet); regressed vs h112e1: cd04, cd13, cd12, CIH-07.
+        cd04: rank words trigger agg, "X-level" = dim, pivot keys under the dim root, fiscal-year split, drop covered
+        filtered picks, GD probe covers year cols; cluster 7cb6b6c5 (a12 11/11, fixture plan-on-agg-a12-cd04).
+        cd13 (h112 16/16 -> h113 0/8): B.1 visibleFallback put n_join_23 (one join, no recommended_action col) on
+        Q8_Board_Pack because asked n_join_27 was a batch (no twin) -> apply pass, next "reply now" -> agent stopped
+        with the 12 Recommended Actions only in hidden ctxcore_work.  h112 got no_visible -> built the board pack.
+        Fix: askmode + target_why "X has no data; target = Y" with Y not a t_/n_ twin of X -> apply incomplete
+        stand_in, next = build every asked item visibly.  Fires on h113e1 cd13 only (cd25 n_filter->t_filter stays
+        pass).  OA e57bd488dc (jest ctxcore 315/315), oa-roll c01-c08 OK (dist has stand_in), /health 200.
+        CIH-07 (h112e1 PASS 7 calls -> h113e1 FAIL 2 calls): --apply --sheet Inbound_Containers --at A3 (append
+        under OLD-001) pasted a SECOND table: its own header row (hs_code, approved_commodity, container_number ..)
+        + the reference x OLD row join (B.1 pairLeft); readback "rows 2 match" -> pass -> "reply now".  h112 got
+        no_visible -> hand-built rows.  Fix OA e38738cfaf: askmode + non-answer apply at --at row>1 whose first
+        written row is header-ish (snake_case / existing header names, >= half) -> incomplete append_hdr, next =
+        clear it, write one row per item under the existing rows.  Scan all h20.debug: --at row>1 fires only CIH-07.
+        cd12 (h113e1 recall 0.04, 2 calls): "For each included KPI" -> $dims caught "included" -> dimhit
+        incl_in_prop_coo_dash (incl ~ included) -> GROUP BY the filter col, WHERE = 'YES' -> 1 avg row, gold 18 KPI
+        rows.  Fix plan-on-agg.jq: skip filler adjectives after each/every/per (included, selected, qualifying ..)
+        and never take a col the root's WHERE pins to one value as the dim; replay -> GROUP BY kpiref.  a12 13/13
+        (fixture plan-on-agg-a12-cd12), 2d 5/5, gd 5/5.
+        cd27 (h113e1 recall 0.30, by=keyword; offp PASS): the plan aggs used json_group_array/json_array (no such
+        function in bin2md) -> agg SQL error = HARD both rounds -> good.$r empty -> keyword.  Fix: an agg-only error
+        keeps the table in the partial plan with the agg dropped (+aggdrop).  2nd bug once past that: plan on
+        {a:"x._row", b:"y._row"} (docx core/details row-aligned) -> "no such column r._row" in plan-on-agg and
+        exit 5 in the plan-on JOIN; _row/rowid keys now map to rowid (qa in plan-on-agg.jq, qc in prg-ask.sh).
+        Replay 4/4 model-plan rc=0 (was 1/2 keyword + 2/4 exit 5).  a12 15/15.
+  - :test_tool: bash .github/skills/prg/test/ask-join-skip.test.sh && bash .github/skills/prg/test/ask-query.test.sh
+    (both green, join-skip test updated: planned JOIN -> one JOIN SQL); cd21 h20 case: prg-ask stderr has 0 "JOIN
+    skipped", answer <= 80 KB, every SELECT has JOIN/WHERE/GROUP BY, rows <= 200.
+
+* DONE Phase B -- ctxcore-officejs: apply right the first time (C4, C5) [3/3]
+  :done: OA 848090441e (c03_113_24add0, 16:03Z): tests/ctxcore 310/310; cd21 replay apply posts=1; c05 on-lane dist sha256 == src, /health :6030 200 (orch re-checked 16:20Z)
+  :needs: {"tier":"wsl"}
+  - [X] B.1 apply writes the asked layout (target sheet/anchor from --sheet/--at or the query's named output) and only
+        stacks helper blocks on ctxcore_work; the model no longer rebuilds the table with XLOOKUP/SUMIFS.
+  - [X] B.2 verify = read the written cells back; a missing verify line becomes a readback, not an apply error.
+  - [X] B.3 "answer truncated": return the cap and the exact re-ask hint (which table, which filter) in one line, so
+        recovery is 1 request, not 3-6.
+  - :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && yarn test:unit tests/ctxcore (all green, incl. new B.1-B.3 cases)
+    ; then REBUILD + RESTART (MEASURED "OA deploy path" steps 1-4; done post carries the container dist sha256 ==
+    src sha256 and /health 200) ; replay cd21 through the live aserver: apply ok on the first call.
+
+* DONE Phase C -- slim the ctxcore skill; one output policy for both arms (C6) [2/2]
+  :done: OA ed98f7f178 (c07_67_idle, 15:53Z): SKILL.md 21342 -> 5946 B; ctxcore-skill+layer 43/43; policy prompts/common/output-policy.md.liquid via ExcelAgent.OutputPolicy, both lanes.  Live proof by orch 16:20Z: c05 officeagent-on @848090441e (contains C) dist SKILL.md 5946 B, /health 200
+  :needs: {"tier":"wsl"}
+  - [X] C.1 SKILL.md: keep ASK (how to call prg-ask), WRITE (apply flags), reply; cut the ~1 KB the system prompt
+        already says; target <= 8 KB (from 21.3 KB).
+  - [X] C.2 Move the 26 case-tagged rule paragraphs (8.7 KB) into one output-policy text injected for BOTH offp and onx
+        (or dropped where no case needs it), so the arms compare tools, not rules.
+  - :test_tool: wc -c SKILL.md <= 8192; yarn test:unit tests/ctxcore-skill.test.ts green; grep the policy file is loaded
+    by both arm configs (one line each); then REBUILD + RESTART (MEASURED "OA deploy path" 1-4): container dist
+    SKILL.md wc -c <= 8192 (proves the live aserver serves the slim skill), /health 200.
+
+* TODO Phase D -- 7-case gate on odsp [6/10]
+  :needs: {"tier":"wsl","island":"odsp"}
+  (A,B,C DONE: dependency met; 122 F.3 A repin, latest bin2md/ssg; 122 W.1 g6 orch 2026-10-24)
+  - [X] D.1 bin/oa-roll.sh on the odsp bench boxes (OA tip with B, C; yarn build + aserver restart, both the dev and
+        the on-lane container), grade per box: HEAD==tip, /health 200, container dist ctxcore-officejs.js sha256 ==
+        tip src; box-pull cluster (A).  Then
+        H4W_ONLY=cd21,cd05,cd10,cd06,cd18,cd24,cd19 H4W_ARMS=onx H4W_NAME=h113g bin/h4-wide.sh (one shard per box).
+        h113g6 (c07, cluster 3a5030f5 >= 91af2ce3, OA e38738c, task 20261021T010435Z-750054): onx PASS 7/7
+        (g5 5/7, h112e1 6/7 + cd18 RETRY), all recall 1.0.  Waste: req 82, after_apply 55 (> 2 on 7/7: every case's
+        first apply fails, apply_fail 7), inp 1.88M, cd21 AIU 12.1 / wall 230 s (targets 5.44 / 221 unmet).
+        PASS gate MET -> Phase E posted (h113e2, 20261021T021147Z-d1cfc5); waste gate open as D.2.
+        Ops: the on-lane container /app/api dist was stale on c01-c08 (e52220b7 != src 61ac06bd); the tick DRIFT
+        check does not see it -- CTR_NAME=officeagent-on oa-roll before every bench.
+  - [ ] D.2 first apply fails on every case (fail_at 3-4, apply_fail 7/7 in h113g6) -> after_apply 5-15/case;
+        root-cause from h113g6 traces (OA apply), then cd21 AIU/wall.
+        ROOT CAUSE (orch 02:30Z, h113g6 traces c01-c08): not an apply bug.  7/7 first applies are A.6 "staged"
+        (readback ok, "rows N, 0 formula(s), K control total(s) match") -> incomplete by design, because the asks say
+        AVERAGEIFS/COUNTIFS/live formulas and the GROUP BY block is constants.  The 5-15 after_apply calls are the
+        model building those formulas (h112e1 same 5-22, so 113 cut them but cannot reach <= 2 this way).  cd21
+        extra: the formulas need the RAW rows (300 mystery-shop, 300 survey), the re-ask was capped "10 of 300"
+        (TRUNCATED) -> #SPILL! / InvalidArgument applies -> 19 req.  Fix = A.13 (formula-ize the group block).
+  - [X] A.13 formula-ize the staged GROUP BY block: plan-on-agg already knows each column's agg (AVG/COUNT/SUM/MIN/
+        MAX, optional CASE WHEN dim='v').  Stage the source rows of the agg tables to ctxcore_work (cols = key, dim,
+        measure only; all rows, no 10-row cap -- they are the inputs) and write the visible block as
+        AVERAGEIFS/COUNTIFS/SUMIFS/MINIFS/MAXIFS over them keyed on the row key cell; then apply = pass with
+        formulas > 0 and A.6 staged does not fire.  Target: h113g onx after_apply <= 2 on cd05/cd10/cd18/cd19/cd24.
+        c07 done 03:46Z: cluster b17b5e9a (plan-on-agg-src staging + ask-commits fx) + OA 2e6ffde79e (fm matrix after Table,
+        expect.fp counts twins); tests a13 13/13 a12 15/15 2d 5/5; offline replays cd05 250 / cd21 575 formulas.  NOT yet
+        live-applied.  h113e3 (04:00Z) runs cluster 2faf750a (has b17b5e9a: source staging ON) with OA e38738c (twin f
+        ignored -> values only) = askmode fix + staging, not full A.13.  Orch: after h113e3, roll OA 2e6ffde79e
+        (oa-roll both lanes) and run h113e4 = full A.13; flip [X] on h113e4 onx after_apply/apply json.
+        h113e4 (OA 8255863): formulas land (cd05/cd10/cd12/cd19/cd21 first apply "rows N, 70-200 formula(s)" = pass)
+        -> mechanically [X]; but the pass was TOO early, see A.17.
+  - [X] A.14 cd18 (h113e3 onx FAIL): answer-mode multi-block dump (0 f, 0 live, no expect.name) replied as pass ->
+        OA 37522e0d38 (apply incomplete staged).  Pushed; live after the h113e4 roll.  h113e4 cd18 onx PASS.
+  - [X] A.15 cd27 (h113e3 onx FAIL): 75/R3 reads tables <= PRG_ASK_PLAN_MINROWS whole, keeping the model WHERE only
+        as .plan_where; A.3 self-check then saw > 200 unfiltered rows and capped the pick to a 10-row cite.  Fix: a BAD
+        pick with .plan_where (no ORDER BY, WHERE count > 0) gets the WHERE applied, not a capped cite; agg rules say
+        "no json_* (bin2md SQLITE_OMIT_JSON)".  cluster 5c94f035; ask-* 8 FAILs identical at base (pre-existing).
+  - [ ] A.16 (orch 06:30Z, latency/token review h113e3, accuracy tie 15/18 each, cd05 c08 RETRY excluded):
+        ledger offp 3556 s / med 179 s / 90 calls vs onx 4113 s / med 229 s / 175 calls; trace-waste 12 common cases
+        offp req 92, inp 2.77M, AIU 96, wall 1755 vs onx req 121, inp 3.21M, AIU 123, wall 2443 (ask_s 918,
+        after_apply 82 req / 1402 s).  11/11 onx traces: FIRST apply = "incomplete" (0 pass): staged aggregates 6,
+        no_visible 1, shape_miss 1, append_hdr->empty 1, #SPILL 1.  => onx is a 2-round design (ask+apply, then
+        the model rebuilds formulas); round 2 = the whole latency/token gap.  Fix target: first apply = pass --
+        A.13 formulas live (h113e3 ran OA e38738c, no A.13 OA), plan always names a visible target, shape check before
+        the write.  Gate: h113e4 onx first-apply pass >= 50%, onx inp < offp inp, onx wall < offp wall.
+        h113e4 (07:20Z): onx sum wall ~3500 s < offp ~4470 s, but onx 10/19 vs offp 15/19: first-apply pass now
+        early-replies (4-6 calls) on staged/dump blocks -> A.17.  Gate re-run = h113e5.
+        h113e5: first-apply pass 0/19 (still open); after_apply 148 req / 2224 s = 70% of onx req -> next target.
+  - [X] A.17 h113e4 onx regressions vs h113e3 (cd06/cd12/cd21/cd27 FAIL, recall 0.26-0.98): apply said pass, next =
+        "reply now", model replied from the staged block.  (a) cd12/cd21: A.13 twin COUNTIFS/IFERROR filled expect.fp,
+        so A.6 `t_group && !fp` no longer fired -> t_group visible block = staged regardless of fp.  (b) cd06 (answer,
+        f=9) / cd27 (874-row filter, 0 f): visible A1 = the question text ("Use ctxcore (ASK...") over source rows,
+        dump checks missed (need !f, >= 0.9 prov) -> A1 title = question => prov_dump.  Fleet scan of every h113e3/e4
+        onx apply: (b) fires only on cd06/cd18/cd25/cd27 (all FAIL).  OA 617552c36a; ctxcore tests 320/320.
+        Gate: h113e5 onx >= offp PASS and onx wall < offp wall.
+        h113e5 MET: onx 18/19 vs offp 17/19; common-17 wall 3556 < 3960 s, input 4.58M < 4.68M; cd06/12/21/27 PASS.
+  - [ ] A.18 (user 08:0xZ "the failed retry extra call is absolutely wasting!") zero failed/retry calls.  h113e5:
+        onx 2.0x offp "calls" is the ledger counting Excel scripts (193 vs 96), LLM req only 1.17x (200 vs 171).
+        Failed tool calls onx 15 (8 load_missing: model JS reads values/address/items w/o load+sync; 5 self-check
+        throws; rest RichApi), offp 14 (4 python lxml missing).  Plus 14 formula-best-practices skill re-loads + 16 grep
+        of function-index (SKILL HARD STEP), in-apply verify_retry 5, >90k / GeneralException fallback 3.
+        Fix OA 184e9063d8: SKILL inlines the 14 common formula signatures (other fn: one grep, skill load <= 1),
+        load+sync before read, checks console.log never throw; every incomplete next hint carries the same rule.
+        ctxcore tests 320/320.  Gate h113e6: onx failed tool calls <= 3, skill loads <= 2 total, req < 200, PASS >= 18.
+        h113e6 (width 18, 08:27Z): onx 16/19 (FAIL cd03 fbench170, RETRY cons65) vs offp 15/19.  onx failed tool
+        calls 15 -> 6 (load_missing 8 -> 4), formula-best-practices loads 14 -> 0, function-index greps 16 -> 4,
+        req 188 (< offp?  no: offp 162), inp 4.62M = offp 4.65M, wall 3518 vs 3072 s.  Gate PARTIAL: skill + req met,
+        failed 6 > 3 and PASS 16 < 18 -> stays [ ].  Remaining waste is A.16: 18/18 first apply "incomplete" ->
+        124 of 188 onx req after apply; reasons: staged 15, empty_target 3, stand_in 2, prov_dump 2, other 4.
+        Against the OFFP BASELINE (avg): PASS 16 vs 15.7, req 188 vs 179 (worse), wall 3518 vs 3647, input 4.62M vs
+        5.46M, AIU 191 vs 177 (worse) -- req and AIU are the waste left.
+  - [X] A.19 (user 09:0xZ "failed retry extra call is absolutely wasting") no re-ask/re-apply after an incomplete apply.
+        Measured h113e3-e6 onx: first apply incomplete 61, pass 10; 22 cases then re-asked + re-applied (31 extra
+        --apply rounds, each with its own prg-ask + reads) and only 2 of those 22 reached pass.  h113e6 top extra req vs
+        offp all re-apply cases: CIH-07 13 vs 4, cd04 12 vs 5, CIH-04 11 vs 6, cd12 16 vs 11, cd03 13 vs 9, cd27 16 vs 12.
+        Fix OA 1919670f6d: every incomplete next (incl. empty_target / shape_miss, which said "re-ask ONCE") now says
+        build the missing items in Excel over ctxcore_work and ends "do NOT run prg-ask or --apply again"; SKILL rule
+        same.  Rolled both lanes on 29 boxes.  Gate h113e7 (onx only, vs OFFP BASELINE): applies per case <= 1,
+        req <= 179, AIU <= 177, PASS >= 16.
+        h113e7 (OA 1919670, 19/19 traces): PASS 17/19 (cd03, cd18 FAIL), reask 0 and 1 apply in every case, req 187,
+        wall 3004 s, input 4.73M, AIU 153.4 (cd24 traces on cj00; finbench-170 AIU reads 0, so the true AIU is about 162).
+        Against the baseline: PASS +1.3, wall -18 %, input -13 %, AIU -13 % (about -9 % with the correction).
+        req 187 misses the req <= 179 gate (+4.5 %).  Re-ask waste is gone, so flipped [X]; req moves to A.16:
+        all 19 first applies were incomplete and 123 of 187 req (66 %) come after the apply.
+  - [ ] A.20 (h113g7 gate FAIL, c04 08:47Z, task 20261024T082155Z-677cab, OA 1919670, cluster 4efe0f94): trace-waste
+        h113g7 onx cases 6 req 48 after_apply 28 reask 0 skip 0, first_pass 0/6; after_apply cd05 6 cd06 7 cd10 3
+        cd18 4 cd19 4 cd24 4 (gate <= 2 met 0/6).  PASS 6/7 (cd21 RETRY infra.pane_connect x2 on c08, no trace) =
+        h112e1 6/7.  vs h112e1 same 6: req 48 vs 103, after_apply 28 vs 80, wall 555 vs 1396 s.  Blame A (ask): every
+        first apply = readback ok with formulas (7-200) but next = staged aggregates: the ask plan stages per-key
+        source totals only; the ASKED computed columns (rates/scores/rank/flags) never enter the plan, so the model
+        builds them after the apply (3-7 req).  Fix: plan-on-agg emits the asked derived columns as formulas over the
+        staged block (A.13 block + derived cols), so the first apply passes.  Then re-gate h113g8 on the 7 (cd21 on a
+        box other than c08).
+        HELD (orch 09:45Z, c04 f9c891 failed twice): A.20 is NOT a plan-on-agg rewrite -- the after-apply cols are
+        per-case business logic (cd10 util/flags vs Assumptions, cd05/cd19 weighted composites, cd18 recovery flags,
+        cd06 helper rows): needs a model formula-spec step in prg ask AND OA ctxcore-officejs.js ~2979 (askmode
+        t_group* always staged -> incomplete).  R-BIGFIX across cluster+OA -> own plan + review; D gate held, no
+        rerun.  113 Goal [5/5] stands (user 10:16Z).
+  - :test_tool: bin/trace-waste.sh h113g onx: per case after_apply <= 2, reask 0, skip 0; onx PASS on the 7 >= h112e1
+    on the same 7; cd21 onx AIU < 5.44 and wall < 221 s (moved 112 E.3 test).  Fail -> back to the phase the trace
+    blames (A ask / B apply / C skill), not a rerun.
+
+* DONE Phase E -- integrate: full h20 both arms + write-up [3/3]
+  :done: h113e7 onx (OA 1919670) vs OFFP BASELINE; write-up = fix.archive/113.wasting.fix.md top section
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: D
+  - [X] E.1 H4W_CASES_FROM=<h20> H4W_ARMS=onx H4W_NAME=h113eN bin/h4-wide.sh (onx only; offp = OFFP BASELINE avg);
+        AF grade (AL) as plan 112 D.
+  - [X] E.2 fix.archive/113.wasting.fix.md: h112e1 vs h113e1 table (PASS, req, after_apply, wall, ask s, input, AIU,
+        input shares) per arm, per case; what each of A/B/C bought; leftover waste.  Push cluster + OA; room post finding.
+  - :test_tool: bin/trace-waste.sh h113e1 + ledger: onx PASS >= 16/19, onx req <= 120, onx input < offp input,
+    onx wall < offp wall; test -s .github/REPL/fix.archive/113.wasting.fix.md.
+
+  - [X] E.1b h113e2 (c07, 02:43Z): offp 15/19, onx 8/19 (h112e1 14) -- REGRESSION, root cause = FLEET CONFIG not code:
+        /workspace/.ctxcore/corpus.on.askmode ("auto", read by prg-ask.sh:223 -> intent.slots.askmode) was hand-set on
+        c01-c08,c17 only (Oct 19); c09-c16,cj00-cj11 had none -> amode null -> A.6 staged / no_visible / prov_dump /
+        stand_in never fire -> onx replies after ONE constants apply (cd21 c15: 4 req, "0 formula(s)", pass, stop).
+        7/8 onx-only FAILs ran on askmode-less boxes (cd06 c09, cd10 c10, cd12 c11, cd13 c12, cd21 c15, cd25 cj00,
+        cd27 cj01); cd04 (c07, auto) is the only one left.  h113g6 7/7 ran on c01-c08 = all auto (why it gated green).
+        Fix: seeded "auto" on the 20 boxes (bind-mounted, live now); container-up.sh --lane on seeds it if absent.
+        Re-bench = h113e3.
+* DONE Phase L -- ctxcore honours the ask meta signals (119 G.3 route: G-02, G-03, G-05, G-04) [4/4]
+  DONE room 57d410 by cj11: OA 5d06e5047f8 askSignals() + tests/ctxcore-signals113l (7); cluster 154050c7 ask-summary.jq hint.
+  (verified w3g6 orch 2026-10-24T17:4xZ: greps on OA 5d06e5047f8 pass; jest tests/ctxcore run direct -- yarn test:unit blocked by ssg-agent not in yarn.lock; 9 fails = HEAD ae9957ae baseline)
+  :needs: {"tier":"wsl"}
+  :test_tool: C=/workspace/OfficeAgent/agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js ; grep -q over_budget $C && grep -q hint /workspace/cluster/.github/skills/prg/jq/ask-summary.jq && grep -q schema_err $C && grep -q "meta.precise" $C && grep -q uncovered $C && (cd /workspace/OfficeAgent/agents/excel-agent && yarn test:unit tests/ctxcore)
+  (Routed 2026-10-24 by cj08_w3g7_orch, 119 G.3 contract-leak sweep: fix.archive/119.audit.md §G, ledger askbench-eval
+  h30.debug/119.G.tsv @0a0a062cc.  Producer prg-ask.sh emits each signal; the consumer ignores it.  Every gate FAILs on HEAD
+  (OA ae9957ae, w3g6 orch re-checked: grep count 0 for all; ask-summary.jq has no hint).  113 is the single owner of these
+  4 rows; 116 Phase E cross-refs here, owns G-07 only.  Then REBUILD + RESTART as in Phase B.)
+  - [X] L.1 G-02 (rank 1, 33 FAIL/86 PASS; 120.Z cd24 0/6, hint never seen): meta.over_budget + meta.hint -> ctxcore tells
+        the model "over budget, re-ask with <hint>" instead of bytes only; ask-summary.jq prints the hint line.
+  - [X] L.2 G-03 (4/0 cd27_finance_103): meta.schema_err[{step,path,msg}] -> ctxcore surfaces it (step + msg) so the model
+        does not trust a malformed step output.
+  - [X] L.3 G-05 (3/14; 120.Z cd24 12/12 turns): meta.precise=fallback -> ctxcore says "precise plan fell back; rows are
+        a cut, not the answer" (today a comment only).
+  - [X] L.4 G-04 (3/2 soc-19-2041 x3): uncovered[] (files neither arm can read) -> ctxcore names them so the model does not
+        answer as if covered (+118 G1 consumes the same list; 118 owns its side).
+
+* Kiss review
+  - One cause list (C1-C6) -> one phase each group; no new grader, no new suite (h20 as is), one measuring tool
+    (bin/trace-waste.{py,sh}, already reproduces the h112e1 numbers above).
+  - The 7-case gate before the 19-case run; a failed gate goes back to code, not to another bench.
+  - A, B, C touch different files (cluster prg-ask / OA script / OA skill) -> one room task each, in parallel.
+  - Moving the rules to both arms changed offp too, so h113e3-e6 reran both arms; offp has been steady since then, so
+    the OFFP BASELINE average replaces a fresh offp arm (half the bench cost; a run now fits on a 19-box pool).

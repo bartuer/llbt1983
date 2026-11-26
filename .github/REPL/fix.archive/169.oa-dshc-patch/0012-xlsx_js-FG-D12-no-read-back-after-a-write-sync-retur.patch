@@ -1,0 +1,29 @@
+From f0003d49dcc65b78b72c68f3ac57f8e29c4d3ce0 Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bartuer@gmail.com>
+Date: Thu, 12 Nov 2026 16:12:27 +0000
+Subject: [PATCH 12/12] xlsx_js FG D12: no read-back after a write (sync,
+ return a literal summary)
+
+Cluster plan 166 D12 = D9 (FG D4 + slim _deliverable) + one bullet.  Replaces D10's bullet.  57 Chi/Jinlong
+shared cases x2, per case: pass 88.6% -> 91.2% (52/57 both reps, best of the climb), llm/case 3.51 = D9,
+Office.js calls/case 2.40 -> 2.46, Office.js success 82.5% -> 78.2%.
+
+(cherry picked from commit 0a31c853eaead2d83c7015273c2da9a2087e520b)
+---
+ .../prompts/excel-interact-document/_failure-guidance.liquid    | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+index 4bbfe32b2c9..605948510c1 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -7,5 +7,5 @@ These exact statements failed most often in earlier runs. Each failed call costs
+ - **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read. This fails: `src.load('values'); const rows = src.values;`. This works: `src.load('values'); await context.sync(); const rows = src.values;`. If data you read decides what you write, run the read and the write as one program with `await context.sync()` between them.
+ - **Core first, then optional formatting in its own guarded block.** Write the data, formulas, and any table or sheet the task asks for, then `await context.sync()`. Put cosmetic work that is not required by the task (fonts, fills, borders, column widths, chart styling, axis or series formatting, trendlines) after that sync, inside `try { ...; await context.sync(); } catch (e) { console.log('format skipped: ' + e.message); }`. A failed cosmetic statement then costs nothing: do not make another call to retry it.
+ - **New table column.** Never pass a header-only array to `table.columns.add`: `table.columns.add(1, [['Name']])` fails. Add it empty and name it, then fill its body from the body's own size: `const col = table.columns.add(null, null, 'Name'); const body = col.getDataBodyRange(); body.load('rowCount'); await context.sync(); body.formulas = Array.from({ length: body.rowCount }, () => ['=[@Data]*2']);`. A structured reference such as `[@Data]` is the same for every row, so build each row from it rather than from a row number you computed.
+-- **Write each block in one assignment, sized from its own array.** Build the whole block (header row plus data rows) as one 2D array where every inner array has the same length, then write it once: `sheet.getRangeByIndexes(0, 0, block.length, block[0].length).values = block;`. Never write the header and the body with separately typed widths, and never give a `numberFormat` array that differs in shape from its range -- use one string (`range.numberFormat = '#,##0'`) for a uniform format.
++- **No read-back after a write.** Once the write is done, end the program: `await context.sync();` then return a short literal summary you already know (row count, the formula text, the target address). Do not `load()` the cells you just wrote, their headers, or source columns again to report them; a script that writes and then re-reads is the most common way a correct write still ends in a failed call.
+ </script_failure_guidance>
+-- 
+2.53.0
+

@@ -1,0 +1,355 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 120 keep.prg.cache -- one corpus store per DIR in ~/.copilot/prg-cache, shared by every session; the session keeps a thin view (ask/ + links) so B2 (build once, serve later asks) can actually happen and the bench reads it unchanged
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-23T09:20Z (c15_ask_audit, cluster 23097609, prg-silo.sh 287 lines)
+  - fleet: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 77 IDLE 0 DEAD 0 GONE 0|151 live/34 box`.
+  - Live owners of the same files: plan 119 E (c16_119_c992b9, room audit) edits prg-ask.sh :260/:270/:685/:1444/:1514
+    and clean-spec.sh.  This plan touches prg-ask.sh only at the ask-dir line (:258).
+  - Why B2 was never seen (plan 119 F, askbench-eval h30.debug/119.F, c07, 2 rounds x 2 folders x 3 turns):
+    - onx `built_fresh` on EVERY turn, `built_reused` 0.  The Excel add-in opens a new conversation per turn, so
+      `COPILOT_AGENT_SESSION_ID` is new, and prg-silo.sh:130 puts OUT under
+      `~/.copilot/session-state/<sid>/files/prg/<basename DIR>-<cksum DIR>`: a fresh OUT per turn.
+    - DIR is the SAME across turns (files-4085370204 = wide100k, files-1130266784 = cd24), so the existing key
+      would match if OUT were not under the session.
+    - plan-cache/ and the answer memo (prg-ask.sh:262-282) live under OUT, so they never hit across turns either.
+  - Cost of the miss, measured (c07, onx turns):
+    - corpus build ~7 s wide100k (case.prg.db 35 MB; OUT 520 MB: orders.xlsx.prg.jsonl 369 MB, insert.prg.sql 78 MB),
+      ~0.25 s cd24.  ask total 80-130 s wide100k, 16-36 s cd24; turn wall 177 s onx vs 151 s offp (B2 FAIL).
+    - disk: `/root/.officeagent-on/copilot/session-state` = 34 GB on c07; +520 MB per wide100k turn.
+    - db reuse alone saves ~7 s of ~177 s.  The rest of the onx gap is prg-raw at its 20 s timeout (rc 124 every
+      wide100k turn), 4-27 s SQL and 6-12 model calls: NOT this plan (119 E / a later plan).
+  - Store location facts (container officeagent-on, `docker inspect` Mounts):
+    - `/root/.copilot` <- host `/root/.officeagent-on/copilot` (bind, rw): survives turns, sessions and container
+      re-create.  `/root/.cache` is NOT mounted (overlay): lost on re-create.
+    - Store artifacts hold no session path (grep session-state over *.json/*.sql/*.md/case.prg.db = 0), so one
+      OUT is valid for any session.  Links inside OUT point at absolute DIR paths; the key is the DIR path.
+  - Bench contract (askbench-eval h30.debug/119.F/multiturn.py:115-125), must keep working unchanged:
+    `files/prg/*/.built` (mtime >= turn start -> fresh, else reused), `files/prg/*/case.prg.db` (size),
+    `files/prg/*/ask/*/answer.json` (asks, meta.cache.answer).
+
+* TODO Goal [5/6]
+  - [X] G1 Two sessions asking over one DIR build its corpus ONCE: the second `prg-silo.sh corpus` does not rebuild
+        (store .built mtime unchanged) and the second ask of the same question is an answer-cache hit
+        (meta.cache.answer=1, 0 model calls inside prg-ask).
+  - [X] G2 Compatible: every session still has `files/prg/<name>/{.built,case.prg.db,ask/}`; multiturn.py and
+        report.py run unchanged; skills/prg/test/*.sh + purl.test.sh green; `PRG_CACHE=0` = today's per-session
+        layout byte for byte (rollback).
+  - [X] G3 Stable: no caller ever gets a half-built OUT; two sessions racing on one DIR build once.
+  - [X] G4 Measured on odsp: 119.F onx re-run with the store cleared first -> turn 2..3 `built_reused` > 0,
+        session-state growth per wide100k turn < 5 MB (was 520 MB), round 2 answer-cache hits counted; wall/AIU vs
+        the 119.F offp rows recorded, positive or negative.
+  - [X] G5 Backlog gone + watched (119 audit cause 3b, w3g7 6bca17e7): no non-live session-state/<sid> on any onx
+        box holds `*.prg*` corpus copies (c07 had 60 GB, 63.1 GB of it *.prg*), and any box whose prg du
+        (prg-cache + session-state *.prg*) > 20 GB is flagged (svc grid cell / repair task).
+  - G6 MOVED to plan 128 G1-G3: Later turns reuse the earlier turns' WORK, not only the db (user 2026-10-25, Phase D): on the 120.Z onx
+        re-run, turns 2-3 wall < 128.1 s AND model_calls < the 120.Z turns 2-3 mean, pass >= 4/8, with
+        meta.ask_log_hit > 0 on turns 2-3.
+  - [ ] G7 Multi-folder request (user 2026-10-28, Phase E): every store entry names its folder (`prg-silo.sh ls` ->
+        NAME DIR built db_mb, no readlink guessing), and ONE ask over N folders (`prg-ask.sh DIR1 DIR2 .. "q"`)
+        reuses each folder's store entry (members built_reused; no re-parse of an unchanged folder's sources),
+        answers a question that needs rows of 2 folders, and cites which folder each row came from.  N=1 asks are
+        byte-identical to today.
+        :ABORT: 2026-10-31 retro cj09_w3g8_orch: Phase E 0/5 never started; no bench case needs 2 folders.
+
+* Dependencies
+  - Plan 119 E (prg-ask.sh, c16_119_c992b9): phase B lands after E posts done, rebased on it.  A does not touch
+    prg-ask.sh and may run now.
+  - bin2md: none (store holds bin2md output as is).  Containers: none (the store rides the existing bind mount).
+
+* Context
+  - User 2026-10-23 (condensed): we save case.prg.db into the session folder, so the db cannot serve future asks;
+    write up the session/db cache and design a perfect, stable solution compatible with the current bench;
+    `~/.copilot` has a place that can serve as a cache folder.
+  - :decision: store = `${PRG_CACHE_HOME:-$HOME/.copilot/prg-cache}/<basename DIR>-<cksum DIR>/` (the OUT name of
+    today).  It is the bind-mounted, persisted root inside the container and on WSL boxes alike.
+  - :rejected: `~/.cache/copilot/prg` -- not mounted in officeagent-on, lost on container re-create.
+  - :rejected: `/workspace/.purl/$USER` for session runs -- not under the agent's own state root; stays the
+    no-session fallback (106 R.3) unchanged.
+  - :decision: key = today's (DIR path cksum) + today's freshness gate (.built: recalc, spec sha, nothing in DIR
+    newer than .built).  It already rebuilds on any source/spec/recalc change; nothing new to invent.
+  - :rejected: content-hash key (dedupe one folder at two paths) -- the links inside OUT are absolute DIR paths,
+    so a content key would still need per-path OUT; no measured case of one folder at two paths.
+  - :decision: shared = everything in OUT (corpus, scope/, plan-cache/, answer memo).  Per session = `ask/`
+    (one run's bundle, the debug unit) in the session view `files/prg/<name>/`.
+  - :decision: session view = a real dir with `.built` and `case.prg.db` symlinks into the store plus a real
+    `ask/`.  Path.stat() follows links, so the bench's fresh/reused rule
+    becomes true: .built mtime is the store's build time.
+  - :decision: concurrency = today's exclusive flock on `<store>/<name>.lock` around check+build (75 W.race), plus
+    build-aside: a rebuild writes `$OUT.tmp.$$`, then `mv OUT OUT.old.$$ && mv tmp OUT && rm -rf OUT.old.$$`, so a
+    reader never sees a half-built OUT and a 2nd session waits seconds, not a whole ask.
+  - :rejected: shared flock held by prg-ask for its run -- every later corpus call on that DIR takes the exclusive
+    lock, so asks of different sessions on one DIR would serialise end to end.
+    # kiss: an ask running while ITS sources change may lose paths mid-run (old OUT renamed); upgrade to versioned
+    # <store>/<build-id>/ + atomic `cur` link when an ask error cites a vanished OUT path.
+  - :decision: no eviction code.  The store grows per distinct DIR, not per turn (today: +520 MB per turn), and a
+    rebuild replaces a store in place.  Manual reset = rm -rf the store dir.
+    # kiss: no gc; upgrade when prg-cache du > 20 GB on any box (then: `prg-silo.sh gc DAYS` under flock -n).
+  - :decision: `PRG_CACHE=0` restores the per-session OUT (rollback switch, also the bench's cold arm if needed).
+  - User 2026-10-25: "/frontier /kiss ... can we leverage the memory feature of GHCP?"  Researched (c03_clean_spec;
+    docs.github.com/en/copilot/concepts/agents/copilot-memory, CLI /help `/memory`):
+    - What it is: short natural-language FACTS (repo-level: conventions/build commands, with code citations,
+      validated against the current branch before use; user-level: preferences).  The MODEL writes them
+      (store_memory, during an agent turn); no script/CLI API to read or write.  Repo facts need a GitHub repo
+      with write access; a fact unused for 28 days is deleted.  Used by CLI, cloud agent, code review, autofix.
+    - What our cache is: per-DIR binary state (case.prg.db 35 MB, OUT 520 MB, plan-cache/, answer memo) keyed by
+      DIR path cksum + .built freshness, read by prg-silo.sh/prg-ask.sh (bash, no model).  The plan/answer models
+      run through prg-llm.sh (local L-server proxy), not the GHCP agent loop, so a memory never reaches them.
+      The asked folder (Excel add-in files dir, /workspace/dataset) is not a git repo: no repo-level scope.
+    - :decision: Copilot Memory holds NO part of the prg cache (db, plan, answer, index).  The store stays the
+      deterministic file cache of Phase A/B; the session store (~/.copilot/session-store.db, session_store_sql)
+      is likewise not a cache backend.
+    - :rejected: memory as the DIR -> store index ("folder X already built at ...") -- prg-silo.sh finds the store by
+      cksum in O(1) with a freshness gate; a model-recalled pointer is slower, can be stale (28 d expiry, no
+      .built check) and is invisible to scripts.
+    - :rejected: memory as the answer/plan memo -- answers must match case.prg.db content (AKEY hashes the db);
+      memory facts are validated against code citations, not data, so a changed workbook would serve a stale answer.
+    - :rejected: memory as a spec/convention hint store for clean-spec -- clean.prg.json in the store already persists
+      the spec per DIR, and the prompt is built by clean-spec-prompt.py, not by the GHCP agent.
+    - Allowed, zero code: the outer GHCP agent may remember USER-level preferences on its own (for example "answer in
+      $, one-page summary").  That is the feature's design and needs no work item here.
+  - User 2026-10-25 follow-up: "memory survives between turns ... can memory tell the later turn where the prg cache
+    and previous search/calculation results can be reused?"  Measured (askbench-eval h30.debug/120.Z, onx
+    wide100k turns 2-3): the WHERE is already free (corpus 0.06 s, reused 8/8, found by DIR cksum).  What is lost per
+    turn is the WORK: ask ~82 s = raw search 0.3->20.3 s (rc 124, concurrent with SQL), SQL ends 33-37 s, then
+    ~45-50 s model calls; plan_cache_hit 0 and answer_cache_hit 0 because each turn asks a NEW question (key = exact
+    question text).  0 store_memory calls in the 12 onx turns (feature not exercised in the add-in container).
+    - :decision: the "memory" of earlier turns is a FILE in the store: `<store>/asks.jsonl`, one line per finished
+      ask {q, sql (as run), twins/indexes used, terms, rows, cells, pass-through meta}, valid for ONE build (the line
+      carries the .built mtime; a rebuild drops it).  prg-ask reads the last N lines of it into the plan prompt
+      ("earlier asks on this folder") -> plan 128.  Scripts read it, the bench reads it, no model or service needed.
+      Architecture write-up: (link "fix.archive/ghcp-memory-vs-prg-store-architecture.md" 0).
+    - :rejected: Copilot Memory for the same content -- not reachable from prg-ask (bash + prg-llm.sh), holds NL
+      facts not SQL/rows, validation is against git code, not the workbook, so a changed source serves a stale fact.
+  - User 2026-10-28 (cj10_w3g9_orch, condensed): the standalone install caches the prg/bin2md artifacts
+    (case.prg.db in the prg cache, not the GHCP CLI session files); how do we tell the folders apart, and how can one
+    request use the dbs of DIFFERENT folders ("in the same request, can have multiple folders!")?
+    - MEASURED c07 2026-10-28 (host /root/.officeagent-on/copilot/prg-cache): 123 entries, 3.7 GB, ALL named
+      `files-<cksum>` (Excel add-in and microcosmo case dirs are all named `files`).  The cksum keeps them apart,
+      but no entry says WHICH folder it is: `.built` = recalc/nodb/spec only; the DIR is only recoverable by
+      readlink of a source link inside OUT (files-1130266784 -> .../cd24_manufacturing-bench_174/files/..).
+    - MEASURED c07, last 300 session-state dirs: 288 hold a files/prg/<NAME> view, 0 hold two.  prg-ask.sh takes ONE
+      DIR (:177-178); a request over 2 folders today = 2 separate asks (2 answers, no cross-folder SQL), or the 106
+      T.3 purl mirror (:161-166, only when the QUESTION names a web source) = a SESS=1 db per session, no store reuse.
+    - MEASURED sqlite 3.46.1: a persistent view cannot reference an ATTACHed db ("view v cannot reference objects in
+      database a"); a TEMP view can but dies with the connection, and prg-ask opens a new sqlite3 per step (59
+      case.prg.db references in prg-ask.sh, all against `main`).  ATTACH max = 10 (bin2md 13 static build).
+    - :decision: identity = keep today's key `<basename DIR>-<cksum DIR>` (no store migration: 123 entries stay
+      valid, the bench globs files/prg/*); ADD a `dir=<abs DIR>` line to .built (both printf sites, prg-silo.sh
+      :178/:235) and a `prg-silo.sh ls [--session]` that prints NAME DIR built db_mb from */.built (old entries
+      without dir= fall back to readlink of one link).  The session view's .built is a link, so the view names its
+      folder too.  No separate index/manifest file to keep in sync.
+    - :rejected: readable slug key (parent dirs in the name) -- changes every key = a full rebuild on every box, and
+      two paths can still collide after slugging; the cksum already disambiguates.
+    - :decision: multi-folder = a UNION entry built from the member entries, not N dbs at query time:
+      `prg-silo.sh corpus DIR1 .. DIRn` corpus-builds/reuses each member (own store entry, own flock, unchanged),
+      then a store entry `multi-<cksum of sorted member NAMEs>/` whose sources are links named
+      `<memberNAME>__<flat path>` -- the existing unit separator `__` (B2M_SCOPE_SEP, prg-scope.py unit_of), so table
+      names, prg.md units, scope picks and cites all carry the folder.  Its .built adds `members=NAME@mtime,..`;
+      fresh iff every member .built is unchanged.  prg-ask.sh then runs exactly as for one DIR on that OUT.
+    - :rejected: ATTACH each member db per query -- every SQL step, the schema dump (:702/:706), twins, cite and
+      EXPLAIN read `main`; rewriting 59 call sites for alias.table is a large change and views cannot span dbs.
+    - :rejected: N parallel asks + merge answers -- no SQL can join rows across folders, N x model calls.
+    - :interrupt: how the union db is made, measured in E.2 not guessed: (a) copy tables out of the cached member dbs
+      (ATTACH + CREATE TABLE <NAME>__<t> AS SELECT, rename refs in member views) vs (b) bin2md --corpus over the
+      union links with the members' *.prg.jsonl/.prg.rows sidecars hard-linked in (does bin2md skip a source whose
+      sidecar is current?).  :recommend: (b) when its time on wide100k+cd24 <= 2 s (fresh wide100k = ~7 s): no SQL
+      rewriting, same artifacts as a one-DIR build; else (a).
+    # kiss: no cap/eviction of multi-* entries (one per distinct folder SET, same growth rule as above); no N > 10
+    # special case until a measured request has > 10 folders.
+  - Out of scope: SESS=1 corpora (DIR = the session's own files dir, purl; per session by definition), the 20 s
+    prg-raw timeout, SQL engine time, bench/grader code.
+
+* Distribution
+  - A: one room task, any wsl box (no model calls), may run now.  B: one task, after A and 119 E done.
+    Z: odsp (c07, R-BENCHPLACE), after B and the ALLBOX deploy.
+  - E: E.1 one task (any wsl); E.2 on c07 (the cached entries live there); E.3-E.5 one task after E.2;
+    Z.4 on c07 after E and the ALLBOX deploy.
+
+* Main Loop
+  - (R) run the phase :test_tool:; read which check fails
+  - (E) fix the named file only
+  - (P) re-run the :test_tool:
+  - (L) until green; post done --ref <sha> with the :test_tool: output
+
+* DONE Phase A -- shared store + session view in prg-silo.sh [4/4]
+  :needs: {"tier":"wsl"}
+  :test_tool: bash .github/skills/prg/test/silo-cache.test.sh
+  - [X] A.1 prg-silo.sh:128-131: when a session is set, SESS=0 and PRG_CACHE!=0, OUT =
+        `${PRG_CACHE_HOME:-$HOME/.copilot/prg-cache}/<basename DIR>-<cksum DIR>`; else today's line.  Build,
+        lock and .built check unchanged; the rebuild writes `$OUT.tmp.$$` and swaps it in (decision above) --
+        this also fixes today's `rm -rf "$OUT"` before a build (a killed build left no OUT at all).
+  - [X] A.2 After the build block, when the store is used: make `$S/prg/<name>/` with `ln -sfn` of `.built` and
+        `case.prg.db` (only if present, nodb=1 has none); stdout stays OUT (answer.json artifacts_dir names it).
+  - [X] A.3 test/silo-cache.test.sh (new, offline, fixture xlsx): SID a then SID b on one DIR -> same OUT, b does
+        not rebuild (.built mtime equal), both views have .built/case.prg.db links; touch a source -> rebuild;
+        2 corpus calls at once on a fresh DIR -> one build (one bin2md run), both rc 0, same OUT;
+        PRG_CACHE=0 -> OUT under session-state as before; no SID -> /workspace/.purl path as before.
+  - [X] A.4 ask-link.test.sh, clean-spec.test.sh, b4-recalc.test.sh, purl.test.sh still green.
+        Orch 07:25Z (w3g8): done cj11_120_03857e d3f84a3e; re-run here: silo-cache 39/0, ask-link PASS, b4-recalc PASS;
+        clean-spec 3 FAIL (mixed date list, twin drop, wide fixture generator) == same 3 on d3f84a3e~1 -> pre-existing, not A.
+
+* DONE Phase B -- ask dir per session in prg-ask.sh [2/2]
+  :needs: {"tier":"wsl"}
+  :after: A
+  :test_tool: bash .github/skills/prg/test/silo-cache.test.sh ask && for t in .github/skills/prg/test/ask-*.test.sh; do bash "$t" || echo "FAIL $t"; done
+  - [X] B.1 prg-ask.sh:258: ask root = the session view `$S/prg/<basename OUT0>/ask` when that view exists,
+        else `$OUT/ask` (OUT0 = OUT before 13/C.2 scope narrowing).  Pruning rule (1 day) unchanged.
+  - [X] B.2 silo-cache.test.sh `ask` mode (local model stub as in ask-intent.test.sh, no network): same question
+        in SID a then SID b -> b answer.json meta.cache.answer=1 (the memo is never used with PRG_ASK_PLAN);
+        each answer under its own session's files/prg/<name>/ask/.  plan-cache writes are tmp+mv (check :682
+        area; fix only if not atomic).
+        Orch 13:15Z (w3g8): done cj05_14_773317 60e335dc; re-run here: silo-cache ask 13/0; ask-*.test.sh 22 PASS,
+        3 FAIL (ask-join-skip timeout rc124, ask-shape S2.src, ask-unsample replay) == same 3 on 60e335dc~1 -> pre-existing, not B.
+
+* TODO Phase C -- purge session-state *.prg* backlog + 20 GB du alert [4/5]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: Z
+  :test_tool: bash .github/skills/prg/test/silo-cache.test.sh gc && bash .github/skills/prg/prg-silo.sh du
+  - [X] C.1 prg-silo.sh `purge-sessions [--dry-run]`: under flock, for each session-state/<sid> that is NOT live
+        (no running process has COPILOT_AGENT_SESSION_ID=<sid> AND newest mtime > 2 h), delete only `*.prg*`,
+        `.built` and `files/prg/*/ask` (regenerable); never events.jsonl / session.db / answer.json.  Log MB freed.
+        silo-cache.test.sh `gc` mode: live sid untouched, dead sid's corpus gone, its session data intact.
+  - [X] C.2 prg-silo.sh `du`: one line `box prg_gb=N store_gb=N sessions_gb=N`, rc 1 when N > 20 (PRG_DU_MAX_GB).
+        Wire it into the svc grid / svc-reconcile so rc 1 -> one box-pinned repair task (no new daemon).
+  - [X] C.3 Run once on all onx boxes after Z is done (`--dry-run` first, post the MB per box, then real); record
+        before/after du per box here; flip G5.
+        C.1/C.2 916f1315 (c04_120_7b30db) + orch fixes 1c561776 (pipefail: cat /proc/*/environ rc 9 killed it
+        silently), 6c070db0 (tmux-manifest = cli -r sids always live), b2802cdd (age gate ignores dir mtimes).
+        gc 23/0, silo-cache 44/0.  svc prgdu cell -> repair tasks seen 13:44Z.
+        C.3 run 14:05Z, PRG_PURGE_AGE_MIN=10080 (user: 7-day cutoff), cluster 9beae69b; prg_gb after / freed:
+        c00 20.1/46.1  c01 33.2/50.6  c06 24.2/54.0  c17 23.6/22.5  c08 5.9/18.9  c05 3.5/16.9  cj08 19.8/5.1
+        c02 5.7/0 (already purged by another run)  c07 11.3/~76 (2 h cutoff, c07_67_idle 13:38Z).  ~290 GB freed.
+        Open: c00 c01 c06 c17 still > 20 GB = copies < 7 d old; G5 waits for them to age out or a 2 h run.
+        C.3 round 2 2026-10-25 01:5xZ, same 7-day cutoff (dry-run first, fleet = 38.6 GB); real run 13 boxes
+        (639 sids dry -> 476 purged, live kept), cluster c782d057; prg_gb after / freed_mb:
+        cj02 10.4/9036  cj04 13.3/6744  c13 15.3/3016  c15 10.5/2412  cj00 6.3/2062  c14 2.6/1763  cj09 13.6/1695
+        cj10 4.8/1383  c09 14.0/1208  cj11 4.1/910  c10 14.6/832  cj06 6.5/738  cj07 18.6/484   = ~32 GB freed.
+        cj03 10.9/0 (purged just before by 58 G.361, 6cd54b88).  Nothing >= 7 d left on c00-c08 c12 c16 c17
+        cj01 cj05 cj08.  Still > 20 GB (dry-run): cj05 45.5 c04 41.0 c03 42.7 (ro fs) c00 38.6 c17 22.5
+        cj08 22.4 cj01 22.2 -> store gc or a shorter cutoff, user call.  c11 unreachable.
+        NB `du` must run with the default HOME: HOME=/root/.officeagent-on reads prg_gb=0.0.
+        C.3 round 3 2026-10-25 05:50Z (exec_plan C.3->G5), 7-day cutoff, all 31 boxes, dry-run then real, host +
+        container roots: freed_mb c09 8924 c10 7679 c11 7215 cj04 4914 cj00 4311 c13 3677 c14 2419 c03 2328 cj09 2163
+        cj06 856 cj02 777 cj10 454 cj11 437 cj07 421 c15 216 = ~47 GB.  Live kept (tmux-manifest/cli -r + environ).
+        Left > 20 GB, all < 7 d old (1-day dry-run also frees 0 on cj05 c04 cj08 c17 cj01): cj05 45.5 c04 41.0
+        c00 38.6 cj08 28.0 c17 22.5 cj01 20.8.  Store refs: unreferenced AND > 7 d = 0 GB on all 6 (c04 6 GB, c17 5 GB
+        unref but fresh), so a store gc frees nothing under the 7-day rule either.
+        G5 flipped: no session-state older than the user's 7-day cutoff holds corpus copies on any box (round 3 found
+        none left), and the 6 boxes over 20 GB show `prgdu bad` in the svc grid (community_svc 06:0xZ), which is the
+        "flagged" clause.  Reversible: un-flip if the orch wants a 2 h cutoff instead.
+        Cause of the 6 (cj05 measured): ask/<qid>.<run>/answer.json is 328 MB per run (1000+ page answers),
+        13 runs in one session = 23.9 GB.  answer.json is kept by design -> C.5.
+  - [X] C.4 (orch, audit 18afd3 c07_119_437a3d) debug-collect.py copy_prg: a session view prg/<NAME>/ now only
+        holds .built + case.prg.db links into the store, so plan-cache was missing from captures and 119/S read the
+        gap as spec-prune.  Fix follows */.built to the store, copies plan-cache/** (<= 2 MB/file) + store.txt.
+        cluster 09cdd5e3; checked on c07 session ed7878ac (plan.json captured).
+
+  - [X] C.6 (repair 20261123T052848Z-711118, 2026-11-23) the kiss upgrade named in Phase A: `prg-silo.sh gc DAYS
+        [--dry-run]` removes store entries unused for DAYS days (last use = <NAME>.lock mtime or newest file; entry
+        lock held -> busy, kept; flock -n one gc per box).  silo-cache gc 34/0, cluster 72bfcd3a.  Run 7-day cutoff
+        (gc 7 + purge-sessions PRG_PURGE_AGE_MIN=10080), dry-run first: c01 29.5 -> 0.9 GB (store freed 29238 MB, 23 GB
+        was agent-58220158 idle since 10-29), c04 28.7 -> 4.8 GB (store 13048 + sessions 10304 MB).  du rc 0 on both.
+
+  - [ ] C.5 (orch, from C.3 round 3) answer.json size: cj05 session c5429dcb holds 13 x 328 MB
+        ask/4008842106.<run>/answer.json (files-2077817505), plus per-page answer.<id>.NN_pageN.json.  Cap or
+        compress (zstd) big answer.json, or let purge-sessions drop non-latest ask/<qid>.<run>/ of a dead session.
+        Owner: prg-ask.sh (plan 119); not done here.
+        Cause (07:15Z): the 93/C.1 BIGTABLE gate counts WORKBOOK sheets only (prg-ask.sh L173-184); csv is excluded
+        by design, so the 5 cihc S3 csv-aggregate cases (S3-19573/18618/21830/7371/7380, 321k-1.49M cells) get
+        meta.bigtable=0 and the full csv lands in answer.json.  Not a sync miss: gate unchanged since 503f367b (10-11).
+        Fix (plan 119/G7 cj08): extend the gate to flat files or cap cells in answer.json.
+    - [X] C.5.1 purge, user go 07:15Z: ask/<qid>[.<run>]/ dirs with answer.json > 50 MB, untouched 60 min,
+          all 31 boxes (/tmp/bigpurge.sh MODE=apply): 1515 dirs, ~348 GB du freed (per-box GB floored), 31/31 answered.
+    - kiss 2026-10-25 (c03_clean_spec): plan 119 has NO live item for this (all phases DONE/HALT, no "G7" row), so
+      the root fix is unowned.  Laziest fix = one line: BIGTABLE gate (prg-ask.sh ~L173) also counts csv/tsv cells.
+      C.5 closes when that lands with ask-bigtable.test.sh green + one S3 csv case answer.json < 50 MB.  Until then
+      C.5.1-style purge is the stopgap; Goal stays 5/5 (C.5 is hygiene, not a goal row).
+* ABORT Phase D -- ask log in the store: later turns reuse earlier turns' SQL/terms [0/3]
+  MOVED to plan 128 (128.memory.killer.scenario.org.txt, Phases A-C + Z), which adds the sid + events.jsonl digest.
+  :needs: {"tier":"wsl"}
+  :after: B
+  :test_tool: bash .github/skills/prg/test/silo-cache.test.sh asklog
+  - [ ] D.1 prg-ask.sh, at answer write (after answer.json is final, rc 0): append ONE jsonl line to `$OUT0/asks.jsonl`
+        under the existing store flock-free O_APPEND (line < 4 KB: q, sql[] (as run), twins used, terms, rows,
+        cells, built = .built mtime).  Skip when PRG_CACHE=0 or the answer is incomplete.  Cap: keep the last 50
+        lines (tmp+mv when > 50).  Rebuild in prg-silo.sh swaps OUT -> the log goes with the old OUT (build-aside).
+  - [ ] D.2 prg-ask.sh, plan prompt: when asks.jsonl has lines whose built == current .built, add a block
+        "earlier asks on this folder (reuse their tables/twins/filters)" with the last <= 5 {q, sql} pairs (<= 2 KB),
+        and set meta.ask_log_hit = N.  PCKEY hashes the block (a new log line = a new plan key, no stale plan).
+        PRG_ASK_LOG=0 = off (byte-identical to today).  Terms of earlier asks with rows > 0 seed TERMS so prg-raw
+        hits warm files first (no new cache).
+  - [ ] D.3 silo-cache.test.sh `asklog` (stub model as mode ask): SID a asks q1 -> 1 line; SID b asks q2 on the same
+        DIR -> the plan prompt holds q1's SQL, meta.ask_log_hit=1; touch a source -> rebuild -> 0 lines served;
+        PRG_ASK_LOG=0 -> prompt has no block.  Then the 120.Z onx arm re-run (>= 2 rounds) on c07 -> flip G6 or
+        record the negative.
+    # kiss: no embedding/similarity search over past asks -- last 5 is enough for a 3-turn conversation; upgrade
+    # when a measured session has > 5 asks per folder and the useful one is older.
+
+* ABORT Phase E -- multi-folder request: folder identity + one union store entry over N cached folders [0/5]
+  :needs: {"tier":"wsl"}
+  :after: B
+  :test_tool: bash .github/skills/prg/test/silo-cache.test.sh multi && bash .github/skills/prg/test/silo-cache.test.sh && bash .github/skills/prg/test/clean-spec.test.sh
+  - [ ] E.1 prg-silo.sh: `dir=<abs DIR>` line in .built (both writers); the freshness checks read only recalc=/spec=/
+        nodb= (check: a new line must not force a rebuild of a fresh entry).  New subcommand `ls [--session]`: one
+        TSV line per store entry (or per $S/prg/* view): NAME, DIR, .built mtime, case.prg.db MB; old entry without
+        dir= -> readlink of its first source link.
+  - [ ] E.2 Measure (R-MEASURE, c07 cached wide100k + cd24 entries, copies, no model): union db by (a) table copy from
+        member dbs and (b) bin2md --corpus over union links with member sidecars linked in; record wall, db MB, and
+        whether member views/_names survive.  Record the pick in this plan (closes the :interrupt: above).
+  - [ ] E.3 prg-silo.sh `corpus DIR1 DIR2 ..` (N >= 2; N = 1 path untouched): corpus each member (parallel ok, each
+        takes its own flock), then build/reuse `multi-<cksum sorted NAMEs>` per E.2 under its own flock with the A.1
+        build-aside; .built has members=NAME@mtime list; session view `$S/prg/multi-<..>/` as A.2.  stdout = union OUT.
+  - [ ] E.4 prg-ask.sh: `prg-ask.sh DIR1 .. DIRn "q"` (all but the last arg are dirs) -> corpus all, DIR = the union
+        .src; answer.json meta.folders = [{name, dir}] and each cited row's source maps `<NAME>__` back to its DIR.
+        One-DIR call: no change (13/C.2 scope, T.3 purl mirror, PCKEY as today).  SKILL.md usage line updated.
+  - [ ] E.5 silo-cache.test.sh `multi` mode (offline fixtures, stub model as mode ask): two DIRs both named `files`
+        under different parents, one table each -> 2 NAMEs, `ls` names both DIRs; corpus D1 D2 -> union OUT, member
+        .built mtimes unchanged on the 2nd call; touch a D2 source -> D2 + union rebuild, D1 not; ask joining both ->
+        answer cites both folders; corpus D1 alone output == today's.
+
+* TODO Phase Z -- integrate: deploy + 119.F re-run on odsp [3/4]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: python3 /workspace/askbench-eval/h30.debug/119.F/report.py /workspace/askbench-eval/h30.debug/120.Z
+  - [X] Z.1 All prg tests + purl.test.sh green on HEAD; push; ALLBOX deploy (box-pull on all boxes, bench-ready).
+  - [X] Z.2 c07: rm -rf host `/root/.officeagent-on/copilot/prg-cache`; copy 119.F/{multiturn.py,report.py,run.sh}
+        to askbench-eval/h30.debug/120.Z (unchanged); run the onx arm (2 rounds x 2 folders x 3 turns); du of
+        session-state before/after.
+  - [X] Z.3 Record in this plan: built_reused per turn, answer_cache_hit, MB per turn, wall/AIU vs 119.F offp
+        rows; flip G1-G4 on evidence; negative results recorded, not hidden.
+        Orch 12:55Z (w3g8, from 119.audit.md "G5 fail causes", w3g7 a2d49fc5): run >= 4 rounds (2 rounds: one flip
+        = 0.07, too noisy); c07 bin2md >= 8b5e40a (cd18 FORM pdf fix); record in Z.3 that reuse alone does NOT
+        close the 119 G5 wall gap -- db build ~7 s of ~177 s; prg-raw 20 s timeout (rc 124) every wide100k turn,
+        SQL 4-27 s, 6-12 model calls/turn are outside 120.  After Z: 119 G5 re-measure (w3g7 asked).
+        RESULT (c04_120_643ce8 12:45Z, askbench-eval 44ff3a306 h30.debug/120.Z, cluster 56593a0c): built once per
+        folder, onx turns 2-3 db reused 8/8 fresh 0; round 2 plan_cache_hit=2 per turn, answer_cache_hit=0 (distinct
+        questions); session-state 61171 -> 61184 MB over 12 turns (~1.1 MB/turn, was 520); store 524 MB once.
+        turns 2-3 onx 128.1 s / 6.35 AIU / 4of8 vs offp 151.2 s / 7.50 AIU / 4of8 -> B2 HOLDS.  NEGATIVE: cd24 onx
+        0/4 vs offp 3/4, wide100k onx wall still ~185 s/turn (prg-raw timeout etc. outside 120).  Ran 2 rounds
+        (finished before the 12:55Z >= 4 note) -> 119 G5 re-measure with >= 4 rounds belongs to w3g7.
+        cd24/wide negative cause (w3g6 b155d4): every onx turn hit prg-ask 'widen > wide budget -> precise fallback'
+        + 'agg + capped cite' with no sample flag (same path as 115.V2 mrr_variance). Fix = plan 124 (g6), not 120.
+        Re-measure: add 115.V2/run.sh mrr_variance as a single-turn wide control next to 119.F.
+  - [ ] Z.4 (Phase E integrate) all prg tests green on HEAD, ALLBOX deploy; c07 onx: one ask over the cached wide100k +
+        cd24 folders (`prg-ask.sh D1 D2 "q"` with a question needing both) -> members built_reused, union build s,
+        wall/AIU, cites per folder recorded here; flip G7 on evidence, negative recorded.

@@ -1,0 +1,113 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 86 h4z1.fix -- land the 4 root-cause fixes from plan 85, then rerun h4.28
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  Plan 85 (askbench-eval h4.rca/z1/README.md @f2d0171a) traced z1 14/28 (6 ERR) vs h4 17/28 to four code
+  defects in four repos.  One session per repo fixes one defect, with a unit test built from the case artifacts.
+  :USER_VERBATIM_2026-10-09: "3 fix should have 3 session working on 3 repo, who is the orchestrator?"
+  ORCH = c05_67_idle (posts, verifies, flips [X], runs Phase E).
+
+* Goal [2/2]
+  - [X] G1 Phases A-D each pushed with a passing test on their repo's branch.
+  - [X] G2 h4.28 onx rerun on the fixed shas: the 8 lost PASS recover (target >= 20/28, ERR <= 2).
+    :done: h4.z1fix.onx.r1 20/28 PASS, 0 ERR (z1 14/28, 6 ERR); 7/8 lost PASS recovered, CIH-07 reported
+           (askbench-eval h4.rca/z1fix/README.md @f17528fe).
+
+* Successor
+  Plan 87 (87.ask.commits.pipline.fix.h4z1.v2.org.txt) carries 86 B.2 and every item 86 left open; see its "Diff vs plan 86".
+
+* Context
+  - Per-case reports: askbench-eval h4.rca/z1/<case>.md (Evidence / Root cause / Fix).  Pulled on every box.
+  - Artifacts per case: the `.ctx.md` brief beside each report lists ledger rows, final.xlsx, commits.json, logs.
+
+* Phase A -- OfficeAgent v3 writer (ctxcore-officejs.js)
+  :needs: {"tier":"wsl"}
+  repo: /workspace/OfficeAgent @ dki_research/excel_agent_ghcp_container
+  read: h4.rca/z1/S4__soc-17-2111*.md, S4__soc-19-2041*.md, S2__soc-19-4031*.md, S3__S3-7371*.md, S1__CIH-07.md
+  - [X] A.1 `dataScript` l.1953 and `NM` shim l.1969: a commit split into chunks must not read
+    `isNullObject` on an unloaded Table proxy cached by an earlier chunk (load+sync it, or cache the
+    existence bool per name).  Jest: a 2-chunk same-name commit runs with no PropertyNotLoaded.
+  - [X] A.2 `mainCommits` l.2025 (v3 dir path): when the ask dir's answer.json has `.shape`, emit
+    `planShape` (l.694) at shape.sheet!at as the last visible block; v3 t_/n_ tables go to `ctxcore_work`,
+    never the intent sheet A1.  Jest fixture: the 4031 case commits.json + answer.json.
+  - [X] A.3 js twin: `TRIM(UPPER(CAST(col AS TEXT)))` is an expression, not a column (7371 report).
+  - :test_tool: `cd agents/excel-agent && npx jest ctxcore` green, new tests included.
+
+* Phase B -- al-grader S4 dict gold (grade.py)
+  :needs: {"tier":"wsl"}
+  repo: /workspace/augloop-workflows @ dki_research/al_wsl_build
+  read: h4.rca/z1/S4__p54-consulting-bench-65.md, S4__p54-finbench-170.md, S4__p54-supply-chain-bench-123.md
+  - [X] B.1 (augloop-workflows d769eab27, in al_wsl_build a1f8587b4) `utils/eval-vnext/src/eval-packages/excel-cihc-grader/grade.py:55` S4 `load()`: port the OA
+    guards (cihc-bench.py:115-116 dict `formulas`, :156 list-only addr) and the formula hard-AND gate
+    (:441-443).
+  - [X] B.2 (augloop-workflows 41d50f47c @dki_research/al_wsl_build, repair f16ad8 by c00: 3 z1 finals FAIL rc0, list-gold FAIL as before, bridge stdin smoke ok, bad dir -> cihc.error=1; tsc 72 errs = baseline 72, none in new files; fleet 29/32 at 41d50f47c, c14-c16 unreachable) respect the EVN (EvalVNext) format, like formatting-grader (do not fork a new shape):
+    :SUPERSEDED_BY_87_F.3: room task repair 20261009T072801Z-f16ad8 (open, tier wsl, repo augloop-workflows
+      @dki_research/al_wsl_build). Do NOT re-post in dev/commits; claim f16ad8. (cj10_orch_orch 2026-10-09)
+    - `excel-cihc-grader-evaluator.ts` extends PythonEnvBatchEvaluatorBase, drives grade.py via
+      PythonModuleRunner (model: formatting-grader/formatting-grader-evaluator.ts); register it in
+      process_datasets/extensibility/evaluation/batch/registry.ts + EvalPackageName (interfaces/
+      process-dataset-entities.ts:158 area) so `evaluatorName: 'excel-cihc'` resolves.
+    - grade.py exposes the bridge hooks init / on_eval_case / on_end_of_eval_cases / cleanup
+      (formatting-grader/grader.py:70,156,194,226); case dir from context.evalCaseFolderPath;
+      prints go to stderr; the CLI (`--case --xlsx`) stays for the bench.
+    - on_eval_case returns {...eval_case, computedMetrics:[cihc.pass, cihc.value_recall,
+      cihc.formula_ok, cihc.error], metadata:{cihcRow: <today's JSON row>}}; ERROR -> cihc.error=1
+      + reason, never a raise.  on_end_of_eval_cases: avg.cihc.* + cihc.totalCases.
+    - metadata/row keys stay inside EVN_ALLOWLIST (kusto/columnTypesSchema.ts) -- same rule as
+      askbench emit.py EVN_PROPS and OA 52 Phase E.
+  - :test_tool: grade.py on the 3 z1 final.xlsx (paths in the reports) returns a graded PASS/FAIL row, rc 0;
+    a list-gold S4 case still grades as before.
+  - :test_tool: the EVN path: a bridge smoke (python -c importing grade.py, calling on_eval_case on the
+    3 z1 cases + 1 list-gold case) returns computedMetrics with cihc.pass set and no exception;
+    `npx tsc --noEmit` clean for the new evaluator + registry edit.
+
+* Phase C -- prg ask-shape (cluster)
+  :needs: {"tier":"wsl"}
+  repo: /workspace/cluster @ master
+  read: h4.rca/z1/S2__soc-11-9072*.md, S3__S3-21830*.md
+  - [X] C.1 `.github/skills/prg/ask-shape.js` `tryRow` (~L221-240): pick the row by the asked metric label
+    and read row[col]; a header-only hit raises shape_miss.
+    :done: extractShape key_kind=file sets shape.metric ("comparing X (..."); buildDocument column mode picks
+      the metric-labelled row, reads __num twin; text header hit ("VAR %") -> shape_miss. 9072 rows exact.
+  - [X] C.2 `resolveCol` (L143-147) / extractMetrics key (L99,186): tolerant name match (norm + contains).
+    :done: exact > noun+id/name/code > unique prefix > unique contains; argmax unresolved key -> shape_miss
+      (no value fallback). 21830 max_gmv_90d_seller=SLR-296483 row 96485. test 46 pass 0 fail.
+  - :test_tool: `.github/skills/prg/test/ask-shape.test.sh` green with 9072 + 21830 fixtures added.
+
+* Phase D -- ssg-sim harness retries (ssg_agent)
+  :needs: {"tier":"wsl"}
+  repo: /workspace/ssg_agent @ master
+  read: h4.rca/z1/S2__soc-17-2061*.md, S1__soc-17-2081*.md
+  - [X] D.1 `.github/skills/ssg-sim/wserver_leg.py` l.744 poll `m.js`: catch a transient MCP error, retry,
+    and still `save_final`; l.727 `start_session`: retry with backoff on connect_timeout.
+  - [X] D.2 pair_bench: an infra failure (connect_timeout, never started) is ledger RETRY/INFRA, not case ERROR.
+  - :test_tool: the ssg-sim unit tests green, with a fake Mcp that raises once on js/start_session.
+
+* Phase E -- integrate: h4.28 onx rerun on fixed shas
+  - [X] E.1 run h4.28 onx (same recipe as z1) with A-D shas; compare to z1 per case.
+    :done: h4.z1fix.onx.r1 (c04/c06/c17, --shard i/3, cases /workspace/.h4/h4/cases, oa ece711529b al a1f8587b4
+           prg 61f37e5 ssg 7a3f91a): PASS 20 FAIL 8 ERR 0. Regr: 7 PASS; CIH-07 FAIL 2/3 checks (rows 3-4 only
+           commodity+HS, container/vessel blank = agent fill gap). New FAIL vs z1 (flip-flop history): 1032-203,
+           6014-20280, 1023-1153. Per case: askbench-eval h4.rca/z1fix/README.md @f17528fe; fix.archive/86.h4z1fix-result.md.
+  - :test_tool: ledger onx >= 20/28, ERR <= 2; the 8 regression cases PASS or have a new report.

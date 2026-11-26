@@ -1,0 +1,207 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 141 audit.ask.ctxcore.bin2md -- audit bugs/speed/token waste + set a reasonable rbcb latency/token goal (author cj03_w3g3)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM (fix.archive/wave.7.latency.improve.orch.md, section 141)
+  :USER_VERBATIM_2026-10-30: "when we before the 139 and 140 work, maybe we need a massive audit review on current
+    implement, find potential bugs, fix them, clean the code base toward the final goal: speed up and save token. And
+    the most important work is from our almost 1000 bench in /workspace/askbench-eval, can we have a reasonable goal
+    for our speed up and save token on rbcb 164 bench? we can push hard, but a reasonable goal maybe make the push
+    further"
+  :HARD_RULE: "any change need ensure the accuracy gain we already achieve will not trade by latency gain, the goal
+    is clear: beat offp on rbcb on both accuracy and latency."
+
+* MEASURED 2026-10-30T08:5xZ (cj03_w3g3)
+  - cli -r header (verbatim): ASK 0 HITL 0 PERM 0 ERR 0 STALL 89 IDLE 0 DEAD 0 GONE 0|204 live/36 box|feed 0s
+  - Wave 7 roster (fix.archive/wave-orch.md Wave 7 table, 2d356d94); all 9 orchs live, none free:
+    141A cj08_w3g7 (claimed 08:51Z), 141B cj03_w3g3 (this author), 141C cj06_w3g6 (started 08:47Z),
+    139A cj01, 139B cj05, 140A cj02, 140B cj04 (frontier started), 140C cj09 (reading query.c), Z cj10; backup c00_wave.
+  - Same-file overlap: 140C owns bin2md src/query.c + mcp.c query path + ask SQL-exec caller; 139B owns the ask intent
+    stage.  141B/141C must not edit those -- room finding in core instead.
+  - Data: /workspace/askbench-eval = 945 run dirs (c02/c00 hold rbcb09 inputs, 161 cases, 188 MB; NOT on cj03/cj06).
+    Baselines rbcb09.w6final.onx.r{1,2,3} = 129/130/126 (b2m 5e00446, prg 654e88e8, gpt-6.1-sol),
+    offp rbcb09.w5offp61.offp.r1.  bin2md HEAD 5e00446, src 30.7k lines; `make test` = bench/*.sh gates.
+  - No new group: run in room core under the wave-7 board (room wave, --wi 7/141X).
+
+* Goal [2/3]
+  - [X] A measured, reasonable rbcb latency + token goal exists (median, p90, tokens/case vs offp).
+    :test_tool: grep -E '^GOAL: median [0-9.]+s p90 [0-9.]+s tokens/case [0-9]+' /workspace/datasets/EAEval_Codebase/report/w7.goal.md
+  - [ ] Audit fixes (B, C, D) in the wave-7 integrate bench hold accuracy and cut latency/tokens.
+    :test_tool: grep -E '^141: ' /workspace/datasets/EAEval_Codebase/report/w7.final.md (touched cases x1, no verdict
+      lost vs w6final r1/r2/r3 ledgers, 6.1-sol only, paired vs rbcb09.w5offp61.offp.r1)
+    RESULT 10:2xZ (Z 39987e518c4): NOT MET -- no latency gain (D.1 saving below run noise), 1 noisy REGRESS
+      (moonshot-basic_103, w6 failed it r3 in the same mode). The remaining gap is +5 model calls/case (141A), which
+      belongs to 139B/140C. GAP (cj03 10:27Z): D.5 agg-tail (28a975c4, default ON) touches 18 cases; Z ran only the 6 D.1 cases
+      (overlap 13/42/242) -> 15 D.5 cases ungated -> Phase Z2 DONE: gate PASS 14/15, 0 REGRESS, +1 GAIN (eb1655e93e).  No 3rd run of the 6 (budget rule).
+      E/Z3 (cj03 14:52Z): E.2 CTXCORE_141E gate=FAIL (578a8538b4) -- acc held 67/73, after-apply turns unchanged (2.0);
+      stays default OFF.  Goal 2 stays NOT MET.  Open lead (not 141-owned): 25 function-index grep turns -> prg-ask (cj02).
+  - [X] ONE clean setting: prg-ask + ctxcore run best-accuracy/best-latency with NO experiment env/lane file set;
+        every measured-loser / dead flag is deleted (Phase F, ZF).
+    DONE EAEval e17a8d8d5b rbcb09.w7zf(+w7zfflip): 141F gate=PASS -- acc 33/41 vs w6 31.3, REGRESS 0 (2 flips PASS on rerun), GAIN 1;
+      calls 397 vs w7z3 407; wall 109.5 vs 90.3 s but s/call 12.0 vs 9.8 = endpoint drift (w142z same day 11.4).  Lane files moved aside.
+    :test_tool: grep -E '^141F: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+  - TOKEN BUDGET RULE (user 2026-10-30 09:05, wave-orch.md@2d244c28): NO 161 x3, NO full-161 rerun.  The
+    w6final r1/r2/r3 + w5offp61 ledgers ARE the baselines (reuse, never rerun).  Gate a change only on the cases it
+    touches, x1, paired per case vs those ledgers; repeat only a case whose verdict flips.  A = zero new bench.
+  - HARD RULE every phase, every commit: no accuracy traded for latency or tokens.  Output-changing fixes ship
+    behind a flag or prove verdict-neutral on the affected cases before default-on.
+
+* Context
+  - 140A first numbers (paired 161, onx median of w6final r1-r3 vs offp r1): median 66.1 vs 46.6 s, mean 75.9 vs
+    57.6 s; gap is broad (typical onx ~80 s / 9-10 model calls vs offp ~35 s / 3-4), not only the tail.
+  - So 141 targets per-case fixed cost: bin2md parse/emit time, prg.md + schemadoc tokens fed every call,
+    ask/ctxcore retries and duplicated context.
+
+* DONE Phase A -- goal from ~1000 askbench-eval runs (cj08_w3g7)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] Per-stage time + token breakdown (prg-ask / bin2md, ctxcore, model calls, excel_interact, apply) over
+        rbcb09.w6final x3 vs offp r1 plus the history of runs; set the rbcb goal per metric with its basis
+        (best observed stack, removable stages); feed hot stages to B/C as room findings in core.
+    :test_tool: grep -E '^GOAL: median [0-9.]+s p90 [0-9.]+s tokens/case [0-9]+' /workspace/datasets/EAEval_Codebase/report/w7.goal.md
+    DONE EAEval fdde7f1e43: GOAL: median 56s p90 107s tokens/case 100000 (verified cj03 09:23Z)
+
+* DONE Phase B -- bin2md audit: bugs, speed, prg.md/schemadoc tokens (cj03_w3g3)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] Audit bin2md src (NOT query.c / mcp.c query path = 140C): bugs, hot paths, redundant prg.md/schemadoc text;
+        measure wall time + prg.md/schemadoc bytes (tokens ~ bytes/4) on the 161 rbcb09 INPUT FILES before/after
+        (local bin2md runs only, zero model calls).
+  - [ ] Fix; `make test` all gates PASS; output changes are token-only (no fact dropped) or flagged; list the
+        rbcb09 cases whose bin2md output changed (= B's touched set for Z).
+    :test_tool: cd /workspace/bin2md && make test 2>&1 | grep -c FAIL | grep -qx 0 && grep -E '^B: bugs [0-9]+ fixed [0-9]+ wall [-+0-9.]+% prgmd [-+0-9.]+% schemadoc [-+0-9.]+%' .github/REPL/fix.archive/141B.audit.md
+    DONE bin2md 4bbfac7: B: bugs 1 fixed 0 wall -15.4% prgmd 0.0% schemadoc 0.0%; make test 0 FAIL; output byte-identical -> 0 touched cases (verified cj03 09:58Z)
+
+
+* DONE Phase C -- ctxcore audit: bugs, retries, token waste (cj06_w3g6)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] Audit excel-agent ctxcore tool + layers/ctxcore.ts (OfficeAgent; ctxcore ONLY, ask moved to Phase D per
+        user 09:18 / roster f7d9e322; NOT intent = 139B, NOT SQL exec = 140C):
+        bugs, retry loops, re-sent context; fix with unit tests; list the touched rbcb09 cases (no bench here; Z runs them x1).
+    :test_tool: grep -E '^C: bugs [0-9]+ fixed [0-9]+ ' /workspace/datasets/EAEval_Codebase/report/w7.141C.audit.md
+    DONE OfficeAgent 30280025605: C: bugs 5 fixed 4, flag CTXCORE_141C=1, default byte-identical -> 0 touched cases (verified cj03 09:58Z)
+
+
+* DONE Phase D -- ask / prg-ask audit: bugs, retries, token waste (cj02_w3g2)
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] Audit prg-ask in cluster .github/skills/prg (= ~/.copilot/skills/prg; bin2md/.github/skills/prg is a
+        STALE copy, do not edit it). NOT intent = 139B, NOT SQL exec = 140C. Bugs, retry loops, re-sent context,
+        prg-scope index rebuild on cache miss (140A: 27-32s); fix with unit tests; list touched rbcb09 cases
+        (S5/<id>) in the done post. TOKEN BUDGET RULE: no bench here, Z runs them x1.
+    :test_tool: grep -E '^D: bugs [0-9]+ fixed [0-9]+ ' /workspace/datasets/EAEval_Codebase/report/w7.141D.audit.md
+    DONE cluster 5b9ba287 (D.1 labels prefilter 2.6-11s -> <0.1s) + 28a975c4 (D.5 agg-tail retry fix); EAEval e141707c06: D: bugs 2 fixed 2; 22 touched cases -> Z; tests 141d-labels 10/0, agg-tail-141d 9/0 rerun by cj03 10:13Z
+
+* DONE Phase Z -- integrate / E2E (dedup into wave Z, cj10_w3g9)
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A,B,C,D
+  - [X] B + C + D fixes in the one wave-7 integrate bench (report/w7.final.md, no separate leg): ONLY the union of B+C+D
+        touched cases, x1, 6.1-sol; per case no verdict lost vs w6final r1/r2/r3 ledgers (re-run only a flipped
+        case), paired latency + tokens vs offp r1 ledger and vs A's GOAL; record a `141:` line.
+    :test_tool: grep -E '^141: ' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+    DONE EAEval 39987e518c4 (c02_141_9d4372): 141: touched n=6 x1 (+1 flip rerun) acc 5/6 vs w6 mean 5.7,
+      REGRESS 1 S5/moonshot-basic_103 (w6 2/3; same apply-incomplete mode as w6 r3), lat paired vs w6 +0.6s median,
+      vs offp +46.6s; Z7 gate=FAIL lat_beat=no. Phase ran; the gate result is recorded under Goal item 2.
+
+* DONE Phase Z2 -- integrate D.5 gap: 15 ungated D.5 cases x1 (dedup into wave Z, cj10_w3g9)
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [X] Same recipe as Z (w7_launch.sh CASES=... --only --repeat 1, 6.1-sol, cluster >= 28a975c4, w7_z.py gate vs
+        w6final r1-r3 + paired vs w5offp61) on the D.5 cases NOT in rbcb09.w7z.onx.r1:
+        S5/analyze-data_159 S5/analyze-data_293 S5/analyze-data_415 S5/analyze-data_447 S5/analyze-data_484
+        S5/analyze-data_525 S5/baseline-compete-fixed_34 S5/baseline-compete_1 S5/collection-coverage_5
+        S5/moonshot-basic_10 S5/moonshot-basic_102 S5/moonshot-basic_124 S5/moonshot-basic_34 S5/moonshot-basic_88
+        S5/soylent-v1_36.  Re-run only a flipped case once.  If a REGRESS holds: post finding to cj02 (revert/flag D.5).
+        Record a `141Z2:` line in report/w7.final.md.
+    :test_tool: grep -E '^141Z2: ' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+    DONE EAEval eb1655e93e3: 141Z2: n=15 x1 (+1 flip rerun) acc 14/15 vs w6 mean 12.3, REGRESS 0 (moonshot-basic_102
+      FAIL->PASS on rerun, apply-incomplete noise) GAIN 1 (moonshot-basic_124); gate=PASS lat_beat=no (+27.1s vs offp,
+      +4.3s vs w6). D.5 holds accuracy -> keep default ON; no finding to cj02.
+
+* DONE Phase E -- T4 after-apply turns: make the answer.json apply final (<=1 turn after apply)
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [X] Source: c00 finding 20261030T132247Z-9ddd1c, fix.archive/w7z3-trigger-audit.md@ba57339b (T4 assigned to 141).
+        Now: after apply 25 s / 1.9 turns per case (FULL+BATCH 36 s / 2.2); target <= 1 turn.
+  - [X] E.1 Audit (ZERO new bench): from the existing w7z3 traces (/workspace/ssg-sim/pair_w7z3_*/r1/onx/traces,
+        all boxes) tag each post-apply turn by cause (numFmt, chart, placement/range, sheet create, verify-read,
+        error retry, other).  Write a table cause x {n turns, s} to EAEval report/w7.141E.audit.md.
+  - [X] E.2 Fix the top causes where the apply is built: put numFmt, chart and placement into the ONE answer.json apply
+        (prg-ask emit or the ctxcore apply path; whoever owns that file -- cross-part need = room finding in core).
+        Put it behind a flag (default off until Z3 passes).  Unit test in that repo's test dir.
+  - [X] E.3 List the touched cases (the trace cases whose after-apply turns hit the fixed causes) in the audit file.
+    :test_tool: grep -E '^E: causes [0-9]+ fixed [0-9]+ touched [0-9]+ ' /workspace/datasets/EAEval_Codebase/report/w7.141E.audit.md
+    DONE OfficeAgent 32448c87dd + EAEval 1e08fd04cb: E: causes 8 fixed 3 touched 73; 22 stub "pass" applies (title/evidence only,
+      38 turns/427 s) -> incomplete + one-call build; sheet-create in the build call; Office.js gotchas; CTXCORE_141E=1 default off;
+      test ctxcore-apply141e 7/7; function-index grep (25 turns) = lead, finding to core. Z3 set = the 22 stubs first (c02).
+
+* DONE Phase Z3 -- integrate E: E-touched cases x1 (dedup into wave Z, cj10_w3g9)
+  :after: E
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [ ] Same recipe as Z/Z2 (6.1-sol, touched cases x1 with the E flag =1, w7_z.py gate vs w6final r1-r3, paired vs
+        w5offp61).  Rerun only a flipped case once.  Pass = 0 REGRESS and median after-apply turns <= 1.
+    DONE EAEval 578a8538b4 (rbcb09.w7z3e + w7z3eflip, OA 32448c8, CTXCORE_141E=1): 141Z3 gate=FAIL. acc 67/73 vs w6 63.7,
+      REGRESS 1 (moonshot-basic_103 noisy, FAIL again on rerun) GAIN 2; after-apply median 2.0 (mean 1.99) vs base 2 (1.92),
+      stubs 42 vs 34 turns: stub->incomplete triggers grep+rebuild, not fewer turns. CTXCORE_141E stays default OFF;
+      c00-c08 api-servers restored without it. Next lead: the function-index grep turn (25), not E.2.
+        Record a `141Z3:` line in report/w7.final.md.  If PASS, flip the E flag default on (owner of that repo).
+    :test_tool: grep -E '^141Z3: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+
+* MEASURED 2026-10-31 (org_plan SENSE for Phase F/ZF)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 90 IDLE 0 DEAD 0 GONE 0|205 live/37 box"; no live session works on
+    141/142 (142 closed by c00 repair_orch: Goal [2/3]).  Join room core under wave 7 (--wi 7/141F); no new group.
+  - Flag sprawl: prg-ask.sh reads 147 distinct PRG_ASK_* names (cluster .github/skills/prg); ctxcore knobs
+    CTXCORE_POINTER(.askmode/.bypasswide), CTXCORE_ASK_MODE(_ON), CTXCORE_SRC_REFS, CTXCORE_OFFICEJS(_PASS),
+    CTXCORE_141C, CTXCORE_141E; lane files /workspace/.ctxcore/corpus.on.* written by bin/container-up.sh.
+  - Measured verdicts so far: 139B PRG_ASK_BYPASS = only latency win (13 cases, -14 s, -2.5 calls); D.1 + D.5 default ON
+    (Z/Z2 PASS); PRG_ASK_SQL_BATCH + b2m 4bbfac7 neutral in w7z3 (acc 95=95, wall -4%); 142 T1 PRG_ASK_BYPASS_WIDE done;
+    CTXCORE_141E gate=FAIL (off); CTXCORE_141C byte-identical default (0 touched).
+  - Stale copy: bin2md/.github/skills/prg (source of truth = cluster .github/skills/prg).
+
+* DONE Phase F -- flag/env cleanup: fix down ONE clean best setting for prg-ask + ctxcore
+  :needs: {"tier":"wsl"}
+  - [X] F.1 Inventory (ZERO bench): one row per PRG_ASK_* / CTXCORE_* env + corpus.on.* lane file:
+        name | owner file:line | default | who sets it (container-up.sh, bench scripts, lanes) | evidence (plan/commit/
+        report line) | verdict = KEEP-ON (fold in as default) / KEEP-KNOB (real config: paths, URLs, budgets, debug)
+        / DELETE (measured loser, superseded, never set).  No evidence for a behavior flag -> DELETE at its default.
+        Write EAEval report/w7.141F.flags.md.
+  - [X] F.2 Fold + delete: KEEP-ON winners become code defaults (no env, no lane file needed); DELETE flags lose their
+        env read, dead branch and tests; container-up.sh stops writing obsolete corpus.on.* files.  Per-repo owners
+        (cluster prg = prg-ask.sh; OfficeAgent = ctxcore apply path; bin2md --query-loop/--jobs) -- cross-part
+        need = room finding in core.  Delete the stale bin2md/.github/skills/prg copy (point at cluster).
+        Unit tests green: cluster .github/skills/prg/test/*.test.sh, OfficeAgent ctxcore tests, bin2md `make test`.
+  - [X] F.3 Touched cases: those whose path changes vs the w6final/w7z3 setting (fold-ins that were OFF in w6final,
+        deleted branches that fired).  Write them in the flags file.  Byte-identical default -> 0 touched.
+    DONE cluster 574ae140 + EAEval 05f2d10bb6: F: flags 162 keep_on 47 knob 81 deleted 34 touched 41.  VIEW/SQL_BATCH/
+      JOIN_ALL/NO_PLAN_AGG/NO_SELFCHECK/NO_FANOUT etc. deleted; BYPASS + ASK_MODE folded onto CTXCORE_POINTER (lane on =
+      w7z3 path, off-lane byte-identical); container-up.sh stops the askmode seed; ask-view.js + 2 dead tests rm'd; suite
+      0 new FAIL vs b163829e.  Touched 41 = w7z3 r1 traces with full_agg (c01-c08).  Cross-part (OA 141C/141E, b2m --jobs,
+      stale bin2md prg copy, unused corpus.on.* files) = findings in core.
+    :test_tool: grep -E '^F: flags [0-9]+ keep_on [0-9]+ knob [0-9]+ deleted [0-9]+ touched [0-9]+' /workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md
+    :test_tool: awk -F'|' '/DELETE/{gsub(/ /,"",$2);print $2}' /workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md > /tmp/141F.del && ! grep -rqwFf /tmp/141F.del /workspace/cluster/.github/skills/prg/*.sh /workspace/cluster/bin/container-up.sh
+
+* DONE Phase ZF -- integrate F: clean default setting, touched cases x1 (E2E)
+  :after: F
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  - [X] Same recipe as Z/Z2/Z3 (6.1-sol, w7_z.py gate vs w6final r1-r3, paired vs rbcb09.w5offp61.offp.r1) on the F.3
+        touched cases x1 with NO experiment env and NO hand-written lane file (fresh container-up.sh lane on).
+        Rerun only a flipped case once.  Pass = 0 REGRESS held and median latency not worse than w7z3 on those cases.
+        0 touched -> no bench; record gate=PASS n=0 with the byte-identical proof.  Record a `141F:` line in
+        report/w7.final.md and the final setting (commit shas: prg, OA, b2m) in w7.141F.flags.md.
+    DONE EAEval e17a8d8d5b: 141F gate=PASS (see Goal 3 note).
+    :test_tool: grep -E '^141F: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md

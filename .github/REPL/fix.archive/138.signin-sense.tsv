@@ -1,0 +1,219 @@
+ACT	BOX	SESSION	STATE	GROUP	WORK
+ERR	cj01	cj01_w3g1_orch	ERR 1m	core,c~e,wave	prog
+ERR	cj04	cj04_14_838e5c	ERR 53s	core	14
+ERR	cj04	cj04_271_pair	ERR 54s	cd_mining,cih	271.wserver~r.bench done
+ERR	cj05	cj05_14_838e5c	ERR 1m	core	14 failed
+ERR	cj05	cj05_67_A	ERR 49s	-	67.core.ready.wsl done
+STALL	c00	Repair Down Boxes in Room	STA~298h	repair	58.service.~r/G.143 done
+STALL	c00	rescue	STA~275h	repair~plment	done
+STALL	c01	c01_111_613ece	STA~234h	cluste~review	111.h110.34~.review done
+STALL	c01	c01_117_8736eb	STA~142h	topic	117.spec.hill.climb done
+STALL	c01	c01_12_1d3515	STA~193h	-	12
+STALL	c01	c01_136_b24511	STA~ 47h	candidate	136.llm.jud~cbrb.hc done
+STALL	c02c	c02c_68_probe	STA~265h	core.c~tainer	09.big.memb~ative/S prog
+STALL	c03	c03_115_f5c91c	STA~133h	core	115.data.cl~.design done
+STALL	c03	c03_126_e8d86b	STA~118h	candidate	126.h3b.af0~.h105 failed
+STALL	c03	c03_267_R	STA~117h	topic	267.prg.bin~ceagent done
+STALL	c03	memory	STA~111h	archit~e,core	128.memory.~nario/C prog
+STALL	c04	c04_117_436895	STA~177h	topic	117.spec.hi~climb/D prog
+STALL	c05	c05_115_254c77	STA~183h	topic	115.data.cl~.design done
+STALL	c05	c05_136_ea5580	STA~ 42h	candidate	136.llm.jud~hc/B2.2 done
+STALL	c05	c05_15_1e98d6	STA~165h	core	15.harness.~ision/B done
+STALL	c05	topology_optimize	STA~345h	swarm_~m_loop	failed
+STALL	c05c	'You are the ~r room tasks.'	STA~265h	core	-
+STALL	c06	c06_111_f84b3b	STA~234h	cluste~review	111.h110.34~.review done
+STALL	c06	c06_115_e84783	STA~181h	topic	115.data.cl~.design done
+STALL	c06	c06_58_7d24d9	STA~234h	reboot	58.service.repair
+STALL	c07	c07_135_512557	STA~ 47h	candidate	135.office.~cbrb.hc done
+STALL	c07	c07_136_c70ceb	STA~ 41h	candidate	136.llm.jud~hc/B2.1 done
+STALL	c07	c07_15_15-87a4ff	STA~128h	core	15.harness.~ision/Y done
+STALL	c08	c08_67_done	STA~323h	cd_min~,topic	67 done
+STALL	c08	c08_75_1eee3a	STA~323h	topic	75 failed
+STALL	c09	al_smoke	STA~346h	swarm_~_build	53.datasets~osmo/65 prog
+STALL	c09	c09_121_188130	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_507203	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_7adf4b	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_7de3f6	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_8fbe71	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_d4bc92	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_d9bc9b	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_121_ef78f9	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c09	c09_128_456b4c	STA~ 24h	core	128.memory.~cenario done
+STALL	c09	c09_70_08e6d2	STA~346h	topic	70
+STALL	c09	c09_70_37116c	STA~346h	topic	54.boot.heal/B prog
+STALL	c09	c09_70_bf437a	STA~346h	topic	70 prog
+STALL	c09	al_smoke	STA~346h	office~search	done
+STALL	c10	c10_121_26ba3c	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c10	c10_121_2c4e9e	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c10	c10_121_780897	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c10	c10_121_b8b0f0	STA~133h	candidate	121.af03.as~e.climb done
+STALL	c10	c10_75_0e9c4d	STA~ 10m	repair	75.prg.ask.~llclimb done
+STALL	c10	ctx_console	STA~ 16m	repair	done
+STALL	c10	sentinel-main-a	STA~407h	reboot	done
+STALL	c11	c11+cluster+6~,swarm+monitor	STA~472h	swarm_~search	65.session.swarm hitl
+STALL	c11	c11_66_0ebbe7	STA~472h	office~_merge	66 done
+STALL	c11	c11_67_done	STA~472h	-	67 done
+STALL	c11	c11_70_08e6d2	STA~472h	-	70
+STALL	c11	c11_70_37116c	STA~472h	-	70
+STALL	c11	c11_70_bf437a	STA~472h	-	70
+STALL	c12	c12_74_E	STA~131h	dev,co~,topic	67.core.ready.wsl done
+STALL	c14	sentinel-sydney-a	STA~574h	repair	issue
+STALL	c14c	container_core	STA~244h	core	-
+STALL	c15	audit_ask	STA~154h	audit	done
+STALL	c17	c17_117_b4dffa	STA~172h	topic	117.spec.hill.climb done
+STALL	c17	c17_15_de5e36	STA~164h	core	15.harness.~ion/C failed
+STALL	c17	wide_timeout_bin2md	STA~162h	core	done
+STALL	cj00	cj00_03_6b47c6	STA~165h	candidate	03.ask.feas~.set/B3 done
+STALL	cj00	main_repair_orch	STA~259h	repair	-
+STALL	cj01	cj01_03_7aa45d	STA~ 18h	candidate	03.ask.feas~.set/B3 done
+STALL	cj02	sql_cj02_75_0e9c4d	STA~419h	-	75.prg.ask.~llclimb done
+STALL	cj02	cj02_80_lanes	STA~419h	cih	272.cih.hil~imb/Z failed
+STALL	cj02	cj02_82_7f1d0e	STA~419h	cd_min~ommits	82.stream.sql.oj done
+STALL	cj02	cj02_w3g2_orch	STALL 1h	core,c~r,wave	prog
+STALL	cj03	cj03_03_afe076	STA~165h	candidate	03.ask.feas~.set/B3 done
+STALL	cj03	cj03_14_773317	STA~141h	-	14
+STALL	cj03	cj03_52_cihc	STA~422h	cd_min~ommits	52 done
+STALL	cj03c	cd_mining	STA~339h	dev	issue
+STALL	cj04	cj04_03_3710c8	STA~ 18h	candidate	03.ask.feas~.set/B3 done
+STALL	cj05	cj05_03_c71074	STA~ 18h	candidate	03.ask.feas~.set/B3 done
+STALL	cj06	cj06_03_95af3c	STA~ 18h	candidate	09.3.bench/W6Z prog
+STALL	cj06	cj06_14_1059dc	STA~ 18h	-	14
+STALL	cj06	cj06_14_773317	STA~ 18h	-	14
+STALL	cj06	Execute Phase E Tasks	STA~ 18h	lserverghe	17.walt.add~smoke/L prog
+STALL	cj06c	ctx_investigate	STA~265h	dev,cih	failed
+STALL	cj07	/exec_plan /w~oom.u2.org.txt	STA~343h	swarm_loop	done
+STALL	cj07	cj07_03_5e821f	STA~165h	candidate	03.ask.feas~.set/B3 done
+STALL	cj07	cj07_67_C	STA~343h	cd_mining	67.core.ready.wsl done
+STALL	cj07	cj07_74_C_done	STA~343h	topic	84.prg.form~eam/E failed
+STALL	cj07	sql_cihc_debug	STA~343h	cih,dev	done
+STALL	cj08	cj08_14_838e5c	STA~141h	-	14
+STALL	cj08	sql_cj08_join~ss_multi_owner	STA~347h	dev,hc~_multi	97.query.ct~imize/L done
+STALL	cj08c	ctx_developer	STA~265h	cih,dev	done
+STALL	cj10	cj10_14_fd433f	STA~141h	-	14
+STALL	cj10	cj10_75_R_failed	STA~344h	core	67.core.rea~.wsl/84 prog
+STALL	cj10	oa_merge	STA~111h	office~_merge	prog
+STALL	cj10	cj10_orch_orch	STA~344h	topic	failed
+STALL	cj11	cj11_74_F_done	STA~427h	-	84.prg.form~eam/A failed
+STALL	cj11	cj11_68_C	STA~427h	-	68.core.rea~ainer/C done
+STALL	cj11	dance	STA~427h	office~m_loop	done
+IDLE	helix	maintain	WAIT 22h	-	-
+IDLE	he~xc	main	WAIT 42h	-	-
+-	c00	c00_12_056d5e	WAI~166h	audit	12
+-	c00	c00_12_1d3515	WAI~166h	audit	12
+-	c00	c00_12_cb490e	WAI~166h	audit	12
+-	c00	c00_67_done	WAI~225h	repair	67 failed
+-	c00	cli_fix	WAI~325h	repair,cih	failed
+-	c00	repair_orch	WAI~138h	core	prog
+-	c00	repair_orch	WAI~142h	wave,topic	prog
+-	c00	odsp_repair_orch	WAI~165h	repair	done
+-	c01	c01_12_056d5e	WAI~166h	audit	12
+-	c01	c01_58_8f8a4f	WAI~277h	reboot	58 done
+-	c01	c01_67_Z1b_done	WAI~433h	topic	67 done
+-	c01	master	WAI~562h	swarm_~search	done
+-	c01	wsl_plugin_defender	WAIT 20m	swarm_~m_loop	71/Z done
+-	c02	c02_99_orchbak	WAI~233h	core	112.h20.spl~emantic.join
+-	c02	c02_54_7f094a	WAI~459h	dev	55.ctxcore.~yle/Z.1 done
+-	c02	ctx_fix2	WAIT 43h	dev	67 done
+-	c02	c02_93_orchbak	WAIT 18h	candid~ir,dev	93.half.mil~le.hard done
+-	c03	c03_112_b4623c	WAI~166h	core	112.h20.spl~ic.join done
+-	c03	c03_12_056d5e	WAI~166h	audit	12
+-	c03	c03_12_1d3515	WAI~166h	audit	12
+-	c03	llm	WAI~115h	architecture	67 failed
+-	c03	plugin	WAI~115h	archit~air,ui	failed
+-	c03	odsp_repair_bak	WAI~116h	repair	prog
+-	c03	sentinel-odsp-a	WAI~133h	repair~reboot	issue
+-	c04	c04_12_59c33d	WAI~190h	topic	12 done
+-	c04	c04_67_Z1b_done	WAI~407h	ui,topic	11.bootstra~ision/D done
+-	c05	c05_12_056d5e	WAI~190h	topic	12 done
+-	c05	c05_12_1d3515	WAI~190h	topic	12 done
+-	c05	'You are c05_~j10, 7 cj0...'	WAI~282h	repair~,topic	67 done
+-	c05	rea	WAI~265h	rea	done
+-	c05	sentinel-odsp-b	WAI~215h	repair	done
+-	c06	c06_12_056d5e	WAI~166h	audit	12
+-	c06	c06_12_1d3515	WAI~166h	audit	12
+-	c06	c06_67_done	WAI~431h	topic	75.prg.ask.~imb/D failed
+-	c07	c07_12_056d5e	WAI~166h	audit	12
+-	c07	c07_12_1d3515	WAI~166h	audit	12
+-	c07	c07_12_cb490e	WAI~191h	topic	12/12 done
+-	c07	c07_67_done	WAIT 74h	repair,topic	67 done
+-	c07	c07_oa49E_verify	-	office~m_loop	49.room.cli~le/Deps prog
+-	c07	c07_oa_branch	-	swarm_loop	50.reboot.survive/A prog
+-	c08	c08_12_056d5e	WAI~166h	audit	12
+-	c08	c08_12_1d3515	WAI~166h	audit	12
+-	c08	c08_12_cb490e	WAI~166h	audit	12
+-	c08	sydney_repair_bak	WAI~252h	repair	-
+-	c09	c09_67_done	WAI~141h	cd_min~repair	67 done
+-	c10	c10_66_8a968d	WAI~669h	office~_merge	66.lserver.~ocation prog
+-	c10	c10_67_done	WAI~419h	dev,commits	87.ask.comm~.v2/H failed
+-	c10	c10_70_855083	BUSY 4m	repair	70.prg+bin2md done
+-	c10	sql_c10_negative_owner	WAI~529h	hc.negative	84.prg.form~eam/B.4 prog
+-	c10	main_repair_bak	WAI~259h	repair	failed
+-	c12	c12_04_fc7931	WAIT 96h	candidate	04
+-	c12	c12_267_prg-study	WAI~360h	topic	267.prg.bin~eagent issue
+-	c12	c12_66_622fd8	WAI~669h	office~_merge	66.lserver.~ocation done
+-	c12	c12_75_0e9c4d	WAI~360h	topic	75.prg.ask.hillclimb
+-	c12	bin2md	WAI~140h	topic	12.clean.fi~.spec/J done
+-	c12	c12_error_trackdown_owner	WAI~360h	hc.err~,topic	done
+-	c13	orch_maintainer	WAI~446h	reboot~trator	58.service.repair done
+-	c13	c13_126_4f9b55	BUSY 8m	repair	126.h3b.af0~.h105 failed
+-	c13	c13_272_a53a7f	WAI~241h	repair	272.cih.hillclimb review
+-	c13	ctx_fix1	WAI~419h	cd_mining,dev	67 prog
+-	c13	c13_75_0e9c4d	BUSY 2m	repair	75 done
+-	c14	c14_02_cd05ab	WAI~177h	core	02.pickup.c~bench/D done
+-	c14	'You are c14_~h-duty.md,...'	WAI~165h	audit	119.spec.ask.query.audit
+-	c14	c14_67_Z1b_done	WAI~475h	commits,core	67.core.ready.wsl done
+-	c14	sydney_repair_bak	WAI~259h	repair	-
+-	c15	c15_02_cd05ab	WAI~176h	core	02.pickup.c~bench/Z done
+-	c15	c15_67_Z1b_done	WAI~330h	core,commits	67.core.ready.wsl done
+-	c15	c15_al_smoke	WAI~348h	swarm_~_build	done
+-	c15	code_dataset	WAI~161h	core	done
+-	c15	sentinel-sydney-b	WAI~167h	repair	failed
+-	c16	sydney_repair_orch	WAI~241h	repair	done
+-	c17	c17_12_056d5e	WAI~166h	audit	12
+-	c17	c17_12_1d3515	WAI~166h	audit	12
+-	c17	c17_12_cb490e	WAI~166h	audit	12
+-	c17	installer	WAIT 2h	core	done
+-	cj00	cj00_67_done	WAI~173h	repair	67.core.ready.wsl done
+-	cj00	cj00_75_0e9c4d	WAIT 48h	candidate	75.prg.ask.~llclimb done
+-	cj00	sql_cj00_75_65f02d	WAIT 49h	candidate	75.prg.ask.~mb/01 failed
+-	cj00	commit and push opus-5.5 add	WAIT 48h	candidate	done
+-	cj01	main_repair_bak	WAI~126h	repair	failed
+-	cj03	cj03_14_1059dc	WAIT 95h	core	14
+-	cj03	cj03_14_838e5c	WAIT 95h	core	14
+-	cj03	cj03_14_a25479	WAIT 95h	core	14
+-	cj03	cj03_14_fd433f	WAIT 95h	core	14
+-	cj03	cj03_w3g3_orch	BUSY 1m	candid~e,wave	prog
+-	cj04	cj04_14_1059dc	BUSY 5m	core	14 done
+-	cj04	cj04_14_773317	BUSY 3m	core	14
+-	cj04	cj04_14_a25479	BUSY 3m	core	14
+-	cj04	cj04_14_fd433f	BUSY 2m	core	14
+-	cj04	oa_smoke	BUSY 2m	office~_merge	done
+-	cj05	cj05_106_orchbak	WAIT 18h	topic	106.purl done
+-	cj05	cj05_14_773317	BUSY 2m	core	14 done
+-	cj05	cj05_14_a25479	WAIT 18h	core	16.cells.db/Z failed
+-	cj05	cj05_cih_orch	BUSY 38s	cih	53.datasets~smo/O failed
+-	cj05	cj05_w3g5_orch	BUSY 2m	orch,c~e,wave	prog
+-	cj06	cj06_67_B	WAIT 17h	topic	67.core.ready.wsl done
+-	cj06	cj06_74_C_done	WAIT 18h	topic	54.boot.heal/B prog
+-	cj06	cj06_w3g6_orch	BUSY 1m	candid~e,wave	failed
+-	cj07	sentinel-main-b	WAIT 48h	candidate	done
+-	cj08	cj08_14_773317	WAIT 95h	core	14 done
+-	cj08	cj08_14_a25479	WAIT 95h	core	14
+-	cj08	cj08_14_fd433f	WAIT 95h	core	14
+-	cj08	purl	WAI~210h	cd_mining	67.core.ready.wsl prog
+-	cj08	cj08_w3g7_orch	BUSY 1m	candid~t,wave	prog
+-	cj09	cj09_14_1059dc	WAIT 94h	core	14
+-	cj09	cj09_14_773317	WAIT 94h	core	14
+-	cj09	cj09_14_838e5c	WAIT 94h	core	14
+-	cj09	cj09_14_a25479	WAIT 94h	core	14
+-	cj09	cj09_14_fd433f	WAIT 94h	core	14
+-	cj09	sql_cj09_68_A	WAI~360h	topic	68.core.rea~ntainer done
+-	cj09	sql_cj09_join~s_single_owner	WAI~360h	hc.joi~,topic	81.prg.ask.~e-sql/Z done
+-	cj09	cj09_w3g8_orch	BUSY 1m	core,wave	prog
+-	cj10	cj10_14_1059dc	WAIT 95h	core	14
+-	cj10	cj10_14_773317	WAIT 95h	core	14
+-	cj10	cj10_14_838e5c	WAIT 95h	core	14
+-	cj10	cj10_14_a25479	WAIT 95h	core	14
+-	cj10	cj10_w3g9_orch	WAIT 4m	topic,wave	prog
+-	cj11	cj11_132_db8028	BUSY 39s	core	132.no.grad~ix.w5 failed
+-	cj11	cj11_14_a6fd1f	WAIT 22h	core	14 done

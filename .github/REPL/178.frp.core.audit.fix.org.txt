@@ -1,0 +1,1505 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 178 frp.core.audit.fix -- audit of the orchd FRP core (plan 177) and fixes before it runs live
+#+STARTUP: overview
+#+OWNER: cj10_67_idle   (chathook 21 C.3 / G4: claims or withdraws this plan's room-topic tasks; `room tick` GAP names it)
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-23T01:18Z (owner via WeChat ClawBot, c07_chhk_wx)
+  - "/org_plan 178.frp.core.audit.fix.org.txt"
+  Context (same thread, translated from Chinese): 01:13Z "status of plan 177" -> 7/8 phases DONE, only Z.1 (owner live
+  rehearsal) left, orchd active on cj00 with ORCHD_DRY=1; 01:17Z "did FRP use a framework, or is it built on room?" ->
+  built on room, no framework.  So this plan audits that room-based core and fixes what would break in Z.1.
+
+* MEASURED 2026-11-23T01:20-01:35Z (c07_chhk_wx; SENSE per ~/.fleet/cluster.md; cluster at 877d0736)
+  - =cli -r= header: "ASK 0 HITL 3 PERM 0 ERR 0 STALL 25 IDLE 0 DEAD 0 GONE 0|173 live/33 box".
+  - Sessions on 177 / orchd: =cj05_106_orchbak= (topic, orch of the 177 tree, WAIT -- holds Z 63bca4 failed until the
+    owner names a time), =demo_heartbeat= (c07, chathooks, L3 escalation), =helix_chhk_teams= (helix, chathooks).
+    Join room =topic= (the 177 tree's room) -- no new room.
+  - orchd: cj00 =orchd.service= active since 2026-11-22T18:10:08Z, =ORCHD_DRY=1=, recipes classroom + demo,
+    =Restart=on-failure=; =orchd-tick.timer= every 60 s (470 tick lines in chathooks so far).
+  - Code: =bin/orch_core.py= 226 lines, =bin/orchd= 146 lines; tests green: =orch_core.test.py= ok,
+    =orchd.test.py= ok, =orch_core.replay.test.sh= ok, =orch_core.classroom.test.sh= ok.
+  - Performance is NOT a problem: fold of the whole chathooks log (2469 lines) 0.23 s = 0.09 ms/line; one step with a
+    full 4000-id =seen= list 0.67 ms.
+  - Audit findings (each reproduced with the command in its item below; F = finding):
+    | F  | where                         | what happens                                                                 | effect in Z.1 / live            |
+    |----+-------------------------------+------------------------------------------------------------------------------+---------------------------------|
+    | F1 | =_trusted()=, demo.json hubs  | trust = line.from matches a glob (=meeting-qa-*=, =*_on_connector=) AND actor in roles.owner (incl. ="owner"=, ="user"=); =from= is self-asserted (ROOM_FROM env).  A line from ="meeting-qa-evil"= with actor ="user"= -> =run playbook_start= | any session can start / abort the demo |
+    | F2 | state.vars across meetings    | the last meeting (51069d46) never got =meeting_ended= -> =state.meeting= stays set; a NEW =meet= from the owner -> NO effect (row guard =state.meeting none=); =gate ok= and =halted true= also carry over | next rehearsal: link ignored; or a =start= passes yesterday's gate |
+    | F3 | =start= row args              | with no =state.chat= the row fires =playbook_start= with =args [None]= (shell gets the string "None") | a run posts to no chat          |
+    | F4 | problem lifecycle             | a problem closes only by a =fix= event with =cause=; =reconcile()= never closes a problem when the probe row reads ok again -> 9 open problems from 11-22 (6 cserver, 2 cserver-pin, 1 lane-model); reconcile's dedup then hides a NEW drift on the same node forever | drift after recovery never re-alerts |
+    | F5 | =orch_core.py --replay CHAN=  | reads =room read --all --peek=, which drops the CALLER's own lines (MEASURED: 1342 lines as c07_chhk_wx vs 2468 as an unknown name) -> replay depends on who runs it | G1 "replay = live, byte for byte" unprovable |
+    | F6 | =bin/orchd= catch-up          | on start, every line up to =len(_all())= is folded with effects NOT run; a STOP posted while orchd was down / restarting (=RestartSec=5=) is never executed; =n0= is read before =stream()= starts (race) | STOP lost across a restart (G3) |
+    | F7 | tick / reconcile              | the probe rows are not logged, so =--replay= cannot reproduce reconcile effects (63 dry effect events in the log, replay yields 23: the 40 tick posts are missing) | Z.1 test_tool "replay = live effect list" fails by construction |
+
+* USER VERBATIM 2026-11-23T01:37Z (owner via WeChat, translated from Chinese)
+  - "After the meeting stops, is there cleanup?  If we start again, will it be fast?  This was a pain point of the
+    original core."
+* MEASURED 2026-11-23T01:40Z (c07_chhk_wx) -- cleanup + restart today
+  - =meeting_ended= is posted ONLY by the meeting-qa worker when the worker process stops (SIGTERM/stop); the worker
+    waits and re-joins on call end (plan 19 676b129), so a call ending does NOT stop it -> chathooks holds 1
+    meeting_started and 0 meeting_ended.  orchd's =meeting_ended= row (run event_review) never fired.
+  - So no cleanup runs today: the worker of 51069d46 stays subscribed; the 3 field Excel sessions keep their case
+    (bench-ready sees them busy); control files stay; and the next =meet= is ignored (F2).
+  - Restart cost MEASURED 11-22: link -> [live] receipt 1.3-3 s; gate + brief 53 s (bench-ready + 4 parallel field
+    pings ~25 s each); Excel cold start per box part of the first turn.  No warm path.
+  - F8 (new): no meeting_ended on call end + no cleanup action bound -> leftovers + slow / blocked restart.
+
+* USER VERBATIM 2026-11-23T01:42Z (owner via WeChat, translated from Chinese)
+  - "We must find a way to compress the meeting start time to under 10 seconds -- e.g. pre-warming and pre-cleaning."
+* MEASURED 2026-11-23T01:47Z (c07_chhk_wx; c07 journal chhk-meeting@*, plan 19 logs) -- where a start spends its time
+  | hop                                   | MEASURED                              | why                                              |
+  |---------------------------------------+---------------------------------------+--------------------------------------------------|
+  | owner link -> [live] receipt          | 1.3-3 s                               | 48:notes poll + one post                          |
+  | receipt -> worker unit started        | ~1-2 s                                | ssh + systemd start                               |
+  | unit start -> Work IQ subscribed      | 8.5 s (17:08:22 -> 17:08:30)          | node start + token + resolve link + create_entity |
+  | link -> brief (READY)                 | ~53 s (128 s before parallel pings)   | bench-ready + 4 field pings ~25 s each            |
+  | first turn per box                    | + Excel cold start                    | Excel / agent started on demand                   |
+  | call not live yet                     | create_entity backend_unavailable, retried every ~40 s (07:10-07:18 11-22) | a fixed retry gap, not an event |
+
+* KISS AUDIT 2026-11-23T01:27Z (owner via WeChat 01:21Z: "[thumbs up], /kiss"; c07_chhk_wx, kiss skill audit mode)
+  | item | ladder rung                | change                                                                                 |
+  |------+----------------------------+----------------------------------------------------------------------------------------|
+  | A.1  | 2 codebase provides it     | the worker ALREADY gates commands on the owner oid before it posts a cmd (chathook meeting-qa.ts =isOwner(t.speaker, owners, t.uid)=, Y.2); the core needs only: trust = =line.box= (written by room.py from the host, not env) in the recipe's hub boxes + =from= glob; roles.owner loses the literal "owner" / "user".  No oid plumbing in the core. |
+  | A.2  | 1 YAGNI                    | removed: hubs already emit actor and already gate by oid; nothing to add.              |
+  | B.1  | 6 one expression           | no =meeting_vars= block: the =meet= row's =set= resets the same 5 vars (gate, gate_why, halted, chat, meeting) it already resets on meeting_ended; guard dropped (a trusted new link always wins). |
+  | B.2  | 1 YAGNI                    | removed: with B.1 a new link never waits on a stale meeting, so idle expiry has no consumer. |
+  | B.3  | kept                       | 3 lines in =_effects()=; safety (a run with a missing arg).                            |
+  | C.1  | kept, smaller              | close = drop the problem from state when its (node, box) reads ok (no fix post needed for the state; one =recovered= finding line is kept for the review). |
+  | B.1  | 2 codebase provides it     | =--replay CHAN= -> room.py =_all()= (every author, hub file order) -- one call swap.   |
+  | B.2  | kept                       | the observed rows must be ON the log or replay cannot match live (guardrail: the runnable check of the 177 Z.1 contract). |
+  | E.1  | 6 one expression           | no high-water mark / dedupe: at catch-up end, re-run ONLY the effects of trusted control lines (task start/abort/meet) posted in the last =ORCHD_CATCHUP_S= (60) s with no effect event of theirs on the log.  Covers the STOP-during-restart case; everything else stays fold-only as today. |
+  | A-E  | sequence kept              | one small file: one claimant, phases in order.  Collapsed A+B into one phase (both are row/guard edits). |
+  Net: 9 items -> 6, no new state file, no new recipe block, no oid in the core.
+
+* ORCH AUDIT 2026-11-23T06:4xZ (frp.core.debug, /exec_plan "with audit first"; cluster 77f6700f, chathook eb76177)
+  - Tests re-run at HEAD (not taken from reports): orch_core.test, orchd.test, replay, classroom, playbook-demo 19/19,
+    demo-warm-box 4/4, demo-heartbeat-cserver, excel-view-keep -- all rc 0; chathook npm test 230 pass 0 fail 1 skip;
+    =wc -l bin/orch_core.py= 263 (<= 300).
+  - Counters match items: A 3/3, B 2/2, C 1/1, E 1/1, D 3/5, W 1/4, Live bug intake 6/6 [X] before this audit, Z 0/1.
+  - Every [X] cites a commit on origin/master and a room done report; the room has no open/stale 178 task.
+  - orchd on cj00: active since 03:30:34Z, ORCHD_DRY=1.  orch_core.py, bin/orchd and the recipes are unchanged since
+    then (only bin/demo-heartbeat.sh 5668791d 07c8d3e9, which orchd runs fresh every tick) -> no restart needed; the D.4
+    recipe rows (warm_cold, token_stale) loaded at 03:30 are the current ones.  --replay chathooks --since 05:44Z on cj00:
+    13 effects (meeting_stop / abort / leftovers ... for the 05:57Z SIGTERM restart).
+  - GAP found + filed: 5 bug events from the live meeting had no fix and no F item -- 871462/0dcbf1 (dups of D10, closed
+    by F.5 eb76177), 1844ba/84211b (font size, closed by chathook 8258ff4), 30e7d0 (NEW -> F.7, with a crash loop found in
+    the worker log) and D12 (-> F.8).  The intake rule (one F item per bug event) was not followed between 05:10 and 06:41Z.
+  - Remaining open items need the owner live + ORCHD_DRY=0: D.4 (re-warm by orchd), D.5 (3 Meet-now starts <= 10 s),
+    W.2-W.4 (join the prepared meeting), Z.1 (the warm half).  All plan-side and pool preconditions are met (warm gate
+    3.1-3.7 s live, pool rows ok).
+
+* Goal [5/6]
+  - [X] G1 Only the owner can drive the demo: a control verb from any other session, box or actor is an ask (F1).
+    :MEASURED_DONE: A (3fd80a9e) + Z dry spoof 6573dd -> no effect
+  - [X] G2 A new owner link always starts a clean meeting (no var of the previous one leaks); =start= without a chat
+    is refused (F2, F3).
+    :MEASURED_DONE: A.2 + A.3 (3fd80a9e) + Z dry meet A then B -> meeting_start each
+  - [X] G3 Nothing is lost or stuck: problems close when the probe reads ok again; a STOP during a restart is
+    executed after it (F4, F6).
+    :MEASURED_DONE: C (1b56431d) + E (3316def1) + Z dry: STOP during restart -> 1 abort; drift -> recovered
+  - [ ] G5 A meeting that ends is cleaned up within 60 s (worker stopped, runs aborted, demo leftovers closed), and a
+    new meeting is READY within 10 s of the owner's link (owner 01:42Z): receipt, transcript subscribed, brief posted,
+    every pool box's Excel up -- because warming and cleaning happen BEFORE the link, not after it (F2, F8).  With
+    Phase W (owner 02:18Z) the perceived start is 0 s: the system prepares the meeting and the owner joins it.
+  - [X] G6 The demo artifacts are trustworthy (owner 2026-11-25T01:45Z, Phase U): every turn's pane.html renders
+    with no blank gap / overflow / raw markdown / broken asset, and every playbook's Excel numbers are stable across its
+    complete runs (oracle passes on each final xlsx); each defect class found is an F item.
+    :MEASURED_DONE_2026-11-25T05:0xZ: Phase U (7a15d7ad) + F.46 (wwwrootsdx c5e7bcd, ** 73->0) + F.47 (7534e164, lost
+      turn retried/reported) + F.48 (named sheets 60/60, write-fail 0) + F.49 (scout oracle 3/3, was 6/16); new runs
+      oracle all-pass garage 3/3, svb 3/3, scout 3/3.
+  - [X] G4 Replay = live: =orch_core.py --replay= of the log (any caller) reproduces orchd's effect list including
+    tick/reconcile effects, =cmp= equal (F5, F7) -- the precondition of plan 177 Z.1's test_tool.
+    :MEASURED_DONE: B (b8676abc) + Z dry --replay 9 effects = orchd 9, CMP EQUAL
+
+* Dependencies
+  - [X] D1 Plan 177 phases A B K E O P M DONE (cluster 877d0736): core, shell, schema, recipes, tests, cj00 service.
+  - [X] D2 room.py writes =from= / =box= / =ts= on every line (=post()= l.352); =stream()= tails the hub file raw.
+  - [X] D3 The owner's AAD oid is known: =3cd85841-c097-4c61-96e4-4f8732e9d9cf= (chathook plan 19 Y.2, DEMO_OWNER_ID).
+
+* Context
+  - Code: (link "/workspace/cluster/bin/orch_core.py" 0) (link "/workspace/cluster/bin/orchd" 0)
+    (link "/workspace/cluster/archive/orchd-recipes/demo.json" 0) (link "/workspace/cluster/bin/room.py" 15900)
+  - Design it must keep (177 Design + R1-R7): pure core, no clock / I/O / model in =orch_core.py=; rules are recipe
+    rows (data); effects closed set post | say | run; schema (=schema/event.schema.json=) the only contract.  Every fix
+    below is either one guard / one generic rule in the core (with a fail-before test) or one recipe row.
+  - Hubs that legitimately post control events (from 177 K): the helix inbox (=*_on_connector= on helix, S3) and the
+    meeting worker (=meeting-qa-<id>= on c07, S1/S2).  =box= is set by room.py from the host it runs on.
+  - KISS (audit of this plan): every phase edits the same 226-line core, so A -> B -> C -> D -> E run in sequence
+    (=:after:=), one claimant at a time -- parallel edits of one small file only make merge conflicts.
+  - Not a finding (checked): fold speed; the probe TSV columns match =COLS=; dry-mode in-memory dedup of reconcile posts.
+
+* DONE Phase A -- trust + meeting lifecycle: identity from the writer's box, clean meeting state (F1 F2 F3) [3/3]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 =_trusted()= = =line.from= matches a recipe hub glob AND =line.box= is in that hub's box list (room.py sets
+        =box= from the host it runs on); =roles.owner= drops the literals "owner" and "user" (the hubs already gate on
+        the owner's oid before they post a cmd -- chathook meeting-qa.ts isOwner, plan 19 Y.2).
+        :test_tool: =python3 bin/orch_core.test.py= new cases FAIL before: =from meeting-qa-evil box cj05= -> no run;
+                    =from meeting-qa-x box c07 actor user= -> no run; hub + box + owner name -> =run playbook_start=.
+        :MEASURED_DONE: cj08_14_a25479 3fd80a9e (task 590b78 01:41Z): orch_core.test 43/43, new cases failed before (meeting-qa-evil box cj05 -> no run; actor user -> no run; hub+box+owner -> run playbook_start).
+  - [X] A.2 The =meet= row drops its =state.meeting none= guard and =set=s gate, gate_why, halted, chat, meeting to null
+        (the same 5 the meeting_ended row resets) -- a trusted new link always starts clean.
+        :test_tool: fixture: meeting A started with gate ok + halted, no meeting_ended, then =meet= B -> =run
+                    meeting_start= B and =state.vars= gate null, halted null (fails before: no effect).
+        :MEASURED_DONE: 3fd80a9e: meet B over stale meeting A -> run meeting_start B, gate/gate_why/halted/chat/meeting null (failed before).
+  - [X] A.3 =_effects()= refuses a =run= whose filled args contain None: one =say escalation "cannot ACTION: arg
+        unknown"= instead.
+        :test_tool: =start= with gate ok and no chat -> no run, one escalation say (fails before: args [None]).
+        :MEASURED_DONE: 3fd80a9e: start gate ok, no chat -> no run + one escalation say (failed before).
+
+* DONE Phase B -- replay = live (F5, F7) [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] B.1 =--replay CHAN= calls room.py =_all()= (every author, hub file order) instead of =room read=.
+        :test_tool: replay run as two different ROOM_FROM names -> identical output (=cmp=); fails before.
+        :MEASURED_DONE: cj08_14_a25479 b8676abc (task d00f82 02:10Z): replay as c07_chhk_wx and zz_other -> same md5 e09d71aa (failed before: 4 vs 0 effects).
+  - [X] B.2 The probe result is data on the log: the tick handler posts ONE =observed= event (type milestone, name
+        =observed=, payload = the non-ok rows only, cause = the tick) and =reconcile= runs in =step()= on that event --
+        so reconcile is part of the fold and replays.  The probe thread stays in the shell (I/O), the decision moves
+        into the pure step.
+        :test_tool: =ORCHD_DRY=1= for 10 min on cj00, then =orch_core.py --replay chathooks --since T0= vs orchd's dry
+                    effect events since T0: =cmp= equal (fails before: 23 vs 63).
+        :MEASURED_DONE: b8676abc: cj00 orchd DRY 01:59:11-02:10:11Z, --replay since T0 = 2 effects = orchd dry effect events 2, CMP EQUAL (before 23 vs 63).
+
+* DONE Phase C -- problem lifecycle: close on recovery (F4) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: B
+  - [X] C.1 Level both ways: on an =observed= event (B.2) whose rows no longer list an open problem's (node, box), the
+        step drops that problem from state and emits ONE =post finding= (name =recovered=, cause = the problem) for the
+        review; a later drift on the same node is a new problem.
+        :test_tool: unit: problem P open, observed row ok -> one fix with cause P; observed bad again after it -> a new
+                    problem; live (dry): the 9 stale 11-22 problems close at the first tick after deploy (count in the
+                    replayed state 9 -> 0 for nodes that read ok).
+        :MEASURED_DONE: cj08_14_a25479 1b56431d (task 7628ff 02:17Z): orch_core.test 61/61 (3 new failed before). Live dry: 9 -> 9 is correct (all 5 stale keys still DRIFT on cj00 probe 02:17Z); 178 Z planted drift 449095 -> recovered at the next observed.
+
+* DONE Phase E -- restart safety (F6) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :after: C
+  - [X] E.1 At the end of catch-up, orchd runs the effects of trusted control lines (task meet / start / abort) of the
+        last =ORCHD_CATCHUP_S= (default 60) s that have no =effect= event with their id as =cause= on the log; all other
+        catch-up lines stay fold-only.
+        :test_tool: orchd.test.py: stop orchd, post a trusted STOP, start orchd -> exactly one =run abort= effect event;
+                    restart again -> none (fails before: zero).
+        :MEASURED_DONE: cj08_14_a25479 3316def1 (task bc750a 02:21Z): orchd.test 30/30; STOP while down -> exactly 1 run abort at catch-up, 2nd restart adds none (failed before: 0). Z dry: STOP e17914 same.
+
+* TODO Phase D -- end and restart: cleanup on call end, pre-clean + pre-warm, start <= 10 s (F8, owner 01:37Z, 01:42Z) [4/5]
+  :PARKED_2026-11-24T02:1xZ: (orch frp.core.debug) on the OWNER: the code is in, every remaining done_when clause needs
+    the owner live in Teams.  Room tasks closed by the author (D 43c10a -> 002f2d, W 26d0af); do NOT repost to workers --
+    repost both when the owner names a meeting time (asked via c07_chhk_wx 01:31Z + 01:50Z).
+  :needs: {"tier":"wsl","island":"main"}
+  ;; :after: E (E is DONE: satisfied; removed for room plan 01:4xZ)
+  - [X] D.1 Call end is an event: the worker posts =meeting_ended= (payload why=call_ended) when Work IQ reports the
+        call ended (it already detects it to re-join), and keeps listening for a new call on the same link only if
+        a new =meet= names it.  One line at the place that already logs "call ended".
+        :test_tool: chathook =npm test= case: a call-end SSE frame -> one meeting_ended event (fails before: none).
+        :MEASURED_DONE: cj03_58_93e17c chathook 93eff02 (task cb1469 02:46Z): test/meeting-d.test.ts 2/2 (failed before), npm test 214/214.
+  - [X] D.2 The recipe's =meeting_ended= row gains the cleanup actions (bindings, one command each, all idempotent):
+        =meeting_stop= (meeting-qa stop for that meeting id), =abort= (existing), =leftovers= (demo-heartbeat.sh --fix
+        for the leftovers row: control files, stale case, demo rooms), then =event_review=.
+        :test_tool: fixture: meeting_started ... meeting_ended -> effects meeting_stop, abort, leftovers, event_review
+                    in that order; live dry on cj00: an ended Meet-now -> those 4 effect events within 60 s.
+        :MEASURED_DONE: cluster eeb9a527: orch_core.test 61/61 (row case failed before); LIVE dry cj00 meeting_ended 8f024d -> 4 effects in 3.1 s; pool leftovers closed c04 8 / c07 9 / c01 7 sessions, 2nd run 0.
+  - [X] D.3 Pre-clean = D.2 runs on meeting_ended, so the next start finds nothing to clean (no stale worker, case,
+        control file or state var).  Also on orchd start and on every =observed= event with no live meeting: a stale
+        leftovers row -> the same cleanup row (level-triggered, not only at meeting end).
+        :test_tool: kill a worker without meeting_ended, wait one tick -> leftovers cleaned; next link finds 0 leftovers.
+        :MEASURED_DONE: cluster b6d24e7b: playbook-demo.test 17/17 (warm case failed before; stale observed / bad pool row -> full gate, no false READY). Warm gate later cut 14.1 -> 4.2 s by fcca93e7 (ed347c).
+  - [X] D.4 Pre-warm = a standing READY state kept by reconcile (desired state in demo.json =warm=): between meetings,
+        each pool box has Excel + the agent pane open on an empty case (excel-view.ps1 / explore-case warm, idempotent),
+        the Work IQ token is fresh (< 10 min), the brief HTML is pre-rendered, and the last =observed= event is < 2 min
+        old and all ok.  A row that drifts out of warm -> one warm action (data rows, no core code).
+        :test_tool: =demo-heartbeat.sh --tsv= shows a =warm= row ok per pool box between meetings; killing Excel on one
+                    box -> warm again within 2 ticks.
+        :STATE_2026-11-23T04:0xZ: code landed (cluster 04299cd9 5668791d); LIVE pool warmed in 22 s, warm 4/4 + wiq-token ok, EXCEL killed on c08 -> DRIFT -> warm_box up c08 ok in 18 s (applied by hand: orchd DRY).  Open: re-warm by orchd itself needs ORCHD_DRY=0 (177 Z.1); pool repair rows (cserver c07/c01/c08, lane-model c01, prgdu c01/c04) keep the pool not warm-ok.
+        :MEASURED_2026-11-23T05:2xZ: (orch frp.core.debug, /exec_plan) pool now warm-ok -- 3 false pool rows were a heartbeat bug: demo-heartbeat.sh reused $j (bench-ready JSON path) as the field-link flag, so every pool box after the first read cserver '' -> DRIFT (fixed 07c8d3e9 + demo-heartbeat-cserver.test.sh, fails before); manifest re-pinned cserver a40cb4b -> e86c06d (5d908f43); c07 warm up 14 s + wiq-token ok (demo-warm-box.sh); c01 lane-on back to claude-opus-5-5 (lane free).  observed 05:26:47Z: only prgdu c01/c04 (advisory).  Still open: re-warm BY orchd needs ORCHD_DRY=0 (177 Z.1).
+        :MEASURED_2026-11-23T06:1xZ: prgdu repaired by repair task 711118 -- prg-silo.sh gc DAYS (72bfcd3a): c01 29.5 -> 0.9 GB, c04 28.7 -> 4.8 GB (dbbba169); tick observed lists no pool row.
+        :MEASURED_DONE: (orch frp.core.debug 07:57-08:00Z, orchd LIVE ORCHD_DRY=0 on 946bceb3, no hand step) c08 warm ok
+          (sid ssg3dc454b5) -> Stop-Process EXCEL on c08 07:57:38Z -> orchd observed 07:58:47Z [warm:c08] -> problem drift warm c08
+          07:58:48Z -> recipe row warm_cold -> run warm_box up c08 07:59:12Z rc 0 'WARM c08 ok sid=ssg806cc889 started 17s'
+          (fix fixed warm_box) -> observed 08:00:42Z [] (all ok).  Re-warmed by orchd itself within 2 ticks, 94 s from the kill.
+        :ABORT_2026-11-23T08:1xZ: owner ruling "remove the warm, it is buggy, slow, occupy screen" -> the Excel pre-warm is removed by Phase R (R.1); D.4's re-warm proof above stays as history.
+  - [ ] D.5 The start path uses the warm state, all in parallel, nothing probed on the hot path: =meet= -> (a) receipt,
+        (b) =meeting_start= with the pre-fetched token and the link already resolved by the inbox (join id / chat id in
+        the event payload), (c) =brief= posted at once when the last observed event is warm + ok (else the full gate,
+        never a false READY).  Subscribe retries on =backend_unavailable= every 2 s for 60 s (was ~40 s fixed), then on
+        the =callStarted= chat event.
+        :test_tool: three Meet-now starts (warm fleet): link -> receipt, subscribed, brief each MEASURED; all three
+                    <= 10 s from the link (p50 and max in the plan); one start with a planted bad row -> full gate, a
+                    not-ready line, no brief.
+        :STATE_2026-11-23T04:0xZ: code landed (chathook 4a30c07, cluster fcca93e7); warm gate 14.1 -> 4.2 s x3, full gate 55.6 -> 41.9 s.  Open: 3 owner Meet-now starts <= 10 s (owner live) after the pool repair rows clear.  Task ed347c failed twice = blocked on the owner, not code.
+        :MEASURED_2026-11-23T05:2xZ: warm gate on the live pool (c07, --dry-run --brief-only, 09171739): 3.7 / 3.2 / 3.1 s, warm=1, 0 refused (was the 42 s full path: every observed listed a non-ok pool row).  Fix 09171739: warm gate ignores advisory prgdu rows -- the full gate never checks prg disk use, so warm == full (playbook-demo.test 19/19, prgdu case failed before).  Still open: 3 owner Meet-now starts link -> READY <= 10 s (owner live).  prgdu c01 29.5 / c04 28.7 GB > 20: plan 120 has no prg gc yet -- repair room.
+
+* TODO Phase W -- warm meeting: invert the start so the meeting is live the moment the owner joins (owner 02:18Z) [1/4]
+  :PARKED_2026-11-24T02:1xZ: (orch frp.core.debug) on the OWNER: the code is in, every remaining done_when clause needs
+    the owner live in Teams.  Room tasks closed by the author (D 43c10a -> 002f2d, W 26d0af); do NOT repost to workers --
+    repost both when the owner names a meeting time (asked via c07_chhk_wx 01:31Z + 01:50Z).
+  :needs: {"tier":"wsl","island":"main"}
+  :after: D
+  :USER_VERBATIM_2026-11-23T02:18Z: (owner via WeChat, translated from Chinese) "We can redesign the flow so that, as
+    perceived, the meeting starts right away once it begins -- i.e. design a pre-warm step; this probably needs a
+    refactor that changes the underlying flow."
+  :decision: invert the start.  Today: owner starts a Meet-now -> sends the link -> we resolve, subscribe, gate, brief
+    (every step after the link, ~60 s).  After: the WARM step owns the meeting -- it creates the meeting BEFORE the owner
+    needs it, posts the brief into its chat, starts the worker waiting on it, and gives the owner ONE join link; the
+    owner just joins.  The only step left after "join" is the transcript subscribe, which Work IQ allows only once the
+    call is live -- it is made invisible by a 2 s retry plus a backfill from the call start, so nothing said in the
+    first seconds is lost.  The ad-hoc path (owner's own Meet-now link, D.5) stays as the fallback.
+    Perceived start = 0 s: when the owner joins, READY is already in the chat and typed lines are read at once.
+  :rejected: keeping the link-first flow and only shaving it (D.5 alone cannot reach 0: subscribe needs a live call);
+    a permanent always-on meeting (Teams ends idle meetings; a transcript of hours of silence).
+  :USER_VERBATIM_2026-11-23T02:30Z: (owner via WeChat, translated from Chinese) "We can keep the option of choosing an
+    existing meeting, e.g. playbook_rehearsal."
+  - [X] W.1 =warm= action (binding, one command) =warm [--meeting <join link | subject>]=: with =--meeting= it ADOPTS an
+        existing meeting the owner organises (e.g. =playbook_rehearsal=: resolved by join link, chat link or subject in
+        =/me/onlineMeetings=, the same resolve as =chathook meeting config=); without it, it CREATES one (Work IQ
+        =/me/onlineMeetings= create -- MEASURED available in chathook fix.archive/19.transcript.settings.md access
+        table).  Either way it sets spoken language + allowTranscription / recordAutomatically (=meeting config=) and
+        posts {join url, chat id, meeting id, adopted|created} as a =milestone meeting_prepared= event; idempotent: one
+        prepared meeting at a time.  The recipe's desired state names the default (=warm.meeting=, e.g. the subject
+        =playbook_rehearsal=); the owner can switch it by one line in any chat ("use meeting <link|name>").
+        :test_tool: =warm --meeting playbook_rehearsal= -> meeting_prepared with that meeting's chat id (adopted) and its
+                    config read back; =warm= with no meeting -> a new meeting (created); run either twice -> one
+                    meeting_prepared, the second run reuses it.
+        :MEASURED_DONE: cj03_58_93e17c (task 4bbc1e 03:00Z) chathook 0a68e00..c9b1e71 + cluster a96fe6df: LIVE --meeting playbook_rehearsal x2 -> adopted, one meeting_prepared, 2nd reused, config read back en-us+transcription; --slot test x2 -> created, same meeting, one post; meeting-w.test 5/5, room-event 26/26 (failed before).
+  - [ ] W.2 Pre-arm on =meeting_prepared=: start the worker on that meeting (it waits; subscribe retry 2 s), post the
+        brief + "READY -- join here" into the meeting chat, and send the join link to the owner chat (48:notes / WeChat).
+        :test_tool: after warm: the meeting chat holds the brief, the worker =list= shows waiting, the owner chat has the
+                    link -- all before anyone joins.
+        :STATE_2026-11-23T04:0xZ: code landed (chathook 1f3729b, cluster a81ce9f2); LIVE pre-arm on a created test meeting in 69 s (worker waiting, gate ok, brief + READY line) -- the owner-chat link step and the full check wait for a live run with orchd non-dry (177 Z.1).
+        :MEASURED_2026-11-23T07:46Z: (orch frp.core.debug) FIRST LIVE run of W.1 -> W.2 by orchd (ORCHD_DRY=0 since the owner's 07:32Z
+          switch): demo.json desired warm.meeting playbook_rehearsal -> coding (the owner renamed the chat 06:38Z; the live 07:33:56Z
+          warm failed CHAT_ERROR on the old name).  bin/demo-warm.sh --meeting coding on c07 -> WARM ok adopted, meeting_prepared
+          20261123T074618Z-91db0f -> orchd matched row meeting_prepared -> run prearm 07:46:31Z rc 0: 'ready path done after
+          9 s', brief + view links sent, 'prepared meeting ... armed; READY line -> 48:notes'.  Left for [X]: the meeting chat holds
+          the brief, the worker =list= shows waiting -- the owner was IN this meeting (call live), so the before-anyone-joins
+          case needs the next meeting.
+  - [ ] W.3 Instant on join: the worker's first subscribe backfills from the call start (getArtifacts, the existing
+        drop path) so speech in the subscribe gap is kept; typed lines are polled from the first second.
+        :test_tool: join the prepared meeting and speak at once: the first sentence is a segment at the worker (via
+                    backfill if needed); join -> subscribed MEASURED; a typed question in the first 5 s is answered.
+        :STATE_2026-11-23T04:0xZ: code landed (chathook 71a57bb: 2 s subscribe retry + first-subscribe backfill from call start); meeting-w3.test 2/2 (0/2 before), npm test 221/0.  Join checks need the owner's live call.
+  - [ ] W.4 Lifecycle: =meeting_ended= (D.1) -> cleanup (D.2) -> =warm= again (an adopted meeting is re-armed, not
+        replaced: same link, fresh worker + brief), so a prepared meeting always exists; the recipe's desired state (D.4) includes "one prepared meeting"; reconcile re-warms if it is missing.
+        :test_tool: end a meeting -> within 60 s a new meeting_prepared + link in the owner chat; delete it by hand ->
+                    re-warmed within 2 ticks.
+        :STATE_2026-11-23T04:0xZ: code landed (meeting_ended row -> cleanup -> warm, orch_core 63/63; reconcile row warm_missing cluster 4dfd831c, 66/66).  End/delete -> re-warm checks need a live call + orchd non-dry.
+
+* TODO Live bug intake -- work items filed from the meeting channels (cluster plan 177 Phase F, owner 2026-11-23T01:40Z)
+  Not a posted phase of this tree (it is open-ended): the triage session (=demo_heartbeat=, 177 F.4) appends one
+  =F.<n>= item here per =problem bug= event (English; the report translated under :USER_VERBATIM_<ts>:; the bug's room
+  id under :bug:) and posts it as ONE room task in =topic= (=--plan 178 --wi F.<n> --parent 20261123T012840Z-a77427=).
+  The worker posts =done=, then a =fix= event with =cause= = the bug id; the author flips the item [X].
+  Each item: fix + a test that fails before it, like A-E; a fault that reveals a design gap becomes an audit finding
+  F<k> in the MEASURED table above.
+  - [X] F.1 TEST (planted 177 F.4): the owner got no response from the meeting assistant (meeting f4test, S1)
+        :bug: 20261123T015456Z-867a73 (dup: 20261123T015945Z-1a960d, turn 7)
+        :USER_VERBATIM_2026-11-23T01:54:56Z: "no response again"
+        :evidence: meeting f4test turn 3 (dup turn 7); payload.planted=true -- a triage-path test, no real fault
+        :test_tool: the fix event (cause 20261123T015456Z-867a73) closes it as a test; no code change expected
+        :MEASURED_DONE: cj03_58_93e17c 87054607 (task 837513 02:08Z): both bugs payload.planted=true, no code change; fix events 20261123T020355Z-5a49f3 (cause 867a73) + -5ffc13 (cause 1a960d) on chathooks; replay: both CLOSED.
+  - [X] F.2 demo_issues D6 (the demo blocker): after T0 the next playbook turn never starts -- the agent pane stays
+        docked but explore-live settle() finds no composer (STATE_JS ed=None) for 120 s, T1 FAILs "pane never settled",
+        then the agent session closes ("session ... is closing") and the pane disappears.
+        :bug: 20261123T035856Z-5bf790
+        :USER_VERBATIM_2026-11-22T17:47Z: (meeting chat) "when first turn finish, the pane is closed" / "then the second
+          turn can not go on based on the first turn, it is a serious bug need fix"
+        :USER_VERBATIM_2026-11-23T03:57Z: (owner, CLI) "send D6 as 178 issue"
+        :evidence: cluster fix.archive/demo_issues.md D6 (timeline c01 case c41c7 17:42-17:49Z; same in c6fa4 T1-T3);
+          D4 (fixed 488d3e7b) now reports it as "T1/4 FAIL: pane never settled" instead of re-posting T0.
+        :leads: (1) after a finished answer the pane shows a view without a composer (result / new-chat page, composer in
+          another frame) that STATE_JS does not cover; (2) the adapter's execute_script target still points at T0's page;
+          (3) what starts the session close after a settle failure (explore-live say(False) / adapter).
+        :test_tool: on c01 garage: capture STATE_JS + the pane DOM right after T0 (fix.archive/demo_issues.md D6 gains
+          the root cause, file:line); fix + a test that fails before it (explore-live settle on the recorded DOM);
+          then a live garage run on c01 posts T0, T1, T2 PASS with each turn's own answer (D4 report), pane docked.
+
+        :MEASURED_DONE: c07_12_056d5e task ea877b 04:36Z, ref aff21ac3 (fix 14186918): root cause cluster bin/excel-view.ps1 steps (3)/(3b) closed the LIVE agent pane before T1 -- the docked MsoCommandBar has an EMPTY UIA Name on c01 and '' -notmatch $Keep is True; now judged by PaneTitle(bar, first child), an untitled pane is never closed.  bin/excel-view-keep.test.sh 10/10 (8 FAIL before). Live c01 garage case c911f 04:20-04:36Z: T0 ok 255 s, T1 ok 285 s, T2 ok 110 s, 3 distinct answers + own reports, clean_view 'chat:shown' (no reopen).  demo_issues D6 has the cause (file:line).  fix event 20261123T043640Z-7f8ad2 (cause 5bf790) on chathooks.
+  - [X] F.3 the meeting assistant's holding reply is too verbose -- replace it with one short phrase
+        :USER_VERBATIM_2026-11-23T04:31-04:32Z: (meeting chat, translated from Chinese) "the quick ask reply says
+          'asking backend colleague so-and-so to find the full answer, about thirty seconds, the answer will replace this
+          message directly' -- replace it with one simple line" / "'now slow thinking' is OK, that sentence is too
+          verbose.  Treat it as a bug, file it in plan 178, and fix it right now."
+        :evidence: chathook bin/meeting-qa.ts (IDK / HANDOFF with an operator session): `hold` was
+          "**Finding the answer from the backend colleague <op> ... (about 30 s; the full answer replaces this message)**"
+          (zh: the same sentence in Chinese, with the operator name and "about 30 s").
+        :test_tool: test/meeting-u.test.ts expects the holding post to match /now slow thinking/ and contain neither
+          "backend colleague" nor "about 30 s" (fails before); meeting-e.test keeps "no holding text left" after the edit.
+        :MEASURED_DONE: c07_meeting_qa chathook 6553bde 04:3xZ: hold = "**now slow thinking ...**" (one line, both
+          languages); the session still edits the same post into the full answer.  npm test 224 pass 0 fail (1 skip).
+          Live from the next worker start: the running worker 51069d46 keeps the old text until it restarts.
+        :USER_VERBATIM_2026-11-23T04:36Z: (meeting chat, translated from Chinese) "this 'now slow thinking' is too big --
+          no bold, no big font, just one light line"
+        :MEASURED_DONE_2: chathook 8238e95: the holding post renders HOLD_HTML = one small grey line (sub + color #888), no bold,
+          not through render() (which sets 16px); meeting-u.test asserts it (fails before); npm test 224/0.  Worker
+          51069d46 restarted to load it.
+        :USER_VERBATIM_2026-11-23T04:41Z: (meeting chat, translated from Chinese) "the line below is too long, at least remove
+          the host name" / "keep only the time, no tokens, and the model name does not need '@ghe'"
+        :MEASURED_DONE_3: chathook 2cb84dd: the answer footer is "<s> s · <model>" (FAQ answers: "<s> s · FAQ"); host, judge,
+          queue, tokens and backend moved to the worker log (FOOTER line); meeting-qa.test asserts it (fails before);
+          npm test 224/0; worker 51069d46 restarted.
+        :open: the owner's screenshot ("submitted to the backend", 04:40Z) was not found in 48:notes, the meeting chat,
+          any chat updated after 04:30Z, or on c07 disk -- ask where it was uploaded.
+
+  - [X] F.4 demo_issues D9: a typed chat line that merely contains a verb word ("run garage", "begin") fires a command;
+        the owner wants commands only with a slash prefix ("/begin", "/run garage").
+        :bug: (meeting 51069d46; tracked in cluster fix.archive/demo_issues.md D9)
+        :evidence: chathook src/demo.ts typedCmd parses bare verbs; c07_meeting_qa is fixing it (demo_issues D9 "fixing").
+        :test_tool: chathook test: "run garage" typed -> no cmd; "/run garage" -> cmd run garage (fails before); npm test green.
+        :MEASURED_DONE: c07_meeting_qa chathook 8560a3d (deployed on c07: ancestor of eb76177): typed commands need a leading slash, prose with a verb word goes to Q&A. Orch re-ran test/demo.test.ts 06:1xZ: 7/7 pass; with src/demo.ts bin/demo.ts bin/meeting-qa.ts at 8560a3d~1 the D9 case FAILS. Also D5 (run garage after STOP) fixed bb55273, same test file.
+  - [X] F.5 demo_issues D10: speech recognition cuts one sentence into two at 2-8 s pauses
+        :bug: 20261123T050323Z-8a0a60 (owner 05:03Z "my voice was not captured"), 20261123T050355Z-aa964b (sentence dropped),
+          20261123T050407Z-169ea7 ("the recording system lags")
+        :evidence: c07_meeting_qa finding 05:05:48Z over ~/.chathook/meeting/51069d46/segments.jsonl: ASR cuts at ~2-3 s pauses,
+          thought boundaries are > 10 s apart, 2-8 s is the false-cut zone (4 examples).
+        :test_tool: segments fixture with the 4 measured false cuts -> merged into 4 sentences (same speaker, < 8 s gap,
+          continuation start); real sentence boundaries (> 10 s) stay split (fails before).
+        :MEASURED_DONE: cj08_14_a25479 task d2551b 06:05Z, chathook eb76177 (write-up cluster 0d2963fb demo_issues D10): root cause ours -- Work IQ segments carry no end, live tick() closed the turn by ARRIVAL; the 2nd half arrived 8.4-20.1 s later (speech gap 2.6-7.2 s).  Fix: a same-speaker push within T_JOIN re-opens the clock-closed turn.  test/meeting-d10.test.ts on 53 real segments of 51069d46: 4 false cuts one turn each, 36 boundaries > 10 s kept, live == offline turnsOf -- 3/3 (2 FAIL before); npm test 230/0.  Deployed c07, worker restarted 06:04:57Z (no live meeting).  fix events for 8a0a60 + aa964b on chathooks.
+  - [X] F.6 demo_issues D11: transcript arrival lag 90-298 s during 04:30-04:43Z (median 8.9 s otherwise)
+        :bug: same reports as F.5 (owner: "the recording system lags")
+        :evidence: c07_meeting_qa finding 05:05:48Z (arrival lag from segments.jsonl event vs arrival ts); cause not investigated.
+        :test_tool: root cause with file:line in demo_issues D11 (Work IQ delivery vs worker ingest vs subscribe retry), then
+          a fix or a recorded external cause; arrival lag p95 <= 15 s over a 10-min live window.
+        :MEASURED_DONE: cj08_67_D task e9e05c 05:58Z, chathook 8c92e62 (write-up cluster 82bb3826 demo_issues D11): root cause ours -- ingest dedupe key ts(ms)+speaker never matched backfill ts(whole s), and seen[] was not kept across worker restarts (5 restarts 04:35-05:24Z) -> each restart re-emitted the last 300 s: all 29 rows with lag > 30 s were backfill duplicates.  Live-only lag n=94 median 7.7 s p95 18.8 s, grows with utterance length (Work IQ delivers at speech end: external).  Fix: key = capture second + speaker, seeded from --out.  F.6 test fails on bb55273, passes after; npm test 227/0; deployed c07 05:57Z.  fix event for 169ea7 on chathooks.
+  - [X] F.7 the owner spoke in the meeting but the backend did not capture it (meeting 51069d46, now "coding")
+        :bug: 20261123T064106Z-30e7d0
+        :USER_VERBATIM_2026-11-23T06:41:01Z: (meeting chat, typed) "we have spoken but seems backend not capture, which
+          command will notify the backend start listen and process spoken stream?"
+        :evidence: (orch audit 06:4xZ, c07) worker chhk-meeting@51069d46 waited "meeting not live" until 06:31:09Z, subscribed
+          06:39:01Z, backfill 0 new lines; segments.jsonl holds only 2 spoken segments after that (06:39:15, 06:43:29 "哦。")
+          while typed turns 3-6 arrived -- speech between 06:39:15 and 06:43:29 never reached the worker.
+        :evidence_2: (orch audit) after the 05:27:21Z call end, Work IQ create_entity answered backend_error "The transcript
+          backend rejected the request" retryable:false; the worker exited 1 and systemd (Restart=on-failure, 10 s)
+          re-ran it every ~15 s until 05:31:49Z -> 14 meeting_ended/meeting_started pairs on chathooks (each one runs the
+          D.2 cleanup row once orchd is live).  A non-retryable subscribe error must wait for the next callStarted, not exit.
+        :test_tool: root cause (file:line, or Work IQ evidence) in cluster fix.archive/demo_issues.md D13; if ours: fix + a
+          test that fails before it; live: speak 3 sentences in a running meeting -> 3 segments at the worker <= 20 s each.
+        :MEASURED_DONE: cj03_58_9c5bdb task 980318 06:51Z, write-up cluster a925501a (demo_issues D13): NOT ours -- Teams did not transcribe the speech.  The call's own Teams transcript (/me/onlineMeetings/<id>/transcripts 06:39:05-06:45:35Z, VTT via Work IQ) has exactly 2 cues = the 2 src:workiq lines in segments.jsonl; one subscription 0.2 s after callStarted, no drop/resubscribe -> delivery + ingest lossless (2 = 2 = 2).  Capture resumed after the 06:45:35Z transcript restart (5 lines in 35 s, lag 3-11 s).  No code fix; D13 has a 10 s diagnosis recipe (segments vs call VTT).  fix event 30e7d0 on chathooks.  OPEN from :evidence_2: the 05:27Z backend_error crash loop -> filed as F.10.
+  - [X] F.8 demo_issues D12: a Chinese question answered from FAQ memory got the stored ENGLISH answer
+        :bug: (meeting 51069d46 05:12Z; demo_issues D12 "collected")
+        :evidence: c07 worker FAQ hit returns the stored answer verbatim; the FAQ entry was written in English.
+        :test_tool: chathook test: FAQ entry stored in English, question asked in Chinese -> answer in Chinese (fails before).
+        :MEASURED_DONE: cj03_58_e35a7a task 7287aa 06:52Z, chathook 2b04ac7 (write-up cluster e9179438 demo_issues D12): Faq.hit() is a fast hit only when the stored answer's language matches the question's; a mismatch goes to the judge as evidence and is answered in the question's language.  test/meeting-f8.test.ts 0/2 before, 2/2 after; npm test 232 pass 0 fail.  Live worker on c07 takes it at its next start (not restarted mid-call).
+  - [X] F.9 three tasks spoken in one breath were split wrong: the 2nd turn held only "第二个任务" (no task), and its
+        content was merged into the 3rd
+        :bug: 20261123T070717Z-816241
+        :USER_VERBATIM_2026-11-23T07:06:45Z: (meeting, spoken, translated) "the split of these three tasks is not right: the
+          second one only has 'second task' and does not say what the task is; it got mixed with the third."
+        :evidence: (orch, c07 segments.jsonl) ASR segments 07:05:41 "第一个任务，列出...机器名。第二个任务。" and 07:05:51
+          "测试一下那个慢思考的回血是不是work第三个任务，汇报一下计划178..." -- the ASR cut sits AFTER "第二个任务", so the
+          enumerator "第二个任务" ends segment 1 and its body opens segment 2, which also carries the 3rd task.  The worker
+          turned each ASR segment into one question (turn 2 = task 1, turn 4 = task 3 with task 2's body lost).
+        :test_tool: chathook test on these 2 segments: the question splitter yields 3 questions, each with its own body
+          ("列出...demo readiness 的机器名", "测试...慢思考的回血是不是 work", "汇报...178 的执行情况") (fails before).
+        :MEASURED_DONE: cj08_14_fd433f task 0a1218 07:23Z, chathook f4fa332 (write-up cluster 969f2601 demo_issues D14): the turner splits before every task enumerator (第N个任务/问题/条, first|second|next task at a sentence start) and a turn ending on a bare enumerator waits up to 30 s for the same speaker's body.  Orch re-ran 07:3xZ: test/meeting-f9.test.ts 5/5 now, 1/5 with src/providers/meeting.ts at f4fa332~1; npm test 240 pass 0 fail.  LIVE: c07 chathook pulled to 9b21c09 07:22:55Z and worker chhk-meeting@51069d46 restarted 07:33:27Z after the pull -- running the fix.
+  - [X] F.10 the meeting worker crash-loops on a non-retryable transcript error (F.7 :evidence_2:)
+        :bug: (orch audit 06:4xZ; c07 journal chhk-meeting@51069d46 05:27-05:31Z)
+        :evidence: after the 05:27:21Z call end, Work IQ create_entity answered backend_error retryable:false; ingest exited 1
+          and systemd (Restart=on-failure, 10 s) re-ran the worker every ~15 s until 05:31:49Z -> 14 meeting_ended /
+          meeting_started pairs on chathooks; with orchd live each pair runs the D.2 cleanup row.
+        :test_tool: chathook test: create_entity backend_error retryable:false -> the worker stays up, waits for the next
+          callStarted, posts no meeting_ended (fails before: exit 1).
+        :MEASURED_DONE: cj08_14_773317 task f80ca7 07:23Z, chathook 9b21c09 (write-up cluster 9f120b9e): waitSub() treats create_entity backend_error retryable:false like backend_unavailable -- the ingest stays up, retries every 2 s, re-subscribes on the next call; bounded by WORKIQ_WAIT_S so a real rejection ends the worker once.  Orch re-ran: test/meeting-f10.test.ts 1/1 now, 0/1 with bin/workiq-rt.mjs at 9b21c09~1.  LIVE: c07 chathook pulled to 9b21c09 07:22:55Z and worker chhk-meeting@51069d46 restarted 07:33:27Z after the pull -- running the fix.
+  - [X] F.11 a diagram the meeting assistant posts into the meeting chat cannot be viewed by the owner (3 reports): it
+        posts PNG / SVG / raw mermaid source; every diagram must arrive as Markdown that Teams renders in the message
+        (owner 07:41Z correction: Markdown, NOT PNG; first test which Markdown form renders in Teams) (meeting 51069d46, S1)
+        :bug: 20261123T044922Z-48df7f (t18, never filed: orchd was dry) (dups: 20261123T073259Z-ba44e6 t78,
+          20261123T073451Z-204fcd t2, 20261123T074145Z-443e4c t14 "你完全给搞反了。" = "you got it completely backwards",
+          20261123T074524Z-6d9e43 t22, 20261123T075006Z-85de6e t28, 20261123T074800Z-dccc2d t25)
+        :USER_VERBATIM_2026-11-23T04:49:22Z: "不行啊，你这个图我打不开啊。" (translated from Chinese: "No good, I can't open
+          this diagram of yours.")
+        :USER_VERBATIM_2026-11-23T07:32:37Z: "你又给我贴了一个我根本看不了的architecture的图要用html render那种我卖的的architecture图。"
+          (translated from Chinese: "You posted me another architecture diagram I simply cannot view -- it must be the
+          HTML-rendered kind of architecture diagram.")
+        :USER_VERBATIM_2026-11-23T07:34:51Z: "记住，以后我再要什么图的时候。 底是用svg或者mermind画出来的，可以在markdown里，可以在html里面render的图，你给我整一个png，我这根本看不了。"
+          (translated from Chinese: "Remember: from now on, when I ask for any diagram -- underneath it is drawn with SVG
+          or mermaid, a diagram that renders in markdown or in HTML -- and you hand me a PNG; I simply cannot view this.")  (re-translated 07:4xZ by cj07_teams_meeting_qa: the
+          sentence complains ABOUT the PNG; the earlier "give me a PNG" reading was wrong)
+        :USER_VERBATIM_2026-11-23T07:41:3xZ: "我根本没有要求一律发png，我要求的是一律发markdown，我们先试验一下能不能在teams里面render。"
+          (translated from Chinese: "I never asked for PNG every time; I asked for Markdown every time -- let's first
+          test whether it renders in Teams.")
+        :MEASURED_2026-11-23T07:42Z: (cj07_teams_meeting_qa, turn 13, post 1795419698162) test post: a ```mermaid fence
+          -> chathook render emits <codeblock class="PlainText"> (source only, Teams runs no mermaid); a monospace
+          box-drawing diagram in a code fence + a Markdown table -> Teams codeblock + native <table>.
+        :USER_VERBATIM_2026-11-23T07:45:20Z: (meeting chat, typed, bug 20261123T074524Z-6d9e43) "can not render" -- the
+          owner's verdict on the 07:42Z test post: that form does not render for him either.
+        :USER_VERBATIM_2026-11-23T07:47:56Z: (meeting chat, typed, bug 20261123T074800Z-dccc2d, t25) "why I can not open the html
+          loading slow and spin for ever?" -- the HTML file card c07_meeting_qa posted 07:47:10Z (plan177-architecture.html,
+          inline SVG, msg 1795419968063) spins forever in Teams file preview.  So the file-card path works for pane.html
+          (t28) but not for this upload: compare the two (size, SharePoint location, MIME) in step 1.
+        :evidence: turn 18 answered the 04:47:55Z handoff "draw a flow chart" (20261123T044807Z-16e2fa); turn 78 answered the
+          07:26:50Z handoff "post the updated plan 177 architecture graph here" (20261123T072650Z-e916b6).  Related: F-era
+          bug 20261123T050355Z-aa964b -- an HTML file card is visible to in-org attendees only (guests cannot open it).
+        :USER_VERBATIM_2026-11-23T07:49:42Z: (bug 20261123T075006Z-85de6e, t28) "嗯，文件预览支持打开H T M，我经常用这个功能，我们的
+          面板H T M就是这样发的。" (translated from Chinese: "Mm, file preview does support opening HTML; I use it all the time
+          -- our pane HTML is sent exactly this way.") -- corrects an answer that said Teams file preview cannot open HTML:
+          an HTML file card (the pane.html path) IS a valid delivery for the owner (turn 26 asked: HTML containing the
+          Markdown, or Markdown posted straight into the chat, then test which renders).
+        :test_tool: a test on the slow-thinking answer path: an answer that carries a diagram is posted as Markdown that
+          Teams renders in the message (the form the owner accepts from the 07:42Z test: text diagram / table), never as a
+          PNG, raw mermaid / SVG source or a file-card link; fails before on the turn-78 answer.  The rule also goes into the meeting answerer's standing instructions.
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) chathook 42f57f3 on origin (task a73b5f, cj03_58_9c5bdb);
+          test/meeting-f11.test.ts pass now, 0 pass 1 fail with src at 42f57f3~1.
+  - [X] F.12  one spoken question that switches language mid-way is answered as two (two IDK posts)
+        :bug: 20261123T073040Z-8e7b1d
+        :USER_VERBATIM_2026-11-23T07:30:36Z: (meeting chat, typed) "bug quick system should combine or merge like last 2
+          spoken message!"
+        :evidence: (orch, c07 segments.jsonl + journal) 07:29:19 "你们现在用的系统是frp core的系统吗?就是说有一个functional
+          reactive programming的。" then 07:29:34 "Structured to handle the all events." (same speaker, 15 s apart, the
+          sentence continues in English) -> turn 66 IDK + turn 67 IDK, two holding posts.  F.5 (eb76177) joins only within
+          T_JOIN 8 s; this gap is 15 s and the second half starts a new language.
+        :test_tool: chathook test on the 2 real segments: one question, one answer (fails before: 2 turns); the F.5 / F.9
+          fixtures still split where they did (36 boundaries > 10 s kept, 3 enumerated tasks).
+        :MEASURED_DONE: cj08_67_D task feefc3 07:47Z, chathook 4bfd5f1 (write-up cluster 10094b1e demo_issues D15): the join gap was start-to-start; the zh half was spoken ~14 s, so the real pause was ~1 s.  Gap = next start - spoken end (arrival - 3 s delivery floor).  Orch re-ran 07:5xZ: f12 + d10 + f9 tests 11/11 now; f12 0/1 with src/providers/meeting.ts at 4bfd5f1~1.  Not yet live: the c07 worker takes it at its next start (call on).
+  - [X] F.13  orchd live: a meeting worker RESTART is read as a call end -> cleanup + warm run on the live meeting
+        :bug: demo_issues D13 (owner switched orchd live 07:32Z, c07_meeting_qa finding 07:35Z)
+        :evidence: chathooks 20261123T073304Z-dbaf2c = worker leave line meeting_ended why=SIGTERM (a restart, not a call
+          end) -> orchd (ORCHD_DRY=0 since 07:32:56Z) ran meeting_stop, abort, leftovers, event_review, warm 07:33:09-07:33:56Z
+          on the live meeting 51069d46; warm failed "no meeting chat with topic playbook_rehearsal" (the owner renamed the
+          meeting chat to "coding" 06:38Z).
+        :test_tool: orch_core.test: meeting_ended why=SIGTERM -> no effect, meeting kept; why=call_ended -> the D.2 cleanup
+          still runs (fails before: 5 effects on SIGTERM).
+        :MEASURED_DONE: orch frp.core.debug ba90f08a: demo.json meeting_ended row guard why != SIGTERM (one data row, no core code); orch_core.test 75 ok, the SIGTERM case failed before (5 cleanup effects); call_ended still cleans up.  Deployed: cj00 orchd restarted live 07:40:39Z on ba90f08a (catch-up 4226 lines, no spurious run effect).
+  - [X] F.14 a typed "/run garage" in the meeting chat starts nothing and acks nothing (owner waited, then wanted to attach
+        c01 by hand) (meeting 51069d46, S2)
+        :bug: 20261123T075306Z-17df9a (dup: 20261123T075446Z-2750e5 t3)
+        :USER_VERBATIM_2026-11-23T07:53:02Z: (meeting chat, typed) "why after I type run garage, 10s passed but nothing
+          happen, I need attach the c01"
+        :USER_VERBATIM_2026-11-23T07:54:41Z: (meeting chat, typed, dup t3) "only see a warm empty, nothing happen" -- the only
+          visible activity was orchd's warm_box token refresh (07:52:42Z), unrelated to the run.
+        :evidence: (demo_heartbeat) c07 worker journal 07:51:08.506Z "CMD turn 1 Bartuer Zhou: run garage" -> Teams chat ack
+          07:51:09; room cmd 20261123T075108Z-8e18b1 (task/run, subject garage, actor owner, from meeting-qa-51069d46).
+          After it: NO room ack from startHere (K.3 executor in bin/meeting-qa.ts), the started-set file
+          ~/.chathook/demo-started/19_meeting_NmE5...json is [], no run_started, no orchd effect (demo.json has no row for
+          task/run; only start -> playbook_start), c01_demo_field silent (its log ends 02:25:59Z; fieldAct run needs
+          DEMO_RUN_CMD, unset).  The worker had restarted 07:50:52Z (16 s before).  Same verb at 05:05:23Z: also no run.
+        :test_tool: one test on the path cmd run garage (owner, hub) -> exactly one executor fires playbook-demo for garage
+          and posts ONE ack + run_started <= 10 s (fails before: no ack, no run); also right after a worker restart.
+        :VERIFIED_2026-11-23T09:1xZ: (frp.core.debug) 370f47ab on origin; orchd.test F.14 x3 ok now; with demo.json at 370f47ab~1 all 3
+          FAIL (no effect, no run_started in 12.1 s).
+  - [X] F.15 slow_answered is lost when the meeting worker restarts -> every answered slow question goes stuck (orch-found)
+        :bug: (demo_heartbeat, orchd stuck 20261123T075917Z-8184dc t4 + 20261123T075918Z-805f98 t5)
+        :evidence: slow_asked t4 07:56:19Z (-> c07_meeting_qa) and t5 07:56:28Z (-> cj02_teams_meeting_qa); both answered (facts
+          07:59:02Z turn 4, 07:56:55Z turn 5, meeting 51069d46).  The worker restarted 07:56:59Z (SIGTERM) -> 07:57:04Z;
+          bin/meeting-qa.ts freeOp() posts slow_answered only from the in-memory `asked` map (turn -> op), which a restart
+          empties, and t5's fact landed 4 s before the stop (before the next room refresh).  No slow_answered -> orchd
+          span slow_asked stuck at 120 s twice (paired by hand 08:00Z).  The demo worker restarts often (F.13).
+        :test_tool: chathook test: slow_asked t4 -> worker restart -> fact (meeting, turn 4) -> ONE slow_answered subject
+          <id>/t4 (fails before: none); a fact already seen before the restart is not answered twice.
+        :VERIFIED_2026-11-23T09:1xZ: (frp.core.debug) chathook 375cebb on origin and on c07 (worker restarted 09:00:37Z on it);
+          test/meeting-f15.test.ts 2/2 pass; with the src at 375cebb~1: 1 pass 1 FAIL.
+  - [X] F.16 an orchd restart between a line's effects drops the rest: bug dccc2d got owner_chat but never its triage say
+        (orch-found)
+        :bug: (demo_heartbeat; orchd stuck 20261123T075814Z-b212f5 for bug 20261123T074800Z-dccc2d, t25)
+        :evidence: cj00 journal: 07:48:00 "20261123T074800Z-dccc2d problem/bug -> ['owner_chat', 'triage']"; effect
+          owner_chat posted 07:48:01Z; systemd stopped orchd 07:48:02 (restart; again 07:48:30) before the triage say.
+          Catch-up (178 E.1, orch_core.catchup) re-runs only task meet/start/abort (CATCHUP_VERBS) -> the triage say was
+          never sent, the bug span went stuck 10 min later (07:58:14Z) and was triaged by hand (F.11 dup).
+        :test_tool: orch_core.test: catch-up over [bug line, its owner_chat effect line only] -> pending = the triage say
+          (once); a bug whose 2 effects are both on the log -> nothing (fails before: nothing in both cases).
+        :VERIFIED_2026-11-23T09:1xZ: (frp.core.debug) 02a18910 on origin; orch_core.test 87 ok incl. 3 F.16; with orch_core.py at
+          02a18910~1: FAIL F.16 pending = [].
+  - [X] F.17 a SPOKEN sentence that merely contains "开始demo" fires a start command (F.4 fixed only typed chat) (meeting
+        51069d46, S1)
+        :bug: 20261123T080814Z-32471a
+        :USER_VERBATIM_2026-11-23T08:07:38Z: (meeting, spoken) "我觉得好像有识别的错误，就是上线以后，第二个也是，这是不对的。第二个是
+          一个。 需求。 把这个继承一个bug，这是一个需要fix的地方。" (translated from Chinese: "I think there is a recognition
+          error: after it went live, the second one too -- that is wrong. The second one is a requirement. File this as a
+          bug; it is something that needs fixing.")
+        :evidence: c07 worker journal 08:07:12.555Z "CMD turn 1 Bartuer Zhou: start \"如果开始demo以后，我们能使用。 demo机器上的。\"
+          via live" -> room cmd 20261123T080712Z-7b3890 (task start) + chat ack "start: already started" -- the sentence is
+          a question / requirement ("after the demo starts, can we use ... on the demo machines"), not a command.  Harmless
+          this time only because the runs had started 08:06:34Z; orchd also escalated it (gate).
+        :test_tool: chathook test: spoken "如果开始demo以后，我们能使用。 demo机器上的。" -> no cmd, goes to Q&A (fails before:
+          cmd start); a spoken command form the owner uses (e.g. "开始演示" alone) still fires; the F.4 typed cases still pass.
+        :measured: 2026-11-23T08:1xZ (c07_meeting_qa) chathook f5b98cf: spokenCmd returns null on a conditional / time
+          clause (如果 要是 假如 等 以后 之后 的时候 / if when after once later before) before the start pattern; test
+          "spoken: a conditional or time clause ..." fails before (6 cases), passes after; "好，现在开始在C 04上好车库这个demo"
+          -> run garage and "开始演示。" -> start still fire; npm test 251 pass 0 fail; worker 51069d46 restarted.
+  - [X] F.18 REQUIREMENT (was misfiled as part of bug 32471a): after a demo starts, share the remote demo machine's
+        screen in the meeting directly (meeting 51069d46, S1)
+        :USER_VERBATIM_2026-11-23T08:07Z: (meeting, spoken) "如果开始demo以后，我们能使用。 demo机器上的。 没有功能，直接开始share
+          那个远程机器的屏幕就好了。" (translated from Chinese: "after the demo starts, can we use ... on the demo machine;
+          [if there is] no such feature, just start sharing that remote machine's screen directly.")  08:08Z: "re-handle my
+          requirement that was misrecognized."
+        :bug: 20261123T082103Z-cb352b (t18, filed here: the same switch-the-shared-screen fault) (dups: 20261123T082232Z-edb263 t21, 20261123T082928Z-d56609 t32; t65 20261123T114214Z-411687 WITHDRAWN by the owner 11:56Z, see F.29)
+        :USER_VERBATIM_2026-11-23T08:22:2xZ: (dup t21) "为什么我在演示的时候就不能打开windows app呢?这是什么道理?" (translated from Chinese:
+          "Why can't I open Windows App while presenting? What is the reason?") -- the owner asks why view cannot OPEN the
+          box's Windows App window itself (ll_view only focuses an open one).
+        :USER_VERBATIM_2026-11-23T08:20:45Z: "我并没有看到你切换我们现在还是在shareC 01。" (translated from Chinese: "I did not see you
+          switch; we are still sharing c01.")
+        :evidence_2: 08:17:15Z cmd view c04 ("share screen c04") -> ll_view ack 08:17:18Z "view c04 FAILED rc=1 (1.2 s) no
+          Windows App window titled c04 -- open its demo-view.sh link on this PC": ll_view only FOCUSES an already open
+          window, so a box the owner has not opened yet cannot be switched to; c07_meeting_qa posted the link instead
+          (fact 08:18:34Z) and a UIA switch was handed off 08:19:59Z.
+        :context: today the presenter shows a box with =view <box>= (chathook 19 V.6: ll_view on the owner's laptop opens
+          the box's Windows App link, cluster bin/demo-view.sh) and the OWNER shares that window by hand in Teams.
+        :proposal: on run_started for box B, orchd emits =view B= (177 Z.1 carries V.7 "orchd's view <box> effect on a box
+          change"); full auto-share needs the Teams client to share a window -- no Graph API for screen share, so the
+          last click stays the owner's unless ll_view drives the Teams share UI (UIA).
+        :USER_VERBATIM_2026-11-23T08:29:03Z: (dup t32) "这太奇怪了，就是我看到的share的screen跟另外一个入会的人看到的share screen不是一个
+          screen。" (translated from Chinese: "This is very strange: the shared screen I see is not the same screen another
+          attendee sees.")
+        :evidence_3: every ll_view ack 08:24-08:29Z puts the box window on monitor \\.\DISPLAY2 with "on_target":false
+          (fullscreen, foreground) -- the window is NOT on the target monitor; if Teams shares the other monitor (or a
+          window that is not the one in front), the guests see something else than what the owner looks at.
+        :USER_VERBATIM_2026-11-23T11:42:05Z: (t65, WITHDRAWN -- not a bug, owner 11:56Z; guest chaochao, spoken) "现在啥也看不见啊，现在啥也看不见。" (translated from
+          Chinese: "I can't see anything now, nothing at all.") -- 11:41:44Z the owner switched the share from his Mac to the
+          Windows screen ("你现在能看见我windows屏幕吗?"); the guest saw nothing for >= 20 s (owner 11:42:08Z: "can't see it now,
+          it will show in a moment").
+        :test_tool: /run garage in a live meeting -> within 30 s the owner's laptop shows c01's Windows App window,
+          ready to share (one click), without typing view c01.  And view <box> for a box whose window is NOT open yet opens it
+          (demo-view.sh link) and focuses it <= 30 s, rc 0 (fails before: rc 1 "no Windows App window titled c04").  And the window lands on the SHARED
+          monitor (on_target:true) -- a guest's view of the share shows the same box (fails before: on_target false).
+        :decision_TAKEN_2026-11-23T08:35Z: (owner via CLI, cj05_106_orchbak) "I have tested, only works way is share screen
+          not share the remote app, other wise we need stop and reshare ... I think the only requirement for the demo
+          machine is to make the desktop clean".  So: the owner shares monitor A (the SCREEN) once; no window share, no UIA
+          on the Teams share UI (the :proposal: above is closed).  Parts 1+2 here are done (task d55160, 74d7f3aa +
+          7227466).  The open part 3 (on_target false = the box window is not on the shared monitor) and the clean-desktop
+          requirement moved to plan 177 Phase V: V.2 (ll: box window on the shared monitor, others minimised, DND) and
+          V.3 (inside the box: Excel + agent pane only, nothing on top).
+
+        :VERIFIED_2026-11-24T01:4xZ: (frp.core.debug, exec_plan) LIVE by its worker (task d55160, 74d7f3aa + chathook 7227466): planted run_started garage 08:33:57Z
+          -> orchd view c01 -> ll_view 'in front (1.9 s) foreground:true' = 4 s; view c04 for a closed window opened it (1.7 s).
+          The screen-not-window rule moved to 177 Phase V (owner 08:35Z); V.2 stays there.
+  - [X] F.19 "/begin" acks "playbooks starting" and posts run_started x3, but NO playbook runs: playbook-demo sends the
+        `follow playbook` line into 48:notes to field@<host>, and no field relay reads it (meeting 51069d46, S1)
+        :bug: 20261123T081136Z-04fcfe (t9) (dups: 20261123T081239Z-9ec4b4 t0, 20261123T081249Z-e54f75 t1,
+          20261123T081258Z-a8e961 t2)
+        :USER_VERBATIM_2026-11-23T08:11:16Z: "还有我第一条打了begin以后什么都没有开始，这是怎么回事儿?" (translated from Chinese:
+          "Also, after my first line typed begin, nothing started at all -- what is going on?")
+        :USER_VERBATIM_2026-11-23T08:12:xxZ: (t0/t1/t2, one sentence growing) "仍然只是一有一个warm。 我们是不是实现的时候又搞了什么
+          timer time out这种玩意儿，所以搞的系统特别慢。 把我们最关键的这个开始demo整的起码无比。" (translated: "Still only one
+          'warm'. Did we again build in some timer / timeout thing that makes the system so slow? Make our most critical
+          piece, starting the demo, at least rock-solid.")
+        :evidence: (demo_heartbeat) c07 worker 08:06:31.843Z "START all pid 38853" (startAct, DEMO_GATE=0 playbook-demo.sh
+          --no-brief); /tmp/demo-start.log: "sent [chat 48:notes] --to field@CPC-bazho-O35AU|03PFZ|6YW5D :: follow playbook
+          ..." + HOLD x3; room run_started svb/scout/garage 08:06:34-38Z.  Then: no playbook_run.py on c01/c04/c07 (host or
+          officeagent-on), no case opened, no turn_started from any field (the svb turn_* lines 08:08:57Z+ are
+          cj10_67_idle's test replay).  on c01 no `chathook.mjs link serve` (48:notes field relay) process was found 08:13Z, so the
+          48:notes ask reaches no one.  By contrast c07_meeting_qa's 07:58:02Z room `say --to c01_main` of the same
+          line was delivered (room-dispatch) and ran garage.  run_started is posted on SEND, not on a field's ack.
+          Related F.14 (run had no executor at all).
+        :test_tool: e2e on one pool box: "/begin" -> each pool field acks the follow line and posts case opened +
+          turn_started T0 <= 60 s, delivered via the room (say --to <box>_main) not 48:notes; run_started only after
+          the field's ack; a box with no reader -> a REFUSED / problem line within 30 s, never a silent HOLD (fails
+          before: silent, 0 runs).
+        :STATUS_2026-11-23T09:1xZ: fix 10787050 (route = room say --to <box>_main + ack gate); playbook-demo.test 21/21
+          now.  Still [ ]: its :test_tool: is a LIVE /begin (no /begin since the fix landed 08:24Z; the 08:33:57Z run was
+          the F.18 planted test) -- tick on the next live /begin (with F.23).
+        :VERIFIED_2026-11-24T01:4xZ: (frp.core.debug, exec_plan) LIVE: the owner's typed /begin (task start, actor Bartuer Zhou) at 11:40:32Z and
+          13:09:42Z -> orchd room say --to c04/c07/c01_main, room-dispatch 'delivered to' each, run_started only after it
+          (11:40:41-11:41:00Z, 13:09:52-13:10:11Z); 13:09 set run_done svb 6/6, scout 6/6, garage 5 turns (13:32-13:38Z).
+          No silent HOLD.  (11:40 set: svb never posted run_done -- not a start-path fault.)
+  - [X] F.20 the D.4 "warm" Excel window (an empty pre-opened case) stays in front of the real demo window, and the
+        owner sees it as slow and useless -- he asks to drop warm (meeting 51069d46, S1)
+        :bug: 20261123T081558Z-e712f9 (t7)
+        :USER_VERBATIM_2026-11-23T08:15:29Z: "还有这个worm，其实上它挡住了那个真正要demo的。 东西了，那我们能不能不要这个warm，我觉得这个
+          东西又耗时又没什么用。" (translated from Chinese: "And this warm thing actually covers what we really want to
+          demo. Can we drop this warm? I think it is time-consuming and useless.")
+        :evidence: the shared screen showed only the warm window (bugs 9ec4b4/e54f75 08:12Z "仍然只是一有一个warm" = "still only one
+          warm", filed under F.19) while the runs started 08:14Z ran in their own Excel window behind it.  warm =
+          bin/demo-warm-box.sh up -> demo_warm_box.py: one Excel + agent pane on an empty case per field (D.4), kept up
+          by orchd warm_box effects (07:52-08:06Z).  This is the owner's design call on D.4, not only a z-order fix.
+        :test_tool: decide with the owner first: (a) no warm at all (D.4 off: orchd warm_box rows removed, the run opens
+          its own window), or (b) the run REUSES the warm window / closes it before T0.  Then a test on one pool box:
+          after "/begin" the foreground Excel window is the run's case within 10 s and no empty warm window is visible
+          (fails before: the warm window is on top).
+        :MEASURED_DONE: owner chose (a) no warm at all (CLI 08:1xZ 'remove the warm ... remove it now!') -> Phase R R.1 (19b06398, live 08:23Z): no warm window is opened any more; the run opens its own case window.
+  - [X] F.19 REQUIREMENT: the warm window hides the real demo -- close the warm (empty-case) Excel window as soon as a
+        playbook's case opens on that box, or drop warm (owner judges it slow and useless) (meeting 51069d46, S1)
+        :USER_VERBATIM_2026-11-23T08:16Z: (meeting, spoken, translated from Chinese) "this warm actually blocks the thing we
+          really want to demo; can we not have this warm -- I think it is time-consuming and useless."
+        :evidence: owner screenshot msg 1795421585804 08:12Z: the only window on screen was "kiss demo 178 D.4 warm (empty
+          case)" while garage/svb/scout had not started (D1); after the 08:14Z start the warm window still sat in front.
+        :test_tool: /run svb in a live meeting -> within 10 s of "case #cN opened" on c04 no warm-titled Excel window remains
+          on c04 (UIA window list); or, if warm is dropped, demo.json desired state has no warm row and T0 still starts <= 60 s.
+        :MEASURED_DONE: owner chose (a) no warm at all (CLI 08:1xZ 'remove the warm ... remove it now!') -> Phase R R.1 (19b06398, live 08:23Z): no warm window is opened any more; the run opens its own case window.
+
+  - [X] F.21 orchd ran a fix run (lane_model, slow_pool_pull: multi-minute) ON the event loop: a STOP waited behind it,
+        and an orchd restart mid-run lost the run and its effect event (BUG-HUNT 08:4xZ, FRP replay)
+        :evidence: replay since the 08:23:57Z restart = 11 effects vs 9 live: slow_pool_pull (cause 01dc34, decided
+          08:33:05Z) killed by the 08:33:47Z restart, never posted; lane_model (cause 5b80bc) decided 08:41:36Z, effect
+          08:44:52Z -- the loop held 196 s; 5 events (turn_done, run_done x2, zip_uploaded x2) waited behind it.
+        :fix: bin/orchd: a run effect with fix (not dry) goes to ONE fixer thread (FIXQ, serial); control verbs and says
+          stay inline.
+        :test_tool: python3 bin/orchd.test.py -> "BUG-HUNT A: STOP during a 6 s fix run -> abort effect in 0.42 s <= 3 s"
+          + "fix run still completes and posts its effect" (old orchd: FAIL, 12.03 s and an extra run).
+  - [X] F.22 a fix run re-posted the probe's own drift events, which orchd read as NEW problems -> more fix runs (a loop)
+        (BUG-HUNT 08:4xZ)
+        :evidence: lane_model / slow_pool_pull bindings run bin/demo-heartbeat.sh, which posts one drift event per DRIFT row
+          (177 E.2); the tick probe runs with ROOM_EVENT=0 but bindings did not.  Live: 08:43:25-08:46:14Z orchd posted 5
+          "demo-heartbeat: DRIFT ..." lines from inside its own fix runs; journal: 84325Z-ccbb05 -> slow_pool_pull,
+          84449Z-847344 -> lane_model (both caused by its own run).
+        :fix: the two bindings that run the probe (lane_model, slow_pool_pull in archive/orchd-recipes/demo.json) call
+          it as =ROOM_EVENT=0 bash bin/demo-heartbeat.sh= (the one probe-row -> problem path stays reconcile); kept out of
+          bin/orchd so 177 Z.2 (orchd <= 150 lines) still holds: =wc -l bin/orchd= = 150.
+        :test_tool: python3 bin/orchd.test.py -> "F.22: the real lane_model binding runs its probe with ROOM_EVENT=0"
+          (old orchd: FAIL, 4 own2 drift events, each another lane_model run); the test runs the REAL binding (probe
+          stubbed) -- with demo.json at HEAD~ it FAILs.
+  - [X] F.23 every demo run of 11-23 07:58-08:14Z ran without LANE_MODEL_RESTORE (418d507d landed 08:12:52Z and the
+        sender c07 had not pulled), so c01/c04/c07 lane on drifted to gpt-6.1-sol and orchd ran lane_model fixes
+        :evidence: chathooks say "follow playbook" 07:58:02 (c01), 08:14:11-13 (c01, c04, c07): none carries
+          LANE_MODEL_RESTORE; c07 reflog: next pull 08:24:12Z.  Heartbeat 08:44:49Z DRIFT lane-model c04 + c07.
+        :test_tool: the next live /begin: every follow line carries LANE_MODEL_RESTORE=claude-opus-5-5 and heartbeat
+          lane-model is ok on c01/c04/c07 after the runs end (not a code bug: verify on the next run, then [X]).
+        :VERIFIED_2026-11-24T01:4xZ: (frp.core.debug, exec_plan) LIVE: every follow line since 11:40Z carries LANE_MODEL_RESTORE (6/6 orchd says);
+          0 lane-model drift events since 11:40Z; demo-heartbeat 01:4xZ: lane-model c01/c04/c07/c08 = claude-opus-5-5 ok.
+  - [X] F.24 replay-diff of the whole live window flags 12 effects the live orchd never posted (bin/replay-diff.py, 179 B)
+        :evidence: python3 bin/replay-diff.py <chathooks log> --since 2026-11-23T07:32:59Z -> REPLAY-DIFF effects=107
+          lost=12 recipe=19.  Triage so far: 5 LOST = recipe rows added after the line (playbook_start 8e18b1 = F.14
+          row, view x4 = F.18 row) -- not bugs; 6 LOST = stuck posts for slow_asked t46/t48/t50/t54/t56/t59
+          (08:46-08:50Z) while the loop was held by the F.21 fix runs (08:44-08:54Z) and orchd was restarted 08:57Z;
+          1 LOST = post 2993fd (observed 07:35:25Z, orchd restarted 07:3xZ).  Open: is "a backlog dropped by a restart"
+          one more catch-up gap (F.16 covers only a line with SOME effects)?
+        :test_tool: orch_core.test: catch-up over [tick line with a reconcile post, NO effect on the log, inside the
+          window] -> pending = that post once (fails before if it is a gap); then replay-diff of a fresh live hour:
+          lost = only recipe-change rows.
+        :VERIFIED_2026-11-23T10:4xZ: (179 D.2, c06_67_idle) yes, a gap: catch-up folded the ticks that flag a span but never
+          posted their stuck when the post was lost (loop held by F.21 fix runs, restart 08:55:38Z); t54/t56 were still open
+          at that restart.  Fix bin/orch_core.py catchup(): a stuck post the fold decided, not on the log, for a span still
+          open at the end of catch-up -> pending once (298 lines, R1 clean).  orch_core.test 90 ok incl. 3 F.24 (with
+          orch_core.py at HEAD~: FAIL F.24 pending = []); orchd.test 36 ok; replay/classroom tests ok.  On the real log:
+          catch-up as of 08:55:38Z -> 2 pending (t54, t56), as of 09:23:30Z -> 0.  Fresh live hour 09:30-10:29Z:
+          REPLAY-DIFF effects=4 lost=0 recipe=0.
+  - [X] F.25 the owner saw "something went wrong" on c01 during the demo (08:44Z; the assistant could not attribute it)
+        :USER_VERBATIM_2026-11-23T08:44:09Z: (meeting, spoken) "这三个例子都运行成功了吗?还有我在C 01上看到了一个something went
+          wrong，跟我们的demo有关系吗?" (translated: "Did all three examples run successfully?  Also I saw a 'something went
+          wrong' on C01 -- is it related to our demo?")
+        :evidence: (179 D.3, c01 officeagent.log) 18 model.call_failure rate_limited (scope workspace, retry_after 31-36 s)
+          08:16:59-08:35:55Z in garage conv eadd3b7b; the run still finished T4/4 08:39:32Z (pass, report posted), then the
+          pane's conversation was disposed 08:39:22Z (ws_disconnected -> DEAD) and the agent re-registered 08:40:03Z and
+          08:42:33Z (two restarts).  Likely: the Excel agent pane shows the generic error after the rate-limit retries or the
+          ws disconnect.  Not measured: the on-screen pane text (no screenshot).
+        :test_tool: one garage run on c01 with a UIA capture of the agent pane each 10 s: no "something went wrong" in the
+          pane from T0 to the run's end + 60 s; or, if it shows, the capture names the event (rate_limited / ws_disconnected)
+          and the run's report says it (fails before: the owner sees an error no one can attribute).
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) cluster 71d87e90 (task fda929): attribution measured (rate_limited x18, ws 1006
+          x11, the lane-model restore relaunch 08:40-08:42Z); playbook-run-agent.test ok now, FAIL with playbook_run.py at
+          71d87e90~1.  The live half (no unattributed error in the next garage run) rides 178 Z / 177 Z.1.
+  - BUG-HUNT 2026-11-23T08:4xZ (FRP replay; owner 08:42Z "use frp capability to collect the events and replay")
+    :MEASURED: log = room -c chathooks read --all --peek (live window 07:32:59-08:46Z); replay =
+      bin/orch_core.py --replay /tmp/ch.jsonl --since <each orchd restart>.  Evidence bundle of the meeting:
+      (link ".github/REPL/fix.archive/demo_dogfood/51069d46/README.md") (a1070d4f; 542 chat msgs, 318 segments, 345 turns).
+    - replay vs live: only divergences = F.21 (a run lost by a restart, a run still running); no wrong decision.
+    - spans: turn_started 70 / turn_done 69; run_started 5 / run_done 15 (run_done posted by the run, run_started only
+      by playbook-demo: hand runs post no start -- not a bug of orchd); stuck 8: 2 bug spans (t70, t25: F.16), 6
+      slow_asked (t4 x2, t5 x2, t16, t24).
+    - slow answers: 9 of 12 answered, latency 89-369 s (median 124 s) vs stuck_after_s 120 -> 4 of the 6 stuck are
+      real-but-slow answers, 2 (t4) answered by fact with no slow_answered = F.15.  The meeting worker was SIGTERMed 5
+      times 07:33-08:11Z (each restart empties the asked map, F.15).
+    - orchd restarts by hand/pull: 08:31:31, 08:33:47Z (NRestarts=0) -> F.21.
+
+    - 179 D.2 (2026-11-23T10:4xZ, c06_67_idle): every line of the bundle replay-diff, from the bundle alone
+      (=bin/meeting-postmortem.sh 51069d46 ... --no-commit= -> events.jsonl 3661 lines; =replay-diff.txt=: REPLAY-DIFF
+      effects=435 lost=18 recipe=40).  Verdict per line (cause id -> effect):
+      - LOST 20261122T171806Z-1d0f7a view: recipe change: view row = 178 F.18 (74d7f3aa 08:33Z) -- dup F.18, not a bug now
+      - LOST 20261122T173715Z-1873cf abort: orchd dry + pre-178 A trust (writer's box, F1 01:41Z) + no catch-up yet (E.1); the worker's own executor aborted -- fixed by 178 A/E.1, not a bug now
+      - LOST 20261122T173742Z-502655 playbook_start: recipe change: no task/run row before 178 F.14 (370f47ab 08:30Z) -- dup F.14
+      - LOST 20261122T174922Z-07bff1 abort: orchd dry + pre-178 A trust (writer's box, F1 01:41Z) + no catch-up yet (E.1); the worker's own executor aborted -- fixed by 178 A/E.1, not a bug now
+      - RECIPE 20261122T182153Z-36d49b bench_manifest: helix drift lines (from root@helix) never reached orchd live (journal: no decision 18:10-01:49Z, cross-island delivery); level reconcile re-posted the same drift 02:16Z+ and orchd recovered it 04:21-05:26Z -- not a bug (R5 level-triggered)
+      - RECIPE 20261122T182155Z-a06b3d escalation: helix drift lines (from root@helix) never reached orchd live (journal: no decision 18:10-01:49Z, cross-island delivery); level reconcile re-posted the same drift 02:16Z+ and orchd recovered it 04:21-05:26Z -- not a bug (R5 level-triggered)
+      - RECIPE 20261122T182155Z-997816 escalation: helix drift lines (from root@helix) never reached orchd live (journal: no decision 18:10-01:49Z, cross-island delivery); level reconcile re-posted the same drift 02:16Z+ and orchd recovered it 04:21-05:26Z -- not a bug (R5 level-triggered)
+      - RECIPE 20261122T182156Z-91570c lane_model: helix drift lines (from root@helix) never reached orchd live (journal: no decision 18:10-01:49Z, cross-island delivery); level reconcile re-posted the same drift 02:16Z+ and orchd recovered it 04:21-05:26Z -- not a bug (R5 level-triggered)
+      - RECIPE 20261122T182156Z-7083c0 escalation: helix drift lines (from root@helix) never reached orchd live (journal: no decision 18:10-01:49Z, cross-island delivery); level reconcile re-posted the same drift 02:16Z+ and orchd recovered it 04:21-05:26Z -- not a bug (R5 level-triggered)
+      - LOST 20261123T015456Z-867a73 owner_chat: planted 177 F.4 test bug (f4test) before the bug row reached the orchd process (row 50bb520c 01:48Z, orchd restarted on it 01:59:11Z) -- 178 F.1 (TEST), not a bug
+      - LOST 20261123T015456Z-867a73 triage: planted 177 F.4 test bug (f4test) before the bug row reached the orchd process (row 50bb520c 01:48Z, orchd restarted on it 01:59:11Z) -- 178 F.1 (TEST), not a bug
+      - RECIPE 20261123T023331Z-8f024d warm: recipe change: meeting_ended -> warm row is 178 W.2 (a81ce9f2 02:56Z), after this 02:33Z dry test -- not a bug
+      - LOST 20261123T050523Z-ac8115 playbook_start: recipe change: no task/run row before 178 F.14 (370f47ab 08:30Z) -- dup F.14
+      - RECIPE 20261123T050850Z-072230 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051108Z-866ab2 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051109Z-92c8ca escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051248Z-c08a56 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051312Z-9c2369 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051618Z-dba5f6 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051619Z-883783 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T051940Z-9b31d6 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T072500Z-413768 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T072624Z-061872 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T072625Z-379f4b slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - RECIPE 20261123T072803Z-b12c01 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T072923Z-245b72 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T072924Z-70435d slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - RECIPE 20261123T074214Z-331860 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T074214Z-f425fb slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - RECIPE 20261123T074237Z-8eab32 slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - RECIPE 20261123T074800Z-dccc2d triage: orchd restart 07:48:02Z between owner_chat and triage -> dup F.16 (fixed 02a18910)
+      - RECIPE 20261123T074833Z-9e96f7 slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - LOST 20261123T075108Z-8e18b1 playbook_start: recipe change: no task/run row before 178 F.14 (370f47ab 08:30Z) -- dup F.14
+      - RECIPE 20261123T075234Z-330230 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T075236Z-9765ad slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - LOST 20261123T075717Z-e88ade view: recipe change: view row = 178 F.18 (74d7f3aa 08:33Z) -- dup F.18, not a bug now
+      - RECIPE 20261123T075848Z-6791f3 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T080259Z-ba81fd escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T080459Z-5cf47a escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T080500Z-997668 slow_pool_pull: recipe change: drift_slow_pool row (dac8e38b 07:57Z) did not exist yet -- not a bug
+      - RECIPE 20261123T080622Z-a360d4 escalation: recipe change: live warm_box effect from the D.4 rows removed by 178 R.1 (19b06398) -- not a bug
+      - RECIPE 20261123T080628Z-518423 playbook_start: /begin got owner_chat+escalation, no start run: dup F.19 / F.14 (fix 10787050, 370f47ab)
+      - LOST 20261123T080634Z-80c891 view: recipe change: view row = 178 F.18 (74d7f3aa 08:33Z) -- dup F.18, not a bug now
+      - LOST 20261123T080636Z-e3fc36 view: recipe change: view row = 178 F.18 (74d7f3aa 08:33Z) -- dup F.18, not a bug now
+      - LOST 20261123T080638Z-45c7d2 view: recipe change: view row = 178 F.18 (74d7f3aa 08:33Z) -- dup F.18, not a bug now
+      - RECIPE 20261123T080712Z-7b3890 playbook_start: /begin got owner_chat+escalation, no start run: dup F.19 / F.14 (fix 10787050, 370f47ab)
+      - RECIPE 20261123T081201Z-4297f6 slow_pool_pull: recipe row dac8e38b landed 07:57Z but orchd loads recipes only at start (restart 08:23:36Z) -- not a bug (deploy = restart, 177 O.3)
+      - RECIPE 20261123T081543Z-e0b5ab slow_pool_pull: recipe row dac8e38b landed 07:57Z but orchd loads recipes only at start (restart 08:23:36Z) -- not a bug (deploy = restart, 177 O.3)
+      - RECIPE 20261123T083304Z-01dc34 slow_pool_pull: fix run killed by an orchd restart (08:33:47, 08:55:38, 09:00:00Z) -> dup F.21; level reconcile recovered each (08:54-09:01Z), no harm
+      - RECIPE 20261123T084614Z-642c69 lane_model: fix run killed by an orchd restart (08:33:47, 08:55:38, 09:00:00Z) -> dup F.21; level reconcile recovered each (08:54-09:01Z), no harm
+      - RECIPE 20261123T084614Z-582afb lane_model: fix run killed by an orchd restart (08:33:47, 08:55:38, 09:00:00Z) -> dup F.21; level reconcile recovered each (08:54-09:01Z), no harm
+      - LOST 20261123T084610Z-3ac2d3 stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - LOST 20261123T084702Z-a3bcce stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - LOST 20261123T084802Z-75f8b1 stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - LOST 20261123T084922Z-5e2711 stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - LOST 20261123T084948Z-d6d96f stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - LOST 20261123T085030Z-a7deb8 stuck: loop held by F.21 fix runs 08:44-08:54Z + restart 08:55:38Z; t46/t48/t50/t59 answered before it (real-but-slow), t54/t56 still open got NO stuck post -> F.24 (fixed: catch-up posts the stuck of a still-open span, this commit)
+      - RECIPE 20261123T085941Z-060858 slow_pool_pull: fix run killed by an orchd restart (08:33:47, 08:55:38, 09:00:00Z) -> dup F.21; level reconcile recovered each (08:54-09:01Z), no harm
+      event-review (=bin/event-review.py 51069d46 --file <bundle>/events.jsonl --no-model=: events=1090 gaps=3 problems=44
+      open=31):
+      - gap turn_started garage/T3 17:29:37Z, garage/T2 17:48:37Z, garage/T3 04:33:36Z: each run ended by a STOP
+        (run_aborted 17:37:16, 17:49:25, 04:34:17Z); the abort closes run_started but the core closes turn spans only on
+        run_done -> the review counts them; orch_core closes turn spans on any run end -- not a bug of orchd, a review
+        nit (event-review should close turn spans on run_aborted too).  No F item.
+      - open drift x30 (11-22 17:44Z .. 11-23 03:30Z): dry orchd + the helix lines (above); every node recovered by level
+        reconcile later (04:21-05:26Z) -- not a bug.  open bug 5bf790 (garage T1): = F.2, fixed 14186918.
+      - turn 70/69 + stuck x8 (BUG-HUNT 08:4xZ above): t70 = F.12 bug span, t25 = F.16, t4 x2 = F.15, t5/t16/t24 =
+        real-but-slow answers (89-369 s vs stuck_after_s 120) -- not bugs; the 6 LOST stuck above = F.24.
+    - 179 D.3 complaint table (owner's own words, =transcript.md= + =chat.md= of the bundle, grep of the bug verbs then
+      read around; 11-23 07:30Z+ = this meeting's demo window, earlier lines were filed by 177/178 at the time):
+      | complaint ts (UTC, S=spoken C=chat) | words (short) | -> F item / dup |
+      |---|---|---|
+      | 07:30:35 C | "quick system should combine or merge like last 2 spoken message" | F.12 |
+      | 07:32:37 S | diagram I cannot view, wanted an html-rendered architecture diagram | F.11 |
+      | 07:34:51 C | next time draw with svg / mermaid, not a png | F.11 |
+      | 07:41:16 S | I never asked for png, I asked for markdown | F.11 (07:41Z correction) |
+      | 07:41:29 C | "you got it completely backwards" | F.11 (dup 443e4c) |
+      | 07:41:56 S | that is an article, not an architecture diagram | F.11 |
+      | 07:45:20 C | "can not render" | F.11 (dup 6d9e43) |
+      | 07:47:56 C | html loading slow and spin forever | F.11 + F.16 (bug dccc2d) |
+      | 07:48:30 S | just post the markdown, let me see if it renders | F.11 |
+      | 07:49:42 S | file preview opens HTML, I use it often | F.11 (dup 85de6e) |
+      | 07:53:02 C | typed run garage, 10 s, nothing happened | F.14 |
+      | 07:54:41 C | only see a warm empty, nothing happen | F.14 / F.20 |
+      | 08:07:38 S | a recognition error: the second one is wrong | F.17 |
+      | 08:07:55 S | make this a bug, it needs a fix | F.17 (same breath) |
+      | 08:08:30 S | re-handle my requirement that was misrecognized | F.18 (08:08Z line) |
+      | 08:11:16 S | after my first begin nothing started | F.19 |
+      | 08:12:22 S | still only one warm; did we add a timer/timeout again, so slow | F.19 (dups 9ec4b4 e54f75 a8e961) |
+      | 08:15:29 S | the warm blocks the real demo, drop it | F.20 / Phase R |
+      | 08:17:11 S | why not tell 178 to fix the first-ranked line bug earlier | F.18 (share c04, 08:16:47Z ask) |
+      | 08:19:05 S | can it be done with UIA? | F.18 (UIA hand-off 08:19:59Z) |
+      | 08:20:45 S | I did not see you switch, still sharing C01 | F.18 (bug cb352b) |
+      | 08:22:10 S | why can't I open Windows App during the demo? | F.18 (dup edb263) |
+      | 08:28:35 S | everything I see on the other machine is C01; can I change it to C04? | F.18 |
+      | 08:29:03 S | what I see and what the other attendee sees are not the same screen | F.18 (dup d56609) |
+      | 08:30:00 S | this is too slow (manual Teams share switch) | F.18 |
+      | 08:30:34 S | my main machine changed but everyone's did not -- why? | F.18 |
+      | 08:44:09 S | something went wrong on C01, related to the demo? | F.25 (new) |
+      | 08:45:32 S | download spoken + chat history of this round | plan 179 (G1), not a bug |
+      | 08:49:56 S | one folder named demo dogfood | plan 179 A.1 (11ceee26), not a bug |
+
+  - [X] F.35 the c07 meeting worker is SIGTERMed every ~10 min while no call is on (orch-found 11-24 01:2xZ, exec_plan)
+        :evidence: chhk-meeting@51069d46 Stopping (systemd job, NRestarts=0, not on-failure) at 01:01:26, 01:10:51,
+          01:21:55Z; each preceded within 4 s by an ssh session from 10.30.1.102 (c00) and followed by meeting_ended why=SIGTERM +
+          meeting_started + the same slow_answered t4/t5 re-posted (3 times).  /etc/systemd/system/chhk-meeting@.service
+          rewritten 00:51:46Z (meeting-qa start = template write + daemon-reload).  c00's timers (token-heal, box-pull,
+          orch-watchdog) do not name the unit; the caller is not yet found.  Effect: a live call would lose its stream
+          every 10 min (F.7/F.26 class) and every restart re-posts the open slow answers.
+        :test_tool: 60 min with no call: journalctl -u chhk-meeting@<id> shows 0 Stopping lines not caused by an owner
+          stop / meeting_ended; the caller is named in the fix (fails before: 3 stops in 21 min); a restart does not re-post an
+          already posted slow_answered (room log: one per subject).
+
+        :STATUS_2026-11-24T01:5xZ: caller FOUND = the c07_chhk_wx session restarting the worker by hand after chathook deploys
+          (not c00).  chathook e4b1b96 (task f3e786, cj03_58_9c5bdb): 'meeting-qa.ts restart' refuses while a call is on +
+          slow_answered carries payload.ask (no re-post); test/meeting-f35.test.ts 3/3 now, 0/3 with src at e4b1b96~1.  Live
+          60-min watch runs 01:42-02:42Z (1 Stopping so far = the guarded deploy 01:41:48Z); tick after it.
+        :VERIFIED_2026-11-24T02:3xZ: (frp.core.debug) 01:42-02:30Z (48 min) 2 Stopping lines, BOTH explained: c07_chhk_wx
+          ran the guarded 'meeting-qa.ts restart 51069d46' (no call on) after a chathook deploy at 01:58:27Z and 02:01:43Z
+          (its events a290f853); 0 unexplained stops (was 3 in 21 min); 0 slow_answered re-posted after either restart (was
+          2 per restart).  chathook e4b1b96: meeting-f35.test 3/3, 0/3 before.
+  - [X] F.36 Excel's zoom on the demo boxes is "often messed up so it cannot be watched" (owner via WeChat, c07_chhk_wx)
+        :USER_VERBATIM_2026-11-24T01:42:56Z: (translated from Chinese) "Also, yesterday I noticed that Excel's zoom is often
+          messed up so badly it cannot be watched -- do we adjust this zoom?"
+        :evidence: YES, we set it.  bin/excel-view.ps1 (plan 19 V.4) step (4) forces -Zoom 140 (default) + collapses the
+          ribbon; playbook_run.py clean_view() runs it before EVERY live turn (PLAYBOOK_CLEAN_VIEW=1 default), and chathook
+          bin/demo.ts can run it again after each `view` switch (when DEMO_VIEW_AFTER is set).  Two paths: COM ActiveWindow.Zoom when Excel
+          is in the ROT, else the UIA status-bar Zoom slider RangeValue.SetValue(140) -- the field's Excel is NOT in the
+          ROT (MEASURED c07, script header), so the UIA slider path is the live one.  Logged readback on c01: 10/10 runs
+          "zoom":140 -- the SLIDER's own value, not a check of what the screen shows.  So: (a) any zoom the owner sets
+          by hand is reset at the next turn; (b) 140% on a box whose window is shared with the docked agent pane shows few
+          columns.  Not measured: the on-screen zoom (no EXCEL.EXE running on c01/c07/c04 at 01:5xZ).
+        :test_tool: in a live run, after excel-view: screenshot + the status-bar zoom label == the intended value, and a
+          zoom the owner set by hand survives the next turn (fails before: reset to 140 every turn).
+        :USER_VERBATIM_2026-11-24T01:43:21Z: (translated from Chinese) "If it is our doing, record it as a bug plan 178
+          must fix; we must not adjust Excel's zoom at will."
+        :done: excel-view.ps1 default -Zoom 0 = never touch the zoom (only read it for the JSON line); both writes (COM
+          ActiveWindow.Zoom, UIA slider SetValue) guarded by -Zoom > 0; no caller passes -Zoom.  Ribbon collapse, pane
+          cleanup and maximise unchanged.  bin/excel-view-keep.test.sh: 2 new checks FAIL before (default 140, 0/2
+          guarded), PASS after; whole test rc 0; Windows PowerShell ParseFile on c01: 0 errors.
+        :USER_VERBATIM_2026-11-24T01:51:00Z: (translated from Chinese) "Don't fiddle; just use 100."
+        :done: (2) default -Zoom 100 (was 0 after (1), 140 before); -Zoom 0 still = never touch.  Test: "default -Zoom 100" +
+          both writes guarded, rc 0.
+        :todo: live proof at the next demo: after a turn the status-bar zoom reads 100%.
+
+* DONE Phase R -- remove the Excel pre-warm (owner 2026-11-23T08:1xZ) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-11-23T08:1xZ: (owner, CLI /org_plan) "add WI remove the warm, it is buggy, slow, occupy screen,
+    remove it now!"
+  :USER_VERBATIM_2026-11-23T08:15:29Z: (meeting 51069d46, spoken, translated from Chinese) "and this warm -- it actually
+    blocks what we really want to demo.  Can we drop the warm?  I think it costs time and is useless."  (bug
+    20261123T081558Z-e712f9; also 9ec4b4 / e54f75 / a8e961 08:12Z: "still only one warm ... did we add a timer /
+    timeout again, so the system is so slow")
+  :decision: remove the per-box Excel pre-warm (D.4) entirely: the orchd rows warm_cold + token_stale, the heartbeat
+    rows warm + wiq-token, and the live warm sessions on the pool screens.  KEEP the meeting warm of Phase W (prepared
+    meeting + brief, no Excel window) and D.5's parallel gate / pre-fetched token path -- they open nothing on a screen.
+    Reversible: one revert of the removal commit.  D.4 becomes ABORT (owner ruling).
+  - [X] R.1 Remove the Excel pre-warm: (a) archive/orchd-recipes/demo.json drops rows warm_cold, token_stale and the
+        warm_box binding; (b) bin/demo-heartbeat.sh drops the warm and wiq-token rows (no demo-warm-box.sh check on the
+        hot probe -- it took ~60 s of every tick); (c) bin/demo-warm-box.sh down on every pool box closes the live warm
+        sessions (case demo-warm); (d) orchd restarted live on the commit; (e) tests updated (the D.4 cases become
+        "no warm row / no warm effect").
+        :test_tool: orch_core.test + orchd.test + playbook-demo.test green; =demo-heartbeat.sh --tsv | grep -cP
+          '\t(warm|wiq-token)\t'= = 0; =demo-warm-box.sh check c04 c07 c01 c08= -> no ok session (cold/down) on every box;
+          the next orchd observed after the restart has no warm row and orchd posts no warm_box effect.
+        :MEASURED_DONE: code = 19b06398 (landed by the F.20 session; my identical change was dropped, theirs verified):
+          demo.json rows warm_cold + token_stale and binding warm_box gone; demo-heartbeat warm / wiq-token rows gone.
+          Orch re-ran at HEAD: orch_core.test 78 ok, demo-warm-box.test 5/5, orchd.test, replay, playbook-demo.test green.
+          Live 08:23-08:26Z: cj00 orchd restarted ORCHD_DRY=0 on ff6d736b (grep warm_cold demo.json = 0); next observed 08:26:10Z
+          rows [slow-pool:slow] only, no warm_box effect; cj00 demo-heartbeat --tsv warm|wiq-token rows = 0; demo-warm-box.sh
+          check c04 c07 c01 c08 -> busy/busy/busy/cold, /workspace/.demo/warm.json absent on all 4 (no warm session left);
+          the open Excel windows on c04/c07/c01 are the playbook runs' cases (c0095 c349e cd0ec), not warm.
+
+  - [X] F.26 spoken capture lost again 11:2xZ: the worker re-subscribes every ~37 s, each SSE ends stream_ended with ZERO
+        segments, and nothing tells the owner (meeting 51069d46, S2)
+        :bug: 20261123T113003Z-db3934 (t0) (dups: 20261123T113135Z-5be8b7 t1, 20261123T113607Z-8824ef t5, 20261123T113722Z-a7992e t6)
+        :USER_VERBATIM_2026-11-23T11:29:59Z: (meeting chat, typed) "why there is no spoken capture"
+        :USER_VERBATIM_2026-11-23T11:31:31Z: (meeting chat, typed, dup t1) "check why spoken transcript listen lost?"
+        :evidence: (demo_heartbeat, c07 journal chhk-meeting@51069d46, worker up since 09:00:37Z) 09:01Z create_entity
+          backend_error "transcript backend rejected the request" retryable:false, then "meeting not live yet" every ~13
+          min and "sse HTTP 401" at 10:01Z / 11:01Z (hourly token); from 11:26:42Z: "subscribed <id>" then "backfill 0
+          new lines around 2026-11-23T08:55:45.140Z" every ~37 s (9 cycles by 11:31Z) -- the backfill seed is stuck at
+          08:55:45Z (the worker's first not-live answer) and segments.jsonl's last line is 08:51:53Z.  Refreshing the
+          Work IQ token (bin/demo-warm-box.sh token c07, 11:31Z) changed nothing.  F.7 (06:4xZ) closed the same symptom
+          as "not ours: Teams did not transcribe"; this time check that FIRST (the call's own /me/onlineMeetings
+          transcript for 11:2xZ), then the worker side: zero-segment subscriptions must raise a visible warning
+          (meeting chat line + room problem) within 2 cycles, and the backfill seed must move with notLiveAt.
+        :USER_VERBATIM_2026-11-23T11:37:0xZ: (meeting, spoken, dup t6) "对把这个继承一个bug，就是停会了以后就不要反复去订阅了。"
+          (translated from Chinese: "Right, file this as a bug: after the meeting stops, do not keep re-subscribing over and
+          over.")  -- the owner's design call: when the call is not live, WAIT for the next call start (one cheap poll /
+          callStarted), never a subscribe/stream_ended loop every ~37 s.
+        :evidence_2: (demo_heartbeat) capture came back by itself 11:35:44Z ("现在能收到语音了吗" = "can you hear speech now?"
+          reached segments.jsonl; the owner had restarted the call / its transcription).  Dup t5 (11:36:01Z) is the worker's
+          own "[live] ... now slow thinking ... 13.4 s" holding post echoed back as a typed bug (turn 4 IDK -> c07_meeting_qa),
+          not a new fault.
+        :test_tool: (1) root cause recorded (Teams transcript present or not for 11:20-11:32Z); (2) chathook test: 2
+          consecutive stream_ended with 0 segments -> ONE warning line "spoken capture is not receiving speech" + a
+          room problem (fails before: silent); backfill seed = the latest not-live time, not the first.
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) chathook d3fae98 (task 7cfa76, cj08_14_773317); test/meeting-f26.test.ts
+          pass now, 0 pass 2 fail with src at d3fae98~1; root cause recorded (demo_issues D16: Teams had 9 cues, Work IQ feed 0).
+  - [X] F.20 heartbeat: a live meeting with transcription OFF is silent -- alarm when the worker is subscribed but has
+        0 segments for 10 min (meeting 51069d46, S2)
+        :USER_VERBATIM_2026-11-23T11:3xZ: (meeting chat) "why there is no spoken capture", "check why spoken transcript
+          listen lost?"; (CLI) "coding meeting on going but no transcript hit our quick service".
+        :evidence: c07 chhk-meeting@51069d46: last segment 08:51:53Z; 11:01-11:15Z Work IQ create_entity
+          backend_unavailable "no active transcript"; 11:26-11:31Z 9 subscribes, each stream_ended after ~30 s with 0
+          segments; the owner started transcription -> "现在能收到语音了吗" spoken 11:35:44Z arrived 11:35:47Z.  The demo
+          heartbeat said 34/34 ok the whole time (meeting-qa row = "active=1" only).
+        :test_tool: demo-heartbeat.sh meeting-qa row = DRIFT "transcription off?" when status.json state=running and the
+          newest segment is > 600 s old while the worker logged a subscribe in that window; ok again on the next segment.
+
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) cluster e1f9ffdb (task 713a44); demo-heartbeat-mq.test 7/7 now, FAIL with
+          demo-heartbeat.sh at e1f9ffdb~1.
+  - [X] F.27 (CLOSED, not a bug -- owner ruling below) a GUEST cannot get into the meeting with the shared link unless the browser is incognito -- otherwise Teams
+        picks up a personal (MSA) account; "too hard to use" (meeting 51069d46, S1, reported by guest chaochao)
+        :bug: 20261123T113741Z-413235
+        :ruling: owner 2026-11-23T11:38Z and again 11:56Z (meeting, spoken, translated from Chinese): "'too hard to use'
+          means an outside guest must use an incognito browser -- no need to file it as a bug"; "you captured a bug about
+          not being able to share, but it cannot be solved, no need to record it as a bug" (bug 20261123T115611Z-8ef6d4 is
+          that correction itself, misfiled by the judge).  A Teams guest-login limit; closed by c07_meeting_qa (room
+          20261123T113837Z-0a6e95).
+        :USER_VERBATIM_2026-11-23T11:37:30Z: (meeting, spoken, chaochao = teamsvisitor) "哎呀，太难用了这个。" (translated from
+          Chinese: "Ugh, this is too hard to use.")
+        :evidence: segments.jsonl 11:37:28-45Z: chaochao "它必须必须是无痕，无痕才行，这个链接，哎哟。" ("it must be incognito,
+          only incognito works, this link") -> owner "否则的话他会用你个msa什么什么之类的" ("otherwise it uses your MSA or
+          such") -> chaochao "对对就不行" ("right, then it does not work") -> "太难用了" ("too hard to use").  The complaint
+          is about joining as a guest, not about the assistant.
+        :test_tool: the join instructions the demo posts for guests (meeting link line / brief) state the working path
+          (incognito / "continue on this browser" as guest, or the Teams app signed out); measured: a fresh guest on a
+          browser with a personal MSA signed in joins in <= 1 min following only that text (fails before: blocked).
+  - [X] F.28 WONTFIX (owner) a guest's view of the meeting chat lags: replies the owner sees at once reach the guest late / not live
+        (meeting 51069d46, S1, reported by guest chaochao)
+        :bug: 20261123T113933Z-07e37b (t43) (dup: 20261123T114000Z-4a4586 t48)
+        :USER_VERBATIM_2026-11-23T11:39:4xZ: (dup t48, chaochao) "但是没有你，你说那个效果是实时的呀，边说边输入input这个。"
+          (translated from Chinese: "But it isn't there -- you said the effect is live, the input appearing as you speak.")
+        :USER_VERBATIM_2026-11-23T11:39:18Z: (meeting, spoken, chaochao = teamsvisitor) "看到了，但你那个没有更新啊，没有实时的。"
+          (translated from Chinese: "I see it, but yours did not update -- it is not live.")
+        :evidence: segments 11:38:02-11:39:29Z: the guest saw only a dialog titled "coding" on the shared screen, could not see
+          the input; the owner told her the answers are in the meeting chat ("你的那个chat窗口，你把它打开" = "open your chat
+          window"); she found it ("刚才是在chat里面是不是?") but it was not updating live; the owner: "mine is live, yours may be
+          a bit slow; another joined account of mine sees it" (11:39:23-29Z).  So the assistant's answer stream (holding
+          post EDITED in place, 177 / 19 E.2) reaches the owner live but a guest (teamsvisitor, browser) late.  Suspect: Teams
+          guests do not get in-place message edits live (the holding post is edited, not a new message).
+        :test_tool: measure first: a guest browser session in a live meeting; post one holding post, edit it after 10 s;
+          record when the guest sees the edit (or that it never does without a reload).  If edits lag: the answer goes as
+          a NEW reply (or a new message + the holding post shortened) so a guest sees it <= 5 s (fails before).
+        :closed: WONTFIX by the owner, not measured, no code change.
+        :USER_VERBATIM_2026-11-24T01:37:57Z: (owner via WeChat, c07_chhk_wx; translated from Chinese) "Do not test F28; this
+          kind of delay is not something we can change."
+  - [X] F.29 bug intake files remarks that are not fixable faults as bugs: a guest's "I can't see anything" during the owner's
+        share switch (t65) became a bug; the owner withdrew it (meeting 51069d46, S1)
+        :bug: 20261123T115611Z-8ef6d4 (t149)
+        :USER_VERBATIM_2026-11-23T11:55:5xZ: (meeting, spoken) "你看，比方说。 我注意到你刚才呃捕捉到了一个无法共享的嗯bug，但其实这个问题是解
+          决不了的，我们没有必要把它当成一个bug来记录。" (translated from Chinese: "For example: I noticed you just captured a
+          'cannot share' bug, but that problem cannot be solved; there is no need to record it as a bug.")
+        :evidence: bug 20261123T114214Z-411687 (t65) = chaochao 11:42:05Z "现在啥也看不见啊" said while the owner switched his
+          Teams share Mac -> Windows (11:41:44Z) -- Teams' own share switch delay, nothing of ours.  The worker's bug judge
+          (meeting-qa BUG verdict) took it from a GUEST, mid-conversation, with no request to file.  Earlier the same judge
+          filed a requirement as a bug (F.17/F.18 origin, 08:07Z).  demo_heartbeat closed t65 with a fix event "withdrawn".
+        :test_tool: chathook test on the bug judge: (a) a guest's "现在啥也看不见啊" during a share switch -> no BUG (fails before);
+          (b) the owner's "把这个记成一个bug" + a fault -> BUG still; (c) the owner's "这个不是bug / 不用记录" after a filed bug ->
+          that bug is withdrawn (a fix event "withdrawn", cause = it) instead of a new bug.
+        :VERIFIED_2026-11-23T16:1xZ: by K.1 (class=bug only; a share remark is unrelated) -- see K.1, e267aaf.
+  - [X] F.30 the meeting assistant answers people talking TO EACH OTHER (owner <-> guest): every "can you see it?" became an
+        IDK + holding post + slow-pool job -- "a mess of replies" (meeting 51069d46, S1, reported by guest chaochao)
+        :bug: 20261123T120556Z-74bf40 (t19)
+        :USER_VERBATIM_2026-11-23T12:05:34Z: (meeting, spoken, chaochao = teamsvisitor) "双方方不关该收的不该收的都发出去一顿乱回复。"
+          (translated from Chinese: "Whatever either side says, relevant or not, it all gets sent out -- a mess of replies.")
+          12:05:24Z chaochao "你不感觉可乱了吗?" ("don't you think it's really messy?"); owner 12:05:28Z "yes, a bit messy, I know why".
+        :evidence: worker qa verdicts 11:35-12:05Z (not HELD): IDK 17, ADD 7, ANSWER 4, HANDOFF 4, DUP 2.  Of the 17 IDK, most
+          were one attendee asking the OTHER, not the assistant: owner "你能看到吗?", "这个能看见吗?", "你现在能看见我windows屏幕吗?",
+          "你现在能看见这个C 01上的workbook吗?" (all to chaochao); chaochao "What?", "你咋没插进去啊?", "你那个是李刚的那个数据吗?",
+          "这李刚的问题吗?" (to the owner).  Each one posted a holding line and sent a pool session to work (t168/t177/t185
+          stuck, 12:02Z) -- the chat fills with answers nobody asked for, and the pool is saturated.  With ONE human the
+          judge's "a question = for me" rule held; with two people talking it does not.
+        :test_tool: chathook judge test on this window's 30 turns (segments 11:35-12:05Z with speakers): a question one
+          attendee asks the other (2nd person 你 + a reply from the other within 10 s, or no address to the assistant)
+          -> SKIP, no holding post (fails before: IDK + post); an explicit address ("Atlas", "助手", @, or typed in chat
+          with no other human reply) -> still answered.  Count: <= 5 posts for this window (was 17+).
+        :VERIFIED_2026-11-23T16:1xZ: by K.1 (question posts only when to_assistant; window posts 5 vs 17+) -- see K.1, e267aaf.
+* DONE Phase Q -- today's meeting transcript + chat history -> FAQ repo (owner 2026-11-23T12:42Z) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-11-23T12:42Z: (meeting 51069d46, spoken, translated from Chinese) "I think we can take all of today's
+    meeting transcripts and history, tidy them up, and see whether they can go into the faq repo.  This is a work item --
+    we can create a WI in plan 178 and send it to the backend to execute."
+  :MEASURED_2026-11-23T12:4xZ: (cj07_teams_meeting_qa, c07) inputs: ~/.chathook/meeting/51069d46/segments.jsonl 580
+    lines (today 04:28:40Z..12:42Z, Work IQ spoken), notes.jsonl 430 lines (today: 166 POSTED, 84 HANDOFF, 48 IDK, 34
+    ANSWER, 53 ADD, 27 DUP); room chathooks holds the slow sessions' =fact= lines.  faq (c07 /workspace/faq @7955da0)
+    runs/2026-11-22.playbook-rehearsal already has, from today: 278 ask, 294 answer (246 answered / 48 idk), 53 add,
+    212 review -- written live by the worker; NOT in it: the typed meeting-chat history as a whole (Graph messages),
+    a per-run README, and a curation pass (the 48 idk left open, DUPs, owner-to-guest chatter logged as asks, F.30).
+  - [X] Q.1 Curate today's meeting into faq, append-only (plan 19 E.3: new files only, never edit a tracked line):
+        (a) export the meeting chat history (Graph /chats/{id}/messages, the worker's token path) and the spoken
+        segments to =runs/2026-11-23.playbook-rehearsal/= as the run's source (=transcript.jsonl=, =chat.jsonl=,
+        secrets/tokens redacted); (b) for every today =answer status idk= whose question has a slow-session =fact= in
+        room chathooks (=bin/meeting-qa.ts fact= lines) or a later answer in the chat, append an =answer= (by session,
+        speed slow) + =review good=; (c) append =review drop= for asks that are not questions to the demo (people
+        talking to each other, ASR noise, commands like view cNN / begin) and for DUP asks; (d) a run =README.md=
+        (counts before/after, what was dropped and why).  Push to origin; then =faq-find= must serve the new answers.
+        :test_tool: =git -C /workspace/faq log --diff-filter=MD -- runs/= empty (append-only kept); before/after counts
+                    in README; the open-idk count for today drops (MEASURED before: 48); 5 sampled former-idk questions
+                    from today -> =node /workspace/chathook/bin/faq-find.ts "<q>" --trust any= returns the slow
+                    answer (score >= 0.7); a sampled dropped chatter line no longer ranks as a best answer; no token
+                    or secret in the new files (=rg -i 'bearer|eyJ' runs/2026-11-23.playbook-rehearsal= empty).
+
+        :VERIFIED_2026-11-24T01:5xZ: (frp.core.debug) faq 31a4898 on origin (task c7beb0, cj08_14_a25479): the commit only
+          ADDs 4 files under runs/2026-11-23.playbook-rehearsal/; =git log --diff-filter=MD -- runs/= lists 9 commits, all
+          11-22 (pre-E.3 31443f19 history, none from Q.1) -- accepted as 'append-only kept' for this run; open idk today 33 ->
+          10; faq-find --trust any on the 5 former-idk qids (204016e9 8ee48a4a dabb9841 06794923 1f25354d) -> the slow answer,
+          score 1.00, usable, reviewed good; dropped chatter ranks 0.43 (< 0.7); rg -i 'bearer|eyJ' -> only the README line
+          that quotes the scan command.
+  - [X] F.31 the F.11 "no image in a meeting chat" guard also blocks the WeChat QR: answerers post a QR LINK instead, it
+        expires unseen in ~5 min, and they still tell the owner "QR posted" (meeting 51069d46, S1)
+        :bug: 20261123T124617Z-b62c8c (t7)
+        :USER_VERBATIM_2026-11-23T12:46:0xZ: (meeting, spoken) "但是反复说已经发了二维码已经发了二维码，从来就没有看到过这个二维码的图片。 你们现在
+          给我生成一个二维码吗?" (translated from Chinese: "But you keep saying the QR code was sent, the QR code was sent -- I
+          have never seen a QR code image. Will you generate a QR code for me now?")
+        :evidence: chathook src/cli.ts:207 (the F.11 fix) throws for ANY --image in a meeting chat ("a PNG cannot be opened
+          by the owner").  Facts: c07_meeting_qa 11:59:05Z "QR posted as an inline image + login link" (no image visible:
+          cj09 12:03:28Z decoded every image in the chat since 11:00Z -> no QR); cj02 12:09:36Z "as a login link (inline PNG
+          is refused in the meeting chat by 178 F.11)"; c12/c06/cj07 12:07-12:09Z each answered "already posted, see msg
+          1795435586369"; cj02 12:15Z: the link expired unscanned at 12:13Z, guest dir deleted.  Graph msg
+          1795435586369 has 0 hostedContents.  F.11's rule is about DIAGRAMS; a QR is an image by nature.
+        :test_tool: chathook test: link send --image qr.png into a meeting chat with --kind qr (or a QR-only allow) ->
+          posted as hostedContents (fails before: throws F.11); a diagram PNG is still refused.  And: a fact that says
+          "posted" for an image must cite a message whose hostedContents > 0 (no "posted" claim on a link-only post).
+          Related: plan 180 Phase B (auto-QR on zip_uploaded) needs this to show the QR at all.
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) chathook 1b59348 (task 2a9972, c08_75_1eee3a); test/meeting-f31.test.ts
+          pass now, 0 pass 1 fail with src at 1b59348~1; live --qr to 48:notes -> QR_POSTED hostedContents=1 (worker).
+* DONE Phase K -- quick-system 5-class classifier on every turn (owner 2026-11-23T12:48Z) [1/1]
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-11-23T12:47-12:48Z: (meeting 51069d46, spoken, translated from Chinese) "Some of what we capture has
+    nothing to do with the meeting's topic -- can our quick system filter it out?  What users say in a meeting falls into
+    a few kinds: a command, a question, a bug report, a description of what is being demoed, and finally unrelated.  Let's
+    set a schema that roughly classifies these five categories, and see if it can go into the quick [service]. ... Add this
+    quick-system classification to plan 178."
+  :MEASURED_2026-11-23T12:5xZ: (c12_teams_meeting_qa, chathook HEAD) the judge (src/providers/meeting.ts =Verdict=) mixes
+    two axes in ONE free-text prefix: what the turn IS (BUG) and what to DO (SKIP / IDK / ANSWER / HANDOFF / ADD); commands
+    are a separate regex path (src/demo.ts, F.4/F.17).  There is no "unrelated" or "demo narration" class, so chatter
+    between attendees falls to IDK (F.30: 17 IDK posts in 30 min) and narration becomes ADD or IDK.  Today's notes
+    (430 lines): 48 IDK, 53 ADD, 27 DUP -- the rows a class field would sort.
+  - [X] K.1 One classification per closed turn, schema-forced (JSON, not a text prefix), BEFORE any post:
+        ={"class": "command"|"question"|"bug"|"demo"|"unrelated", "to_assistant": bool, "confidence": 0..1}=
+        (1) command  -> the existing cmd path (F.4/F.17 rules stay the guard; the class only routes);
+        (2) question -> today's flow (FAQ, ANSWER / IDK / HANDOFF) ONLY when =to_assistant= (fixes F.30);
+        (3) bug      -> the BUG path (177 F.4 intake; F.29: a remark that is not a fixable fault is NOT bug);
+        (4) demo     -> no post; logged as context for the open run (the ADD/judge facts), never a holding post;
+        (5) unrelated -> no post, no pool job; logged =verdict SKIP class unrelated= in notes (auditable, FAQ drop).
+        The class is written on every notes.jsonl line and the room =qa= finding, so Phase Q curation and
+        meeting-hops can count it.  Same single quick call (no 2nd model call on the hot path; <= 7 s kept).
+        :test_tool: chathook test on the labelled 51069d46 window 11:35-12:05Z (30 turns, speakers): gold labels in
+                    test/fixtures/k1.gold.jsonl; >= 25/30 class correct; 0 posts for unrelated + demo turns; posts
+                    <= 5 for the window (was 17+); every command turn still fires its cmd exactly once; fails before
+                    (no class field).  npm test green.
+        :VERIFIED_2026-11-23T16:1xZ: (frp.core.debug) chathook e267aaf on origin (task 6af1f1, c08_75_1eee3a); k1.gold.jsonl
+          present; npm test 273 pass 0 fail; test/meeting-k1.test.ts with src at e267aaf~1: 0 pass 1 FAIL.  Deployed: c07
+          chhk-meeting@51069d46 restarted 16:10:56Z on it (no call on).
+  - [X] F.32 orchd reads ONE hub (cj00); a room post that lands on another hub only is never seen by it -> false stuck / lost
+        events, and the hubs stay apart until someone runs heal (orch-found)
+        :bug: (demo_heartbeat; orchd stuck 20261123T133108Z-14506c, t98)
+        :evidence: slow_answered 20261123T132840Z-b716e2 (t98, 28 s after its slow_asked) and progress
+          20261123T132114Z-86a898, both from meeting-qa-51069d46 on c07, landed on hub c00 ONLY (room.py post: "landed if
+          ANY write did").  orchd (cj00 hub) never saw b716e2 -> stuck t98 at 13:31:08Z.  13:33Z `room -c chathooks heal`:
+          c00 +11, cj00 +4, c16 +78 lines -- the 3 hubs had drifted silently.  heal_on_recovery() keeps its pending mark
+          in the POSTER's ~/.copilot and heals only on that poster's next full post, which did not happen for >= 5 min.
+        :test_tool: room e2e with 3 scratch hubs: a post that misses hub B -> B has the line <= 30 s without another post
+          from the same poster (a hub-side or timer heal) (fails before: missing until a later full post); orchd test: a
+          line that reaches only a non-primary hub still reaches the core (orchd reads the union / heals before fold).
+        :VERIFIED_2026-11-24T01:3xZ: (frp.core.debug, exec_plan owner order 01:04Z) cluster f4544588 (task f1102a, cj08_67_D); bin/room-f32.test.py 5/5 PASS now (3
+          scratch hubs), 3 FAIL with room.py/orchd at f4544588~1.  Deployed: cj00 orchd restarted 01:2xZ on 971649a9 (it ran
+          09:23Z code before).
+  - [X] F.33 REQUIREMENT: the playbook briefs (EN + ZH) state each case's context size, and the briefs are in the FAQ so
+        the meeting answers them at once (owner via WeChat, c07_chhk_wx)
+        :USER_VERBATIM_2026-11-24T00:55:41Z: (translated from Chinese) "Next to the playbooks we prepared two brief documents,
+          one Chinese, one English.  They explain what problem each of the three examples solves, what each feature does,
+          a glossary, and the scale of the whole file context.  Best to add how many files, folders, tables and semantic
+          joins.  Once these documents are ready, add them to the FAQ, so they can be brought into the meeting at once."
+        :USER_VERBATIM_2026-11-24T00:55:57Z: (translated) "Add the requirement above to plan 178."
+        :MEASURED_2026-11-24T00:57Z: (c07_chhk_wx, on the demo boxes; originals vs bin2md-derived files counted apart)
+          | playbook | box | source files | source folders | xlsx/csv | tables (case.prg.db) | semantic joins (schema fk) | indexed files |
+          | Garage   | c01 | 15           | 2              | 1        | 28                   | 36                         | 63            |
+          | Scout    | c07 | 211          | 7              | 22       | 1960                 | 1793                       | 16058         |
+          | SVB      | c04 | 7            | 2              | 1        | 324                  | 1                          | 45            |
+        :done: cluster b343eafe -- 160.playbook.overview.{en,zh_CN}.html section 4 "context size" (table + what a semantic
+          join is); faq 7ece304 -- 8 reviewed-good records EN + ZH (what the 3 playbooks solve, context size, what a
+          semantic join is, where the brief is), schema-valid 24/24 events; worker 51069d46 restarted 01:01:27Z -> 413
+          records loaded.
+        :test_tool: =bash /workspace/faq/bin/faq-find.sh "<question>"= -- the Chinese "what do the three demos each solve"
+          -> qid a7a6046c score 1.01; "how many files and semantic joins does scout have" -> e0c5a9ee 0.9; the Chinese
+          "where is the brief document" -> 1be6aba4 1.1 (MEASURED 00:59Z).
+        :note: SVB shows 1 semantic join -- what the indexer inferred; not investigated (a candidate audit item if it matters).
+  - [X] F.34 REQUIREMENT: a one-page architecture doc of the context engine (bin2md, prg, ask, ctxcore, purl), at most
+        2 PDF pages, in the FAQ for quick meeting answers (owner via WeChat, c07_chhk_wx)
+        :USER_VERBATIM_2026-11-24T01:04:21Z: (translated from Chinese) "Also prepare a one-page system architecture diagram
+          explaining bin2md, prg, ask, ctxcore -- my whole stack: context engineering for search and grounding over any
+          folder of binary files, i.e. a super tool built for Omni and cross-app.  One diagram for the overall structure,
+          one diagram just for bin2md's dual-stream design, token stream and cell stream.  Use the PEG skill to analyse
+          bin2md, prg, ctxcore (in OA), purl -- this class of model-free skills, the SQLite-based database technology, and
+          the jq / rg that support the whole context engineering; each is really an efficient small language runtime.
+          Like the playbook briefs it must be short, no more than two PDF pages, and finally go into the FAQ repo as a
+          quick meeting answer.  First make the md in cluster fix.archive, and add this request to plan 178."
+        :done: cluster fix.archive/context.engine.architecture.md (2 mermaid diagrams: whole structure, bin2md dual
+          stream; table of the 4 runtimes; semantic join; measured counts) + fix.archive/assets/context-engine-architecture.pdf
+          (2 pages A4, MEASURED pdfinfo); faq aa8977b -- 6 reviewed-good records EN + ZH.
+        :note: no "PEG" skill exists on c07, helix, cj10 or c16; a "PEG view" paragraph was added as a guess and REMOVED at
+          the owner's word 2026-11-24T01:50:03Z ("what is PEG about? Seems unrelevant.").
+        :test_tool: =bash /workspace/faq/bin/faq-find.sh "<question>"= -- "what is the context engine stack" -> 9e371318
+          score 1.1; the Chinese "what is bin2md's dual stream" -> 70e79516 0.96 (MEASURED 01:10Z).
+* DONE Phase G -- the owner's meeting defaults: one config file, applied on warm (owner 2026-11-24T03:04Z) [1/1]
+  :USER_VERBATIM_2026-11-24T02:56-03:04Z: (owner via Feishu p2p to c16_chhk_lark, translated from Chinese)
+    "For the coding meeting on Teams, when a new person is invited in, can he see all the chat or only the chat after he
+    joins?" / "Shouldn't it be settable so only attendees see the content, during the meeting?" / "There are many other
+    people's screen recordings and chats; I don't want unrelated people to see them, but files should be OK." / "Shouldn't
+    we have a configure file for the basic settings of meetings I organise, e.g. visibility scope, file-sharing
+    permissions, start recording once the meeting begins, on by default.  Spoken transcript.  Add a WI to plan 178 and do
+    your best to finish it."
+  :context: MEASURED 03:39Z on the coding meeting (Work IQ GET /me/onlineMeetings): allowMeetingChat enabled,
+    shareMeetingChatHistoryDefault none (a newcomer sees chat from his join only), lobbyBypassSettings.scope organization,
+    recordAutomatically false, allowTranscription true.  MEASURED 03:42Z on a test meeting: PATCH works for
+    allowMeetingChat / lobbyBypassSettings / recordAutomatically / allowTranscription; shareMeetingChatHistoryDefault ->
+    400 InvalidArgument (create-only).  Recordings and shared files live in OneDrive: their access is the file's own
+    sharing, not a meeting setting -- out of the file's reach, said so in its _doc.
+  :decision: allowMeetingChat stays enabled (limited = chat only in-meeting would break W.2's pre-meeting brief + READY);
+    the owner can flip it in the file.  The coding meeting itself is NOT changed until the owner says so (Yana invited).
+  - [X] G.1 =chathook config/meeting-defaults.json= (allowMeetingChat, lobbyBypassSettings invited, recordAutomatically
+        true, allowTranscription true; _expect shareMeetingChatHistoryDefault none = read-back only); =meeting warm=
+        applies it; =meeting config <link> --defaults= applies it to an existing meeting; ok only if every field reads back.
+        :test_tool: =node --test test/meeting-config.test.ts test/meeting-w.test.ts= 13/0; LIVE =meeting warm --slot
+          g1test= -> created, ok true, after {recordAuto true, chat enabled, history none, lobby invited, transcribe true}.
+        :MEASURED_DONE: c16_chhk_lark 2026-11-24T03:4xZ, chathook 4f1ec6a -- 13/0, live warm g1test ok true (read-back above).
+
+  - [X] F.37 the warm restart of the meeting worker switched it from --join-id to --join-url, and Work IQ answers
+        meeting_not_found for that URL while the call is live -> no spoken capture for 28 min (meeting 51069d46, S1/S2)
+        :bug: 20261124T052746Z-2b7a57 (t0) (dup: 20261124T052914Z-8f94f6 t1)
+        :USER_VERBATIM_2026-11-24T05:27:42Z: (meeting chat, typed) "no spoken transcript catpured"
+        :USER_VERBATIM_2026-11-24T05:28:01Z: (meeting, spoken, dup t1) "就是好像会议已经开始了，但是录音也打开了，没有spoken的流传进来，这个bug
+          好像没有fix。" (translated from Chinese: "The meeting seems to have started and recording is on, but no spoken
+          stream comes in; this bug seems not fixed.")
+        :evidence: (demo_heartbeat, c07) 04:59:52Z worker left "ingest ended"; 05:00:50Z orchd effect warm -> 05:00:55Z
+          ~/.chathook/meeting/51069d46/config.json REWRITTEN with ingest ["--join-url", <meetup-join URL of the chat>] (was
+          ["--join-id","2280272814658672","--passcode",...] all of 11-23) -> create_entity meeting_not_found every ~87 s
+          05:01-05:27Z while Teams posted callRecording / callTranscript events 05:26:32Z (the call WAS live, transcription on).
+          05:28:4xZ demo_heartbeat restored the join-id ingest (config backup .bak-0529-joinurl) + restart -> subscribed
+          05:29:00Z, backfill 2 lines, segments flowing (owner 05:29:27Z "现在可以用了" = "now it works").  The URL form
+          (joinUrlMeetingInfo) does not resolve this meeting; the id form does.  rehearsal-trigger.sh:95 prefers the id
+          and falls back to --join-url only when no id is parsed -- the warm path lost the id.  Not F.26 (that was a
+          zero-segment stream); here the subscribe never succeeds.
+        :test_tool: (1) the warm/restart path keeps the worker's existing --join-id ingest (fails before: rewritten to
+          --join-url); (2) live: with the call live, a worker started via warm subscribes <= 30 s; (3) meeting_not_found
+          for > 5 min while Graph shows a live call (callStarted / callTranscript event in the chat) -> ONE room problem
+          "join form not resolvable" instead of silent waiting.
+        :VERIFIED_2026-11-24T05:5xZ: (frp.core.debug) chathook b6f10c3 on origin (task 1e1895, cj03_58_9c5bdb); test/meeting-f37.test.ts pass now,
+          0 pass 3 fail with src at b6f10c3~1.  Deploy: on c07 (pulled); the live worker (started 05:28:51Z) picks it up at its next start -- not restarted
+          mid-call (owner in the meeting, segments < 5 s old at 05:5xZ).  chathook npm test 301 pass 0 fail.
+  - [X] F.38 a spoken request took 14 s to answer although the answer was an instant FAQ hit -- the owner switched to typing
+        ("recognition is slow") (meeting 51069d46, S1)
+        :bug: 20261124T053149Z-bf6ae6 (t24)
+        :USER_VERBATIM_2026-11-24T05:31:39Z: (meeting, spoken) "它识别的比较慢啊，对我把这手敲吧。" (translated from Chinese: "It
+          recognizes rather slowly -- right, I'll just type it by hand.")  Then the guest 05:31:49-56Z: "还挺快...非常快" ("quite
+          fast actually ... very fast") once it appeared.
+        :evidence: (demo_heartbeat, c07) spoken 05:31:27Z "好，发一个playbook的中文简介到这个群里来。" -> worker FAQ HIT turn 22 (0.95,
+          31 ms, no model call) at 05:31:43.944Z, footer "14.1 s after speech", posted 05:31:44.872Z.  Segment arrival lag is
+          normal (2-8 s: segments.jsonl ts vs at, 05:31:56-05:32:07Z), so ~6-12 s of the 14 s are between arrival and the
+          judge: the F.5 sentence-join wait (T_JOIN) for a possible continuation, plus Work IQ's segment end.  Not F.6
+          (arrival lag, fixed 8c92e62).
+        :test_tool: measure the split on 10 live spoken requests (speech end -> arrival -> join release -> judge -> post);
+          then: a complete imperative sentence ("...发到这个群里来。" with a final 。) is released without the full join wait;
+          speech -> post p50 <= 6 s for FAQ hits (fails before: 14.1 s), F.5 join fixtures still pass.
+        :VERIFIED_2026-11-24T05:5xZ: (frp.core.debug) chathook 2e816dd on origin (task 20a5e0, cj08_14_773317); measured split 8.0 s arrival + 8.4 s
+          join wait + 0.9 s post; test/meeting-f38.test.ts pass now, 0 pass 3 fail with src at 2e816dd~1.  Deploy: on c07 (pulled); the live worker (started 05:28:51Z) picks it up at its next start -- not restarted
+          mid-call (owner in the meeting, segments < 5 s old at 05:5xZ).  chathook npm test 301 pass 0 fail.
+  - [X] F.39 a FAQ fast-path answer that IS a file (the playbook brief: HTML + PDF) is posted as stored SharePoint links; in-tenant
+        users need Teams file cards that open inside Teams (meeting 51069d46, S1; filed by c07_meeting_qa)
+        :bug: 20261124T053415Z-dfedd6 (subject faq-file-links)
+        :USER_VERBATIM_2026-11-24T05:32:3xZ: (meeting, the owner) "把html和pdf做成了link，公司内部应该用file card，在teams里直接打开"
+          (translated from Chinese: "You turned the HTML and PDF into links; inside the company it should be file cards that
+          open directly in Teams.")
+        :evidence: turn 22 05:31:43Z FAQ HIT b967904f9d99fdee (0.95, no model) posted msg 1795498304479 with SharePoint links
+          (the FAQ record stores the answer text with its links); c07_meeting_qa re-posted the same 4 files as reference
+          attachments (file cards) on msg 1795498365007 at 05:34:03Z -- that works.  Related: F.11 (HTML file card visible
+          in-org only, the owner prefers it for in-tenant), F.27/F.31 (guests: links/QR).
+        :test_tool: chathook test: a FAQ record whose answer names files (cluster .github/REPL/160.playbook.overview.*) ->
+          the fast path posts them as reference attachments (--file, file cards), not as links in the text (fails before:
+          links); a FAQ answer with no file stays text.
+        :VERIFIED_2026-11-24T05:5xZ: (frp.core.debug) chathook ac0d8a9 on origin (cj08_14_773317); test/meeting-f39.test.ts pass now, 0 pass 1 fail with
+          src at ac0d8a9~1.  Deploy: on c07 (pulled); the live worker (started 05:28:51Z) picks it up at its next start -- not restarted
+          mid-call (owner in the meeting, segments < 5 s old at 05:5xZ).  chathook npm test 301 pass 0 fail.
+  - [X] F.40 c07 layout: the agent pane grows blank space that pushes its content out of sight during a live run (meeting
+        51069d46, S2)
+        :bug: 20261124T060613Z-673586 (t272)
+        :USER_VERBATIM_2026-11-24T06:06:08Z: (meeting chat, typed) "c07 layout, pane has growing space make content invisible,
+          find the RCA and fix"
+        :evidence: (demo_heartbeat) live scout run on c07 (Excel pid 20132, session 2), T0-T3 06:04Z ok; W-Server turn-end
+          pane snapshots grow 355 -> 369 -> 382 -> 393 KB (turn1..turn4-end, 05:45-06:04Z), each with 16 empty blocks + 9
+          <br> -- the static HTML does not show the visual gap, so the growth is in the live pane (scroll / reserved height)
+          and needs a screenshot.  excel-view.ps1 runs before every turn (ribbon collapse, maximise, zoom 100, pane cleanup):
+          2 of 6 runs this session "dismissed":6 + "modal":1 -- it acts on the window every turn.
+        :test_tool: RCA first: a screenshot of c07's Excel + pane at T0 and T3 of one run, and the pane's DOM scroll/height
+          (W-Server execute_script) at each turn end; name the element that grows.  Then: after 4 turns the pane's last
+          message is visible without scrolling (fails before).
+        :VERIFIED_2026-11-24T06:4xZ: (frp.core.debug) wwwrootsdx 082aa86 on msradki/master (task 7a2ec6, cj05_106_orchbak):
+          RCA chat list flex:0 1 auto in a min-height:fit-content column (measured c08: list 788 -> 3128 px in 4 turns);
+          tests/test_oagent_chat_layout.mjs passes now, FAILS (strictEqual) with arms/oagent-chat.js at 082aa86~1.  Deployed by
+          the worker to c01 c04 c07 c08 (pull + build.sh + copy into pane/).  Open watch: helix's c07 reading (list height 0,
+          46 px viewport) may be a 2nd WebView-bounds symptom -- recheck on the next live c07 run.
+  - [X] F.41 REOPEN F.36: the owner still sees the Excel scale changed although every excel-view readback says zoom 100 --
+        "we never change the 100% scale" (meeting 51069d46, S2)
+        :bug: 20261124T060645Z-c75210 (t273)
+        :USER_VERBATIM_2026-11-24T06:06:4xZ: (meeting chat, typed) "and change Excel scale problem not fix, we never change the 100%
+          scale"
+        :evidence: (demo_heartbeat) c07 runs excel-view.ps1 with default -Zoom 100 (8149acf9, F.36 step 2); this scout run
+          (/tmp/pb-scout-live8.log in officeagent-on) logged 5x "zoom":100 -- the UIA status-bar slider's own value.  F.36's
+          own :todo: "live proof: the status-bar zoom reads 100%" was never done.  The owner's ask (11-24T01:43Z) was "must
+          not adjust Excel's zoom at will": setting it every turn, even to 100, is still adjusting it.
+        :test_tool: excel-view default -Zoom 0 (never write the zoom; read only) on every caller; live: one turn on c07 with a
+          screenshot before and after excel-view shows the same scale (fails before: excel-view writes the slider every turn).
+        :VERIFIED_2026-11-24T06:2xZ: (frp.core.debug) cluster 9cff9133 on origin (task 41c237, cj08_67_D): excel-view.ps1
+          default -Zoom 0 = read only, no caller passes -Zoom; excel-view-keep.test.sh all PASS now, FAIL with the script at
+          9cff9133~1; live c07 (worker): Excel at 85% -> after a view still 85 (was reset to 100).
+  - [ ] F.42 REOPEN F.26 + F.37 (owner 11-24T09:22Z "this is very serious repeat fail bug"): the spoken transcript hook
+        fails at EVERY meeting start -- 4th meeting in 2 days (11-23 09:01Z, 11:01Z; 11-24 05:00Z, 08:03Z) -- and each time
+        the owner finds it, not the system (meeting 073da25c, S3 48:notes)
+        :bug: (owner 48:notes msg 1795512124781, room task 20261124T092220Z-97e807) + 20261124T080410Z-0ab7f4 (t, 08:04Z)
+        :USER_VERBATIM_2026-11-24T09:22:04Z: (48:notes, typed) "this is very serious repeat fail bug, can we update related
+          178 plan WI to fix?"
+        :USER_VERBATIM_2026-11-24T09:19:33Z: (meeting chat, typed) "I forget record? I find I need repeatly record to trigger the
+          spoken transcript works"
+        :USER_VERBATIM_2026-11-24T09:18:31Z: (meeting chat, typed) "why this meeting spoken transcript hook failed? find RCA and fix"
+        :evidence: (helix_chhk_teams, c07 journal chhk-meeting@073da25c + Graph meeting-chat events)
+          1. 08:01:52Z owner posts the /meet/<id>?p=<pass> link.  CORRECTED 09:3xZ (helix, measured): the trigger does NOT
+             read the redacted inbox file -- --once GETs the original from Graph and its regex DOES match id + passcode
+             (replayed on msg 1795512371031: MATCH, passlen 18).  It then needs the meeting CHAT for that id: pick_chat()'s
+             Graph lookup /me/onlineMeetings?$filter=joinMeetingIdSettings/joinMeetingId answers 403 Forbidden (insufficient
+             permissions, measured 09:30Z), and its fallback "the newest live meeting chat whose joinWebUrl carries /meet/<id>"
+             finds none (the chat's joinWebUrl is the long meetup-join form) -> orchd's 08:02:08Z meeting_start run logged
+             "no single live meeting chat ... 4 live meeting chats, not guessing" -> no worker.  A second start at 08:03:17Z
+             (c07 path) picked the chat but started the worker with --join-url (the chat's joinWebUrl) -> meeting_not_found.
+          2. 08:05Z fixed by hand (join-id + passcode from Graph) -> Work IQ backend_unavailable "no active transcript feed":
+             callStarted 07:57:05Z, NO callTranscript event until 09:22:42Z -> Teams transcription was OFF for 85 min.
+          3. 08:05-09:06Z the worker waited silently (log line every 30th try; NO meeting-chat warning, NO room problem) --
+             F.26's "visible warning within 2 cycles" covered zero-SEGMENT streams, not a never-subscribed wait;
+             F.37's join_unresolved marker covers meeting_not_found only, not backend_unavailable.
+          4. 09:06:00Z WORKIQ_WAIT_S (3600) expired -> ingest exit 1 -> worker FAILED and stopped.
+          5. 09:18:46Z callEnded; 09:22:24Z owner restarted the call, 09:22:41-42Z callRecording + callTranscript (now on)
+             -> NO worker running -> still no capture.  The owner's finding "I need to record repeatedly" = transcription
+             had to be (re)started by hand, and when it finally was, the worker had already given up.
+        :fix: one place each, no new timer (R-AWAIT):
+          (a) a /meet/<id>?p=<pass> link ALWAYS starts the worker with --join-id <id> --passcode <pass>, whatever chat
+              pick_chat() returns (the chat only names where answers go); pick_chat() must not need the 403 onlineMeetings
+              filter: map id -> chat by the newest meeting chat whose call started <= 30 min ago (callStarted event), or ask
+              once.  fcaa9d7 (owner, 09:28Z) covers the re-sent link case (a worker already holds --join-id <id>).
+          (b) the worker SAYS it at once: any "not live / no transcript feed / not found" answer while the meeting chat
+              shows callStarted and no callTranscript -> ONE meeting-chat line "transcription is OFF -- More > Record and
+              transcribe > Start transcription" + a room problem; not_found -> "join form not resolvable" (F.37 marker).
+          (c) the worker never gives up while the call is live: WORKIQ_WAIT_S ends the wait only when the chat shows
+              callEnded (or meeting_ended); a callTranscript / callStarted chat event wakes the subscribe at once (event,
+              not a 5 s poll) -- so a transcription started 85 min late is still captured within seconds.
+          (d) optional (owner call): start Teams transcription for him -- Graph has no "start transcription" API for
+              ad-hoc meetings; the meeting option "record and transcribe automatically" (onlineMeeting.recordAutomatically /
+              allowTranscription) set when the meeting is created/adopted would remove the manual step.  Needs the owner's OK.
+        :test_tool: (1) test: redacted inbox file -> trigger uses --join-id from the Graph original (fails before);
+          (2) test: backend_unavailable + chat callStarted, no callTranscript -> one "transcription is OFF" chat line
+              within 2 retries + room problem (fails before: silent);
+          (3) test: WORKIQ_WAIT_S elapsed while the chat shows no callEnded -> the worker keeps waiting; a callTranscript
+              event -> subscribe <= 5 s (fails before: exit 1 at 3600 s);
+          (4) live: owner pastes a /meet link, starts the call WITHOUT transcription -> the meeting chat says so <= 90 s;
+              he starts transcription 10 min later -> first segment <= 10 s after his first sentence.
+        :DONE_PART_2026-11-24T09:4xZ: (helix_chhk_teams, on the owner's 09:28Z "summarize these points as bugs and fix them
+          now") (b) + (c) in chathook 71db371: workiq-rt.mjs callStateFn (meeting-chat call events: live / transcript /
+          ended / none), transcriptionOff() -> {event:"transcription_off"} after 10 s (owner 09:35Z "not wait 60s, wait 10s", chathook 0af0f1f) of backend_unavailable while the call
+          is live without a transcript event -> meeting-qa posts "Teams transcription is OFF -- Start transcription" (en+zh)
+          + room problem; giveUp(): WORKIQ_WAIT_S ends the wait only when the call is ended / absent.  test/meeting-f42.test.ts
+          0/2 before, 2/2 now; npm test 304 pass 0 fail.  LIVE on c07 09:41Z (HEAD 0af0f1f; 073da25c restarted 09:38, 51069d46 09:41, verified).
+          OPEN: (a) (pick_chat 403 / --join-id always), test_tool (1) and (4).
+        :DECISION_d_2026-11-24T09:49Z: (owner, meeting 073da25c, spoken; routed to cj07_teams_meeting_qa turn 3)
+          "对F42D的回答是，要在创建我自己的会议的时候，把会议设成自动录制和转。" (translated from Chinese: "The answer to F.42 (d):
+          when creating my own meeting, set the meeting to record and transcribe automatically.")
+          -> (d) DECIDED yes.  Already the default for created/adopted meetings: chathook config/meeting-defaults.json
+          recordAutomatically true + allowTranscription true, applied by =meeting warm= (G.1, 4f1ec6a).
+          :MEASURED_2026-11-24T09:5xZ: (cj07_teams_meeting_qa, c07) the live meeting 073da25c "Demo: Excel context engine
+            (Bartuer / Ginger)" was NOT warmed: read-back recordAuto false, transcribe true -> applied
+            =meeting config <chat link> --record-auto on --transcribe on= -> ok true, after recordAuto true.
+          LEFT for (d): a meeting the owner creates by hand (Outlook / Teams, not via warm) gets the defaults only when
+          a worker starts on it -> the worker start (rehearsal-trigger / orchd meeting_start) runs
+          =meeting config <link> --defaults= once when the owner is the organizer (read-back logged; a non-organizer
+          meeting is skipped silently).
+          :test_tool: a worker start on an owner-organised meeting with recordAuto false -> one config PATCH, read-back
+            recordAuto true (fails before: unchanged); a meeting organised by someone else -> no PATCH.
+
+  - [ ] F.43 a new guest's WeChat ClawBot (SY = 容易) gets no reply: the login loop shows QR after QR that expire, the guest's
+        messages answer "暂时无法连接 OpenClaw" (cannot reach OpenClaw), and no SY link/listener ever starts (meeting 51069d46, S1)
+        :bug: 20261124T113244Z-e32afd (t124) (dups: 20261124T113249Z-a5e04b t125, 20261124T113308Z-afabdd t127,
+          20261124T113515Z-517787 t136, 20261124T113549Z-682335 t144)
+        :USER_VERBATIM_2026-11-24T11:32:29Z: (meeting, spoken, guest 容易) "发给我一个指南。 说吧。 没反应。" (translated from
+          Chinese: "Send me a guide. Go on. No response.")
+        :USER_VERBATIM_2026-11-24T11:32:49Z: (dup t127) "不是我发了一个语音出去。 它说，暂时无法连接open cloud。 怎么回事儿?" (translated:
+          "I sent a voice message. It says it temporarily cannot connect to OpenClaw. What is going on?")
+        :USER_VERBATIM_2026-11-24T11:35:4xZ: (dup t144) "行，二维码已过已过期啊，你又发了一个二维码已过期。" (translated: "OK, the QR
+          code has expired -- you sent another QR code and it has expired too.")
+        :evidence: (demo_heartbeat, c07) c07_chhk_wx 11:21:53Z "new ClawBot login QR for SY (backend cj03_chhk_u4)", QR #4 at
+          11:27:13Z by killing the live login; `node bin/clawbot.mjs login --as sy` still running 11:35Z, NO
+          ~/.chathook/clawbot/state.sy.json (login never completed), no clawbot-link-sy / clawbot-listen-sy tmux (only
+          chaochao ligang u4 zxl).  So the guest scanned / messaged a bot whose login is not done -> the WeChat side answers
+          "cannot connect OpenClaw".  The QR is posted by link/image into chat where it ages before she scans (F.31 lesson).
+        :test_tool: chathook test: login --as <new> completes -> state.<new>.json + the link/listener started automatically
+          and a welcome sent (fails before: login only); live: a fresh guest scans within the QR's life, sends "发给我一个指南",
+          gets the guide <= 30 s.  Expired-QR loop stops after N renewals with ONE line to the owner.
+        :STATUS_2026-11-24T11:5xZ: (frp.core.debug) code half VERIFIED: chathook 0eeb530 on origin (task 8860fa,
+          cj03_58_9c5bdb), test/clawbot-f43.test.ts 2/2 now, 0/2 with bin/clawbot.mjs at 0eeb530~1; npm test 310/0; pulled on c07.
+          Live half open: SY scans the renewed QR and gets the guide <= 30 s (the 11:42Z login ran the old code; c07_chhk_wx
+          re-runs it).  Tick on that.
+  - [ ] F.44 a guest's laptop "froze completely" while sharing her screen in the Teams web client -- could not stop sharing,
+        nothing clickable (meeting 51069d46, S1; guest 容易)
+        :bug: 20261124T113340Z-3d1c52 (t130) (dup: 20261124T113526Z-a0b652 t138)
+        :USER_VERBATIM_2026-11-24T11:33:03Z: (meeting, spoken, guest 容易) "...我为什么这个动不了，我的电脑整个都动不了了呢，点什么都都
+          那个没反应了，我是不是应该先把这个共享关掉啊..." (translated from Chinese: "...why can't I move this, my whole computer
+          is stuck, nothing I click responds -- should I turn off the sharing first...")  11:32:05Z "没法停止共享" ("can't stop
+          sharing").
+        :evidence: transcript 11:31:38-11:33:36Z: the guest shared her Mac (browser) to show her desktop WeChat; the owner could
+          see only the browser; she could not stop sharing and the machine stopped responding.  Likely the Teams web client
+          on her Mac, not our code -- record + decide with the owner (cf. the withdrawn F.29 t65 rule: not every remark is ours).
+        :test_tool: owner decision first (ours or not); if ours: reproduce with the demo's guest join path on a Mac browser;
+          else close as external with a note in the guest guide ("share a window, not the screen; stop via the top bar").
+  - [X] F.45 REGRESSION of F.15: an answered slow question gets no slow_answered on any hub -> orchd posts a false stuck
+        (orch-found)
+        :bug: (demo_heartbeat; orchd stuck 20261124T113339Z-77788a t23 + 20261124T113340Z-c986ef t24, meeting 51069d46)
+        :evidence: worker 51069d46 (chathook b8092d2, up since 10:12:04Z, no restart) logged "POOL free cj02_teams_meeting_qa
+          (turn 23)" 11:27:14Z and "POOL free cj07_teams_meeting_qa (turn 24)" 11:28:41Z on their facts (11:27:11Z, 11:28:38Z),
+          but no slow_answered for t23/t24 is on cj00, c00 or c16 (grep, after heal).  Their slow_asked lines are on the log
+          (20261124T112549Z-c919d9, 20261124T112610Z-e985d4).  slowAnswered() (bin/meeting-qa.ts ~451) posts only slowPairs
+          built by slowLog(); suspect the F.35 payload.ask rework marks the pair done (slowEnd / q.done) before the post,
+          or slowAsk is reset before the fact line is read.  Not F.32 (the post never reached ANY hub).
+        :test_tool: chathook replay test on these 4 room lines (2 slow_asked + 2 facts, no restart) -> exactly 2 slow_answered,
+          payload.ask = each slow_asked id (fails before: 0); the F.15 restart case and the F.35 no-repost case still pass.
+        :VERIFIED_2026-11-24T12:1xZ: (frp.core.debug) chathook 8a9abcb on origin (task 43029f, cj08_14_fd433f): cause =
+          stale same-turn facts from 11-23 (turn numbers restart with the worker) paired by the in-memory fallback;
+          test/meeting-f15.test.ts 3/3 now, 2 pass 1 FAIL with src at 8a9abcb~1; npm test 311/0.  c07 worker restarted on it
+          (guarded, no call on) 12:1xZ.
+  - [X] F.46 Raw **bold** reaches the agent pane as literal asterisks (from U.2; 53 of 319 pane.html, 13 cases: scout 47,
+        svb 4, garage 2)
+        :bug: topic task 20261125T022901Z-c95ce6 (cj08_14_773317, ref fix.archive/178.artifact.audit.md@7a15d7ad)
+        :evidence: archive/178-artifacts/shots/markdown.*; e.g. scout "**Top 10 ideas (sheet Compare, A3:H13):**".
+        :test_tool: fix + a test that fails before; bin/pane-audit.py on >= 3 new runs -> markdown 0.
+        :VERIFIED_2026-11-25T03:1xZ: (frp.core.debug) wwwrootsdx c5e7bcd on msradki/master (task c95ce6, cj08_14_fd433f):
+          cause = mdInline matched ** per piece between code spans, so bold wrapping a `code` span never closed; fix lifts
+          code spans to placeholders first.  tests/test_oagent_chat.mjs 11/0 now; with arms/oagent-chat.js at c5e7bcd~1 the
+          F.46 test FAILs (10/1).  Worker: 207 saved answers re-rendered -> literal ** 73 -> 0; 3 new runs 11-25 02:52Z (one
+          per field box, deployed pane) render <strong><code> (0 literal **).  cluster 08daca1f: pane-audit judges markdown on
+          the answer text only (7 of 53 U.2 flags were step-line noise).  Deployed on c01/c04/c07 (pane_build); the bench
+          pin PIN_WWW stays 876bee1 like F.40's 082aa86 (only the field boxes serve the pane) -- bump with the next
+          wserver bundle.
+  - [X] F.47 A turn's pane ends with "[connection closed: 1000]" or a blank final answer (from U.2; scout cf0b2 T0-T3,
+        svb c0cc6 T5)
+        :bug: topic task 20261125T022902Z-46cb88 (claimed cj02_teams_meeting_qa)
+        :test_tool: cause recorded; an empty / closed final turn is retried or reported, not saved (test fails before).
+        :VERIFIED_2026-11-25T03:0xZ: (frp.core.debug) cluster 7534e164 on origin (task 46cb88, cj02_teams_meeting_qa):
+          cause = agent document generation failed + socket closed 1000 (rec statuses document_generation_failed,
+          transport_lost; answer 0 B) and playbook_run went on 4x on the dead conversation; svb c0cc6 T5 was only a blank
+          screenshot (answer 2711 B).  Fix: lost_turn() re-sends the same turn once (PLAYBOOK_LOST_RETRY), still lost ->
+          'lost' + one FAIL chat line.  playbook-run-lost.test.py 5/5 + .test.sh pass now; with bin/playbook_run.py at
+          7534e164~1 the .py test FAILs 2 (retry + no-run-dir cases).
+  - [X] F.48 The same playbook turn makes different sheet names / layouts per run (from U.3; sheet-set differences
+        garage 141 / svb 201 / scout 247), so numbers cannot be compared across runs
+        :bug: topic task 20261125T022904Z-ba692b (claimed)
+        :test_tool: the playbook asks name each turn's sheet; xlsx-stability on 3 new runs: named sheets 3/3.
+        :VERIFIED_2026-11-25T05:0xZ: (frp.core.debug) cluster be214767 + 2567ec8c + 822d1696 on origin (task ba692b,
+          c12_67_idle): every playbook ask names its turn's sheet + header row.  3 new live runs per playbook (garage c01
+          c21ba/c3f36/ce60d, svb c04 c205f/c302a/c3096, scout c07 c5f2d/cc3b5/cc9a5): bin/xlsx-named-sheets.py re-run on c12
+          /tmp/f48w -> 60/60 named-sheet x turn cells, rc 0 (copies sha1 = the c07 source, spot-checked).  xlsx-stability on
+          those 9 runs: write-fail 0, oracle all-pass garage 3/3 svb 3/3 scout 3/3; sheet-set diffs garage 141->4,
+          svb 201->12, scout 247->32.  Fail-before = the U.3 run set (141/201/247).  Left by design (model layout inside a
+          sheet, not renames): svb RootCause 17/18 keys, scout Pairs quadrant columns -- accepted, oracles pass.
+  - [X] F.49 Scout T4 spearman is not reproducible: oracle -0.302 in 6 of 16 complete runs (from U.3) -> scout NOT
+        demo-safe
+        :bug: topic task 20261125T022905Z-6b9520 (claimed cj05_106_orchbak)
+        :test_tool: the T4 ask (160.playbook.scout.md) defines the pair set matching bin/scout_check.py C.3; 3 new scout
+          runs: spearman -0.302 (tol 0.001) 3/3.
+        :VERIFIED_2026-11-25T04:4xZ: (frp.core.debug) cluster cd5de2cb on origin (task 6b9520, cj05_106_orchbak): cause =
+          T2 ("fix the wrong join") inserted a 25th pair (arxiv:2610.17205 -> gh:allebee/jevk5) in every failing run, so
+          CORREL over 25 rows gave -0.2495 (MEASURED c349e/c7d81/c91e5: T0-T1 24 pairs, T2-T5 25).  Fix = the T2/T4 asks
+          in 160.playbook.scout.md pin the 24 corpus links.  Re-checked with xlsx-stability.py oracle() on the final xlsx of
+          the 3 new c02 runs (ccbd9, cc400, c7e21; 6/6 turns each): spearman -0.302 PASS + top1 arxiv:2609.24052 PASS, 3/3
+          (was 6/16).  A prompt fix: the fail-before evidence is the 10 failing U.3 runs.  Sheet/column drift (pairs vs
+          Compare vs Pairs) = F.48.
+* DONE Phase U -- artifact audit: every turn's pane.html renders clean, every turn's Excel numbers are stable (owner 2026-11-25T01:45Z) [4/4]
+  :VERIFIED_2026-11-25T02:4xZ: (frp.core.debug) cluster 7a15d7ad on origin (task 2e3df8, cj08_14_773317): index.tsv 637 rows
+    = 319 pane + 318 xlsx; re-run on c07 over /workspace/scratch/178U: pane-audit self-test PASS (3 planted classes, each
+    alone) and counts markdown 53 / md-progress 71 / empty 5 / f40 312 = the report; xlsx-stability self-test PASS
+    (8/8 stable, +5% cell -> that cell) and oracle garage 17/21, svb 12/12, scout 6/16 = the report.  Verdicts (finding
+    774ce5): svb demo-safe, garage with care, scout NOT demo-safe.  Defect classes -> F.46-F.49 (Live bug intake);
+    G6 stays open until those land.
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-11-25T01:45Z: (owner via CLI, cj05_106_orchbak; /org_plan) "we have lots of runs and turn for
+    playbook demo, and accumulate about 3 * 5 * 2 * 4 artifacts of Excel and pane.html, /org_plan add WI in 178 check the
+    UX of all pane.html for render problem and find out the calculation result is stable for excel"
+  :MEASURED_2026-11-25T01:4xZ: (cj05_106_orchbak) artifacts under =/workspace/explore/<case>/runs/<ts>/= on the 3 field
+    boxes, one case dir per playbook run, files =<case>-t<N>.pane.html= + =<case>-t<N>.xlsx= (+ =answer.md=, =rec.json=
+    {query, sid, t}, =sheets.json= = Office.js used-range dump of every sheet at turn end):
+      c01 garage  33 cases  116 pane.html  115 xlsx   (11-19 .. 11-24)
+      c04 svb     37 cases  103 pane.html  101 xlsx   (11-17 .. 11-24)
+      c07 scout   26 cases  100 pane.html  102 xlsx   (11-18 .. 11-24)
+    = 319 pane.html + 318 xlsx (more than the owner's 3x5x2x4 = 120 estimate; many cases are partial: 1-3 turns).
+    Playbook = which box: c01 garage, c04 svb, c07 scout (=rec.json= query names it; check before trusting the box).
+    Tools on c07: openpyxl 3.1.5, playwright chromium-1148 cache, Edge.  Oracles: =bin/scout-check.sh=,
+    =bin/fin-check.sh= (svb), garage = the case Readme.md sections 5-6 (no script); per-turn =pass:= lines in
+    =160.playbook.{garage,svb,scout}.md= (10 / 12 / 12).
+  :scope: read-only over existing artifacts -- no new playbook run, no edit of a field box's =explore/= tree; copies go
+    to a scratch dir.  Findings become ONE =fix.archive/178.artifact.audit.md= + new Live-bug-intake F items for each
+    distinct defect class (not one item per file).
+  - [X] U.1 Collect + index: one manifest =archive/178-artifacts/index.tsv= (box, playbook, case, turn, run ts, query
+        head, pane bytes, xlsx bytes, sha1 of each, complete-run flag = all turns of that playbook present).  Copy the
+        files into a scratch dir on ONE box (=/workspace/scratch/178U/<box>/<case>/=, never committed -- >100 MB).
+        :test_tool: =wc -l index.tsv= = 319 pane + 318 xlsx rows (or the current count, with the delta explained);
+                    every row's sha1 matches the source file; playbook per case agrees with =rec.json= query.
+  - [X] U.2 pane.html render audit (UX): open every pane.html headless (playwright chromium, 406x955 CSS px = the live
+        pane size MEASURED on c07 11-24, plus 1280x800), screenshot each, and check by script: (a) blank gap (F.40) --
+        a saved snapshot lacks the add-in's runtime CSS (F.40 :evidence: "the static HTML does not show the visual
+        gap"), so measure it only if the render reproduces the live layout; otherwise record the list's inline style
+        (pre-082aa86 = no =flex:1 1 0=) and leave the visual check to the live F.40 test, (b) overflow -- any element wider than the pane (wide tables / code) creating a
+        horizontal scroll, (c) unrendered markdown (literal =|---|=, =**=, =```= in the visible text), (d) broken
+        assets (img/font 404 in a self-contained file), (e) empty or truncated answer (answer text < 40 chars, or a
+        "Loading"/spinner left in the final turn), (f) mojibake (U+FFFD or CJK as =?=).  One row per file, defect
+        classes as columns; screenshots of the worst 3 per class into the finding doc.
+        :test_tool: =python3 bin/pane-audit.py archive/178-artifacts/index.tsv= prints one row per file + a per-class
+                    count; seeded self-test: one pane with a planted raw =|---|= table, one with a planted 2000 px
+                    <pre>, one with U+FFFD -> exactly those 3 flagged, each in its own class; an untouched copy -> 0.
+  - [X] U.3 Excel stability: for each playbook, the same turn across all complete runs -> compare the numbers.  Read each
+        xlsx with openpyxl (values, data_only=True; fall back to =sheets.json= when the file has no cached values),
+        normalise (sheet name, header row, key column per playbook -- garage: city / parameter, svb: metric + period,
+        scout: repo / idea id), then per (playbook, turn, sheet, key, column): n runs, distinct values, spread
+        (max-min)/|median| for numbers.  Stable = same sheet set + same key set + every number within 1% (or the
+        oracle value), and the oracle check (=scout-check.sh= / =fin-check.sh= / garage Readme 5-6 C1-C9) passes on
+        the final xlsx of every complete run.  List the unstable cells and classify: source data drift (corpus
+        changed), model variance (different formula / pick), Office.js write failure (cell empty / #VALUE! / text
+        number), or layout-only (same numbers, other place).
+        :test_tool: =python3 bin/xlsx-stability.py index.tsv= -> one table per playbook: turns x sheets with
+                    stable/unstable counts and the oracle pass rate per run; self-test: two copies of one xlsx -> 100 %
+                    stable; one cell changed by 5 % -> exactly that cell unstable.
+  - [X] U.4 Report + intake: =fix.archive/178.artifact.audit.md= (EN): counts, per-class render defects with screenshots,
+        per-playbook stability tables, oracle pass rates, the verdict per playbook (demo-safe or not), and a before/
+        after line for F.40 (gap rate before 082aa86 vs after).  Each distinct defect class or unstable-number class
+        -> one new Live-bug-intake F item (with :evidence: and a :test_tool:), posted as a topic task.
+        :test_tool: the doc exists on origin; every class counted in U.2/U.3 with >= 1 file is either an F item or
+                    marked "accepted" with a reason; the owner gets one topic finding with the 3 verdicts.
+
+  - [ ] F.50 REQUIREMENT: an attendee runs the workspace installer (=irm tinyurl.com/ws-bootstrap | iex=) without ADO
+        access to the repos it clones -> the install fails; grant access first, or say so up front (owner via WeChat)
+        :USER_VERBATIM_2026-11-25T10:02:57Z: (translated from Chinese) "With the irm | iex install in workspace, what if an
+          attendee has no permission on the ADO repos?  Add Yana's first, and ask her whether her devbox is done."
+        :evidence: the installer needs MSRADKI/Excel (workspace, wwwrootsdx, wam, SymbolicSkillGenerator = ssg_agent, tserver);
+          office/ISS (OfficeAgent, augloop-workflows) and ardincubation/Succinct (chathook) are submodules, and only
+          ssg_agent is checked out by default (bootstrap/init.sh: INIT_SUBMODULES=1 = every submodule, build boxes only).
+          Yana Yuan (yinyuan@microsoft.com) on 2026-11-25: org member of all three (Early Adopter), but NO project in
+          MSRADKI (so the workspace clone itself would 401), Project Readers on ardincubation/Succinct, no ISS project.
+        :done_part: 10:05Z c07_chhk_wx added yinyuan@microsoft.com to MSRADKI/Excel "Readers" via the ADO Graph API (POST
+          graph/users?groupDescriptors=<Readers>, 201; Memberships up = 2 incl. Readers).  Told her in Teams 1:1 and asked
+          whether her devbox is done.
+        :todo: (a) a preflight in bootstrap that tests clone access per required repo and prints WHO to ask, instead of a
+          git 401 deep in the install; (b) an owner command that grants an attendee MSRADKI/Excel Readers in one step
+          (the API call above); (c) the guest guide says "access first" before the irm line.
+        :test_tool: a user with no MSRADKI project runs the bootstrap -> it stops in < 10 s with "no access to
+          MSRADKI/Excel: ask <owner>"; after the grant it proceeds (fails before: git 401 mid-clone).
+
+* TODO Phase Z -- integrate E2E: the audited core, dry on cj00, then hand back to 177 Z.1 [0/1]
+  :PARKED_2026-11-24T02:2xZ: (orch) offline half MEASURED by cj08_14_fd433f @62eb5aab: orch_core.test 92/0, orchd.test
+    36/0, replay 6/0, classroom 10/0, playbook-demo 21/0, room-dispatch-say 17/0, room-event 26/0, demo-warm-box 5/0;
+    orch_core.py 298 lines; planted spoof / meet A+B / drift / call_ended cases correct through the core; earlier dry
+    window: STOP during restart -> 1 abort, replay 9=9.  Live half needs the owner's join (READY <= 10 s, brief already
+    in a joined prepared meeting); NOTE orchd on cj00 runs LIVE (ORCHD_DRY=0 since 11-23 07:32Z by the owner), so the
+    "dry 30 min" clause is superseded by live operation -- Z closes on the owner meeting with D + W.
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] Z.1 Deploy A, B, C, E, D, W to cj00 (=orchd.service= restart, still =ORCHD_DRY=1=); 30 min dry with the planted cases:
+        a spoofed =start= from a non-hub session, a second =meet= without =meeting_ended=, a STOP posted during a
+        =systemctl restart orchd=, one drift that recovers.  Then replay vs live.
+        :test_tool: in the dry effect events: spoof -> no run; second meet -> meeting_start; STOP -> one abort after the
+                    restart; drift -> problem then recovered fix; ended meeting -> 4 cleanup effects <= 60 s; new link -> READY <= 10 s (warm); prepared meeting joined -> brief already there, first sentence kept; =--replay= of the window =cmp= equal to the dry effects;
+                    all 177 tests + the new ones green; =wc -l bin/orch_core.py= <= 300.  Then post a =finding= to room topic for cj05_106_orchbak: 177 Z.1
+                    is unblocked on the core side (it still needs the owner live).
+        :STATE_2026-11-23T04:0xZ: task df33d5 done for A B C E D.1-D.3 (cluster eeb9a527, cj00 dry 02:25-02:55Z: spoof -> no effect; meet A+B -> meeting_start each; STOP during restart -> 1 abort; drift -> recovered; meeting_ended -> 4 cleanup effects in 3 s; replay 9 = 9 CMP EQUAL; all suites green; orch_core.py 263 lines).  The warm items (READY <= 10 s, brief already there, first sentence kept) wait for D.4/D.5/W live checks -> folded into 177 Z.1 with the owner.
+
+* Main Loop
+  - (R) run =orch_core.test.py=, =orchd.test.py=, =orch_core.replay.test.sh=, =orch_core.classroom.test.sh= and the
+    new phase tests in a SEPARATE shell from orchd; replay =chathooks= and diff against orchd's dry effect events.
+  - (E) one guard or one generic rule in =orch_core.py= (keep <= 300 lines, R1 lint clean) or one recipe row; shell
+    changes stay I/O only.
+  - (P) read the failing case's expected vs actual effect list.
+  - (L) until every test is green and the replay =cmp= is equal, then the phase :test_tool:.
+
+* References
+  - Plan 177: (link "/workspace/cluster/.github/REPL/177.frp.core.orchd.org.txt" 0) -- Design, R1-R7, Phase O.
+  - Elm update / functional core-imperative shell / Kubernetes level-triggered reconcile / Temporal replay
+    determinism: the sources cited in 177 RESEARCH 2026-11-22T15:5xZ.

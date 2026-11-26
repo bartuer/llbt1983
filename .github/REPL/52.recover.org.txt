@@ -1,0 +1,216 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 52 recover -- after a reboot, list the rooms with unfinished work (or one repo's), then `room recover` them back into distributed exec_plan
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-30T11:20Z (c00, c00_rescue)
+  - `cli -r` header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|3 live/3 box`.
+    So 28 of the 31 boxes have no session.
+  - `cli --all` (CLI_ALL_DAYS=2): 23 rows, 4 live and 19 EXIT.  None has
+    a cwd column, so it cannot be filtered by repo dir.  Examples of work
+    lost when sessions died: 36.agent.room.{,u1}, 49.room.cli.portable,
+    oa_merge (c07), 50.reboot.survive (c00/c07/c09).
+  - `room ls` lists 30+ chans, most of them empty `s42b.*` / `u2-next-test.*`
+    test chans.  Chans with unfinished tasks (`room -c C tasks`, state counts):
+      room_implment      open=5 claimed=1 failed=1 split=1 done=19
+      officeagent_merge  open=2 split=1 done=6   (49/E open = human review; 49/F blocked)
+      session_top        open=1 failed=1 review=1 done=8
+      decouple41 / fleet / cluster_maintain / emacs_room_skill: nothing unfinished
+    So `room ls` gives no answer to "which rooms need picking up".  The
+    answer comes from the derived task states: `derive()` already computes
+    them.
+  - task lines carry `repo` (`OfficeAgent@...`, `cluster@master`), and join
+    lines carry `repos` and `sid`.  Both are enough to filter by repo without
+    reading the session's cwd.
+  - live sessions working on this code: 36-agent-room-u2 (cj07, room_implment,
+    plan 36.u2; last worked on plan 51 room.py/cli-restore).  52 touches
+    bin/room.py and bin/cli-sessions.sh too: claim via room before editing.
+  - groups: run in room_implment (existing, dispatched c00wsl, 7 joined).
+    Do not make a new group.
+  - `git fetch msradki` on c00 and c01 returned TF401019 at 11:21Z, although
+    the push at 04:57Z worked and GCM yields a token that is not expired
+    (exp 12:37Z).  c00 is ahead 5 of msradki/master.  Push of this plan may
+    need a retry.
+
+* DONE Goal [4/4]
+  After a reboot (or any mass session loss) a human types two commands and
+  the unfinished distributed work is moving again:
+
+    room ls --todo [--repo OfficeAgent]     # which rooms have unfinished work
+    room recover ROOM [ROOM..] [--repo R]   # put that work back in motion
+
+  Each step either points at a task that a live session claims, or at a
+  session that is resumed on its box.  Nothing is silently left behind.
+
+  - [X] G.1 `room ls --todo` lists exactly the chans with an
+        open/claimed/failed/review/split task, one row each, with state counts.
+        The `--repo R` form keeps only tasks whose `repo` starts with `R@`.
+  - [X] G.2 `cli --all --repo R` keeps only rows whose session cwd is
+        /workspace/R (or below it).
+  - [X] G.3 `room recover ROOM` reopens every claimed task whose claimant is
+        not live.  It prints what it did per task (reopened / live / human /
+        blocked) and posts one `finding` summary.
+        Measured 2026-10-01 c09: test/52.recover.sh ALL PASS x2
+        (REOPENED/LIVE/HUMAN cases; Phase B).
+  - [X] G.4 E.1 passes: kill the claimant's tmux, run `room recover`, and a
+        joined idle member claims the task via the dispatcher within 2
+        dispatcher ticks.  Evidence: C.2 run 3 E2E kill test (2026-09-30).
+
+* Dependencies
+  - [X] task state is derived, not stored: `derive()` in
+        (link "/workspace/cluster/bin/room.py" 26737).  `pass why=reopen*`
+        by ANYONE already turns claimed|failed back to open
+        (link "/workspace/cluster/bin/room.py" 27892).  So recovery needs no
+        new state, only a caller that decides who is dead.
+  - [X] liveness source: the `cli` registry (`cli -r` rows are live sessions,
+        and a `--all` EXIT row is a dead one).  `room last` gives the sender's
+        latest line.
+  - [X] session resurrection per box already exists: bin/cli-restore.py
+        (plan 50 C.2).  52 reuses it and does not write a second one.
+  - [X] 50 C.5 rejoin, 51 D.1 `room where`: restored sessions rejoin their
+        latest room.
+
+* Context
+  - `rooms()` (link "/workspace/cluster/bin/room.py" 35819), `where()` 38778,
+    `last()` 39437, and the `tasks` parser at 45048.
+  - `cli --all` STATE probe (link "/workspace/cluster/bin/cli-sessions.sh" 7767).
+    It reads each session-state workspace.yaml, and that file has a `cwd:` line.
+    refresh_all at 13989 and list_all at 14412.
+  - cli-restore `resume_cmd` / `restore()`
+    (link "/workspace/cluster/bin/cli-restore.py" 11423).
+  - 50 C.4 (auto-continue a restored session that held a claim?) is still
+    open.  52 takes a different route: do not auto-continue the old
+    session.  Reopen its task and let the dispatcher hand it to a joined
+    idle member.  exec_plan resumes from the plan doc's [ ]/[X] state, so no
+    in-session memory is needed.  This makes 50 C.4 unnecessary for room
+    work.  See 52-D1.
+
+* Decisions
+  - 52-D1 recover = REOPEN the task, not auto-continue the dead session.
+    The plan doc plus the task `ref` are the whole state (plan 36/40
+    design), and a fresh claimant reads the ref.  A resumed session with
+    `-i continue` might redo a half-done irreversible step (50 C.4's fear).
+    A reopen cannot.  Reversible: `room post ack --reply-to T` re-claims it.
+  - 52-D2 "dead" = the claimant name has no row in `cli -r` (live) AND no
+    post in the chan for > DEAD_AFTER (default 15 min).  Both conditions
+    are required, so a session that is busy but silent, or a box that the
+    sweep missed, is not reopened on one weak signal.
+  - 52-D3 review / `to=human` tasks are never reopened: a human holds them.
+    `recover` only lists them (officeagent_merge 49/E is that case).
+
+* Main Loop
+** DONE A. see what needs recovery [2/2]
+   - [X] A.1 `room ls --todo [--repo R]`: for every chan run derive() on
+         its lines, and keep chans with any state in
+         {open, claimed, failed, review, split}.  Print
+         `CHAN  open=N claimed=N failed=N review=N split=N  last_ts  joined`.
+         With --repo, count only tasks whose `repo` starts with `R@`.
+         No new ssh: reuse the rooms() hub read (51 A.4 one-hub fast path).
+         :parallel_group: see
+     - done_when: on 11:20Z data the output is exactly room_implment,
+       officeagent_merge, session_top, and `--repo OfficeAgent` gives
+       officeagent_merge only.
+     - MEASURED 2026-09-30T12:08Z cj07: 0.39 s, one hub read (no new ssh);
+       exactly room_implment session_top officeagent_merge; --repo
+       OfficeAgent -> officeagent_merge.  Scratch chans (test|e2e|^sNN.)
+       are skipped like ROOM_DISPATCH_SKIP; ROOM_TODO_SKIP='^$' keeps all
+       (8 chans: s40.* and u2-next-test.* hold stale open tasks).
+   - [X] A.2 `cli --all --repo R`: the STATE probe adds field 8 = cwd (from
+         workspace.yaml `cwd:`), and list_all filters with
+         `cwd == /workspace/R || cwd ~ ^/workspace/R/`.  Bump CLI_VERSION.
+         The default output format is unchanged.
+         :parallel_group: see
+     - done_when: `cli --all --repo OfficeAgent` rows are a subset of
+       `cli --all`, and every row's session-state cwd is under
+       /workspace/OfficeAgent.
+     - MEASURED 2026-09-30T12:15Z cj07 (cli 2026.09.30.1): --all 23 rows,
+       --repo OfficeAgent 1 (c07 oa_merge, cwd /workspace/OfficeAgent),
+       --repo cluster 18; both subsets of --all.  f8 cwd in $REG.all and
+       f5 in $REG.state (PROBE f8); /workspace/clusterX is NOT under
+       cluster.  39.cli.test 98/98 (e: 8 fields + 2 --repo cases).
+
+** DONE B. recover
+   MEASURED 2026-09-30 (cj07, 36-agent-room-u2): `room recover room_implment --dry-run`
+   1.5s: REOPENED 2bd653 (c09, not in cli -r, silent 73415s), LIVE e8bf8d (me),
+   BLOCKED 3fce99+31522d, FAILED afd555 = `room tasks` (2 claimed -> 1 REOPENED + 1 LIVE).
+   Empty registry stub -> B.2 hint `cli --enlist room_implment` printed.  --repo OfficeAgent -> all 0.
+   - [X] B.1 `room recover CHAN.. [--repo R] [--dry-run]`: for each task
+         in the chans (after the --repo filter):
+           claimed, claimant dead (52-D2)   -> post `pass why=reopen-recover` -> REOPENED
+           failed                           -> list only (FAILED, show why)
+           claimed, claimant live           -> LIVE  (nothing)
+           review | to=human                -> HUMAN (52-D3, nothing)
+           open, deps not final             -> BLOCKED on <dep>
+           open                             -> OPEN
+         Then one `finding` per chan: `recover: reopened=N live=N human=N
+         open=N blocked=N failed=N`.  Liveness uses one `cli -r` for the whole run,
+         not one per task.
+     - `--dry-run` posts nothing (explicit flag only; no tty magic).
+     - done_when: dry-run over room_implment matches `room tasks`: every
+       claimed task is either LIVE or REOPENED, with no other outcome.
+   - [X] B.2 wake: after reopening, if the chan has no joined idle member,
+         print the `cli --enlist CHAN` command (41 G.3) that would join idle
+         sessions.  Print it, do not run it: enlisting moves other people's
+         sessions.
+   - [X] B.3 room SKILL.md: add a "Recover after reboot" section (3 lines:
+         `room ls --todo`, `room recover`, `cli --all --repo`).  Also add
+         `room recover` to the room.py usage docstring.
+
+** DONE C. test tool
+   MEASURED 2026-09-30 (cj07): C.1 52.recover.sh 4/4 ok, ALL PASS.
+   C.2 run1+2 FAILED usefully: the spawned c09 slot ran `room next`, which took the
+   OTHER open task (2bd653, just reopened by the same recover) and left the offered
+   one unclaimed -> `no worker` issue.  Fix c56e521: `room next [TID]` tries TID first;
+   the dispatcher prompt passes it.  Deployed to cj00 (dispatcher restarted) + c09..c13,
+   cj00..cj11.  Run3 (b2ee67): ghost claim on c01, tmux killed, recover REOPENED
+   12:36:3x, c09 dispatched+hold, done 12:37:10 (< 1 tick).  No joined idle member
+   was free, so the spawn path (not a wake) placed it.
+   - [X] C.1 :test_tool: .github/REPL/test/52.recover.sh -- local, in an
+         isolated chan `s52.$$.test` (the 42/51 test pattern):
+     1. post task T (author = ROOM_FROM=s52-author).  Claim it with
+        ROOM_FROM=s52-ghost (`room next`).
+     2. `room ls --todo` shows s52.$$.test with claimed=1.
+     3. `room recover s52.$$.test` with CLI registry stub (ghost absent)
+        and DEAD_AFTER=0 gives REOPENED, and `room tasks` shows T open.
+     4. repeat with ghost present in the stub -> LIVE and T still claimed.
+     5. a review task -> HUMAN, untouched.
+     PASS = 4/4 lines `ok`, exit 0.  Runs in its own shell (exec_plan rule).
+   - [X] C.2 E2E on the fleet (G.4): in room_implment post a throwaway task.
+         Claim it from a tmux session on c01.  `tmux kill-session` it.
+         `room recover room_implment` must REOPEN it, and the dispatcher must
+         wake a joined idle member, which claims it.  Close the task with
+         `failed why=test` by the author.
+
+** DONE D. integrate
+   - [X] D.1 C.1 PASS, C.2 PASS.  Push.  `room post progress "52 [X] ..."`.
+         Deploy through the usual `git pull` on the boxes, since room/cli are
+         symlinks into /workspace/cluster/bin.  Verify with `cli -V all`.
+
+** F. cross-ref (plan 54 D.3): a restored session in ERR is healed by 54
+   (.github/REPL/54.boot.heal.org.txt: restore clears a stale writer lock
+   first, then heals every resumed sid via session-rescue.py, else ONE issue).
+
+* Order
+  A.1 || A.2 (different files; 2 free boxes are enough) -> B.1 -> B.2, B.3
+  -> C.1 -> C.2 -> D.1.  Distributed: post the root task in room_implment
+  with `--ref .github/REPL/52.recover.org.txt@<sha>`.  The claimant may split
+  A into 2 children (40 B.3).  B..D stay serial (they share room.py).

@@ -1,0 +1,640 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 117 spec.hill.climb -- earn plan 115's unmet goals on a case that is not built for offp (wide messy 1M, bin2md date shapes, selective indexed query, view-pick fix)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-22T16:14Z (c00, cluster f2730c81, bin2md 743c8d7, 0 model calls)
+  - `cli -r` header, verbatim: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 39 IDLE 16 DEAD 0 GONE 0|100 live/25 box|feed 1s`
+  - Sessions on the same plan or files:
+    - c05_115_254c77 (topic, 115, report work);
+    - c06_115_e84783 (topic, 115/D, cd25 shard 286eb2; now done);
+    - V b369c2 claimed by c07_67_idle (115/V, bench/gen/mrr-variance.py, /workspace/.h4/115v).
+    Phase C below must NOT touch mrr-variance.py.  It reuses that file only after V posts done.
+  - Odsp bench boxes (R-BENCHPLACE).  c00, c01, c03, c06, c07, c08 and c17 run only idle bin2md-12 WAIT
+    sessions.  c08 cannot run offp (Excel WV2 blank pane, 115/D ruling).  So at most 5 free boxes per wave:
+    c00/c01/c03/c06/c17, plus c07 after V.
+  - Groups: JOIN the existing room `topic` (c00wsl hub, dispatched).  Do not create a new room.
+  - Number: the user asked for "116.spec.hill.climb".  116 is already taken (116.composite.key.fanout.guard,
+    96410961), so this plan is 117.
+
+* MEASURED 2026-10-23T00:42Z (c00, for Phase S; 0 model calls)
+  - `cli -r` header, verbatim: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 57 IDLE 16 DEAD 0 GONE 0|136 live/33 box|feed 0s`
+  - Same plan: c01_117_8736eb (BUSY, 117/D h20 group B) and c17_117_b4dffa (117/D h20 group C, done:
+    h30.debug/117.D.h20-C.md).  c07_67_idle holds 117/D (wide arms).  Phase S does not touch their bench dirs.
+  - Free: c00/c03/c06/c08 run only idle bin2md-12 WAIT sessions.  S.1-S.3 are model-free or replay-only (one box).
+    S.4 is one wave of at most 4 odsp boxes (c00/c03/c06/c17; c08 has no offp).
+  - Group: the existing room `topic`.
+
+* Goal [3/7]  (each = the unmet plan-115 goal, measured on a case that is not biased toward offp)
+  - [X] G1 (115 G1) The spec contract holds on every h20 aug corpus.  0 of 7 specs are REJECTED (today 3/7:
+        identifiers > 64 chars on cd13/cd23/cd25).  Spec <= 1 KB.
+  - [X] G2 (115 G2) Equality-only SQL on the 7 aug cases.  cd25 ask <= 60 s.  SQL exec sum < 2 s per ask.
+  - [ ] G3 (115 G3) Hard-error retries = 0 and self-check re-plans = 0 on the 7 aug cases (today 23 retries,
+        all from the view-pick bug).
+  - [ ] G4 (115 G4) Spec call <= 10 s and <= 0.5 AIU on the h20 corpora (today 9.4-14.5 s, 1.23-1.69 AIU).
+        On the wide 1M case: spec + build prep is paid ONCE per folder, and per-ask SQL time with the spec index
+        is < 1 s vs >= 10x that without it.
+  - [ ] G5 (115 G5) On the wide messy 1M case (Phase C), 3 questions x 2 rounds:
+        - onx(spec) exact-cell accuracy >= offp;
+        - onx(spec) case wall <= offp.
+        Also, the h20 aug re-run is not worse than 115 D's 9/12.
+  - [X] G6 (115 G6) Variance bites offp.  On the Phase C case, offp either pays >= 1 extra fail-and-fix round
+        or answers wrong, in >= 1 of 2 rounds, while onx answers in 1 round from __num/__dt.  If 115 V lands
+        first, its verdict is cited here as well.
+
+  - [ ] G7 (Phase S) The spec is the bin2md -> ask protocol, and it pays.  On the 7 h20 aug cases (tune) AND the
+        12-case h20 holdout + the wide case, x 2 rounds:
+        - onx(spec) PASS rate >= offp (the frozen baseline ledgers, see Phase S :decision:) and >= onx(no spec);
+        - onx(spec) median case wall <= offp;
+        - the spec only adds: every join edge that the no-spec plan uses stays reachable (assert-spec-adds.sh).
+        Today: group A spec 0/6 vs no-spec 4/6 vs offp 6/6; group C 3/4 vs 2/4 vs 3/4.
+  :measured: orch 2026-10-23 (D 970fba3fa + 46dd8b12b, S 117.S.5.md, Z.1 ddcc4073a):
+    G1 met (0/7 REJECT); G2 met (spec arm).  G3 NOT met: 0 retries but 5 replans.  G4 NOT met: .513/.529 AIU > .5
+    (s 3.8-6.2 ok; index ~1100x offline).  G5 NOT met: h20 spec 3/12 < 9/12; 1M spec/no-spec timeout 600 s.
+    G6 half: offp pays 1-4 parse-fix rounds, but onx 0/3 in Z.1.  G7 NOT met: holdout PASS (spec 21/24 .88 vs
+    offp 63/98 .64 vs no-spec 20/24 .83, wall 151 vs 181 s, adds 12/12), tune FAIL (6/14 vs offp 40/42).
+  :analysis: orch 2026-10-23 (link "fix.archive/117.onx-vs-offp-latency.md"): holdout onx r2 vs offp wall -25 %,
+    output tokens -51 %, AIU equal; the speed-up is model-time (sqlite does the joins), not the spec, not the index.
+  :measured: orch 2026-10-24 (Z.1b askbench-eval e9b2223c0 h30.debug/117.Z.1b.md, c03, bin2md e863a58 off-fleet):
+    G6 MET: offp 1-4 parse-fix rounds on 4/4 wide legs; onx 1 round, correct 3/3.  G3 still NOT met (D bench 5
+    replans, not re-run; Z.1b 0/0).  G4 NOT met: .575 AIU > .5.  G5 NOT met: h20 3/12 < 9/12, 1M 600 s timeouts.
+    G7 NOT met: tune 9/14 vs offp 40/42.  Fleet-wide only after bin2md 15 D/Z rolls e863a58 out (pin 2506310).
+  :USER_VERBATIM_2026-10-24T15:28Z: "ao on aug-7 onx never beat offp"
+    -> orch confirms by measurement: 115 D spec 9/12 vs offp 12/12; 117 S.6 spec 9/14, no-spec 10/14 vs offp 40/42;
+    117 Y2 (cd12+cd25) spec 1/4, no-spec 3/4 vs offp 16/16.  onx wins only off aug-7: holdout spec 21/24 .88 vs offp
+    63/98 .64 (wall -25 %), wide 1M G6 MET.  aug-7 FAILs are apply-level (staged, headers, KPI x month join, 118 B.2
+    cd24, cd06 inputs), not SQL/spec.  Open user choice: (a) fix phase 2 + Y on odsp, (b) re-scope G5/G7 off aug-7,
+    (c) both.
+  :USER_VERBATIM_2026-10-24T16:11Z: "push hard to onx > offp as goal"
+    -> choice (a) taken: aug-7 stays IN G7 scope, no re-scope.  Target on the 7 aug cases x 2 rounds:
+       onx(spec) PASS >= offp frozen per-case rate (cd06 8/9, cd12 8/8, cd13, cd18 8/9, cd23, cd24 6/8, cd25 8/8).
+       Phases Q (model-free RCA gates for all 5 FAIL cases) -> G (fix) -> Y (integrate, all 7 cases on odsp).
+  :measured: orch 2026-10-24T20:40Z (Y run 3, askbench-eval 2e23b310a): aug-7 onx(spec) 14/14 (1.00) > offp 54/58 (.93)
+    > no-spec 11/14; spec wall med 179.8 s < offp 224.3 s.  The user's target "onx > offp" on aug-7 is MET.  G7 tune half
+    MET (holdout half met 2026-10-23: 21/24 vs .64, adds 12/12).  G7 not flipped: the wide-case leg and spec-adds on Y3
+    (no KEEP dirs) are not re-proven.  G3/G4/G5 unchanged (not re-measured by Y).
+
+* Dependencies
+  - bin2md >= 743c8d7 (plan 12 H) on every bench box (md5 checked).  MEASURED 16:30Z: fleet majority is
+    ce4dad7 (20/30 boxes, 48 behind origin 260c283) -- D.1 converges first (R-ALLBOX).
+  - bin2md plans 13 / 14 (read 16:30Z) are open and touch this case:
+    - 13 "width" = many FILES in one db (`_catalog`, C.2 table pick from it), not many columns.  If 13 C.2
+      lands before 117 D, D records which table picker ran.
+    - 14 G1 (side-by-side blocks split by an empty column) and G2 (MonYYYY, YYYY-MM, Qn YYYY, FYyyQn
+      periods) are NOT shipped.  C.1 must not plant those shapes; C.2 keeps one block per sheet.
+      They become 117's next hill once 14 ships.
+    - It parses: __num (separators, $, ISO codes); __dt (slash M/D/Y vs D/M/Y decided by column evidence,
+      `Mon D, YYYY`, `D Mon YYYY`, Excel serial with a date-word header, ISO with `T` clock); periods
+      `Jan 2025` / `Dec-24` / `Sep.2024` as __start/__end; clocks `H:MM[:SS] [AM|PM]`; `__all` fragment views;
+      index-worth guards.
+    - Wide / transposed tables: 07/T-G.4 (axis:col transpose) and fix.archive/the-sheet-is-not-a-relation.md,
+      the-transpose-shattered-the-rows.md (assert-transposed-rows.sh), stacked-sheet-contamination.md,
+      region-grain-and-the-axis-address.md.
+    - Plan 12 G10 (prg ask step summary: indexes used + ms) is still open.  Phase D reads the timings from
+      PRG_ASK_KEEP instead.
+  - Plan 115 (source of the goals; phases A-D DONE, V running, Z open).
+    - Plan 116 (composite keys + fan-out check) is separate.  Phase C keeps every join single-column, so
+      116 does not confound this measurement.
+  - Bench harness and arms exactly as 115 D: offp / onx(no spec) / onx(spec), same model, one shard per box.
+
+* Context
+  - :USER_VERBATIM_2026-10-23: "but the promising thing is now spec+ask+ctxcore much more faster than offp, if all 7
+    case in h20 need value-matching (which w/o spec but auto index faster than offp), then we need collect root
+    cause for spec generation impact on pass rate, /org_plan add WI in @.github/REPL/117.spec.hill.climb.org.txt
+    focus on spec improvement (bin2md already fast, mean below 1s, spec actually single round LLM generation which
+    fix the schema with accuracy and latency improvement, see spec call now has 216 - 78 + 6 budget"
+  - :USER_VERBATIM_2026-10-23b: "/org_plan @.github/REPL/117.spec.hill.climb.org.txt new spec improvement start from
+    the 7 case failure, but consider much more general scenario, also learn from why 3 case fail w/0 spec"
+    -> Phase S.  Budget: offp median 216 s, spec median 78 s, spec call 6 s.  So the spec may spend up to about
+    140 s per corpus (paid once) if that buys accuracy.  G4's <= 10 s stays the target for the single call;
+    a validation pass may go over it only if G7 is met.
+  - :USER_VERBATIM_2026-10-23f: "I see onx are compete with offp on the case they aleady spend lots effort,
+    13/14 are strong signal (in general the pass rate like 67%), but beat offp actually spot weakness of onx,
+    bin2md, spec and ask, good learn"
+    -> The h20 aug cases are offp-hardened (offp 13/14 here vs ~67% in general), so they are a high bar, not a
+       fair average.  Matching or beating offp here is the goal.  Every leg that misses is a weakness to find,
+       and it is attributed to one layer (S.1 owning-layer column).
+  - :USER_VERBATIM_2026-10-23d: "why we still run offp arm? we change nothing, so the previous run result hold,
+    only run 2 arm w/ and w/o spec onx is enough, and speedup the hill climb"
+    -> Phase S: offp is a frozen baseline (ledgers named in its :decision:); S runs onx(spec) + onx(no spec) only.
+  - :USER_VERBATIM_2026-10-23c: "actually if with spec finetune we can beat offp in general join case (h20) very deep
+    and very wide exploring would have solid foundation. it is very important to whole ask + ctxcore solution,
+    between ask and ctxcore we have steps protocol, between bin2md and ask, a simple --corpus is not enough, we
+    invent the spec, need time and effort to polish it, emphasis and enheance the
+    @.github/REPL/117.spec.hill.climb.org.txt by /frontier /kiss"
+    -> Phase S was re-cut as a protocol hill-climb with a tune/holdout split.  Frontier decisions are in Phase S.
+  - :USER_VERBATIM_2026-10-22: "fix the prg-ask table view pick bug and change the 1M table to wide messy shaep,
+    also check the bin2md date parse regex to construct messy date time variance, the query should leverage the
+    fast query with spec, we need a /org_plan 116.spec.hill.climb.org.txt, the goal is clear, to finish the not
+    meet goal in @.github/REPL/115.data.clean.spec.fast,sql.design.org.txt the test case design is too bias
+    toward offp!"
+  - :USER_VERBATIM_2026-10-22_2: "check out @../bin2md/.github/REPL/ bin2md also work on wide table"
+  - Why 115 D favored offp (measured):
+    - The 1M folder is 4 columns (Order ID, Order Day, Customer, Amount) plus a 50-row dim.
+    - The tail is 1 % of rows, on one column, in 4 easy variants.
+    - The date variant is unused, because the question is a Region SUM with no date filter.
+    - So the question is a full scan.  The spec index buys nothing: five-CASE SUM ~40 s with or without it,
+      versus the join+filter A/B of 3593 -> 24.6 ms (bin2md e253acf: 61 s -> 33 ms).
+    - The ask tool takes ~349 s on 1M, and the xlsx parse dominates every arm (432.8 / 435.0 / 414.5 s).
+  - The view-pick bug (c00 repro /tmp/hardrepro.keep, cd06):
+    - The plan prompt advertises the FRAGMENT VIEWS (`<stem>__all`), and the model picks them (7 of 9).
+    - But (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 0) builds `$MP/names` from schema
+      `.tables[].sqlname` (L480; tables only).
+    - So the name check at L693 (also L562/604/676) raises "no such table".  HARD=1, one retry (L723-726).
+    - Round 2 overruns the budget or comes back empty.  This accounts for 23 of the 24 retries in 115 D.
+  - Spec rejects:
+    - schema/clean-spec.schema.json `id` = `^[A-Za-z_][A-Za-z0-9_]{0,63}$`.
+    - bin2md sqlnames on cd13/cd23/cd25 are longer than 64 chars, so clean-spec.sh exits 6 (REJECT).
+  - :decision: the case design must not be won by a regex.  Every planted variant must be one that:
+    - (a) bin2md parses, proven by its own assert-* gate;
+    - (b) a naive head-sample parser does not.
+    The question must be selective, so that an index can win.
+  - :decision: honesty arm.  bench/gen/rare-tail-arms.py `pandas` (careful clean) stays as the in-memory ceiling.
+    If careful pandas is correct and faster, the report says so.
+
+* Main Loop
+  - (R) read the :test_tool: output of the current phase.
+  - (E) change code or the generator (never the gold to fit an arm).
+  - (P) re-run that phase's :test_tool:.
+  - (L) until it is green, then the orch flips [X] and the next phase is claimed.
+
+* DONE Phase A -- prg ask: the name check knows views (view-pick fix) [2/2] DONE (56471b59)
+  :needs: {"tier":"wsl"}
+  - [X] A.1 Build `$MP/names` from the case db:
+        `sqlite3 "$DB" "select name from sqlite_master where type in ('table','view')"`.
+        Use the schema list only when there is no db.  One source for L480; L562/604/676/693 keep reading
+        `$MP/names`.
+        Add a regression to the prg tests: a 2-fragment fixture whose plan picks `<stem>__all` gets no
+        "hard error" and no round 2.
+  - [X] A.2 Replay the 115 D cd06 question on c00 with PRG_ASK_KEEP (corpus /tmp/hardrepro.corpus.*):
+        no "hard error" line, rounds = 1.
+  - :test_tool: prg tests green (no new fail vs f2730c81); A.2 KEEP dir shows `rounds=1`, 0 "no such table".
+    :verified: orch 2026-10-22: prg suite 27 tests line-identical to origin/master + ask-fragview 5/5 (fails w/o fix);
+    A.2 cd06 replay rc=0, plan.1 only (rounds=1), 0 hard error, 0 no such table/column.
+
+* DONE Phase B -- spec contract on real corpora: long identifiers + call cost [2/2] DONE (812b291e, bin2md 2506310)
+  :needs: {"tier":"wsl"}
+  - [X] B.1 Ids > 64 chars:
+        - Measure the longest sqlname over the 7 aug dbs.
+        - Then either:
+          - (i) the spec prompt lists each table as a short alias `T<n>` and clean-spec.sh maps it back
+            before apply; or
+          - (ii) raise the id cap to that max (bounded at 128).
+        - Pick (i) if it also cuts the prompt bytes; otherwise pick (ii).
+        - Keep the 1 KB cap.
+  - [X] B.2 G4 cost:
+        - The spec prompt today is 10.9-19.2 KB.  Trim it to the tables that can carry t/u/k/i:
+          - >= 2 columns;
+          - not a form;
+          - skip the cell preview beyond 3 rows.
+        - Target <= 6 KB.
+        - Measure 7/7 h20 spec calls: wall and AIU.
+  - :test_tool: `clean-spec.sh` on the 7 h20a7 corpora: 7/7 written (exit 0), each <= 1 KB, p90 <= 10 s,
+    p90 <= 0.5 AIU.  The rare1m spec (115 D) is still byte-identical in t/u/k/i, so there is no regression.
+    :verified: worker c00_117_9be09b: 7/7 WROTE, spec max 906 B, wall max 6.9 s, AIU max 0.471; rare1m t/u/k 7/7 equal,
+    i 6/7 (model variance). Orch re-ran clean-spec.test.sh @812b291e: ALL PASS.
+
+* DONE Phase C -- wide messy 1M case + selective questions, gold, and proof it is fair [3/3] DONE (97c41549)
+  :needs: {"tier":"wsl"}
+  - [X] C.1 Date and number shapes from bin2md's parser, not invented.
+        - Source:
+          - bin2md src/catalog.c: b2m_mon_date, per_ym, slash dmy/dsl evidence, clock
+            `H:MM[:SS] [AM|PM]`, serial band [20000,80000] + header word;
+          - src/emitsql.c: dt_other, put_mon_dt, NUM_ISO, put_num_tmpl.
+        - Write the list to bench/gen/b2m-shapes.json:
+          `{kind, example, bin2md_gate, naive_python_result}`.
+        - For each shape, run bin2md on a 20-row fixture to prove __dt/__num reads it.  Drop any shape that
+          bin2md does not read, and file it to bin2md (new plan item), rather than planting it.
+        - Expected keepers:
+          - DATES (one date column, several shapes):
+            - `28/09/2024` in a D/M column, proven by a day > 12;
+            - `Jan 5, 2025`;
+            - `5 Jan 2025`;
+            - serial `45691` under a `Ship Date` header;
+            - `2025-02-13T14:30:00`;
+            - `2/13/2025, 12:00:14 PM` (if __dt reads it; else drop it).
+          - PERIODS: `Dec-24`, `Sep.2024` (interval semantics).
+          - NUMBERS: `1,234.56`, `$1,234.56`, `USD 1,234.56`, `1,234.56 EUR`.
+          - KEYS: `C-0007` vs `c0007 ` (canon twin).
+  - [X] C.2 bench/gen/wide-messy-xlsx.py N DIR SEED.  A fixed seed gives a byte-stable output.  Writes:
+        - `orders.xlsx`, N rows x ~40 columns:
+          - rows 1-6 are a title + filter block; the header is row 7;
+          - 2 duplicate header names (`Region`, `Amount`);
+          - mixed-type columns: id, 3 date columns, 1 period column, 12 numeric, 10 categorical, free-text notes;
+          - variants from C.1 in >= 5 % of the rows of the columns the questions use.  They START after row 5000,
+            so no head/preview sample (50 rows, 20 columns) sees them.
+          - The D/M evidence (day > 12) appears only after row 5000.  A head sample sees only day <= 12 and so
+            guesses M/D.
+        - `targets.xlsx`, a WIDE sheet, customers x 36 month columns:
+          - the headers are dates (2023-01-31 ...);
+          - 4 headers are text `Mar-2024`-style;
+          - the month axis is in the header, so it needs unpivot / axis:col.
+        - `customers.xlsx`, a dim of 5k rows, joined by a canon key.
+        - gold.json with 3 SELECTIVE questions (each touches < 1 % of rows, by key and date range):
+          - Q1 sum Amount for 1 customer in a 2-week window, across all date shapes;
+          - Q2 the count of orders whose Ship Date falls in the period `Sep.2024`, joined to a Region;
+          - Q3 actual vs target for 1 customer x 1 month: an orders join to the wide targets sheet.
+        - Each answer moves by > 1 % if any one variant family is mis-parsed.
+        - Tiers: 100k, 1M (the xlsx size must stay <= 400 MB, so the openpyxl read stays in the 115 D range).
+  - [X] C.3 Fairness proof (print all four; this is the anti-bias gate):
+        - (a) head(50) x first 20 columns contains 0 variants;
+        - (b) rare-tail-arms-style `pyplain` and naive `pandas` (to_numeric coerce, dayfirst default) are each
+          wrong on >= 2 of 3 questions;
+        - (c) bin2md `--corpus` + spec: SQL == gold on 3/3, and every per-query SQL time < 1 s on 1M with the
+          spec index (EXPLAIN QUERY PLAN shows the index) vs >= 10x without the spec;
+        - (d) careful pandas (an explicit format per shape) == gold: proves the case is solvable without bin2md,
+          which keeps it a fair test of the agent, not of a trick.
+        - If (c) fails, the gap becomes a bin2md item; fix it there, never in the gold.
+  - :test_tool: `python3 bench/gen/wide-messy-xlsx.py 1000000 /tmp/wm1m 7 && python3 bench/gen/wide-messy-arms.py
+    /tmp/wm1m pyplain pandas careful sql /tmp/wm1m.prg.db` (rare-tail-arms.py's 3 arms + `careful`, per question) prints C.3 (a)-(d) all as stated; b2m-shapes.json all
+    bin2md_gate=ok.
+    :verified: worker c07_117_0c1628 @1M: (a)-(d) PASS, max query 488.8 ms, noindex/index 222x, 16/16 gate ok.
+    Orch re-ran @100k seed 7: (a)-(d) PASS (max 42.7 ms, 149.5x, plans use index), 3 xlsx byte-identical on rerun.
+  - [ ] C.4 bin2md: mixed d/m/Y or AM/PM variants within ONE date column are not parsed (a mixed dmy/ampm column
+        also fails its base rows).  C planted them only as uniform columns (Ship=d/m/Y, Due=ampm).  File to bin2md;
+        not a gate for D.
+
+* DONE Phase D -- measure: offp / onx(no spec) / onx(spec) on the wide case + h20 re-run [2/2] DONE (970fba3fa)
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A,B,C
+  - [X] D.1 Deploy cluster HEAD + bin2md 2506310 (B id cap 128) to the free odsp boxes (MEASURED: c00/c01/c03/c06/c17), one
+        shard per box.  Precheck: lserver 200, lanes, rpm.
+        - Wide case: 100k + 1M tiers x 3 questions x 3 arms x 2 rounds.
+        - The 3 questions run in ONE session per arm/round, so prep amortization is visible.
+        - Per arm, record:
+          - rounds: parse, re-read, regenerate, clean, fix;
+          - wall per question, and case wall;
+          - AIU;
+          - prep seconds, spec + build, once;
+          - per-ask SQL ms, with the index used (from KEEP);
+          - exact-cell accuracy vs gold.
+  - [X] D.2 Re-run h20 aug: the 7 cases x 3 arms x 2 rounds, the 115 D command, with the A+B fixes.
+        Report the delta vs 115 D:
+        - accuracy, retries, re-plans;
+        - cd25 ask s;
+        - spec s / AIU.
+  - :test_tool: ledger jsonl per shard + askbench-eval h30.debug/117.D.md.  Goal G1-G6 rows filled with measured
+    numbers.  Every arm has 2/2 rounds or a named infra skip.
+
+* DONE Phase S -- spec as the bin2md -> ask protocol: hill-climb it until onx(spec) beats offp on general joins [6/6] DONE (stop rule hit, S.6 askbench-eval 43b754bda: spec 9/14 vs offp 40/42; gap carried by Z + 122 G2)
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: (none -- starts now; USER 2026-10-23e "if D block by wide case, S never start")
+    - S.1-S.4 need only the h20 evidence, which is already on disk: h30.debug/117.D.h20-{A,B,C}.md + metrics.jsonl.
+      They do not wait for the 8b1da2 integration note or the D.1 wide arms.
+    - Only S.5's wide-case leg needs D.1.  If D.1 has no offp row by S.5, S.5 reports h20 holdout only and the
+      wide leg moves to Z, named "pending D.1".  It never blocks S.
+  Why this phase carries the plan (USER 2026-10-23c, verbatim in Context):
+    - ask <-> ctxcore already has a protocol (steps).
+    - bin2md -> ask has only `--corpus`.  The spec is the missing contract.
+    - If spec-tuned onx beats offp on general joins (h20), very deep and very wide exploration has a solid
+      foundation.
+  Decisions (frontier, 2026-10-23; the user was away, so the author decided from the measured facts below; the
+  user may overrule at review):
+    :decision: k is HYBRID.  A model-free candidate list from join.prg.jsonl (n_shared, contain, kid, card) goes
+      to ONE model call, which picks the edges and labels card/grain.  A model-free validator then drops the
+      impossible ones.  One repair call runs only if the validator dropped an edge.  The evidence the model
+      lacked is the root cause (S.1); the model is still needed to choose among 20-60 overlap pairs.
+    :rejected: prompt-only fix -- the 6-row cap and the containment-only grouping are structural.  A better
+      wording cannot show edges the prompt never lists.
+    :rejected: agentic multi-round spec (SQL probes) -- it spends the 140 s headroom on unpredictable rounds, and
+      the join evidence already exists from bin2md for free.
+    :rejected: deterministic k with no model -- 20-60 candidate pairs per corpus.  Picking the business key and
+      the grain is the semantic step the model is for.
+    :decision: the spec is ADVISORY in prg-ask and only adds: edges are preferred, partner candidates are unioned,
+      and the plan falls back to no spec.  It never restricts.
+    :rejected: authoritative spec ("only these") -- that is today's design, and it scored group A 0/6.
+    :decision: no schema change.  The validator re-reads join.prg.jsonl as the evidence; the spec stays <= 1 KB
+      (G1).  The protocol is written as a short "spec protocol" section in prg/README.md: inputs, outputs,
+      invariants, and fallback.
+    :rejected: a v2 schema with per-edge evidence fields -- it adds size and a migration, and the evidence is
+      already on disk.
+    :decision: TUNE on the 7 aug cases; HOLD OUT the other 12 h20 cases (114 L28: 19 cases) plus the Phase C
+      wide case.  No prompt or validator change may be justified by a holdout result.
+    :rejected: tune and score on the same 7 -- that is h20-specific overfit, the "much more general scenario" the
+      user warned about.
+    :decision: offp is a FROZEN baseline; S runs only onx(spec) and onx(no spec).  S changes only the
+      ask/spec side, so the offp results are still valid (USER 2026-10-23d).  Baseline ledgers:
+      - tune 7 (gpt-6.1-sol): h20a7.{h114p,h114q,h115do.r1,h115do.r2,h117do.r1,h117do.r2}.offp, 6 runs per case:
+        cd06 6/6, cd12 5/6, cd13 6/6, cd18 6/6, cd23 6/6, cd24 5/6, cd25 6/6 (plus 2 ERROR, 2 RETRY);
+        offp wall median 216 s (117 D h20-A);
+      - holdout 12: h20.h113e1-e6.offp + h20.h112e1.offp, 8 runs per case;
+      - wide case: the 117 D.1 offp arm.
+      Re-run offp only if the model, the ssg_agent / OfficeAgent pin, or the corpus changes.
+    :rejected: re-running offp in every round -- it costs about 1/3 of each bench round and its longest leg
+      (offp median 216 s vs 78 s), for no new information.
+    :decision: spec wall <= 30 s per corpus (the call target stays <= 10 s; a repair call is rare).  That is well
+      inside the 140 s headroom.  Accuracy first: if G7 needs more, spend it, and record why.
+  Evidence (author, 2026-10-23; h30.debug/117.D.h20-A.md, 117.D.h20-C.md, h20a7.debug/h117d{s,n}.onx.r{1,2}):
+    - Group A spec arm 0/6, recall 0.028.  Every spec plan.json has `on: []`.  The no-spec plans for cd06/cd13 join
+      with 5-8 cross-name value-overlap edges, e.g. quarter_end_ref ~ transaction_code / batch_index.
+      join.prg.jsonl has these edges with `k == null` and contain < 0.99.
+    - Spec k misses those edges.  cd06 k = one n:n edge (fisc_quar__key), which is not a key.
+      Cause chain, one link per file:
+      1. (link "../skills/prg/clean-spec-prompt.py" 3900): only contain >= 0.99 pairs reach "key groups".  Other
+         candidates go to "partial joins", capped at 6.  A group must hold a kid column.
+      2. (link "../skills/prg/prg-ask.sh" 0): L676 SPECHINT says "JOIN ON (equality, only these)".
+      3. prg-ask.sh L841-843: graph partners (gcand) are RESTRICTED to the spec k tables.
+      4. Spec t retypes join endpoints (batch_index, quarter_end_ref -> date).
+      5. cd12 and cd13 got the same `t` list (leak or copy -- check it).
+    - No-spec failures differ:
+      - cd06 joins (8 `on`) and covers everything (uncovered 0), yet the answer is wrong (recall 0.389) -> answer level;
+      - cd12 r1 needs 2 asks and r2 has 5 `on` but 0.083 -> the planner/agent is unstable;
+      - cd24 fails 2/2 with 4 agent requests, 70 s -> the agent stops early.
+      The spec run of cd24 r1 PASS proves the data is there.
+  - [X] S.1 Root-cause table, model-free, from saved runs (h20a7.debug, groups A, B, C): 7 cases x {spec, no
+        spec} x 2 rounds.  One row per leg:
+        - plan `on` edges;
+        - the join.prg.jsonl edges that the gold answer needs (the S.4 "needed set");
+        - spec k / t (and t on a join endpoint?);
+        - gcand before and after the restriction;
+        - uncovered, asks, and agent requests;
+        - verdict, and ONE cause class: spec-prune | spec-retype | spec-wrong-k | answer-level | agent-stop |
+          grader.
+        - and ONE owning layer: bin2md (parse/type/table) | spec | ask (plan/SQL/answer) | onx agent | grader.
+          Each non-PASS leg becomes one weakness row: what offp did right on that case that the layer did not.
+          The output is the onx-stack weakness inventory (USER 2026-10-23f).
+        No-spec FAILs (cd06 answer-level, cd12 unstable, cd24 agent-stop) get a class too.  Spec work cannot fix
+        those classes, so S.5 subtracts them before claiming that the spec gap is closed.
+        Output: h30.debug/117.S.1-rootcause.md + needed-edges.jsonl.
+        :verified: orch 01:20Z, c05 h30.debug/117.S.1-rootcause.md (regen 117.S/s1-rootcause.py).  Spec 5/14 vs no-spec
+          9/14: spec-prune cd12x2 cd13x2, spec-retype cd06x2, spec-wrong-k cd23 r1 (all spec-owned; k covers 0/8,
+          0/5, 0/9 needed edges); answer-level/agent-stop (ask, onx agent) are not spec-fixable -> S.5 subtracts them.
+          c00 pin confound (ssg_agent a391edf) does not change the mechanism; ssg_agent re-mirrored e040241.
+  - [X] S.2 Protocol + ask side (one change at one choke point).
+        - prg/README.md "spec protocol" section, at most 25 lines:
+          - inputs: schema.prg.json + join.prg.jsonl;
+          - output fields t/u/k/i/g/n/h;
+          - invariants: adds only; never retype a join endpoint or kid; every k edge has n_shared > 0; cache
+            key h.
+          - fallback order: spec plan, then no-spec plan, then precise.
+        - prg-ask.sh:
+          - L676 "only these" -> "prefer these; other value-overlap joins stay allowed";
+          - L841-843: gcand = no-spec candidates UNION spec k tables.
+        - New bench/assert-spec-adds.sh, model-free.  For each saved KEEP dir, the spec-on plan input contains
+          every candidate edge of the spec-off input.  Spec off: byte-identical to HEAD.
+        :verified: orch 01:20Z, cluster d778f789; on c05 SPEC_DIRS=117.D.h20-{A/gen,B,C} assert-spec-adds.sh
+          keep/*/S* -> 27/27 PASS (added=0 everywhere: the old k was too small, so S.3 is the lever).
+  - [X] S.3 Generator (hybrid k):
+        - clean-spec-prompt.py: list candidates per table pair (top 2 by n_shared), including cross-name k==null
+          overlaps, with contain/kid/card.  Remove the global 6 cap and keep the prompt <= today's token p90 x 1.5.
+        - clean-spec.sh post-validator, model-free:
+          - drop a k edge with n_shared = 0, or an n:n edge with no kid;
+          - drop a t retype on a join endpoint or kid;
+          - log the drops in meta.
+          - one repair call only if something was dropped;
+          - log the prompt hash per corpus (catches the cd12 = cd13 leak).
+        - Test: validate.py on the 3 fixtures.  Regenerate the 7 tune specs: k covers S.1's needed set on >= 6/7,
+          or each miss is named.  The rare1m spec stays identical in t/u/k/i.
+        :verified: orch 03:58Z, cluster 62c88bc6 + h30.debug/117.S.3-generator.md (c05): per-pair join listing (6 cap
+          gone), k first, model-free post-validator + 1 repair call; clean-spec.test.sh ALL PASS; old D specs through
+          post drop the cd06/cd25 join-key date retypes (S.1 root cause); prompt_sha distinct on all 7.
+  - [X] S.4 Hill-climb loop on the 7 TUNE cases.  Cheap first: a bench round runs only after the replay gate
+        passes.
+        - (R) S.1 class per FAIL;
+        - (E) one change to the prompt / validator / hint;
+        - (P) assert-spec-adds.sh + needed-set coverage, model-free, seconds;
+        - then a 7-case x onx(spec) x 1-round odsp bench (at most 4 boxes); offp is the frozen baseline,
+          not re-run.
+        - Stop when the spec arm >= the frozen offp PASS rate (40/42 = 0.95) on the tune set over 2 rounds, or after 4 iterations (then record the
+          ceiling and its class).
+        - Each iteration is one commit and one line in h30.debug/117.S.4-climb.md (change, coverage, PASS, wall,
+          AIU).
+        :progress: orch 03:58Z (c05 117.S.4-climb.md, cluster bf4dc6d3): it1 3/7, it2 2/7, it3 3/7 (1 round each).
+          The spec classes are gone (0 spec-prune/retype in it1); remaining FAILs are answer-level/agent-stop
+          (ask, onx agent) plus cd06 spec-prune in it3.  it2/it3 fixed vexp on view endpoints + plan-on-agg empty cover.
+          it4 (h117s4d) is queued after S.5 on c05 -- it must not use holdout results (S :decision:).
+  - [X] S.5 HOLDOUT measure, run once and with no tuning after it: 12 non-aug h20 cases (+ the Phase C wide case
+        only if D.1's offp row exists; else that leg goes to Z) x
+        {onx(spec), onx(no spec)} x 2 rounds.  offp = the frozen holdout ledgers (rate per case).  The tune set's final 2 rounds also count for G7.
+        Write h30.debug/117.S.5.md.  Report:
+        - PASS per arm, with the non-spec classes from S.1 subtracted and shown;
+        - median wall;
+        - spec s / AIU.
+  - [X] S.6 Re-measure the 7 TUNE cases on the bin2md 15 B+C stack (USER 2026-10-23 08:45Z "yes" to: with our
+        latest bin2md, bench h20 aug 7).  No tuning; offp frozen (40/42).
+        - Stack: bin2md a376ed9 built + installed on the box (md5 recorded; fleet 0150ceee is pre-15), cluster and
+          ssg_agent at origin HEAD (>= cluster 4857f9d2, 15 C).
+        - h30.debug/117.S.4/run.sh pattern, 7 cases x 2 rounds, tags h117s6s (spec) / h117s6n (no spec), suite h20a7.
+        - Write h30.debug/117.S.6.md: PASS per arm vs it3 (6/14 spec, h117dn 9/14 no-spec) and offp 40/42; per-FAIL
+          S.1 class (spec / ask / agent); wall median, AIU; assert-spec-adds on the KEEP dirs.
+        :verified: orch 2026-10-24 (askbench-eval 43b754bda 117.S.6.md; s5-table re-run on c07 matches):
+          onx(spec) 9/14 (it3 6/14, +3: cd06 0->2, cd25 0->1), onx(no spec) 10/14 (h117dn 9/14), offp frozen 40/42;
+          wall med spec 198.3 / no-spec 218.7 / offp 224.3 s; spec regen 5.16 AIU; all 9 FAIL answer-level
+          (cd18 4/4, cd12, cd25); assert-spec-adds 14/14.  Gap to offp remains -> G7 PASS-rate leg on tune still FAIL.
+  - :test_tool: assert-spec-adds.sh PASS on every saved KEEP dir (tune + holdout); 117.S.5.md fills the G7 row on
+    tune AND holdout with measured numbers.
+  :verified: orch 2026-10-23 (askbench-eval c23d80a6b 117.S.md / 117.S.5.md): stop rule hit (3 iterations + 4th round);
+    tune final 2 rounds 6/14 vs offp 40/42 = ceiling, class = onx answer-level (cd06/12/18/25) + 1 cd06 spec-prune.
+    Holdout 21/24 vs 20/24 vs 63/98.  Spec-eligible slice (CIH, cd05/10/19/21): spec 12/12 = no-spec 12/12, so the
+    holdout gain is the onx stack, not the spec.  assert-spec-adds 13/13 tune + 12/12 holdout.  Spec 2.03 AIU / 21 s for 5.
+
+* DONE Phase Z -- integrate E2E + archive [2/2]
+  :after: A,B,C,D,S, bin2md 15.wide.spec.query.fix Phase C [C.1-C.4 = RC1, RC4, RC2, RC3] (bin2md b6c8e6c; owned by its own session, user 06:28Z)
+  - [X] Z.1 E2E on one clean odsp box:
+        - generate wm 100k;
+        - `bin2md --corpus` + clean-spec;
+        - `prg ask` Q1-Q3, which must equal gold in 1 round each;
+        - the cd06 KEEP replay shows 0 hard errors.
+        Paste the Goal table.  Flip the plan-115 goals that this plan earns, citing 117 by sha.
+        :RED: c07 askbench-eval ddcc4073a h30.debug/117.Z.1.md: C.3 4/4, clean-spec 317 B 1 call 3.8 s .529 AIU,
+          prg ask Q1-Q3 0/3.  RC1 planner filters raw customer/order_date not __key/__dt (-> bin2md 15 C.1);
+          RC2 spec twin order_date__dt in case.prg.db but absent from schema.prg.sql -> planner never sees it
+          (fix: prg-ask appends clean.prg.json added twins to SQLT); RC3 spec typed ship/due_date, not the mixed
+          order_date (-> bin2md 15 C.2); RC4 Q2 dropped the period filter.
+        :verified: orch 2026-10-24 (askbench-eval e9b2223c0 h30.debug/117.Z.1b.md, c03, cluster a20e66e4, bin2md
+          e863a58 off-fleet; c09_67_idle): Q1 829850.99 Q2 676 Q3 90.909 % == gold, rounds 1/1/1, 0 replan,
+          cd06 KEEP 0 hard err; spec 388 B 1 call 4.2 s .575 AIU.  115 goals earned: G1 (812b291e + bin2md),
+          G2 spec arm (bf4dc6d3); 115 G3-G6 not earned (see Goal :measured:).
+  - [X] Z.2 fix.archive/117.unbiased-case-design.md: why 115 D favored offp; the fairness gate C.3 (a)-(d);
+        measured vs predicted.
+  - :test_tool: Z.1 transcript green; Goal [7/7], or each unmet goal is named with its measured number.
+
+* MEASURED 2026-10-24T10:20Z (cj04, for Phases R/F/Y; user: "add fix WI for cd12 and cd25"; 0 model calls)
+  - `cli -r` header, verbatim: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 79 IDLE 0 DEAD 0 GONE 0|197 live/35 box|feed 0s`
+  - No live session works on cd12/cd25.  cd18 is NOT here: its RCA exists (119 audit row 6, bin2md
+    src/emitsql.c:2863, FORM pdf gets no CREATE TABLE) and its fix is 119 E.6 (group 7's plan; not touched here).
+  - The 5 non-cd18 FAIL legs of S.6 (h30.debug/117.S.6/classify.*.md), none with an RCA:
+    spec r1 cd12 0.014 121.5 s 8 calls; spec r2 cd12 0.0 121.2 s 10 calls; spec r2 cd25 0.833 264.7 s 12 calls
+    (apply=incomplete); no-spec r1 cd12 0.167 245 s; no-spec r2 cd25 0.833.  offp frozen: cd12 8/8, cd25 8/8.
+  - KEEP evidence on c07 only: /workspace/askbench-eval/h20a7.debug/h117s6{s,n}.onx.r{1,2}/S5__cd12_consulting-bench_153
+    and .../S5__cd25_healthcare-bench_229 (response/stream json, traces/, prg/, final.xlsx, row.json).
+  - Group: the existing room `topic`.
+
+* DONE Phase R -- RCA of the cd12 + cd25 S.6 FAIL legs from KEEP dirs (replay only, 0 model calls) [3/3] DONE (askbench-eval c6ebc4a29)
+  :needs: {"tier":"wsl","box":"c07"}
+  - [X] R.1 cd12: why the spec arm ends at ~121 s with recall ~0 (r1, r2) while no-spec gets 0.167 in 245 s.
+        Read traces/ + stream: last tool call, the prg plan + SQL, error or early stop; final.xlsx vs gold.
+        Name the first wrong step and its owner: prg ask (cluster), the spec (bin2md), or the agent/harness.
+  - [X] R.2 cd25: what the 0.833 legs (spec r2, no-spec r2) miss vs gold, and why apply=incomplete.
+        Diff against the PASS leg (spec r1) at the first divergence.
+  - [X] R.3 write askbench-eval h30.debug/117.R.md: one row per FAIL leg (5) = root cause, owner repo file:line,
+        and a model-free gate (replay or unit test) that FAILs on today's HEAD.  Commit it.
+        :verified: orch 2026-10-24T10:42Z (c07, askbench-eval 4f44c9cf1, bin2md 2631f6d, cluster a217531b):
+          h30.debug/117.R/run.sh -> 117.R: 5/5 legs FAIL on HEAD.  cd12 x3 = bin2md src/emitsql.c:267, the __all
+          views lack the __key twins (key filter -> no such column record_token__key; raw filter keeps 1 of 10).
+          cd25 x2 = cluster prg-ask.sh:524, vexp aggregates per fragment and gives no __all total.
+        :RED: R.3 stays [ ]: the committed 117.R.md is 3 lines (gate output tail), not 5 rows with cause + file:line.
+        :verified: R.3 orch 10:55Z: worker c07_67_idle gone, so the orch rewrote 117.R.md as 5 leg rows from the verified
+          gates (askbench-eval c6ebc4a29); run.sh -> 5/5 FAIL on HEAD.
+  - :test_tool: h30.debug/117.R.md has 5 leg rows, each with a cause, a file:line and a gate; each gate run on HEAD prints FAIL
+
+* DONE Phase F -- fix the cd12 + cd25 root causes named by R [3/3] DONE
+  :needs: {"tier":"wsl"}
+  :after: R
+  - [X] F.1 prg-ask rows (cluster): each R gate FAIL->PASS; spec off stays byte-identical.
+  - [X] F.2 bin2md rows (if any, /workspace/bin2md master): each gate FAIL->PASS, make test green, fleet
+        binary per bin2md rules.  Harness rows: post a finding to topic naming the owner; do not fix here.
+  - [X] F.3 control totals reconcile at ASK (found by Y, 117.Y.md askbench-eval 4741d7a69): WRITE readback is
+        apply=incomplete on all 8 Y legs -- cd12 `control total col E 29 != 5 at Q4_Performance_Summary!A1`
+        (the monthly actuals join is still missing), cd25 `control total col A 5778935.54 != 3936402 at Q8_Model!A1`
+        (the new vexp __all total is the wrong sum).  The R gates were too narrow: they proved the __key view and an
+        __all agg EXIST, not that the ASK answer's totals match.  Add a model-free gate per case that replays the leg's
+        ASK and asserts readback=pass (control total == gold), FAIL on 73048a14 + bin2md 1418c00, then fix.
+  :verified: orch 2026-10-24T12:05Z (c07, cluster 73048a14, bin2md origin 1418c00 >= 27ecc60):
+    h30.debug/117.R/run.sh -> 117.R: 0/5 legs FAIL (3 cd12 key filter keeps 10; 2 cd25 agg returns 1968046).
+    prg test loop on cj04 is NOT a valid check: cj04 bin2md 2631f6d is pre-27ecc60 (6 FAIL: ask-check 22/24,
+    ask-join-skip timeout 900 s, ask-shape, ask-unsample, clean-spec; keyword-budget passes on rerun).  Re-run on a
+    box with bin2md >= 27ecc60 before F.1/F.2 flip.
+  :RED: orch 13:15Z ship check: cluster 73048a14 on origin + every box (ok).  bin2md 27ecc60 on origin/master
+    (54d47fe) but core.PIN still bin2md 7856bea (pre-27ecc60) -> fleet binary lacks F.2; c00/c05/c07/c12/cj04
+    checkouts 6-9 behind.  Y ran only via B2M_FORCE 1418c00.  No regression run yet on bin2md >= 27ecc60.
+    Before F flips: prg test loop + bin2md make test on one box at origin, then core.PIN bump + bundle rebuild.
+  :RED: F stays [0/3]: Y (sentinel-odsp-a, 117.Y.md) cd12+cd25 spec 2/4 -- the PASS legs are the model's own
+    Python re-parse, not the ASK answer.
+  :verified: orch 2026-10-24T14:20Z (c07, cluster 73048a14, bin2md 54d47fe private /tmp/b2m54, OfficeAgent abfb477f):
+    F.3 gate h30.debug/117.F3/run.sh old.js 04f7198d 2/2 FAIL -> new.js abfb477f 0/2 FAIL; jest ctxcore-readback99
+    21/21 (c12); 117.R 0/5 FAIL.  bin2md make test @54d47fe PASS.  prg loop @54d47fe: 5 FAIL, all reproduced
+    identically on old pinned bin2md (ask-plan-shape T2.bytes/T2.key/T3.oldsql/T3.b3ident; ask-shape S2.src;
+    clean-spec 'wide prompt targets'/'wide spec'; ask-check 22/24 = 2 SKIP no-corpus) or env (ask-join-skip 1200 s
+    timeout, all T1-T6 passed) -> no regression.  F.1 + F.3 [X].  F.2 stays [ ]: fleet binary rule unmet --
+    core.PIN still bin2md 7856bea; needs PIN bump to >= 27ecc60 (54d47fe) + bundle rebuild.
+  :verified: orch 2026-10-24T14:30Z F.2 ship (room 836b55, cluster d1808e2d on origin/master): core.PIN b2m_src 54d47fe
+    b2m_sha256 5e0c06c4; installed bin2md sha256 5e0c06c4 on c03/c07/c12/cj04 (worker: 30/31 boxes, c11 unreachable);
+    117.R on c07 0/5 FAIL.  F.2 [X] -> Phase F DONE [3/3].  Y re-run = room e63ed9 (claimed c07_67_idle).
+  - :test_tool: every R gate PASS; every F.3 readback gate PASS; for t in .github/skills/prg/test/*.test.sh .github/skills/prg/bench/assert-spec-adds.sh; do bash "$t" >/dev/null || { echo FAIL $t; exit 1; }; done; echo ALL PASS
+
+* DONE Phase Q -- aug-7 gap RCA: one model-free gate per FAIL case, onx leg vs offp leg (replay only) [2/2]
+  :needs: {"tier":"wsl","box":"c07"}
+  Evidence: KEEP dirs h20a7.debug/h117y2{s,n}.onx.r{1,2}, h117s6{s,n}.onx.r{1,2}; offp frozen ledgers (Phase S :decision:).
+  - [X] Q.1 For cd25, cd12, cd18, cd06, cd24: diff the onx FAIL leg's final.xlsx against the offp PASS leg + gold at the
+        FIRST divergence.  Name the cause and its owner file:line.  Known leads (117.Y.md RCA):
+        - cd25: staged Q8_Model block has no [turnovers_avoided]/[net_benefit] header row (gold.af cihc-bench.py:395-398);
+          owner OfficeAgent ctxcore-officejs.js:3036 (staged hint does not require the asked header names).
+        - cd12: ASK answer has no KPI-id x month join for monthly actuals -> agent gives up at ~120 s; owner prg-ask.
+        - cd18: control total col B 131404 vs gold 50298 in Y1 (aggregation level); 0 formulas in Y2.
+        - cd06: ASK round-1 0-row fallback, WRITE dumps source extracts, 1 #VALUE!.
+        - cd24: 118 B.2 (060dbe47) routes the pivot ask to officejs -> A1 text only.  Owner plan 118 (other group):
+          post a finding to topic, do NOT fix here; the Q gate still records it.
+  - [X] Q.2 askbench-eval h30.debug/117.Q/run.sh + 117.Q.md: one row per case = cause, owner file:line, gate.  Each gate
+        replays the saved leg (ASK answer / WRITE readback / staged hint) with 0 model calls and prints FAIL on today's HEAD
+        (cluster d1808e2d, bin2md 54d47fe, OfficeAgent 1919670f).
+  - :test_tool: bash h30.debug/117.Q/run.sh -> 5 rows, each FAIL on HEAD; 117.Q.md committed
+  - :verified: 2026-10-24 16:33Z orch re-ran on c07 askbench-eval 27523f986 (done 77d02b, c07_67_idle): 5 rows, 5/5 FAIL
+    on HEAD (OA ae9957ae54, cluster fdd756bf); 117.Q.md committed.  Causes (supersede the leads above):
+    - cd25 CORRECTED: headers exist; staged planAnswer block lands on asked sheet Q8_Model with a `source` prov column ->
+      29/242 prov-tagged rows -> grader drops their text (cihc-bench.py:343/361-366 by design).  Owner OfficeAgent
+      ctxcore-officejs.js:1091 + answerFileChunks :3034: stage to a work/hidden sheet, not the asked sheet.
+    - cd12: prg-ask join-chain SELECT drops intermediate-join cols (j3.mo) from act_val projection; fixture
+      .github/skills/prg/test/plan-on-agg-a13.test.sh.
+    - cd18: ASK answer 1/8 gold per-carrier recovered totals (recovery-table join/filter, prg-ask).
+    - cd06: ASK precise=fallback, answer 1/12 gold inputs though equity_dilution_schedule_log.md queried (prg-ask).
+    - cd24: 118 B.2 060dbe47 (other group, finding d71bcf).
+
+* DONE Phase G -- close the aug-7 gap: fix every Q gate (cluster / bin2md / OfficeAgent) [3/3]
+  :needs: {"tier":"wsl"}
+  :after: Q
+  - [X] G.1 cluster prg-ask rows (cd12 join projection keeps j3.mo, cd06 fallback inputs, cd18 recovered-by-carrier): gate FAIL->PASS; spec off
+        byte-identical; prg test loop no new FAIL vs the 5 pre-existing (Phase F :verified: 14:20Z).
+  - [X] G.2 OfficeAgent ctxcore rows (cd25 staged block off the asked sheet, Q :verified:; cd06/cd18 WRITE if ctxcore): gate FAIL->PASS; jest
+        ctxcore-readback99 + the F.3 gate stay green.  Ship the bundle per OfficeAgent rules.
+  - [X] G.3 bin2md rows (if Q names any) -- n/a: Q named no bin2md row: gate FAIL->PASS, make test green, core.PIN bump + fleet binary.
+  - :test_tool: bash h30.debug/117.Q/run.sh -> 0 FAIL (cd24 row may stay FAIL only while 118 owns it); 117.R + 117.F3 gates
+    0 FAIL; for t in .github/skills/prg/test/*.test.sh; do bash "$t" >/dev/null || echo FAIL $t; done (only the 5 known)
+  - :verified: orch cj04 2026-10-24T19:20Z (room done 7da3c3 by cj05_106_orchbak, ref cluster 6edbc18a + OA d06a7126bfd in pin 8e4e008):
+    c07 cluster df406de7, OA 8e4e0086e7, replay dirs <qid>.zz117G (prg-ask HEAD on the saved legs): 117.Q 1/5 FAIL --
+    cd25/cd12(2/2 act_val with mo)/cd18(8/8 recovered)/cd06(12/12 inputs) PASS, cd24 FAIL (118 owns).  117.R 0/5, 117.F3 0/2.
+    prg loop FAILs: ask-check (also FAIL at 6edbc18a^), ask-join-skip, ask-unsample (known); af03-out-spec 101/0,
+    ask-keyword-budget 11/0, silo-cache 63/0 standalone (load flakes) -> no new FAIL from G.
+
+* DONE Phase Y -- integrate E2E: re-measure all 7 h20a7 aug cases x 2 rounds, onx spec + no-spec, on odsp [1/1]
+  :needs: {"tier":"wsl","island":"odsp"}
+  :RED: Y run 2 (room 5c6b02, c07 onx lane not odsp, askbench-eval 32c1aa59d h30.debug/117.Y.md): spec 1/4 (cd12 1/2,
+    cd25 0/2), nospec 3/4.  F.3 works: readback.ok=true on all 4 spec legs.  Still failing: apply=incomplete/staged on
+    every leg in both arms; cd25 af.format.headers=0 (no-spec r1 too); cd12 r1 KPI-id x month join give-up.  Other 5 no
+    regression (cd13 transport_lost infra).  Re-run alone is a coin-flip; needs a second fix phase (ctxcore staged headers +
+    prg-ask KPI x month join) -- pending user decision (G3-style phase set).  Orch closed reopened task e63ed9.
+  :after: Q,G
+  :audit: orch 2026-10-24T17:40Z (user: "sync bin2md, ask to latest version, audit and research on failed bench"):
+    - sync: bin2md origin 944e28f = 54d47fe + plan-doc only (no src since core.PIN 54d47fe) -> no bump; bin2md 12 DONE.
+      OfficeAgent bench pin 8e4e0086e7a (cluster c2ac987c, plan 125) CONTAINS G.2 d06a7126bfd (cd25 no prov on asked
+      sheet) -> Y needs no extra OA roll.  Cluster G.1 (prg-ask cd12/cd06/cd18) still uncommitted on cj05 (Q gates pass).
+    - cd24 (118 B.2): OA 8e4e008 = 125 D.1 "officejs-routed ask -> apply incomplete, build next, real PivotTable line,
+      never reply now" -- targets exactly the Y1/Y2 cd24 "A1 placeholder + reply now" leg.  Y measures it; Q cd24 gate is
+      a saved-artifact replay and stays FAIL until a new leg exists.  Y total >= 13/14 needs cd24 >= 1/2.
+    - Y2 residual risk not covered by any Q gate: apply=incomplete/staged on every leg (model must still build);
+      cd13 transport_lost (infra, re-run the leg, not a FAIL).
+    - Y also records 117 G3 (replans, hard-error retries) and G4 (spec wall s / AIU) per leg, so those goals are
+      re-measured in the same run (last: 5 replans, .575 AIU).
+  - [X] Y.1 one odsp box with the Q/G fixes (fleet bin2md + OfficeAgent bundle): 117.S.6/run.sh on ALL 7 aug cases,
+        2 rounds, spec + no-spec tags.  Write h30.debug/117.Y.md with the s5-table output + per-leg replans/retries and spec s/AIU (G3/G4).  offp stays frozen.
+  - :test_tool: python3 117.S/s5-table.py 'h20a7.<Y tag>.onx.r*': onx(spec) PASS rate >= offp frozen rate on the 7 aug
+    cases in total (>= 13/14 at offp .95) and per case no worse than offp - 1 leg; spec >= no-spec
+  - :verified: orch cj04 2026-10-24T20:40Z (room done add157 by c07_67_idle, askbench-eval 2e23b310a h30.debug/117.Y.md;
+    run 3 on c07 onx lane -- NOT odsp; stack cluster a7e845dc (G 6edbc18a), OA 8e4e008 (G.2 d06a7126bfd), bin2md 5e0c06c4).
+    Orch re-ran s5-table h117y3s vs h117y3n: onx(spec) 14/14 (1.00) vs offp frozen 54/58 (.93) vs no-spec 11/14 (.79).
+    Per case spec 2/2 on all 7 (cd06 nospec 1/2, cd18 nospec 0/2, cd24 2/2 = 125 D.1 works).  Wall med spec 179.8 s,
+    no-spec 184.8 s, offp 224.3 s.  :test_tool: MET (>= 13/14, no case below offp-1, spec >= no-spec).
+    G3/G4 (not in 117.Y.md; orch from ledgers): model calls med 11 (max 16) spec vs 11.5 (max 26) no-spec; apply
+    incomplete 13/14 spec legs (fail 1), readback.ok 10/14 spec vs 2/14 no-spec.  Replans/retries and spec AIU are not
+    in the ledger -> G3/G4 not re-measured.  assert-spec-adds: Y3 legs kept no KEEP dirs (0/0) -> adds not re-proven.
+  :RED: Y run 1 orch-reviewed 2026-10-24T12:50Z (sentinel-odsp-a c03, askbench-eval 4741d7a69 h30.debug/117.Y.md,
+    cluster 73048a14, bin2md 1418c00 B2M_FORCE): cd12 spec 1/2 nospec 2/2; cd25 spec 1/2 nospec 0/2; spec 2/4
+    NOT MET.  Other 5: cd13 1/1, cd23 1/1, cd18 0/1 (119 E.6, not ours), cd06 0/1 (1 round, needs r2),
+    cd24 0/1 = 118 B.2 060dbe47 routes the pivot ask to officejs then says "reply now" (plan 118, other group --
+    finding posted, not fixed here).  Room task 2a3018 closed; re-offer after F.3.
+
+* Kiss review (author, 2026-10-22)
+  - Cut:
+    - a separate "prep amortization" phase (folded into D.1 via the 3 questions per session);
+    - a new room (join `topic`);
+    - a new harness design (wide-messy-arms.py copies rare-tail-arms.py's arms and scoring, per question).
+  - Kept 5 phases:
+    - A and B are independent bug fixes with their own gates, and run in parallel on main;
+    - C is a generator plus a fairness gate, with no model calls;
+    - D is the only phase with model calls;
+    - Z.
+  - Wave 1 = A, B, C in parallel (3 boxes on main).  Wave 2 = D, at most 5 odsp boxes.
+
+* Kiss review (author, 2026-10-23, Phase S, re-run after the protocol emphasis)
+  - S stays ONE phase with 5 items.  It is a single hill-climb, and its sub-steps share one replay gate.
+  - Cut:
+    - the old standalone "generalization gate" item, merged into S.2's assert-spec-adds.sh and S.5's holdout;
+    - a v2 spec schema (the evidence is already in join.prg.jsonl);
+    - an agentic or voting spec;
+    - a new harness (S.4/S.5 reuse the 117 D.2 bench);
+    - a protocol doc separate from prg/README.md (one section).
+  - Kept, on purpose:
+    - the model-free validator and assert-spec-adds.sh: the runnable check for the core invariant (guardrail);
+    - the holdout split: it is the only proof of "general", which the user explicitly requires;
+    - the iteration cap of 4: it bounds the cost; the ceiling and its class are recorded if it is hit.
+  - Laziest order: the replay gate costs seconds, so a bench runs only after it passes.  The no-spec failure
+    classes are recorded, not fixed here.

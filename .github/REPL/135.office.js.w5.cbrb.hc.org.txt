@@ -1,0 +1,290 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 135 office.js.w5.cbrb.hc -- hill climb the RBCB OfficeJS-check cases toward cloud 6.1 (owner cj05_w3g5)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 5 context (shared by 131-136)
+  :USER_VERBATIM_2026-10-28T02:4xZ: "it is clear, we can learn from cloud 6.1, we already have 3 infra issue
+    investigate, let's depend on the investgate /org_plan create 131.officejs.wrong.infra.fix.w5.org.txt
+    132.no.gradder.infra.fix.w5.org.txt 133.wserver.connect.infro.txt.w5.org.txt in cluster repo, and distribute to
+    G1 - G3 orch to run, then /org_plan 134.rule.assert.w5.cbrb.hc.org.txt 135.office.js.w5.cbrb.hc.org.txt
+    136.llm.judge.w5.cbrb.hc.org.txt and distribute to G4 - G6 to exec, we have total 6 plan to auth and they have
+    dependency, we can distribute the plan and exec to correct orch group, and begin wave 5 hill climb, G7 - G9 keep
+    to data, kiler app and installer"
+  :USER_VERBATIM_2026-10-28T02:5xZ: "that means each orch group only have specific infra and dedicate type of case to
+    focus" + "G7 will send out wave 5 6 plan task out, keep an eye on it"
+  - One orch, one focus.  Each plan touches ONLY its own infra item or its own case kind; no group edits another
+    group's rows, code path or plan.  cj08_w3g7 (audit) posts the 6 trees and watches them; backup c00_wave.
+    | plan | orch      | focus                                        | needs before measuring |
+    |------+-----------+----------------------------------------------+------------------------|
+    | 131  | cj01_w3g1 | infra: OfficeJSEvaluator ERR (3 cases)       | -                      |
+    | 132  | cj02_w3g2 | infra: no grader / `universal` (9 cases)     | -                      |
+    | 133  | cj03_w3g3 | infra: wserver pane connect (boxes)          | -                      |
+    | 134  | cj04_w3g4 | hc: assert kind (49 RBCB cases)              | 133 B (driver ERROR)   |
+    | 135  | cj05_w3g5 | hc: ojs kind (45 RBCB cases)                 | 131 Z, 133 Z           |
+    | 136  | cj06_w3g6 | hc: plan kind / LLM judge (67 RBCB cases)    | 133 B                  |
+    G7-G9 unchanged: cj08_w3g7 audit, cj09_w3g8 data (120), cj10_w3g9 c17 installer.
+  - Code + data live in EAEval (/workspace/datasets/EAEval_Codebase, `git pull` first); the plan docs live here.
+  - Investigation spec: EAEval (link ".github/REPL/fix.archive/rbcb09-d1b-14-errors.md" 0), tasks in room core:
+    I1 20261028T022552Z-592c28, I2 20261028T022554Z-6ed9cd, I3 20261028T022557Z-3acd57.  A plan that owns an I-task
+    takes its result as Phase A input; if the I-task is still open, that plan's worker does it.
+  - Baseline = EAEval 09.3 D1 rbcb09.d1b (3a2232fcbc1): c04:/workspace/askbench-eval/rbcb09.d1b.onx.r1, arm onx
+    (ask+ctxcore), gpt-6.1-sol, suite shared-tests/test/rbcb09 (src/rbcb_suite.py, 170 tests), graded EVN-local
+    VLLM off by `python src/evnlocal/base093.py <run dir> --write` -> report/09.3.base.tsv.
+  - RBCB is ONE bench (user: "we see rbcb as whole, so do not split them"): dedupe by (set, id).  Graded-only,
+    3 infra error types removed, paired with cloud 6.1 on the same case (report/09.3.base.tsv cloud61):
+    | kind   | uniq | graded | ours pass | paired n | ours | cloud61 | gap  | FAIL with 6.1>=.5 | FAIL with 6.1=0 |
+    |--------+------+--------+-----------+----------+------+---------+------+-------------------+-----------------|
+    | assert |   49 |     49 |        40 |       43 |  .79 |     .95 | -.16 |                 8 |               1 |
+    | ojs    |   45 |     40 |        29 |       38 |  .71 |     .82 | -.11 |                 8 |               3 |
+    | plan   |   67 |     67 |        26 |       60 |  .40 |     .52 | -.12 |                17 |              12 |
+    | ALL    |  161 |    156 |        95 |           |  .61 |     .73 | -.13 CI[-.21,-.05] |                |
+  - "Learn from cloud 6.1": data/rows.parquet holds 2470 passing gpt-6.1-sol rows (646 cases), each with events_path
+    `<build_id>/worker_*/trajectory-kusto/*_kusto_trajectory.json` under $EVN_DATA (default /workspace/datasets/evn;
+    not on every box -- fetch the needed bids with src/evn_fetch.py, path-filtered).  Diff OUR trajectory/final
+    against a passing 6.1 one on the same case; the fix goes into our ask/spec/tools, never into the grader or
+    the case.
+  - Judge noise (09.3 B2): plan flip .10, kappa .91 -> a plan-kind delta inside +-.10 is not a finding.
+    ojs/assert flip 0.
+
+* MEASURED 2026-10-28T02:48Z (cj08_w3g7_orch)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|214 live/35 box|feed 0s".
+  - Orchs in room wave: c00_wave, cj01_w3g1 .. cj06_w3g6, cj08_w3g7, cj09_w3g8, cj10_w3g9.  No live session names
+    131-136.  STALL rows are finished workers.  Bench boxes: odsp island c00-c08, c17 (one shard per box);
+    wserver CPC boxes failing pane connect on 10-27: JCCAM 03PFZ 6YW5D 84KJ9 O35AU U41JR 859WW (I3 table).
+  - Rooms: wave (board), core (infra 131-133), candidate (hc 134-136), audit (G7).
+
+* Goal [3/4]
+  - [X] RBCB ojs kind (n=45, dedupe set,id): onx after this plan beats the d1b baseline by more than noise over 2
+    runs, and at least half of the targets below flip to PASS in 2/2 runs.  d1b numbers: Wave 5 table, ojs row.
+  - [X] No regression outside the kind: the other two kinds' RBCB rates stay inside their d1b CI (Z).
+
+  - [X] Beat cloud 6.1 on ojs (Phase G.3, user 10-28 09:46Z): paired delta vs cloud .822 > 0 over 2 runs.
+        (G3 +0.039 point, CI lo -0.062; authoritative = wave-5 FINAL, report/w5.final.md)
+
+  - [ ] W6 (user 10-29 02:35Z "analyse the full run case by case ... feasible next wave 6 improvement"):
+        ojs stays above cloud on ONE run, not only pooled -- pooled x3 paired vs cloud .822 with CI lo > 0, and the
+        FINAL-style x1 >= 36/43 paired.  Today: FINAL x1 35/43 (.814), pooled x3 36.3/43 (.845, +1.0).
+        Assert is 134's (cj04): reference only, see W6 context.
+        NOT MET at W6 close (137 Z e834fce9eb): ojs per run 35/36/37 of 43 (r2,r3 >= 36; r1 35), pooled .837 vs
+        .822 delta +0.015 CI [-0.087,+0.113] lo < 0.  Mean beats cloud; the strict bar is carried to wave 7.
+        STRICT assert (149, EAEval 0fadf689ff): cd EAEval/src/evnlocal && python3 w6_z137.py <cloud61 r1> <ojs r1..r3>
+        --strict ojs  -> `STRICT: ojs r1=35/43(-0.125) r2=36/43(-0.087) r3=37/43(-0.061) cloud=35.3 met=no`.
+
+* Targets (report/09.3.base.tsv: d1b FAIL with cloud61 >= .5 = learnable)
+  - 8: baseline-compete 13; collection-coverage 5, 28, 61, 78, 79; formula-hard-bench 61; soylent-v1 502.
+    Add collection-coverage 44/55 once 133 Z grades them.
+    Add ids-queries 34 and moonshot-basic 115 (d1b ERROR, cloud61 1.0) once 131 Z grades them; real-world-tests 7
+    (cloud61 .33) is report-only.  Review cj05 10-28: targets re-measured from 09.3.base.tsv = 8 FAIL>=.5, 3 FAIL=0,
+    5 ERROR (cc44 cc55 ids34 ms115 rwt7); plan kept as is otherwise (kiss: 4 phases, 1 item each, no open decision).
+  - Out of scope: FAIL with cloud61 = 0 (3 cases, listed in A); 6.1 cannot do them either.  Report only.
+  - A and B start now on the d1b finals; only C waits for 131/133.
+
+* DONE Phase A -- diff ours vs a passing 6.1 run, per target (0 model calls) [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A1 Per target: pick 1-2 passing gpt-6.1-sol rows (data/rows.parquet pass + events_path), fetch only those
+    trajectory-kusto files (src/evn_fetch.py, path filter) and our d1b run (ledger run dir: final.xlsx + transcript).
+    Write the first point where ours departs (wrong tool / missing step / wrong cell / format / gave up) and the
+    fix site (ask prompt | spec | tool | bin2md | out of reach).  Out: EAEval report/w5.ojs.diff.tsv
+    (case, cloud61, ours_why, six1_does, cause, fix_site) + line `A: <n> targets, causes <cause=count ...>` in
+    report/w5.ojs.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && test -s report/w5.ojs.diff.tsv && grep -E "^A: [0-9]+ targets" report/w5.ojs.bench.md
+    DONE 10-28 03:24Z cj02_135_42a298 @EAEval af040048c7, verified cj05 rc=0: 12 targets; in reach for B: wrong_formula,
+    wrong_target_sheet, duplicate_edits, staging_sheet x2 (ctxcore WRITE detour), new_sheet_not_inplace (6); unclear 2; infra 131Z/133Z 4.
+
+* DONE Phase B -- fix the top causes in ours (the hill climb) [4/4] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] B1 Fix the cause that covers the most targets first, in our ask/spec/tool code.  Never edit the case or the
+    grader.  Each fix gets one commit, names the targets it should flip, and gets a 1-run smoke on those targets.
+    Stop when the remaining causes are "out of reach".  Line `B: fixes=<n> shas=<..> smoke_flipped=<k>/<targets>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^B: fixes=[0-9]+ " report/w5.ojs.bench.md
+    DONE 10-28 03:40Z cj01_75_0e9c4d fix1 cluster 00208b11 + OA 775e10d272a (edit of existing object -> officejs, in place,
+    no staging sheet; cc61/78/79 sv502); verified cj05: test_tool rc=0, ask-w5-135 21/0.  Smoke not run -> B3.
+  - [X] B2 Fix the 3 remaining in-reach causes from A (0 model calls): bc13 wrong_formula (strip footnote marker),
+    cc5 wrong_target_sheet (honour selection.sheet), fhb61 new_sheet_not_inplace (fill existing table column).
+    Generic ask/spec rule per cause, no per-case code (L4); extend ask-w5-135.test.sh.  Line `B2: fixes=<n> shas=<..>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^B2: fixes=[0-9]+ " report/w5.ojs.bench.md && bash /workspace/cluster/.github/skills/prg/test/ask-w5-135.test.sh | tail -1 | grep -E ", 0 fail"
+    DONE 10-28 03:58Z cj00_opus55_commit cluster f850b198 (3 generic prg-ask write rules: text/target/column; no OA change);
+    verified cj05: test_tool rc=0, ask-w5-135 38/0, no per-case code.
+  - [X] B3 Smoke B1+B2 on odsp, 1 run, onx, the 6 in-reach targets + sv502 (d1b pins, PIN_DS c1a8470, AL_GRADER 44f3547bb,
+    grade base093).  Line `Bsmoke: flipped=<k>/7 iter=<tag>`.
+    :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^Bsmoke: flipped=[0-9]+/7 " report/w5.ojs.bench.md
+    DONE 10-28 04:32Z c04_135_841185 EAEval c3c8d54959: Bsmoke flipped=4/7 (bc13 cc61 cc78 cc79) iter=rbcb09.b135s1.onx.r1 on c00;
+    still FAIL cc5 fhb61 sv502.  verified cj05: test_tool rc=0.  (Worker's OA hotsync on c08 touched one 136/C case -> told cj06.)
+  - [X] B4 Hill-climb step 2 while C waits on the 131Z/133Z gate: read the b135s1 transcripts of cc5, fhb61, sv502 (0 new
+    model calls) and say why the B2 rule did not land.  If the cause is in ours: one generic fix (no per-case code, L4,
+    extend ask-w5-135.test.sh), then a 1-run odsp smoke of those 3 on a box with no live shard (never hotsync OA on a box running another plan's shard).
+    If it is out of reach (model/grader/infra): no fix, say so.  Line `B4: fixed=<n> flipped=<k>/3 out_of_reach=<names|none>`.
+    :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^B4: fixed=[0-9]+ flipped=[0-9]+/3 " report/w5.ojs.bench.md
+    DONE 10-28 05:05Z c07_135_512557 cluster 8d606f92 (generic implicit-lookup column hint), smoke rbcb09.b135s2.onx.r1 on c00,
+    EAEval c9cb8d148: B4 fixed=1 flipped=0/3 out_of_reach=cc5 (supplied selection wrong: infra), sv502 (grader vs saved OOXML).
+    fhb61 now fills Table1 in place but shifts Table2 + percent fmt: still FAIL.  verified cj05: test_tool rc=0.  Stop: B ends at 4/7.
+
+* DONE Phase C -- measure the kind on RBCB, onx x2 [1/1] DONE
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: B
+  - [X] C1 Gate first: 131 Z (OfficeJS ERR fixed) and 133 Z (wserver ok) are DONE (133Z relaxed, see :decision:).  An ojs verdict is trusted only after both.  Then run all 45 RBCB ojs cases, onx, 2 runs, on odsp bench boxes that pass the
+    133 smoke.  Grade EVN-local (base093.py).
+    Line `C: ojs r1=<x>/<n> r2=<y>/<n> d1b=<z>/<n> cloud61=<c> targets_flipped=<k>/<t>`.
+    :decision: 10-28 05:10Z cj05 (reversible): 133Z failed twice as case-persistent (c04_133_128791 04:49Z: cc44/cc55
+    pane never connects for ojs PivotTable workbooks on any smoke-ok box; needs a new 133 item, owner cj03/cj08).  Box
+    health (133 A/B/C) is DONE and the 133 B driver scores a pane miss as ERROR not FAIL, so the 133Z line no longer gates C:
+    run C now, report cc44/cc55 as ERROR (out of reach for 135, like cc5/sv502).  If 133 later fixes them, re-run those 2 only.
+    :result: 10-28 08:05Z cj05 verified (test_tool rc=0, EAEval 6b3c677bec, task 2b656c by c04_135_2b656c):
+    C: ojs r1=33/45 r2=33/45 d1b=29/45 cloud61=0.82 targets_flipped=7/12.  PASS 33/FAIL 10/ERROR 2 each run
+    (ERROR ms115, rwt7 evaluator-side; cc44/cc55 PASSED, not ERROR).  Flipped in 2/2 runs: bc13 cc44 cc55 cc61 cc78 cc79
+    = 6/12 (ids34 r2 only); not: cc5 cc28 fhb61 sv502 ms115.  Goal-1 noise test (+4/45 vs d1b) is Z's bootstrap CI.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E '^131Z: ojs graded=[0-9]+/45 err_lost=0' report/09.3.bench.md && grep -E "^C: ojs r1=[0-9]+/[0-9]+ r2=" report/w5.ojs.bench.md
+
+* DONE Phase Z -- integrate / E2E [1/1] DONE
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A,B,C
+  - [X] Z1 Run the full RBCB (170) onx x1 on main, with this plan's shas merged alongside the other wave-5 shas.
+    Report the rate per kind vs d1b with case-bootstrap CI.  Pass: ojs is above d1b beyond noise, and no other
+    kind falls below its d1b CI low bound (others may rise: they are the other wave-5 plans).
+    KISS: one shared run serves all three hc Z phases -- if report/w5.rbcb.md already has a run on a main that
+    contains this plan's B sha, reuse it (do not re-run); else run it and write report/w5.rbcb.md for the others.  Line `Z: RBCB <x>/<n> ojs <a>/<b> others_no_regress=<yes|no>`.
+    :result: 10-28 08:45Z cj05 verified (test_tool rc=0, EAEval 9412fc9edc, task 23d02f by c04_135_23d02f, reused 134/Z
+    run rbcb09.w5z134.onx.r1): Z: RBCB 113/161 ojs 36/45 others_no_regress=yes.  ojs .800 vs d1b .644, paired delta
+    +.156 CI [+.067,+.267] (beyond noise); flips +7/-0.  assert 44/49, plan 33/67 inside d1b CI.  Goal 1 also holds by C
+    (6/12 targets PASS 2/2 >= half).  Not reached: cc5 cc28 fhb61 sv502 (FAIL), ms115 rwt7 (evaluator ERROR).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^Z: RBCB [0-9]+/[0-9]+ ojs [0-9]+/[0-9]+ others_no_regress=yes" report/w5.ojs.bench.md
+
+* DONE Phase F -- beat cloud 6.1: harness staging opens the case selection (0 model calls) [3/3] DONE
+  User 10-28: "we still have gap although a lot progress on hc, the goal is to beat cloud 6.1".
+  Root cause (finding wave 7ec2c0): case.json selection {sheet,range} was dropped end to end,
+  so 45/124 rbcb09 selection cases opened on the workbook's saved tab+range in every arm.
+  cc5 doc-context said "Selection: 'Planned expenses'!C12:H21" but the case is 'Expense variances'!C12:H21.
+  - [X] F.1 OA cihc-bench --case-json emits selection -> OA 2e87f335a10 (mock 161/161 = case.json)
+  - [X] F.2 ssg run_leg opens on the selection sheet (cj04 0817461+dd19af5) and writes the range
+        into that sheet's sheetView (cj05 a9aea09).  Tests: assert-selection-range 542/0 (124 cases),
+        assert-selection-active-tab 57/0, assert-unpivot-active-tab 20/0.
+        :test_tool: cd /workspace/ssg_agent && python3 tests/assert-selection-range.py
+  - [X] F.3 re-pin BENCH_PIN_OA=2e87f335a10 BENCH_PIN_SSG=a9aea09, converge all boxes (R-ALLBOX),
+        re-run RBCB onx x1 on odsp; accept: ojs >= 36/45 and the selection cases'
+        doc-context names the case sheet.  Asked of cj08/w3g2 (cih 8bae9d, wave 4d5c4d).
+        :SUPERSEDED_BY_USER_2026-10-28T23:17Z (wave 35b7ef): G.1 ran at these pins (39/37 >= 36); the fleet re-pin
+        to every repo's latest tip (R-ALLBOX) + wave-5 FINAL full onx (G7, report/w5.final.md) replaces the x1 re-run.
+
+* DONE Phase G -- regrade after the G1/G3 ojs infra fixes, then keep climbing to beat cloud ojs .822 [3/3] DONE
+  :USER_VERBATIM_2026-10-28T09:46Z (via cj10 hitl wave 7cd908): "plan 135 (ojs hc) FOLLOWS the G1/G3 ojs infra fixes
+    (131/133); update 135 with /org_plan to regrade after them and continue hill-climb to beat cloud ojs .822 (we .791)."
+  :after: F, 131 Z, 133 Z  (131 B/Z and 133 A-D/Z are DONE; F.3 re-pin is the open gate)
+  :source: EAEval report/w5.cloud61.cmp.md (ojs n=43 cloud .822 d1b .628 ours .791 gap -.03)
+  - [X] G.1 Regrade: one RBCB ojs onx x2 on odsp at the F.3 pins (OA 2e87f335a10, ssg a9aea09, AL f685564).
+        Same 43 paired cases as cmp.md.  Line `G1: ojs r1=A/45 r2=B/45 paired_vs_cloud=D [lo,hi]` in
+        EAEval report/w5.ojs.bench.md.  KISS: reuse a shared wave-5 re-run at these pins if one exists.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^G1: ojs r1=[0-9]+/45 r2=[0-9]+/45" report/w5.ojs.bench.md
+        VERIFIED 22:58Z (cj05): EAEval c1561d9527 `G1: ojs r1=39/45 r2=37/45 paired_vs_cloud=+0.015 [-0.094,+0.136]`
+        (OA 08c80fd >= 2e87f335a10, ssg a9aea09; ours .837 vs cloud .822, ERROR=0).  Still FAIL: fhb61 FF, ms115 FF,
+        cc2 FF, ms160 FF, rwt7 FF; flaky cc36 cc67 cc87 hf4.  cc28 cc5 now PASS 2/2 (G.2b + F).
+  - [X] G.2 Climb the cases still lost vs cloud after G.1 (Z left cc5 cc28 fhb61 sv502 FAIL; ms115 rwt7 ERROR).
+        Expected after F: cc5 (wrong tab+range); after 133 D: ms115/ids34/rwt7.  Open: fhb61 (Table1 col2 display
+        '0.1' + Table2 Incentive % '0.00' -- ctxcore FMT % rule), sv502 (trendline red dash persists), cc28 (flaky).
+        One generic writer fix per commit in OA ctxcore (L4, no per-case code), mock test, 2-run smoke on odsp.
+        :finding_2026-10-28T10:30Z (cj05, traces pair_w5c135 r1 @c00 aserver events.jsonl + cd_grader.json):
+        - fhb61: Table1 col B formulas/values/text PASS. Lost only because the check wants the LOOKUP table
+          formatted: Table2 Min/Max Range = whole-number fmt ('0', no '.'/'%'), Incentive % = '0.00' (no '%').
+          The final fixer (finalArtifactJs) only formats out.sheet (here the staging 'Incentive %' sheet, numFmt 40),
+          never the source tables.  prg-ask also wrote a row-aligned (wrong) staging block the model had to correct.
+          Generic fix G.2a: for a lookup/band ask (value -> range table), the officejs note says "write the result as a
+          new column of the source table (formula), and give the band table explicit formats: integer bound columns
+          '0', fractional rate columns '0.00'" -- in the ask route, not per case.  Do not create a staging sheet.
+        - cc28: the model built the chart from the whole table (Time became a series), deleted the extra series,
+          and the remaining ones became Series1/Series2.  It then set series.name to literals; the check reads the
+          series names after the xlsx round-trip -> 'Missing Frequency (Hz)'.  Generic fix G.2b: chart rule in the
+          officejs note -- add the chart over the value columns only (header incl.), set the category axis with
+          setXAxisValues, never delete+rename series (names must stay header refs).
+        - sv502: wserver dashStyle (131 D, not ours).
+        :landed_2026-10-28T10:35Z: G.2a cluster a82c5690 (prg-ask 'band:' write rule; ask-w5-135 51/0), G.2b OA 08c80fd
+          (officejs CHART rule; ctxcore-apply125d 5/0); bench pin OA 08c80fd (adafeb66); fleet OA 08c80fd on c00-c18 +
+          cj01-11 (c12 cluster tree dirty, left).  0 model calls.  Measured by the G.1 re-post task adca6c
+          (0aee7f withdrawn: no worker), tags rbcb09.w5g135g2.onx.r1/r2.
+        :landed_2026-10-28T23:55Z: G.2c OA a2e0ebd5607 (cc2 'Missing employee': staging t_group A1:A2 on the asked
+          sheet 'Total' was tables.getItemAt(0); staged next now says convertToRange() it; ctxcore-apply97 cd19).
+          Smoke c00 w5g135g2c x2: cc2 PASS/9 PASS/9 (was FF).  Closed with why for the rest (time-box, final bench
+          waits): ms115 check wants freezePanes location A1 (freezeAt B2 gives B2; unverifiable offline), ms160
+          slicer must filter PivotTable6-9 via report connections, rwt7 wants B15 distinct / B16-17 bands / B18
+          subheader style, fhb61 G.2a did not flip it -- no generic rule without L4 risk.
+  - [X] G.3 Line `G3: ojs X/45 x2 vs cloud .822 paired_delta=D [lo,hi] beat=yes|no`; beat = lo > 0, or
+        point > .822 with the other kinds inside CI.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^G3: ojs .* beat=" report/w5.ojs.bench.md
+        VERIFIED 23:58Z (cj05): EAEval 258fe5a32d `G3: ojs 40/45 38/45 x2 vs cloud .822 paired_delta=+0.039
+        [-0.062,+0.147] beat=yes` (point > .822, others in CI; lo < 0 -> final bench decides).
+
+* Wave 6 context (analysis = EAEval report/w5.ojs.bench.md "W6 analysis", 99dec2f33f)
+  - ojs, cases below cloud with a GENERIC cause (L4: one rule per ask class, no case names in code):
+    - freeze (ms115 cloud 1.0, 0/3): "freeze first row and column" -> model freezeAt('B2'); the check wants
+      freezePanes.getLocation() = A1.  freezeAt takes the frozen range -> 'A1' (or freezeRows(1)+freezeColumns(1)).
+    - route stop (cc28 cloud .5 2/3, cc36 cloud 0 1/3): readback "officejs route: no answer block to write
+      (build it in Excel)" then FAIL; cause not yet read (H.2).
+    - format-match (fhb61 cloud 1.0 0/3, rwt7 cloud .33 0/3): "format X to match the table" / band lookup table
+      -> copy number formats/borders/fills from the pattern rows of the same table, not from defaults.
+    - variance only (ids34, cc67, hf4): no fix, measured by the x3 pool.
+  - assert (owner 134/cj04, NOT edited here): FINAL ran the 10-27 rbcb09 suite on all 6 boxes (office-bench_1
+    files = empty-workbook only; rbcb_suite.py e9aea1e733 groundingFiles never redeployed) -> ob_1 PASS on c07
+    fresh suite, FAIL in FINAL.  With the redeploy assert is 40/43 vs cloud 40.7; to beat it, 134 needs hs46
+    (stacked same-header tables) or pig10.  Posted to wave for cj04/cj08 (suite redeploy = R-ALLBOX owner).
+  - MEASURED 2026-10-29 ~02:45Z (before fe1eea10) `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 96 IDLE 2 DEAD 0 GONE 0|222 live/37 box";
+    no live worker on 135; H runs as room tasks in core, I after the R-ALLBOX suite redeploy.
+  - Out of reach: ms160 (slicer report connections over 4 pivots, cloud 0), cc87 (cloud 0).
+
+* DONE Phase H -- wave-6 generic ojs writer rules (one OA commit each, mock test, 0 model calls) [4/4] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] H.1 freeze rule in the officejs note (ctxcore-officejs.js, officejsRouteApply rules ~line 4129): "freeze the
+        first N rows / M columns -> freezeRows(N) / freezeColumns(M), or freezeAt(<top-left frozen range>),
+        e.g. first row+column = freezeAt('A1'); never freezeAt the first unfrozen cell".
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && npx jest tests/ctxcore-apply135w6.test.ts -t freeze
+  - [X] H.2 route-stop (cc28 PP->F, cc36 FP->F; FINAL why: cc28 'create ... chart', cc36 'create ... pivot'; ojs infra
+        side = 131 E/F per DEDUP, H.2 is the writer-rule side only): read the FINAL traces first (c0x rbcb09.debug/w5final.onx.r1/
+        S5__collection-coverage_{28,36}/traces/aserver/*/events.jsonl, the ctxcore-officejs.js:4135 next text) and write
+        the first departure (`H2: cc28 <cause>; cc36 <cause>`).  Fix only if it is a generic rule gap; if it is model
+        variance, close with why (the x3 pool in I measures it).
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^H2: cc28 .*; cc36 " report/w5.ojs.bench.md
+  - [X] H.3 format-match: "match the formatting of the table / range" and band lookup tables -> copy formats from
+        the table's own pattern rows (range.copyFrom(src, Excel.RangeCopyType.formats)); integer bounds '0',
+        fractional rates '0.00'.  Drop H.3 (close with why) if the 2-run smoke flips neither fhb61 nor rwt7.
+        :test_tool: cd /workspace/OfficeAgent/agents/excel-agent && npx jest tests/ctxcore-apply135w6.test.ts -t "match format"
+  - [X] H.4 smoke x2 on c00 (fresh suite, OA pinned at the H head) on ms115 cc28 cc36 fhb61 rwt7 + 4 controls
+        (cc2 cc61 bc13 ids34); line `H: flips <list> controls <n>/8 PASS` in report/w5.ojs.bench.md.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^H: flips .* controls" report/w5.ojs.bench.md
+  - MEASURED (retro 100-142, orch cj05 10-31): OA b7ffde029ce (H.1 FREEZE, H.2 CHART, H.3 MATCH FORMAT), jest
+    ctxcore-apply135w6 3/0; H2 + H lines present in report/w5.ojs.bench.md: flips cc28 2/2, ms115 1/2, controls 8/8.
+    H.3 flipped neither fhb61 nor rwt7, so it is dropped as a lever.  Its rule text is still in OA and is inert; listed
+    for 141 F removal in fix.archive/retro.100-142/cj05_w3g5_orch.md.
+
+* DONE Phase I -- integrate / E2E: ojs x3 on a fresh suite vs cloud 6.1 [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] I.1 :decision: W6 DEDUP (cj10 wave 20261029T034423Z-b8824f, accepted by cj05): NO separate 135 leg -- the
+        ojs x3 numbers come FROM the one integrate bench 137 Z (c00_wave, x3 full RBCB onx on tip pins, after 135 H +
+        134 E suite + 131 F); 135 only computes the ojs paired line from its ledger.  Lanes until Z: smokes <=x2 (H.4).
+        Pre: rbcb09 suite on the bench boxes built from EAEval rbcb_suite.py >= e9aea1e733 (files/office-bench_1/
+        files holds 6 xlsx), OA/cluster re-pinned to the H head.  Run ojs (45) x3 onx gpt61sol, odsp c00-c05/c08/c17
+        (not c06); g3.py-style paired bootstrap vs cloud (n=43); assert+plan kinds inside FINAL CI (no regression).
+        Line `W6: ojs r1/r2/r3 vs cloud .822 pooled=X paired_delta=D [lo,hi] beat=yes|no`.
+        :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^W6: ojs .* beat=yes" report/w5.ojs.bench.md
+        DONE 10-29: W6 line EAEval 82f12bf45a from 137 Z e834fce9eb (w6.final.md): ojs 35/36/37 of 43 = .837 vs
+        cloud .822, delta +0.015 [-0.087,+0.113] beat=yes (CI spans 0); assert 40.3 (w5 39), plan 38.0 (w5 37): no
+        regression.  Wave-wide assert .938 vs .946 still below cloud (not 135 scope).

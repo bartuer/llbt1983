@@ -1,0 +1,75 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 69 fleet.ssh.each -- fleet_ssh scope words: `all` = every WSL host (31), `each` = WSL + container (62)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Driver: c02c_68_probe (c02 container); commits via c02wsl.
+  Single-file change (fleet-ssh.sh + SKILL.md) -- no room fan-out.
+
+* MEASURED 2026-10-02T11:41Z
+  - cli -r: 67 live / 32 box; no live session touches .github/skills/fleet_ssh/.
+  - `fleet-ssh.sh -b all -R` from the c02 container -> #BOXES lists 30 (helix missing).
+    Root cause: _fleet_region_boxes calls `hostname -I`; the container has no
+    `hostname` binary -> python raises, stderr is dropped, output is empty ->
+    discover_boxes falls to the ssh-config scan, which has no helix.
+  - registry ~/.fleet/fleet-ips.json: 31 boxes (3 regions; eastasia = helix).
+
+* DONE Goal [3/3]
+  :USER_VERBATIM_2026-10-02: "modify fleet_ssg recipe all mean all wsl host node, 'each'
+   mean wsl + container node (currently total 62), /org_plan update proper plan record
+   the featuree addes, /exec_plan"
+  :USER_VERBATIM_2026-10-02: "maybe need spawn container session to tet"
+  - [X] `-b all` returns all 31 WSL hosts from ANY driver (wsl or container)
+  - [X] `-b each` returns 62 rows: <box> (wsl) and <box>c (container) per box
+  - [X] SKILL.md documents both words; E2E passes from a wsl AND a container driver
+
+* DONE Phase A -- `all` = every WSL host, driver-independent [1/1]
+  - [X] A.1 _fleet_region_boxes: a `hostname -I` failure must not empty the list
+        (try/except -> me=""; `all` never needs the driver address)
+        :test_tool: fleet-ssh.sh -b all -R x=true | head -1 | cut -f2 | tr , '\n' | wc -l   -> 31
+
+* DONE Phase B -- `each` = WSL + container per box [1/1]
+  - [X] B.1 `-b each`: box set = `all`; collect the wsl tier and the `-t ctr` tier
+        (self-call with -R, both in parallel), suffix ctr records' box with `c`,
+        interleave BOXES as c00,c00c,c01,c01c,... and feed the one pivot.
+        Three cell states preserved; a stopped container renders (unreachable).
+        :test_tool: fleet-ssh.sh -b each hn='uname -n' -> 62 rows; every <box>c row ends in ctr
+
+* DONE Phase C -- docs [1/1]
+  - [X] C.1 SKILL.md + script usage line: `-b boxes|all|each|up` with the meaning of each word
+
+* DONE Phase Z -- E2E from both tiers [3/3]
+  - [X] Z.1 container driver (c02c): `-b all` = 31 rows, `-b each` = 62 rows
+        :test_tool: fleet-ssh.sh -b each hn='uname -n' | tail -n +2 | wc -l   -> 62
+  - [X] Z.2 wsl driver (ssh c02wsl): same two counts
+        :test_tool: ssh c02wsl 'cd /workspace/cluster && .github/skills/fleet_ssh/fleet-ssh.sh -b each hn="uname -n"' | tail -n +2 | wc -l   -> 62
+  - [X] Z.3 (user 11:58Z: "I think the cross region is share") -- confirmed: the container
+        mesh (bin/ctr-ssh-mesh.sh) relays cross-region via its host, but names the peer
+        container bare `<box>`, not `<box>c`.  ctr tier now tries `<box>c`, then `<box>`, then
+        the ip.  Second trap: from a container driver both tiers relay through `host`, whose sshd
+        has MaxStartups 10:30:100, so 2x8 jobs dropped ~1 random box per run.  `each` now splits -j.
+        :test_tool: fleet-ssh.sh -b each hn='uname -n' | grep -c CPC -> 62 (c02c x3: 62,62,62; c02wsl: 62)
+
+
+* RESULT 2026-10-02
+  - container driver (c02c): -b all 31 rows, -b each 62 rows.
+  - wsl driver (c02wsl): -b all 31, -b each 62, every <box>c row = *ctr (31/31, helix ctr up).
+  - container driver: 62/62 after Z.3 (was 21 (unreachable) <box>c rows).

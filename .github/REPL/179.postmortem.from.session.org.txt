@@ -1,0 +1,159 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 179 postmortem.from.session -- dump a whole meeting/coding session, replay it, collect its bugs, audit the system
+#+STARTUP: overview
+#+OWNER: c07_chhk_wx   (chathook 21 C.3 / G4: claims or withdraws this plan's room-topic tasks; `room tick` GAP names it)
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-23T08:56Z-09:1xZ (owner via CLI, cj10 frp.core.debug)
+  - "save the postmortem material here mkdir -p .github/REPL/fix.archive/demo_dogfood"
+  - "create command postmortem after the demo"
+  - "/org_plan create 179.postmortem.from.session.org.txt  the command should be in chathook, so decide moving this to
+    the chathook or keep in cluster, basially we will dump the whole history to do the coding session bug collection
+    and system audit (178, 177, fix.archive/demo_dogfood/51069d46) also not forget update and finish remain work item in
+    the 2 plan"
+  - "basically the bug fix task go into which plan should be flexible, now we just add them to the 178, I mean after
+    postmortem, the spoken transcript and the chat history download shoudl be a function in teams provider, but I have
+    not test the feishu"
+  - Number note: =179.share.file.via.wx.org.txt= also carries 179 (04:28Z); this file keeps the name the owner gave.
+
+* MEASURED 2026-11-23T09:1xZ (frp.core.debug, cj10; SENSE per ~/.fleet/cluster.md)
+  - cli -r: "ASK 0 HITL 5 PERM 0 ERR 0 STALL 25 IDLE 0 DEAD 0 GONE 0|178 live/33 box".  Sessions on the same files:
+    cj05_106_orchbak (177 orch), cj03_58_e35a7a (orchd fixes, done), cj08_14_* (178 F items), cj09/cj02
+    teams_meeting_qa (made the 08:48Z hand export).  Groups to join: =topic= (tasks), =wave= (status); no new group.
+  - What exists TODAY (three overlapping pieces; this plan makes them one):
+    1. hand export 08:48Z by cj02 -> =fix.archive/demo.dogfood/51069d46= (f9694098) and my copy
+       =fix.archive/demo_dogfood/51069d46= (a1070d4f): chat 542, segments 318, notes 345.  The meeting join
+       PASSCODE was committed in demo.dogfood/.../config.json (f9694098); redacted at HEAD 09:1xZ, still in history.
+    2. cluster =bin/meeting-postmortem.sh MEETING CHAT= (7cab59c6, 7be30573; 178 F.21 of another session, number now
+       reused by my F.21) + orchd row =postmortem= (verb /postmortem, binding says the result to helix_chhk_teams):
+       Graph chat pages + ssh c07 tar of segments/notes/status -> demo.dogfood/<id>/ + commit.  test 6/6.
+    3. cluster =bin/replay-diff.py= (this plan, B): the FRP part -- replay the room log with today's recipes and list
+       every effect the live orchd never posted.  On 51069d46 07:32:59-09:00Z: effects=107 lost=12 recipe=19
+       (-> 178 F.24).
+  - Chathook side: =src/providers/teams.ts= (Graph class, curl), =src/providers/meeting.ts= (segments -> turns),
+    =src/providers/feishu.ts=; the Provider contract =src/provider.ts= has poll(since) but no "whole history" call
+    and no transcript call.  Spoken segments live only in the worker dir (=~/.chathook/meeting/<id>/=, c07).
+
+* Decision: where the command lives (owner 09:1xZ: "should be a function in teams provider")
+  - chathook owns the PLATFORM half: =chathook postmortem <meeting|chat> --out DIR= -> chat history (provider
+    =history()=: every message, all pages, oldest first) + spoken transcript (Teams: the worker's segments; the Graph
+    onlineMeetings VTT when present, demo_issues D13) + the worker's notes/status, passcode redacted, SHA256SUMS.
+    Teams first; Feishu = the same contract, NOT claimed until tested (owner: "I have not test the feishu").
+  - cluster keeps the ORCH half: =bin/meeting-postmortem.sh= becomes a thin wrapper: =chathook postmortem= ->
+    + room log (=events.jsonl=) + =replay-diff.py= -> commit to =fix.archive/demo_dogfood/<id>/=.  The orchd
+    =postmortem= verb row stays (it calls the wrapper).
+  - Bugs found go to 178 for now (owner: "which plan should be flexible, now we just add them to the 178").
+
+* Goal [2/4]
+  - [ ] G1 After a demo, ONE command (or "/postmortem" in the meeting chat) leaves a complete, secret-free bundle in
+    =fix.archive/demo_dogfood/<meeting>/=: chat history, spoken transcript, worker turns, room event log, replay diff,
+    README, SHA256SUMS -- committed and pushed.
+  - [ ] G2 The platform half is a chathook provider function (Teams tested; Feishu stub refuses until tested).
+  - [X] G3 The bundle is enough for a bug hunt with no live access: replay-diff + event-review run from it alone.
+  - [X] G4 The 51069d46 session is fully audited from its bundle: every finding is a 178 F item (or a dup of one),
+    and the open items of 177 and 178 are ticked or carry their blocking reason.
+
+* Dependencies
+  - chathook =src/providers/teams.ts= Graph (token: purl =fleet-token.sh graph=); worker dir on the meeting box.
+  - cluster =bin/orch_core.py --replay=, =bin/event-review.py=, room =chathooks=.
+
+* Context
+  - Plans: (link "/workspace/cluster/.github/REPL/178.frp.core.audit.fix.org.txt" 1)
+    (link "/workspace/cluster/.github/REPL/177.frp.core.orchd.org.txt" 1)
+  - Evidence: (link "/workspace/cluster/.github/REPL/fix.archive/demo_dogfood/51069d46/README.md" 1)
+  - Existing tool: (link "/workspace/cluster/bin/meeting-postmortem.sh" 1)
+
+* DONE Phase A -- one bundle dir, no secrets in it [2/2]
+  - [X] A.1 Merge =demo.dogfood/51069d46= and =demo_dogfood/51069d46= into =demo_dogfood/= (the owner's 08:5xZ dir
+    name); =meeting-postmortem.sh= writes there; passcode redacted at write time (=config.json= ingest
+    =--passcode=), SHA256SUMS written last.
+    :test_tool: =bash bin/meeting-postmortem.test.sh= + a new case: a config.json with a passcode -> bundle has
+      =<redacted>=, =sha256sum -c= ok; =ls fix.archive | grep -c dogfood= = 1.
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) 11ceee26 on origin; meeting-postmortem.test 8/8; ls fix.archive | grep -c dogfood = 1; bundle sha256sum -c ok.
+  - [X] A.2 :interrupt_TAKEN_AND_CLOSED: the join passcode is in git history (f9694098).  Rotate it (new meeting) or
+    accept?  History rewrite of cluster master is not proposed.
+    :USER_VERBATIM_2026-11-23T10:05Z: (owner via WeChat, c07_chhk_wx; translated from Chinese) "The meeting passcode
+      issue can be accepted."
+    :decision: accepted -- no rotation, no history rewrite; new bundles still redact the passcode at write time (A.1).
+
+* DONE Phase B -- FRP half in cluster: room log + replay diff in the bundle [2/2]
+  :after: A
+  - [X] B.1 =bin/replay-diff.py EVENTS [--since]=: LOST / RECIPE lines + one REPLAY-DIFF summary.
+    :test_tool: =bash bin/replay-diff.test.sh= 4/4; live 51069d46: effects=107 lost=12 recipe=19.
+  - [X] B.2 =meeting-postmortem.sh= adds =events.jsonl= (room chathooks lines since the worker's =created=) and
+    =replay-diff.txt= (B.1) to the bundle.
+    :test_tool: meeting-postmortem.test: a fake room file -> events.jsonl has its lines, replay-diff.txt ends with
+      =REPLAY-DIFF=.
+
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) 0f85127b on origin; meeting-postmortem.test 8/8 incl. events.jsonl + REPLAY-DIFF line; replay-diff.test 4/4.
+* TODO Phase C -- platform half in chathook: provider history + transcript (owner 09:1xZ) [3/4]
+  :needs: {"tier":"wsl"}
+  :repo: chathook@master  (C.1-C.3 in /workspace/chathook; C.4 is the cluster wrapper)
+  :after: A
+  - [X] C.1 Provider contract: optional =history(): RawMsg[]= (every message, all pages, oldest first) and
+    =transcript?(meeting): Segment[]=.  Teams: Graph =/chats/{id}/messages= pages (=Graph= class, curl); transcript =
+    the worker's =segments.jsonl= (local or =--box=), plus the onlineMeetings VTT when the token can read it (D13).
+    :test_tool: chathook =npm test= + new =test/postmortem.test.ts=: fixture Graph pages (3 pages, newest first) ->
+      history oldest first, no dup ids; fixture segments -> transcript lines; a config with a passcode -> redacted.
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) chathook de19993 on origin; test/postmortem.test.ts 5/5 (pages oldest-first no dup, segments, redaction).
+  - [X] C.2 CLI =chathook postmortem <meeting> [--chat C] [--box B] --out DIR= writes chat.raw.jsonl, chat.md,
+    segments.jsonl, transcript.md, notes.jsonl, status.json, config.json (redacted), README.md, SHA256SUMS.
+    :test_tool: same test, CLI path; live once on 51069d46 -> counts >= the 08:48Z export (542 / 318 / 345).
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) same test, CLI path; live 51069d46 --box c07: chat 547 / spoken 331 / turns 353 (>= 542/318/345).
+  - [ ] C.3 Feishu: =history()= on the Feishu provider -- stub that refuses ("not tested") until the owner runs it
+    on a real Feishu chat.  :interrupt: owner to name a Feishu chat to test on.
+  - [X] C.4 cluster =meeting-postmortem.sh= calls =chathook postmortem= instead of its own Graph/ssh code (thin
+    wrapper per the bin/ rule); the orchd =postmortem= row is unchanged.
+    :test_tool: meeting-postmortem.test 6/6 still green with the wrapper; =grep -c graph.microsoft.com
+      bin/meeting-postmortem.sh= = 0.
+
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) d687699a on origin; meeting-postmortem.test 8/8; grep -c graph.microsoft.com bin/meeting-postmortem.sh = 0.
+* DONE Phase D -- audit 51069d46 from its bundle (bugs -> 178) [3/3]
+  :after: B,C
+  - [X] D.1 FRP replay round (178 BUG-HUNT block): F.21, F.22 fixed (4f49e9fc), F.23 open, F.24 filed.
+  - [X] D.2 Triage every LOST/RECIPE line of =replay-diff= (178 F.24) and every =event-review= gap (turn 70/69,
+    stuck x8) to a 178 F item or "not a bug" with the reason.
+    :test_tool: 178 F.24 :test_tool:; the BUG-HUNT block lists each line with its verdict.
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) c8eb87f7 on origin; orch_core.test 91 ok incl. 3 F.24 (FAIL before per worker); 178 F.24 [X]; BUG-HUNT lists all 58 lines with a verdict.
+  - [X] D.3 Read the owner's own words in =transcript.md= + =chat.md= for complaints not yet filed (grep the bug
+    verbs, then read around them); each new one -> 178 F item + topic task (parent 20261123T012840Z-a77427).
+    :test_tool: a table "complaint ts -> F item | dup" in 178, every row has a target.
+
+    :VERIFIED_2026-11-23T16:2xZ: (frp.core.debug) c8eb87f7: complaint table 30 rows in 178, every row -> an F item or plan 179; new F.25.
+* TODO Phase Z -- integrate E2E: the next demo ends with /postmortem
+  :after: A,B,C,D
+  - [ ] Z.1 Owner types =/postmortem= in the meeting chat after the next demo -> <= 5 min a pushed bundle in
+    =fix.archive/demo_dogfood/<id>/= with all files of G1, no passcode, replay-diff present; a session runs D.2/D.3
+    on it with no live access.
+    :test_tool: =git log -1 -- fix.archive/demo_dogfood/<id>= on origin; =sha256sum -c=; =grep -r passcode= shows
+      only =<redacted>=; =python3 bin/replay-diff.py <bundle>/events.jsonl= runs.
+
+  :STATUS_2026-11-23T16:2xZ: everything but the owner's own /postmortem is MEASURED by worker c08_67_idle
+    (f998a42e: collector 24 s, 11 files, sha256sum ok, passcode 0 files, replay-diff + event-review from the bundle
+    alone).  Stays [ ] until the owner types /postmortem after the next live demo.
+
+* Main Loop
+  - (R) run the phase's :test_tool:  (E) fix in chathook / cluster  (P) read the output  (L) until green; commit +
+    push + pull fleet-wide (meeting box first); post to =wave= when a phase flips.
+
+* References
+  - 178 BUG-HUNT block; demo_issues D13 (VTT recipe); fix.archive/177.orchd.md (layers).

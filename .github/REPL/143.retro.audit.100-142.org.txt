@@ -1,0 +1,99 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 143 retro.audit.100-142 -- retrospective + code audit of plans 100-142, one clean setting on all boxes (author cj03_w3g3, backup + integrate c00_wave)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM (2026-10-31 21:04Z)
+  "G7 working on plan 141 to clean up the the flight with audit, from plan 100 to 142, we have a long journey to all
+  sorts of hill climb, have thousands run in askbench, now lets have a full retrospect on all those plans and
+  code/implement audit and review, each orch 5 most related plans like recent from plan 120 we use 11 orch member in
+  room wave to working on parallel task, the final goal is a clean, high quality and efficient very well benched
+  solution and all repo commit/align and push to all box, need all orch and bak very well organize the work"
+  c00_wave (relayed): ONE partition = fix.archive/retro.100-142/README.md@e6ce5d41; cj03 authors 143; c00_wave = 143
+  backup, owns integrate R.1-R.4 and the final fleet converge (all repos pushed, box-pull -b all, no DRIFT).
+  TOKEN BUDGET RULE (wave-orch.md@2d244c28): zero new bench for the retro; the gate is only the touched cases x1.
+
+* MEASURED 2026-10-31T21:4xZ (cj03_w3g3, org_plan SENSE)
+  - cli -r: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 32 IDLE 5 DEAD 0 GONE 0|190 live/37 box" (the HITL is c11 plan 65, not ours).
+  - All 11 partition owners are live.  Retro files pushed: c00_wave, c02_112_orchbak, cj01, cj02, cj03 (6f3d383c),
+    cj04, cj05 (+ cj05_106_orchbak worker rows), cj06, cj09, cj10.  Missing: cj08_w3g7 (113 116 119 131 132).
+  - Flags handed to 141 F so far: cj05 (BYPASS_WIDE, SHEET, MATCH FORMAT), cj09 (SQL_BATCH), cj02 (SQL_BATCH), cj05_106
+    (NO_VEXP_AGG), cj03 (CTXCORE_141C/E, the 115-era kill switches), cj06 (WSERVER_* default), cj11 (KEEP LABEL_PREFILTER).
+  - Core tick DRIFT rows: helix minority on 7 repos, lserver split, ssg_agent on cj02/cj04/cj11 + c17, cluster on c00,
+    bin2md core.PIN 401ab260 predates 5e00446 (cj11).  This is the work for Phase R3.
+  - Join this group, do not create a new one: room wave (--wi retro/<orch>), room core for the task tree.
+
+* Goal [2/2]
+  - [X] 1 Every partition owner has a retro file (one row per plan, verdict, live flags, keep/remove/fix).
+    :test_tool: cd /workspace/cluster/.github/REPL/fix.archive/retro.100-142 && for o in c00_wave c02_112_orchbak cj01_w3g1_orch cj02_w3g2_orch cj03_w3g3_orch cj04_w3g4_orch cj05_w3g5_orch cj06_w3g6_orch cj08_w3g7_orch cj09_w3g8_orch cj10_w3g9_orch; do test -f $o.md || exit 1; done
+  - [X] 2 postmortem.md carries one section for plans 100-142 (R.1).
+    :test_tool: grep -q 'Retro 100-142' /workspace/cluster/.github/REPL/postmortem.md
+  :DONE_2026-10-31: c00_wave 6113eb36 (postmortem.md section 12 'Retro 100-142') -> Goal 2 [X].
+  - [X] 3 ONE clean setting: 141 Phase F + ZF done (R.2 + R.4: touched cases x1, 0 REGRESS).
+    :test_tool: grep -E '^141F: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+  - [X] 4 Every repo is pinned, pushed and pulled on all boxes: the core tick shows no DRIFT row (R.3).
+    :test_tool: cd /workspace/cluster && ! room -c core tick 2>&1 | grep -q DRIFT
+    DONE 2026-10-31T23:5xZ c00_repair_arch task a0424f ref=ec433831 (re-pin b36428be/0b29b354); tick has 0 core<TAB>DRIFT rows
+    (the literal grep hits only the ORCH DUTY help text line 'A DRIFT row in this tick'); 141F gate=PASS line present -> Goal 4 [X].
+
+* Context
+  - Partition + deliverable format: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/README.md" 600)
+  - Template row file: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj05_w3g5_orch.md" 0)
+  - Flag cleanup: (link "/workspace/cluster/.github/REPL/141.audit.ask.ctxcore.bin2md.org.txt" 9000) Phase F / ZF.
+  - Converge: bin/bench-manifest.sh (re-pin), bin/box-pull.sh, bin/bench-ready.sh -b all, fleet-ssh.sh -b all.
+  - Rules: zero bench except the R4 gate; never edit another orch's plan; cross-part need = room finding in core.
+
+* DONE Phase W -- retro rows from the orchs that are done (zero bench) [1/1]
+  - [X] c00_wave 122, c02 112, cj01, cj02, cj03, cj04, cj05, cj06, cj09, cj10 -- files pushed (see MEASURED).
+    :test_tool: test -f /workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj10_w3g9_orch.md
+
+* DONE Phase W8 -- retro rows 113 116 119 131 132 (cj08_w3g7_orch, zero bench) [1/1]
+  :needs: {"tier":"wsl","box":"cj08"}
+  - [X] Write fix.archive/retro.100-142/cj08_w3g7_orch.md in the README format, push, and post progress
+        --wi retro/cj08_w3g7_orch with the sha.  Include cj11's 132 W6B input (bin2md 5e00446, no flags).
+    :test_tool: test -f /workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj08_w3g7_orch.md
+  :DONE_2026-10-31: cj08_w3g7_orch.md at 6c1c16d6 (+ cj08_w3g7.md f2fffb1b); all 11 partition files present -> Goal 1 [X].
+
+* DONE Phase R1 -- postmortem section for plans 100-142 (c00_wave) [1/1]
+  :needs: {"tier":"wsl","box":"c00"}
+  :after: W8
+  - [X] Merge the 11 files into one postmortem.md section "Retro 100-142": kept wins, negatives, the never-again list.
+    :test_tool: grep -q 'Retro 100-142' /workspace/cluster/.github/REPL/postmortem.md
+  :DONE_2026-10-31: c00_wave 6113eb36 (postmortem.md section 12 'Retro 100-142') -> Goal 2 [X].
+
+* DONE Phase R2 -- one clean setting = 141 Phase F + ZF (cj03_w3g3) [1/1]
+  :needs: {"tier":"wsl","box":"cj03"}
+  :after: W8
+  - [X] Run 141 F (inventory, fold, delete, touched) and ZF (touched cases x1, paired vs w6final r1 and w5offp61).
+        Use every "Flags handed to 141 Phase F" list in the retro files.  The detail lives in plan 141, not here.
+    :test_tool: grep -E '^141F: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+  :DONE_2026-10-31: prg 574ae140 (34 flags deleted), 141 F 026ce830, EAEval 05f2d10bb6 (flags.md) + e17a8d8d5b (141F gate=PASS:
+    41 x1 +2 flip, acc 33 vs w6 31.3, REGRESS 0, calls 397 vs w7z3 407; wall drift-caveated) -> Goal 3 [X].
+
+* DONE Phase R3 -- integrate E2E: re-pin, push, box-pull all, no DRIFT (c00_wave) [1/1]
+  :needs: {"tier":"wsl","box":"c00"}
+  :after: R1,R2
+  - [X] bin/bench-manifest.sh re-pin (bin2md >= 5e00446, the R2 shas), push every repo, then
+        fleet-ssh.sh -b all pull='bash /workspace/cluster/bin/box-pull.sh'; repair the minority boxes (helix, lserver,
+        ssg_agent, c17, wwwrootsdx) until the tick is clean.  Then flip Goal 1-4.
+    :test_tool: grep -E '^141F: .*gate=PASS' /workspace/datasets/EAEval_Codebase/report/w7.final.md
+    :test_tool: cd /workspace/cluster && ! room -c core tick 2>&1 | grep -q DRIFT

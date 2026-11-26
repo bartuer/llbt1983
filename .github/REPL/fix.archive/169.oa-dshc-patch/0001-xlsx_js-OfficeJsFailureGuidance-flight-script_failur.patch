@@ -1,0 +1,120 @@
+From 83d35e7e7e0e7fa2404e9abd24266f7524755792 Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bazhou@microsoft.com>
+Date: Wed, 11 Nov 2026 17:12:17 +0000
+Subject: [PATCH 01/12] xlsx_js: OfficeJsFailureGuidance flight --
+ script_failure_guidance block (162 hill climb, top failure classes)
+
+(cherry picked from commit 1c06249d1aa7a782c48653a945e0ea94357dfe39)
+---
+ plugins/xlsx_js/src/plugin.ts                             | 3 +++
+ .../excel-interact-document/_failure-guidance.liquid      | 8 ++++++++
+ .../program-parameter-description.liquid                  | 3 +++
+ plugins/xlsx_js/src/tools/excel-interact-document.ts      | 7 +++++++
+ 4 files changed, 21 insertions(+)
+ create mode 100644 plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+
+diff --git a/plugins/xlsx_js/src/plugin.ts b/plugins/xlsx_js/src/plugin.ts
+index af04cdbd66f..0ca92708822 100644
+--- a/plugins/xlsx_js/src/plugin.ts
++++ b/plugins/xlsx_js/src/plugin.ts
+@@ -640,6 +640,8 @@ const configSchema = createConfig({
+      * date-like text, unsupported APIs) plus the fix-first script-error notice. Off by default.
+      */
+     officeJsReliabilityGuidance: ConfigEntry.bool(false).flighted('OfficeAgent.XlsxJs.OfficeJsReliabilityGuidance'),
++    /** Concrete rules for the most frequent failing Office.js statements (shape, arguments, chart paths, missing methods). Off by default. */
++    officeJsFailureGuidance: ConfigEntry.bool(false).flighted('OfficeAgent.XlsxJs.OfficeJsFailureGuidance'),
+     /**
+      * Enables the dedicated existing-external-Pivot mutation surface and its
+      * deferrable AugLoop approval flow. Off by default.
+@@ -1096,6 +1098,7 @@ export const xlsxJsPlugin = defineSessionPlugin(configSchema, {
+                 powerQueryConnectivity: powerQueryConnectivityEnabled,
+                 enableSlowRoundTripGuard: cfg.enableSlowRoundTripGuard,
+                 officeJsReliabilityGuidance: cfg.officeJsReliabilityGuidance,
++                officeJsFailureGuidance: cfg.officeJsFailureGuidance,
+                 requirePythonInExcelTelemetry: isPythonInExcelSkillAvailable(cfg),
+                 enableConservativeDocumentContextRefresh:
+                     cfg.enableDocumentContext
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+new file mode 100644
+index 00000000000..8dcabaca24c
+--- /dev/null
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -0,0 +1,8 @@
++<script_failure_guidance>
++These exact statements failed most often in earlier runs. Each failed call costs a full retry, so check the program against this list before you run it:
++- **Shape mismatch on `values`, `formulas`, `numberFormat`.** One string or number applies to every cell: `range.numberFormat = '#,##0'`, `range.format.fill.color = '#DDEBF7'`. A 2D array must match the range exactly, so never write `[['#,##0']]` or `[['Title']]` to a multi-cell range. Put a title in one cell: `sheet.getRange('A1').values = [['Title']]`, then merge `A1:F1`. For rows built in code, take the range from the data: `sheet.getRangeByIndexes(r, c, rows.length, rows[0].length)`, not a typed address such as `` `A${r}:C${r}` ``. `table.columns.add(index, values)` needs exactly one value per table row, including the header, or no values at all.
++- **Invalid argument.** `range.clear()` takes one of `'All'`, `'Contents'`, or `'Formats'`. Never pass `'contents,formats'`; call `clear()` for everything. Colors are `'#RRGGBB'` strings. Borders are `format.borders.getItem('EdgeBottom')` (also `'EdgeTop'`, `'EdgeLeft'`, `'EdgeRight'`, `'InsideHorizontal'`, `'InsideVertical'`), and `weight` is `'Thin'`, `'Medium'`, or `'Thick'`. A color scale is `cf.colorScale.criteria = { minimum: { formula: null, type: 'LowestValue', color: '#F8696B' }, maximum: { formula: null, type: 'HighestValue', color: '#63BE7B' } }`. A cell-value rule is `cf.cellValue.rule = { formula1: '=100', operator: 'GreaterThan' }`, where `formula1` is a string. Build every address you pass to `getRange()` from known values only, never from an undefined variable. `charts.add(type, sourceRange, 'Auto')` needs one contiguous source range that includes its header row and category column.
++- **Chart properties that do not exist** (they throw "Cannot set properties of undefined"). Axes are `chart.axes.valueAxis` and `chart.axes.categoryAxis`, never `chart.valueAxis`. Axis tick-label font is `axis.format.font.size`, and axis number format is `axis.numberFormat`; `tickLabelFont` and `tickLabels` do not exist. Chart-wide font is `chart.format.font`, title font is `chart.title.format.font`, and fill is `chart.format.fill.setSolidColor('#FFFFFF')`. Chart border is `chart.format.border.color`; there is no `border.setSolidColor`. Series fill is `series.format.fill.setSolidColor(...)`, never `fill.color =`.
++- **Methods that do not exist.** `sheet.setTabColor()`: use `sheet.tabColor = '#1F3864'`. `sheet.getRow()`, `getColumn()`, `getColumns()`: use `sheet.getRange('3:3')` or `sheet.getRange('B:D')`. `range.getRowCount()`: use `rowCount` after `load`. `series.setCategoryNames()`: include the category column in the chart source range. `range.sort()`: use `range.sort.apply([{ key: 0, ascending: true }])`. `format.columnsAutoFit()`: use `format.autofitColumns()`.
++- **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read.
++</script_failure_guidance>
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
+index f926c567098..c58b0d47ce9 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/program-parameter-description.liquid
+@@ -19,6 +19,9 @@ await Excel.run(async (context) => {
+ {% endif -%}
+ {% if officeJsReliabilityGuidance %}{% include 'excel-interact-document/_script-reliability' %}
+ 
++{% endif -%}
++{% if officeJsFailureGuidance %}{% include 'excel-interact-document/_failure-guidance' %}
++
+ {% endif -%}
+ **Critical Requirements:**
+ {%- if workbookCraftSkill %}
+diff --git a/plugins/xlsx_js/src/tools/excel-interact-document.ts b/plugins/xlsx_js/src/tools/excel-interact-document.ts
+index 953147e897d..c833584c1d0 100644
+--- a/plugins/xlsx_js/src/tools/excel-interact-document.ts
++++ b/plugins/xlsx_js/src/tools/excel-interact-document.ts
+@@ -327,6 +327,7 @@ export async function readProgramFile(
+  * Direct callers opt in; the plugin supplies its resolved change gate.
+  * @param enableCustomConditionalFormatPrompt - Include custom-rule proxy and verification guidance.
+  * @param officeJsReliabilityGuidance - Include the write-path script-reliability rules. Ignored when `readOnly`.
++ * @param officeJsFailureGuidance - Include the frequent-failure statement rules. Ignored when `readOnly`.
+  */
+ export function buildExcelInteractDocumentParameters(
+     enableLocalScriptExecution: boolean,
+@@ -347,6 +348,7 @@ export function buildExcelInteractDocumentParameters(
+     enableChartAltTextPrompt = false,
+     enableCustomConditionalFormatPrompt = false,
+     officeJsReliabilityGuidance = false,
++    officeJsFailureGuidance = false,
+ ) {
+     const effectiveEntityKeyTargeting = enableEntityKeyTargeting && enableHeadlessExecution;
+     const programParameter = z.string().describe(renderPromptTemplate(
+@@ -368,6 +370,7 @@ export function buildExcelInteractDocumentParameters(
+             enableChartAltTextPrompt,
+             enableCustomConditionalFormatPrompt,
+             officeJsReliabilityGuidance: officeJsReliabilityGuidance && !readOnly,
++            officeJsFailureGuidance: officeJsFailureGuidance && !readOnly,
+             allowedUrlHyperlinkRule: ALLOWED_URL_HYPERLINK_RULE,
+         },
+     ));
+@@ -609,6 +612,8 @@ export interface ExcelInteractDocumentToolOptions {
+     enableSlowRoundTripGuard?: boolean;
+     /** Write-path reliability rules in the program description and the fix-first script-error notice. */
+     officeJsReliabilityGuidance?: boolean;
++    /** Rules for the most frequent failing Office.js statements in the program description. */
++    officeJsFailureGuidance?: boolean;
+     /** Test/tuning override for what counts as a slow local Excel round-trip. */
+     slowRoundTripThresholdMs?: number;
+     /** Number of additional local document calls allowed after a slow successful write. */
+@@ -686,6 +691,7 @@ export function createExcelInteractDocumentTool(options: ExcelInteractDocumentTo
+         powerQueryConnectivity = false,
+         enableSlowRoundTripGuard = false,
+         officeJsReliabilityGuidance = false,
++        officeJsFailureGuidance = false,
+         slowRoundTripThresholdMs = DEFAULT_SLOW_ROUND_TRIP_THRESHOLD_MS,
+         postSlowWriteCallBudget = DEFAULT_POST_SLOW_WRITE_CALL_BUDGET,
+         enableConservativeDocumentContextRefresh = false,
+@@ -725,6 +731,7 @@ export function createExcelInteractDocumentTool(options: ExcelInteractDocumentTo
+         enableChartAltTextPrompt,
+         enableCustomConditionalFormatPrompt,
+         officeJsReliabilityGuidance,
++        officeJsFailureGuidance,
+     );
+     type InteractArgs = z.output<typeof parameters>;
+     const renderDescription = (template: string) => renderPromptTemplate(
+-- 
+2.53.0
+

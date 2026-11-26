@@ -1,0 +1,170 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 168 bench ready, sustained -- any time, all services, one source of truth
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Goal [0/5]
+  - [ ] G1 ONE source of truth.  =archive/bench-manifest.json= is the only "want" for every
+        service and repo the bench touches: L T W C AL A, OfficeAgent, ssg_agent, the AL grader
+        (excel-cihc-grader / augloop-workflows), askbench-eval, bin2md, CopilotDatasets.
+        - =recipes.sh svc=, =svc-reconcile.py=, =bench-ready.sh= and =box-pull.sh= read their
+          wants from it.  None of them reads helix HEAD, origin/master or a branch tip directly.
+        :test_tool: bin/bench-want-diff.sh   -> prints nothing, exit 0
+          (diff of svc -e expected vs manifest .bundles/.repos for every key)
+  - [ ] G2 Ready any time.  =bin/bench-ready.sh -b all= exits 0 at a random hour on 3 days in a row,
+        with no human touching the fleet that day.
+        :test_tool: jq -e '.ready' ~/.fleet/fleet-bench-ready.json  (written by the D.1 timer, ts < 15 min)
+  - [ ] G3 Pins move by promotion, never by drift.  A new tip of OA / ssg_agent / AL grader /
+        wserver reaches the fleet only via =bench-promote.sh=: canary smoke PASS -> manifest commit ->
+        fleet roll -> gate.  A failed smoke leaves the pin unchanged and posts one finding.
+        :test_tool: bin/bench-promote.test.sh  (stub smoke PASS moves the pin; FAIL keeps it; AHEAD box rolls back)
+  - [ ] G4 Self-healing without loops.  Each (box, key) problem produces at most ONE open repair
+        task.  A task the claimant fails with "busy: live bench" is parked until that bench ends,
+        then re-checked.  It is not re-posted every 10 min.
+        :test_tool: room -c repair tasks | awk -F'\t' '$2=="open"||$2=="split"' | cut -f5 | sort | uniq -d   -> empty over 24 h
+  - [ ] G5 Survives what the room already survives: a reboot, a 128K cut, an allow-all scan.
+        After =wsl --shutdown= on one canary box, its row reads READY again within 15 min, with
+        nobody touching it.
+        :test_tool: E.1 measured wall
+
+* Dependencies
+  - Plan 96 (bench ready, 5 layers): bench-manifest.sh, bench-ready.sh, bench-deploy.sh.  168 builds
+    on them, does not replace them.  96 E/F/I items that 168 closes are cross-ref'd in place.
+  - Plan 59 A: svc-reconcile.py + svc-reconcile.timer (the repair-task poster).
+  - Plan 58: repair room runbooks (alserver, aserver-update, box-pull).
+  - Plan 165: byok 1M env + allow.list.  The room's own resilience (reenv, cli-restore) is the model
+    for G5.
+  - Plan 162/166 (ds work): the first consumers.  They need AL grader + ssg_agent aligned, not only OA.
+
+* Context
+  :USER_VERBATIM_2026-11-12:
+  "check G5 recent infra failure, we need make the cluster anytime bench readiness, ds work need
+  more service align, like AL grader and ssg_agent, not only OA, cluster, we need a carefully
+  designed bench readiness maintain plan? now our room already became very strong, sustain reboot,
+  128K cut, allow-all scan..."
+  - :decision: pin policy = PROMOTE (manifest only; canary smoke gates every pin move).
+    Picked by the author: the user was unavailable when asked (2026-11-12T08:05Z).  It is the only
+    one of the three options that ends the svc-vs-manifest fight without freezing dev.
+    :rejected: manual pin commits -- this is what we have today, and the pins go stale within hours (ssg 17 h, OA 1 h).
+    :rejected: follow tip -- a bad OA/AL commit reaches every bench box before any smoke has run on it.
+  - :decision: scope = all 31 boxes.  The gate is per box, so the odsp bench boxes are the first
+    cohort (R-BENCHPLACE).  Also picked by the author; the user may narrow it.
+
+* MEASURED 2026-11-12T08:00Z (author cj10_w3g9_orch)
+  - cli -r header, verbatim:
+    =ASK 0 HITL 2 PERM 0 ERR 0 STALL 11 IDLE 21 DEAD 0 GONE 0|146 live/31 box|feed 0s=
+  - Rooms: core 38 joined, topic 33, repair 18, fleet 6.  Repair room: 1500 done, 862 closed,
+    233 split, 19 failed, 3 open.  JOIN repair for Phase C/D; do not open a new room.
+  - Plan 165 G5 (byok 1M env, live sessions): CLOSED 08:00Z, STALE=0 on every box that answered.
+    The cj03/cj05 rows that looked "hung" were finished =task_complete= calls.
+  - =~/.fleet/fleet-bench-ready.json= 06:34Z, cohort cj01..cj10: READY 0/10.
+    Every failure comes from disagreeing sources of truth, not from a dead service:
+    | key        | svc -e wants        | manifest pin | origin tip    | effect                                  |
+    |------------+---------------------+--------------+---------------+-----------------------------------------|
+    | alserver   | 270b9e2 (helix HEAD)| f79518f      | 270b9e2       | svc posts "old" on boxes at f79518f;     |
+    |            |                     |              |               | bench-ready says AHEAD on boxes at 270b9e2 |
+    | cserver    | c8e471d (master)    | c6bbd32      | c8e471d       | 6svc fails on 10/10 (manifest stale)     |
+    | ssg_agent  | -                   | 16111ba      | c3bb6bc (17h) | 9repo AHEAD on 9/10; repair task loops   |
+    |            |                     |              |               | on cj07 (live bench in checkout)         |
+    | OfficeAgent| 01bb8d6             | 01bb8d6      | 4ecab6d (28m) | cj09 AHEAD b644a3b                       |
+    | wsignin    | -                   | fd46cbc      | -             | 4bundle release=8b222ba on cj boxes      |
+    | cluster    | floor               | floor        | -             | MIXED[049d069,1a51e9a,5c54b0d]           |
+  - Repair loop evidence: task "svc cj08:alserver:old got=f79518f want=270b9e2" has been posted
+    3 times (06:33, 06:43, 06:54), each time split -> re-posted.  The worker cannot satisfy it:
+    every fix it makes is wrong by one of the two gates.
+  - Timers already on every box: box-pull 15m, alserver, lserver-supervise 5m,
+    wwwrootsdx-mcp, ctr-sshd-guard, orch-watchdog, cli-restore-save.  No timer runs bench-ready.
+
+* Main Loop
+  - (R) =bin/bench-want-diff.sh= + =bench-ready.sh -b all= -> the failing (box, layer, key) rows
+  - (E) fix at the choke point: the want source (Phase A), the roller (B), the poster (C)
+  - (P) re-read both; a row moves from "disagree" to "ok" or to one honest task
+  - (L) until G1 diff is empty and G2 holds for 3 days
+
+* TODO Phase A -- one want: every gate reads the manifest [0/4]
+  - [ ] A.1 =bin/bench-want-diff.sh= (new, ~30 lines): print one row per key where
+        =recipes.sh svc -e= expected != manifest (.bundles.X | .repos.X.pin[0:7]).  Exit 1 if any row.
+        It is G1's test tool.  Run it now: expect alserver + cserver rows.
+  - [ ] A.2 recipes.sh svc: e_al and e_c come from the manifest (.bundles.alserver,
+        .bundles.cserver).  The helix-HEAD / origin-master derivation moves INTO bench-manifest.sh
+        as the "candidate" (Phase B reads it), not the want.
+        - Keep the 58 G.77 rule: if the manifest is unreadable, fall back to archive/ and warn.
+  - [ ] A.3 Add the AL grader as a first-class row: manifest .repos.excel-cihc-grader pin ==
+        .bundles.alserver (same commit, one key derived from the other in bench-manifest.sh).
+        Also add augloop-workflows if alserver builds from it (check boot/alserver).
+  - [ ] A.4 Regen the manifest ONCE at the current pins (bench-manifest.sh), commit.  Then
+        bench-want-diff.sh -> empty.
+        :test_tool: bin/bench-want-diff.sh  -> exit 0
+
+* TODO Phase B -- promotion: the only way a pin moves [0/4]
+  :after: A
+  - [ ] B.1 Per-service smoke, each <= 3 min and run on ONE box, reusing what exists:
+        | key          | smoke                                                          |
+        |--------------+----------------------------------------------------------------|
+        | OfficeAgent  | bin/harness-h2.sh (aserver H2 PASS)                            |
+        | ssg_agent    | ssg-sim one golden case, graded (askbench h4 1 case)           |
+        | AL grader    | regrade 3 frozen final.xlsx -> same verdicts as recorded (1029 set) |
+        | wserver      | wsignin + kiss-auth                                            |
+        | lserver      | bench-ready --smoke on each manifest lane                      |
+        | cserver      | room post/read round trip on the canary hub                    |
+        :test_tool: each smoke exits 0 on the current pins (baseline before any move)
+  - [ ] B.2 =bin/bench-promote.sh KEY [SHA]=: SHA defaults to the candidate from bench-manifest.sh.
+        Flow: ff the canary box to SHA -> smoke -> PASS: bump the pin in bench-manifest.sh, regen, commit
+        "promote KEY old->new (smoke ok on BOX)" -> bench-deploy.sh on the fleet.  FAIL: keep the
+        pin, roll the canary back to the pin, post one room finding with the smoke log path.
+        - Canary = one odsp box that is not busy (bench-ready .busy == false), picked fresh each run.
+        - Never during a live bench on the fleet (bench-ready .busy anywhere) -- defer, do not skip.
+  - [ ] B.3 =bin/bench-promote.test.sh=: fake smoke PASS moves the pin, FAIL keeps it, and an AHEAD box
+        rolls back to the pin.  Use the BENCH_READY_FAKE pattern.  It is G3's test tool.
+  - [ ] B.4 Timer =bench-promote.timer= on the primary hub, daily 03:00 UTC (outside bench hours):
+        promote every key whose candidate != pin, one key at a time.
+
+* TODO Phase C -- repair without loops [0/3]
+  :after: A
+  - [ ] C.1 svc-reconcile.py: key a task on (box, svc, want).  Post again only if the want changed or
+        the last task is >= 6 h old.  Today the key also carries got= and a timestamp, so every
+        10-min tick looks like a new problem.
+  - [ ] C.2 A task failed with =why=busy:= / =live bench= -> park it: re-check only when that box's
+        bench-ready .busy turns false.  (cj07 ssg_agent task 6a9b9f is the fixture.)
+  - [ ] C.3 9repo AHEAD is NOT a repair task: it means a promotion is pending (Phase B), or the box
+        holds local dev work.  Report it in the table, and do not post a task for it.
+        :test_tool: python3 bin/svc-reconcile-dark.test.py (extended with C.1-C.3 fixtures)
+
+* TODO Phase D -- always measured: the gate runs itself [0/3]
+  :after: A
+  - [ ] D.1 =bench-ready.timer= on the primary hub, every 15 min: =bench-ready.sh -b all= (publishes
+        ~/.fleet/fleet-bench-ready.json to every box).  Any session can read the answer without running it.
+  - [ ] D.2 A box not READY for 2 consecutive runs, and not busy -> =bench-deploy.sh BOX= runs once
+        (it is idempotent: it fixes only the failing layer).  If it is still not READY -> one repair
+        task (C.1 dedup).
+  - [ ] D.3 =cli -r= header gets =READY n/31= from the json (one field, no new probe).
+        :test_tool: cli -r | head -1 | grep -o 'READY [0-9]*/31'
+
+* TODO Phase E -- integrate / E2E [0/3]
+  :after: A,B,C,D
+  - [ ] E.1 Reboot drill: =wsl --shutdown= one odsp canary (post maint first).  Measure the wall until
+        its row in fleet-bench-ready.json is READY with nobody touching it.  Target <= 15 min (G5).
+  - [ ] E.2 Promotion drill: take the real pending candidates (ssg c3bb6bc, AL 270b9e2, OA tip) through
+        bench-promote.sh.  Record per key: smoke verdict, new pin, fleet READY count after the roll.
+  - [ ] E.3 :test_tool: G1 bench-want-diff empty; G2 =jq -e .ready= true at a random hour on 3 days;
+        G4 repair-room dup check empty over 24 h.  Flip G1-G5, =room post progress= per flip, and archive
+        fix.archive/bench-ready-sustain.md (sources of truth, promotion flow, loop taxonomy).

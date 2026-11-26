@@ -1,0 +1,201 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 52 session.rescue -- a session that hits ERROR is rescued in its pty (remote), not lost
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-09-30T11:10Z (cj07, 36-agent-room-u2)
+  - `cli -r` header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 ...|3 live/3 box`.
+    No live session names plan 52 or the files below.
+  - groups: room_implment (dispatched cj00wsl, 7 joined) -- run here, no new group.
+  - fleet census of the LAST `session.error` per events.jsonl (c00 cj00 c01):
+    | class      | message (first words)                                       | n | what followed         |
+    |------------+-------------------------------------------------------------+---+-----------------------|
+    | HOST       | "session event delivery failed: session host did not ack…" / | 7 | shutdown (days later:  |
+    |            | "Execution/Submission failed: Request session.send fai…"    |   | the pane sat in ERR)  |
+    | HOST       | same, then the user typed again                             | 1 | 723eeb0: turns resumed |
+    | TRANSIENT  | 502 / 429 "Failed to get response…; retried 5 times"        | 3 | shutdown (user quit)  |
+    | TRANSIENT  | "No response was returned. Send your message again"         | 1 | shutdown              |
+    | FORMAT 400 | tool_call_ids / empty assistant / tool content not str      | 0 | (repair.py's class;   |
+    |            |                                                             |   | seen before, not today) |
+  - So an ERR pane is NOT dead: the CLI stays at its prompt with
+    `session.error` as the last event until a human types (c00 a18ec95:
+    error 09-23, shutdown only at the 09-29 reboot).  Typing again
+    recovered one (723eeb0).  A FORMAT error replays on every send until
+    the events.jsonl is repaired, so it needs kill -> repair.py -> resume.
+  - existing parts: `.github/skills/session_rescue/repair.py` (stdlib,
+    offline, exit 0 = nothing to fix), `bin/cli-restore.py resume_cmd()`
+    (h/ghe `--resume=SID`), `bin/plan-route.sh slot start` (37-F14: resume
+    needs `-i continue`, else it idles), `bin/room-dispatch.py hold()`
+    reacts to IDLE/EXIT/GONE/HITL only -- an ERR claimant is held forever.
+
+* Goal
+  When a Copilot CLI session's last event is `session.error`, it is
+  rescued in place -- its own tmux pane, its own session id -- by a
+  command that runs from any box over ssh.  The room triggers it for a
+  task claimant; a human or a sweep triggers it for any other session.
+  Two failed rescues -> one hitl to a human with the attach command.
+
+* Findings
+  - F1 three classes, from the last `session.error` `.data`:
+    FORMAT = statusCode 400 or message matching the repair.py classes;
+    TRANSIENT = 429/5xx/"retried"/"No response was returned";
+    HOST = "did not acknowledge" / "session.send failed" / anything else.
+  - F2 ladder: rung 1 (TRANSIENT, HOST) type `continue` into the pane and
+    await the next non-error event; rung 2 (FORMAT, or rung 1 gave another
+    error) kill the CLI pid, run repair.py, resume with `-i continue`.
+
+  - F3 MEASURED c01 2026-09-30 (proxy capture + replay to L-server): the
+    "No response was returned" loop = the model gives an EMPTY completion
+    for one user prompt in context; the CLI records an empty assistant
+    message, the next send is 400 "must have either content", repair.py
+    removes it, and the resend is empty again.  Same history + "continue"
+    in place of that prompt -> normal answer.  So rescue must drop the
+    trailing prompts since the last good answer (rung 3), not just repair.
+  - F4 success = tool.execution_start or assistant.message with content or
+    toolRequests; assistant.turn_start alone is NOT success (a false
+    RESCUED on c01 run 1).  A pane whose root process IS copilot needs
+    `respawn-pane -k`, not send-keys of the resume cmd into the CLI.
+    The resume keeps the CLI's own argv + COPILOT_PROVIDER_* env.
+
+* Decisions
+  - D1 one stdlib script `bin/session-rescue.py`, run ON the box
+    (`ssh BOX /workspace/cluster/bin/session-rescue.py ...`), because the
+    pane, the pid and the events.jsonl are all local there.
+  - D2 no new daemon/timer (R-AWAIT): the dispatcher's existing Watch
+    stream emits ERR; everything else is on demand (`sweep`).
+  - D3 executed by this session in order; C and D are small and touch
+    different files but both need B, so a room split costs more than it
+    saves (1 claimant, 2 files).
+
+* Work items
+** DONE A. classify  [2/2]
+   - [X] A.1 `session-rescue.py classify NAME|SID` -> `CLASS sid pid pane
+         msg` (CLASS = OK|FORMAT|TRANSIENT|HOST).  NAME = tmux session;
+         pane -> copilot pid via inuse lock (same chain as WATCH_PY).
+   - [X] A.2 `:test_tool:` .github/REPL/test/52.rescue.test.sh: fixture
+         events.jsonl per class (messages from the census) -> expected CLASS.
+   done_when: test classify cases ALL PASS.
+
+** DONE B. rescue ladder  [4/4]
+   - [X] B.1 `rescue NAME|SID [--dry-run]`: rung 1 send-keys `continue`
+         Enter; await (inotify on events.jsonl, <=180 s) the first event
+         that is not session.error/bookkeeping -> OK, or another
+         session.error -> rung 2.
+   - [X] B.2 rung 2: kill <numeric pid>, await exit (`tail --pid`),
+         repair.py SID (FORMAT only), send-keys resume (launcher h/ghe as
+         cli-restore.resume_cmd, + `-i continue`), await first new event.
+         Prints `RESCUED rung=N` or `FAILED why`; rc 0/1.
+   - [X] B.3 test: a fake copilot in a scratch tmux session emits
+         session.error; typed `continue` -> turn events.  Cases: TRANSIENT
+         rung 1 OK; FORMAT goes straight to rung 2 (repair ran, resumed
+         with the same sid); rung 1 error -> rung 2.
+   - [X] B.4 rung 3 (F3): rung 2 ERR again -> rewind events.jsonl to the
+         last turn_end with a real answer (backup .rewind.<ts>), repair,
+         resume.  Test: FAKE_POISON case.
+   done_when: 52.rescue.test.sh ALL PASS.  MEASURED 19/19 PASS (cj07);
+         live c01 c01_wsl_plugin_defender RESCUED rung=3 (F4).
+
+** DONE C. room hook: an ERR claimant is rescued  [2/2]
+   - [X] C.1 WATCH_PY: feed() of `session.error` -> say("ERR");
+         a later non-error event clears it.
+   - [X] C.2 hold(): on ERR, record `rescue`, run `ssh host session-rescue.py
+         rescue NAME`; RESCUED -> keep holding; FAILED counts a strike and
+         at 2 posts ONE hitl to human (`ssh -t HOST tmux attach -t =NAME`).
+   done_when: 51.dispatch.flood.py still PASS and an offline test drives
+   hold() with a fake Watch emitting ERR -> exactly one rescue call.
+   MEASURED: 51.dispatch.flood.py ALL PASS; 52.dispatch.rescue.py ALL PASS
+   (C.1 real WATCH_PY on a fixture; C.2 RESCUED holds, FAILED reclaims).
+   ERR is edge-triggered on a NEW session.error count, not on a flag flip
+   (clear+error in one drain would otherwise be silent).
+
+** DONE D. any session, any box  [2/2]
+   - [X] D.1 `session-rescue.py sweep [--dry-run]`: every tmux pane on this
+         box whose CLI is in ERR -> classify + rescue.  From anywhere:
+         `for b in ...; do ssh $b session-rescue.py sweep; done`.
+   - [X] D.2 session_rescue SKILL.md: "live ERR session" section = the
+         ladder + remote one-liners; repair.py stays the offline tool.
+   done_when: sweep --dry-run on 3 boxes lists the ERR panes `cli -r` shows.
+   MEASURED 2026-09-30: c00 err=0, cj00 err=0, c01 err=1 (c01_rescue_2
+   FORMAT) == `cli -r` ERR rows for those boxes (1: c01_rescue_2).
+
+** DONE E. an ERR nobody claimed is seen, and rescuable from c00  [4/4]
+   MEASURED helix 2026-09-30 (al_build 7bf957f5, resumed by hand after a
+   reboot): every send failed "The shared writer lock or its directory
+   changed."  No room saw it: C only watches claimants; `cli` showed `-`
+   because this CLI never wrote inuse.<pid>.lock.
+   - F5 ~/.copilot/.mcp-writer.binding pins {root,lock} by (device,inode).
+         The reboot renumbered the WSL vhd device 2112 -> 2096.  Moving
+         .mcp-writer.lock alone -> still fails; moving lock+binding together
+         (no other live copilot on the box) -> RESCUED rung=2.
+   - [X] E.1 session-rescue.py: find a pane by its `--resume=SID` argv
+         when there is no lock/ORCH_SID; a "shared writer lock" error skips
+         rung 1 and rung 2 moves lock+binding to *.stale.<ts>; await_model
+         polls every 2 s when inotifywait is missing (helix).
+   - [X] E.2 cli PROBE: the same --resume=SID fallback -> STATE ERR shows.
+   - [X] E.3 cli refresh -> err_report: ONE `issue --to human` per ERR
+         episode (key box|session in $REG.err) in the row's first GROUP,
+         else room_implment; CLI_ERR_ROOM=0 turns it off.
+   - [X] E.4 `cli <T> --rescue [--dry-run]`: tar session-rescue.py +
+         repair.py over ssh stdin to <T>'s box and run the ladder there (no
+         dependency on that box's checkout; helix has none current).
+   done_when: helix al_build RESCUED rung=2 live; `cli al_build --rescue
+   --dry-run` -> OK; err_report stub test posts once, clears on non-ERR;
+   52.rescue.test.sh 19/19 and 52.dispatch.rescue.py ALL PASS.
+
+** F. cross-ref (plan 54 D.3): a restored session in ERR is healed by 54
+   (.github/REPL/54.boot.heal.org.txt: restore clears a stale writer lock
+   first, then heals every resumed sid via session-rescue.py, else ONE issue).
+
+** DONE G. RAI/content-filter class + auto-rescue a non-claimant ERR  [3/3]
+   AUDIT 2026-10-01 (fix.archive/maint-plans-audit.md gaps e, f): fleet grep
+   of events.jsonl found 0 real content-filter session.errors (the positive
+   control, our own grep line, did hit).  The class ships before any sample
+   exists: if it is missed, the session stays stuck.
+   - [X] G.1 session-rescue.py: a CONTENT class
+         (`content_filter|ResponsibleAI|content management policy|filtered`)
+         -> rung = /compact, then a reworded nudge ("continue the current WI;
+         restate the step in neutral terms"); never resend the raw last prompt.
+   - [X] G.2 cli-sessions.sh err_report: for TRANSIENT/HOST, run
+         `cli NAME --rescue` once per episode before the issue; post
+         `issue --to human` only if the next refresh is still ERR.
+         CLI_ERR_RESCUE=0 turns it off.
+   - [X] G.3 :test_tool: 52.rescue.test.sh new cases `content` (a fixture
+         events.jsonl line -> class CONTENT, rung compact) and `autorescue`
+         (stubbed cli --rescue called once, issue posted only on the 2nd
+         ERR refresh); the old cases still pass.
+   done_when: 52.rescue.test.sh ALL PASS incl. content + autorescue.
+   MEASURED 2026-10-01 (c09): 52.rescue.test.sh 32/32 ALL PASS (was 19);
+   mutation (CONTENT_RE disabled) -> 5 FAIL, so the cases can fail.
+   52.dispatch.rescue.py ALL PASS; 54.boot.heal.sh 43/43.  (41.g g2 header
+   IDLE 2 FAILs with and without this change: pre-existing, not 52.)
+   - G1 CONTENT is checked BEFORE FORMAT: Azure returns the filter as HTTP 400
+         (code=content_filter); FORMAT would kill+repair+resume the same prompt.
+         Rung 1 = `/compact` (await compaction_complete) then the NUDGE; rung 2
+         resumes with `-i NUDGE`, not `-i continue`.
+   - G2 auto-rescue is scoped by `rescue --only TRANSIENT,HOST` (other class ->
+         `SKIP` rc 3), claimed by mkdir $REG.err.d/<key> (two refresh loops never
+         both rescue) and by flock session-state/SID/.rescue.lock in the script
+         (two boxes' `cli -r` never race one pane).  A hand `cli T --rescue`
+         refreshes with CLI_ERR_RESCUE=0.  The issue text carries the rc + last line.
+
+* Order
+  A -> B -> (C, D).

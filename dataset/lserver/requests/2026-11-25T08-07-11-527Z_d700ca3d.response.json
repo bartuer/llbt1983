@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "requestId": "d700ca3d",
+  "model": "gpt-6.1-sol",
+  "promptFile": "/workspace/L-server/2026-11-25T08-07-11-527Z_d700ca3d.json",
+  "ts": "2026-11-25T08:07:12.633Z",
+  "durationMs": 1106,
+  "httpStatus": 200,
+  "output": {
+    "transport": "responses",
+    "stream": true
+  }
+}

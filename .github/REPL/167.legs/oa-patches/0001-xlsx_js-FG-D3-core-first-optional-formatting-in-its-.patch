@@ -1,0 +1,25 @@
+From 324e87c8062c82e1518679c1c3f5daa278bfae37 Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bartuer@gmail.com>
+Date: Thu, 12 Nov 2026 14:57:03 +0000
+Subject: [PATCH 1/4] xlsx_js FG D3: core first, optional formatting in its own
+ guarded block
+
+DSF office.js hill climb (cluster plan 166 D3), 57 Chi/Jinlong shared cases x2.
+Flight OfficeAgent.XlsxJs.OfficeJsFailureGuidance.  vs v4: office.js fail 34.4% -> 27.0%, ojs/case 3.44 -> 3.47, pass held.
+---
+ .../src/prompts/excel-interact-document/_failure-guidance.liquid | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+index 83082fd00b5..b5c2342a83e 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -5,4 +5,5 @@ These exact statements failed most often in earlier runs. Each failed call costs
+ - **Chart properties that do not exist** (they throw "Cannot set properties of undefined"). Axes are `chart.axes.valueAxis` and `chart.axes.categoryAxis`, never `chart.valueAxis`. Axis tick-label font is `axis.format.font.size`, and axis number format is `axis.numberFormat`; `tickLabelFont` and `tickLabels` do not exist. Chart-wide font is `chart.format.font`, title font is `chart.title.format.font`, and fill is `chart.format.fill.setSolidColor('#FFFFFF')`. Chart border is `chart.format.border.color`; there is no `border.setSolidColor`. Series fill is `series.format.fill.setSolidColor(...)`, never `fill.color =`. The reverse holds for cells: a range fill is `range.format.fill.color = '#DDEBF7'`, and `range.format.fill.setSolidColor` does not exist.
+ - **Methods that do not exist.** `sheet.setTabColor()`: use `sheet.tabColor = '#1F3864'`. `sheet.getRow()`, `getColumn()`, `getColumns()`: use `sheet.getRange('3:3')` or `sheet.getRange('B:D')`. `range.getRowCount()`: use `rowCount` after `load`. `series.setCategoryNames()`: include the category column in the chart source range. `range.sort()`: use `range.sort.apply([{ key: 0, ascending: true }])`. `format.columnsAutoFit()`: use `format.autofitColumns()`.
+ - **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read. This fails: `src.load('values'); const rows = src.values;`. This works: `src.load('values'); await context.sync(); const rows = src.values;`. If data you read decides what you write, run the read and the write as one program with `await context.sync()` between them.
++- **Core first, then optional formatting in its own guarded block.** Write the data, formulas, and any table or sheet the task asks for, then `await context.sync()`. Put cosmetic work that is not required by the task (fonts, fills, borders, column widths, chart styling, axis or series formatting, trendlines) after that sync, inside `try { ...; await context.sync(); } catch (e) { console.log('format skipped: ' + e.message); }`. A failed cosmetic statement then costs nothing: do not make another call to retry it.
+ </script_failure_guidance>
+-- 
+2.53.0
+

@@ -1,0 +1,87 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 36 agent.room — unit 1: Phase A room core (channels, two hubs, heal)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+* Unit
+  Split out of (link ".github/REPL/36.agent.room.org.txt" 1) on
+  2026-09-26 so 3 idle boxes build plan 36 v2 in parallel
+  (u1 cj06, u2 cj07, u3 cj01; cj10 keeps cserver.py and runs B.4).
+  - The SPEC is the parent: read its "v2 design record",
+    "Dependencies" and your items there VERBATIM; do not re-decide.
+  - Edit ONLY this unit file for progress (37-F2/F5: never flip the
+    parent's checkboxes).  Stay inside your file ownership below;
+    touching another unit's files = rebase conflicts.
+  - Commit per item, explicit paths, `git pull --rebase` then push.
+  - Post progress/blocks to the room: `bin/room.sh post` (plan 36 v1).
+  - When every item is [X]: commit, push, post done, call task_complete.
+
+* DONE Phase A — room core [4/4]
+  :OWNS: bin/room.sh, the read/cursor/post path of bin/room.py,
+         bin/room-e2e.sh.  B.1 (u2) adds task kinds to room.py too:
+         keep your change to the transport functions; pull often.
+  - [X] A.1 Channels — parent A.1.
+        :DONE: room.py -c/--chan (before or after verb), ROOM_CHANNELS
+        multi-read, m.chan, <DIR>/<chan>.jsonl; ROOM_FILE still overrides.
+        Default channel fleet: v1 room.jsonl folded into fleet.jsonl on
+        cj10 (backup room.jsonl.v1.bak, room.jsonl -> fleet.jsonl symlink).
+  - [X] A.2 Two hubs + id cursor + `room.sh heal` — parent A.2.
+        :DONE: ROOM_HUBS default cj10wsl,cj11wsl (reach+latency from all
+        10 burst boxes; env-reversible). post appends to all hubs in
+        parallel, ok if any lands; read = hub-free id cursor
+        (~/.copilot/room-cursor/v2.*, per-hub byte offset fast path,
+        grep-anchor fallback, seen-set dedup); heal unions ids per chan.
+        Siblings re-run on new transport: 36.u2.next.test.sh ALL PASS,
+        36.cserver.test.sh ALL PASS.
+  - [X] A.3 :test_tool: extend room-e2e.sh — parent A.3; PASS twice.
+        :PASSED_2026-09-26: runs 2+3 ALL PASS (.github/skills/room/room-e2e.sh):
+        chans isolated, DM bob-not-eve, primary cj06c sshd killed at line
+        30 -> 100/100 posts landed, reader exactly-once, heal cj06c
+        had=90 added=10, both hubs same id set (md5), one row per box.
+        Run 1 FAIL = test bug: `ssh box docker exec c sh -c "$1"` word-split
+        so pkill sshd ran on the cj06 DISTRO (killed its live sessions,
+        room issue 20260926T115333Z-aff9e6); fixed by piping the script to
+        `docker exec -i c sh` + pgrep guard + refuse non-`c` primary.
+  - [X] A.4 cserver follows A.1/A.2 (added 2026-09-26, user "push finish the cserver").
+        :DONE: bin/cserver.py: optional `chan` on every tool -> `room.py -c`;
+        36.cserver.test.sh on a scratch ROOM_DIR cleaned on EVERY hub, +9b
+        chan=t2 isolated.  ALL PASS x2, and LIVE=1 ALL PASS (copilot -p
+        posted via cserver over the two-hub transport).
+
+* DONE Phase C — one room across the three islands (parent Phase C) [4/4]
+  :CLAIMED: u1 2026-09-26 (room 20260926T124605Z-d7f4e2; u2 handed it over,
+  20260926T123854Z-8eea6d).
+  - [X] C.1 Hubs per island — parent C.1.
+        :DONE: room.py default HUBS = island gateways (ROOM_GATEWAYS, default
+        main=cj00wsl,odsp=c00wsl,sydney=c16wsl), MY island first; HUB (the
+        registry's primary) = the main gateway cj00wsl on every island.
+        Migrated: 5-hub heal cj10/cj11 -> cj00/c00/c16, every row rc=0,
+        34 ids each; registry.jsonl (13 rows) copied cj10 -> cj00wsl.
+  - [X] C.2 One dispatcher per island — parent C.2.
+        :DONE: room.owner_island (needs.island, else poster's island);
+        room-dispatch drives/reattaches only owned tasks, candidates and
+        default ROOM_BOXES from its own island; post validates needs.island;
+        `next` gates it.  service-provision step 8: unit on the 3 gateways
+        (ROOM_DISPATCHERS), removed from every other box.
+  - [X] C.3 heal without a clock — parent C.3.
+        :DONE: dispatcher runs heal on start; a partial post leaves a
+        ~/.copilot/room-heal.* mark and the next post that lands on EVERY
+        hub runs heal once (flock'd).  No timer.
+  - [X] C.4 :test_tool: .github/skills/room/room-e2e-islands.sh — PASS x2.
+        :DEVIATION: sydney scratch hub is c16wsl, not a container: c16 has
+        no docker, c14c/c15c time out (MEASURED).  So the partition is
+        chattr +i on the scratch file + a dead gateway alias for the sydney
+        reader -- no sshd is ever killed (A.3 run-1 lesson kept).  User was
+        asked (a/b/c), no answer; took (a), the reversible one.
+        :PASSED_2026-09-26: runs 1+2 ALL PASS: 90/90 ids on all 3 hubs,
+        each reader's first hub its own; 20/20 partition posts on the live
+        two, sydney reader failover 20 ids exactly once; first full post
+        healed (c16 added=20), md5 equal, 111 ids x3; task from c16 owned
+        by sydney only (main, odsp skip).  Siblings on the new hubs:
+        36.u2.next.test.sh ALL PASS, 36.cserver.test.sh ALL PASS.

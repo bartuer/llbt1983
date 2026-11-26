@@ -1,0 +1,425 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 72 copilotdatasets.sync -- 56G LFS corpus to 31 boxes: 3 region seeds clone from ADO, then intra-island rsync relay
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Fan-out is REAL here: 31 boxes each pulling 56G.  The whole
+  design below exists because the ADO egress is the scarce
+  resource and the intra-island LAN is not.
+
+* MEASURED 2026-10-03T05:50Z
+  Authoring sense (cluster.md SENSE: `ls ~/.fleet`, `cli -r`, `room rooms`).
+
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 40 DEAD 0 GONE 0
+    |81 live/37 box|feed 0s`.  81 live sessions over 37 boxes.
+  - No live session's WORK names datasets/CopilotDatasets or this plan.
+    Nearest neighbours (do not collide, do not need to wait):
+      c09_al_smoke   53.datasets~osmo/65 prog   (microcosmo corpus, different tree)
+      c10_267_bin2md-study / c12_267_prg-study / c03_267_R  70/B,70/C  (prg+bin2md)
+  - Rooms: `core` is dispatched on cj00wsl and is where 70/267 work already runs
+    -> JOIN `core`, do not create a room.  This session (helix) joined it at
+    05:36Z as `helix_copilotdata`.
+  - Free boxes: every box has >=673G free on /workspace (31/31 probed, min helix
+    673G, max cj11 809G).  56G fits with ~12x margin everywhere.
+
+  THE CORPUS -- :trap: THE AUTHORING FIGURE OF 56G WAS WRONG BY 3.6x.
+  CORRECTED 2026-10-03T11:3xZ against a REAL clone (cj09), after the first
+  seed finished.  A fresh clone is ~199G, not 56G, for TWO independent
+  reasons, and the plan's relay sizing below must be read with that in mind:
+
+  1. **helix is hardlink-DEDUPED, so `du` undercounts it.**  The user
+     recalled "helix deleted some dup"; it is better than that -- the dups
+     were HARDLINKED, and `du` counts a shared inode ONCE.  Measured:
+       helix   excel-copilot  `du` 34G   vs `du --count-links` 40G
+       helix   xlsx paths 39,046 -> distinct inodes 31,022  (8,024 linked)
+       clone   xlsx paths 42,283 -> distinct inodes 42,283  (no dedup)
+     CORPUS-REPORT.md:333 says so in the file itself: "55% of the apparent
+     xlsx are hardlink duplicates".  A number read off helix is therefore a
+     DEDUPED number and a fresh clone never reproduces it.
+  2. **a hydrated LFS clone stores every big file TWICE** -- once as an LFS
+     object in .git/lfs, once checked out.  The helix export has no .git at
+     all, so that half was invisible to the authoring measurement.
+     Measured on cj09: total 199G = worktree 107G + .git/lfs 76G
+     + .git/objects 17G (1253 commits).
+
+  THE FIX -- ship a TRIMMED clone (USER RULING 2026-10-03, see Goal):
+  bin/corpus-trim.sh, measured 199G -> 123G (-38%) on cj09, worktree
+  byte-identical (md5 67dfe2c911aa before and after), `git status` clean,
+  `git fetch` rc=0, `git push --dry-run` -> [new branch].  Two steps:
+    - rm -rf .git/lfs        (76G; see the prune trap below)
+    - git fetch --depth 1 + reflog expire + gc --prune=now  (history -> tip)
+  :trap: `git lfs prune` RECLAIMS NOTHING HERE.  Measured dry-run:
+  "60802 local objects, 67720 retained" -- every object is still referenced
+  by a commit, so prune is a no-op.  Deleting .git/lfs outright is the only
+  way to get the 76G, and it is safe BECAUSE the worktree files are already
+  real bytes (verified `PK..` magic, not a `version https://git-lfs`
+  pointer).  Cost: no `git log`/`blame` beyond the tip.  This is a DATA
+  checkout, not a development clone.
+  :trap: the default branch is `main`, NOT `master`.  `git fetch --depth 1
+  origin master` fails with "couldn't find remote ref master" and rc=0 from
+  the surrounding pipeline, which reads like success.
+
+  Original (helix export) figures, kept for provenance:
+  - 56G, 158,479 files, 26,152 dirs -- DEDUPED, no .git.  Do not plan from these.
+  - Git-LFS repo: 84 `filter=lfs` patterns in .gitattributes.  By size:
+    xlsx 16.5G, pptx 10.1G, md 6.5G, csv 5.5G, docx 4.2G, json 2.9G,
+    zip 2.3G, pdf 2.1G, wav 1.3G.  So the bulk IS the LFS payload.
+  - Repo URL (from the checkout's own package.json:5):
+    https://office.visualstudio.com/DefaultCollection/ISS/_git/CopilotDatasets
+  - :trap: the helix copy at /workspace/datasets/CopilotDatasets has NO .git
+    (`rev-parse` -> fatal, rc=128).  It is an export, not a clone, carrying
+    local-only additions (CORPUS-REPORT.md, investigate/, both Sep 1) that
+    exist nowhere else.  It is NOT a valid rsync source for a clone, and it
+    must not be overwritten.  See Phase A.1.
+
+  THE TWO RATES -- this is the entire reason for the design:
+  - ADO clone (helix, GIT_LFS_SKIP_SMUDGE=1, --depth 1): .git reached 2.4G then
+    3.1G over 120s = ~5.8 MB/s sustained.  At that rate one box pulling 56G is
+    ~2.7 hours, and 31 boxes doing it concurrently is both ~2.7h+ AND 31x the
+    egress.
+  - :trap: `--filter=blob:none` LOOKS like a 440x win and is not.  Measured:
+    the blobless clone returns in seconds with a 7.0M .git -- then `git checkout`
+    re-downloads the same payload on demand (.git back to 910M and climbing at
+    the same ~6 MB/s, still unfinished at 150s).  It MOVES the cost from clone
+    to checkout, it does not remove it.  Do not "optimize" Phase A.2 into a
+    partial clone and report the 7M as progress.
+  - rsync over the intra-island LAN, 512M payload, --no-compress:
+      cj00 -> cj08   3.0s  = ~170 MB/s   (main,   3ms)
+      c00  -> c08    3.5s  = ~146 MB/s   (odsp,   1ms)
+      c14  -> c15    3.0s  = ~170 MB/s   (sydney, 3ms)
+    LAN is ~29x the ADO rate.  A 56G relay hop is therefore ~6 min, not ~2.7h.
+
+  THE TOPOLOGY TRAP -- island != region, and one box is the outlier:
+  - Islands (fleet-ips.json): main 18, odsp 10, sydney 3 = 31.
+  - But `main` SPANS 3 regions: helix(eastasia), cj00-cj11(japaneast),
+    c09-c13(southeastasia).  And `sydney` spans 2: c14,c15(southeastasia)
+    + c16(japaneast).
+  - fleet-route.sh table verdict is SPLIT for every row: direct box-to-box
+    is ISLAND-LOCAL.  Measured reachable sets:
+      from c00  -> c00..c08,c17            (10 odsp boxes, 1-8ms)
+      from cj00 -> cj00..cj11, helix 48ms, c09..c13 70-74ms
+      from c14  -> c14, c15 3ms, c16 70ms
+  - :trap: c16 is the worst leg in the fleet.  c14 -> c16 measured 19.97s for
+    512M = ~26 MB/s, 6.5x slower than c14 -> c15, because it is sydney-island
+    but japaneast-region.  Any wave that puts c16 in the same timing bucket as
+    c15 will mis-size.  Give c16 its own slot.
+
+* TODO Goal [1/5]
+  :USER_VERBATIM_2026-10-03: "figure out a plan to make such huge repo on all 31 box,
+   in each region one spare machine clone to /workspace/datasets then use inner network
+   to rsync other boxes by help each other pattern, /org_plan in cluster REPL a
+   copilotdatasets.sync.org.txt , commit and push"
+
+  - [ ] 31/31 boxes have /workspace/datasets/CopilotDatasets, content-identical
+        to the seed, verified by manifest not by eyeball
+  - [X] 3 seed boxes (one per island) are the ONLY ones that touched ADO
+  - [ ] every non-seed box was filled over the intra-island LAN (help-each-other)
+  - [ ] helix's local-only files (CORPUS-REPORT.md, investigate/) are preserved,
+        not clobbered
+  - [ ] the sync is re-runnable: a second run is a cheap no-op delta
+
+  :test_tool:
+  #+begin_src bash
+  cd /workspace/cluster && .github/skills/fleet_ssh/fleet-ssh.sh -b all \
+    n='find /workspace/datasets/CopilotDatasets -type f 2>/dev/null | wc -l' \
+    sz='du -sBG /workspace/datasets/CopilotDatasets 2>/dev/null | cut -f1'
+  # PASS = 31 rows, every n == the seed's n, every sz == the seed's sz.
+  #+end_src
+
+* DONE Phase A -- seed selection and the one-time ADO pull
+  :needs: {"tier":"wsl","island":"main"}
+
+  One spare box per ISLAND (the user said "region"; islands are the
+  reachability domain, and they are what rsync can actually cross -- see
+  the topology trap above).  Chosen from `cli -r` IDLE boxes that are not
+  carrying 70/267 work:
+
+  | island | seed | why                                                  |
+  |--------+------+------------------------------------------------------|
+  | odsp   | c04  | idle, 806G free, 8ms from c00, not in any 70/267 row |
+  | main   | cj09 | idle, 808G free, japaneast core, reaches cj* at 3-8ms |
+  | sydney | c15  | idle, 779G free, 3ms to c14, 70ms to c16             |
+
+  - [X] A.1 PROTECT the helix export before anything else.  It is not a
+        clone and it holds the only copy of CORPUS-REPORT.md + investigate/.
+        #+begin_src bash
+        ssh helixwsl 'cd /workspace/datasets && tar -C CopilotDatasets \
+          -czf /workspace/datasets/helix-local-only.tgz CORPUS-REPORT.md investigate \
+          && ls -lh /workspace/datasets/helix-local-only.tgz'
+        #+end_src
+        Do NOT rsync --delete onto helix until this exists.
+        DONE 2026-10-03T09:40Z: /workspace/datasets/helix-local-only.tgz
+        12M, 86 entries (CORPUS-REPORT.md + investigate/**), verified by
+        `tar -tzf`.
+
+  - [X] A.2 On each of the 3 seeds, clone WITH LFS to /workspace/datasets.
+        Run the three concurrently (3 ADO streams total, not 31).
+        #+begin_src bash
+        for b in c04 cj09 c15; do
+          ssh ${b}wsl 'mkdir -p /workspace/datasets && cd /workspace/datasets && \
+            nohup git clone \
+              https://office.visualstudio.com/DefaultCollection/ISS/_git/CopilotDatasets \
+              > /tmp/cd-clone.log 2>&1 &' &
+        done; wait
+        #+end_src
+        Budget ~2.7h at the measured 5.8 MB/s.  Poll, do not block a session on it:
+        `fleet-ssh.sh -b c04,cj09,c15 sz='du -sBG /workspace/datasets/CopilotDatasets | cut -f1'`
+
+        :trap: A SEED CAN HANG FOREVER ON A CREDENTIAL PROMPT AND LOOK LIKE
+        "slow".  MEASURED 2026-10-03: c04/c15 passed 1 GB while cj09 sat at
+        exactly 1 MB for >6 min.  Not network -- `git ls-remote` from cj09
+        returned rc=0.  Cause: cj09's /root/.gitconfig set
+          credential.helper = !"/mnt/c/.../git-credential-manager.exe"
+        (the WINDOWS GCM), which blocks forever waiting for an interactive
+        prompt that a non-interactive ssh clone can never answer.  c04/c15
+        had the headless /opt/fleet-token/bin/git-credential-fleet.
+        DIAGNOSE: `pgrep -af credential-manager` -- a live `... get` process
+        IS the stall.  Size stuck at 1M is the tell; `du` alone reads as slow.
+        FIX (per box, reversible, backup first):
+        #+begin_src bash
+        ssh <box>wsl 'cp /root/.gitconfig /root/.gitconfig.bak.plan72 && \
+          git config --global --unset-all credential.helper && \
+          git config --global credential.helper /opt/fleet-token/bin/git-credential-fleet'
+        #+end_src
+        :trap: `git -c credential.helper=...` DOES NOT FIX IT.  git APPENDS
+        helpers rather than replacing, so the global GCM entry still runs
+        first and still blocks.  The global value must be UNSET.
+        :trap: do not `pkill -9 -f credential-manager` over ssh -- the match
+        hits the /init interop chain and kills your own session (rc=255).
+        The orphaned `... get` pids survive `kill -9` from the Linux side;
+        they are harmless once the clone is gone.
+        :trap: `nohup ... &` alone did NOT survive ssh exit here; the clone
+        vanished silently and `du` stayed at 1M, looking identical to the
+        credential stall.  Use `setsid nohup ... < /dev/null &` and VERIFY
+        with `pgrep -fc git-remote-https` (non-zero) before believing it runs.
+
+        STATUS 2026-10-03T09:5xZ: c04 and c15 launched clean and passed
+        2.6 GB; cj09 needed the credential fix above, then advanced (762 MB
+        and climbing, 3 live git procs).  All three in flight.
+
+  - [X] A.2b TRIM each seed before it becomes a relay source.
+        :USER_VERBATIM_2026-10-03: "keep .git but shadow clone, we can pull/push
+         but discard the legacy check out, so huge"
+        :USER_VERBATIM_2026-10-03: "we do not need the LFS cache"
+        Trimming BEFORE the relay is what makes the 38% saving compound: every
+        one of the 28 destinations receives 123G instead of 199G, so the saving
+        is paid once per box, not once.
+        #+begin_src bash
+        for b in c04 cj09 c15; do
+          scp -q bin/corpus-trim.sh ${b}wsl:/tmp/
+          ssh ${b}wsl 'bash /tmp/corpus-trim.sh trim  /workspace/datasets/CopilotDatasets && \
+                       bash /tmp/corpus-trim.sh check /workspace/datasets/CopilotDatasets'
+        done
+        #+end_src
+        :test_tool: `check` prints `status clean`, `fetch ok`, `files real bytes`.
+        DONE cj09 2026-10-03T11:3xZ: 199G -> 123G, probe md5 unchanged
+        (67dfe2c911aa), push --dry-run -> [new branch].  c04/c15 pending clone.
+
+  - [X] A.3 Seed integrity gate -- all three seeds must agree before any relay.
+        A seed that is short is a seed that will replicate its own truncation
+        to 10 boxes.
+        #+begin_src bash
+        cd /workspace/cluster && .github/skills/fleet_ssh/fleet-ssh.sh -b c04,cj09,c15 \
+          n='find /workspace/datasets/CopilotDatasets -type f | wc -l' \
+          sz='du -sBG /workspace/datasets/CopilotDatasets | cut -f1' \
+          ptr='grep -rl "^version https://git-lfs" /workspace/datasets/CopilotDatasets --include="*.xlsx" 2>/dev/null | wc -l'
+        #+end_src
+        :test_tool: PASS = 3 rows, identical n and sz, and ptr == 0.
+        PASSED 2026-10-03T12:0xZ: c04/cj09/c15 all n=176,979, sz=123G, ptr=0
+        (zero LFS pointers -- every xlsx is real data on all three).
+        :trap: the first run showed cj09 at 176,980 -- ONE file more.  It was
+        NOT corpus drift: worktrees were identical at 176,944 on all three,
+        and the extra file was `.git/lfs/cache/locks/refs/heads/
+        __plan72_probe/verifiable`, left by the `git push --dry-run` used to
+        prove push still works.  A dry-run is not side-effect free.  Removed
+        with `rm -rf .git/lfs`; re-gate agreed 35 .git files everywhere.
+        LESSON: split the count into worktree vs .git before believing a
+        one-file delta means the data differs.
+        ptr>0 means LFS did not smudge -- the file is a 130-byte pointer, not
+        a workbook.  That is the failure this gate exists to catch, because
+        `du` alone looks plausible while every xlsx is a stub.
+
+* DONE Phase B -- relay wave 1: seed -> island deputies
+  :needs: {"tier":"wsl"}
+
+  Do not fan 1 seed -> 10 peers directly; the seed's NIC becomes the new
+  bottleneck.  Spread in a tree: each seed first fills 2 deputies, so wave 2
+  has 3 sources per island instead of 1.
+
+  - [X] B.1 odsp: c04 -> c00, c08   (1-2ms, both measured ~146 MB/s)
+  - [X] B.2 main: cj09 -> cj00, cj06
+        :trap: cj00 / c00 are the island ssh RELAYS (plan 59: a large copy
+        through cj00 jammed main-island ssh).  Prefer a non-relay deputy
+        (e.g. cj09 -> cj01, cj06) and fill cj00 / c00 LAST in Phase C, with
+        `--bwlimit=60m` on any hop touching a relay box; watch
+        `cli -r` ERR/STALL and `ssh -o ConnectTimeout=5 cj00wsl true`
+        during the hop, abort the rsync (it resumes: --partial) on failure.
+  - [X] B.3 sydney: c15 -> c14 (3ms).  c16 is deliberately NOT here: at 26 MB/s
+        it is a 36-min hop and belongs in its own slot (Phase C.3).
+
+  The one rsync command, used by every relay item in B and C:
+  #+begin_src bash
+  # SRC = source box, DST = dest box.  Run FROM the source.
+  ssh ${SRC}wsl "rsync -aH --partial --inplace --no-compress \
+    --exclude='.git/lfs' \
+    /workspace/datasets/CopilotDatasets/ \
+    ${DST}wsl:/workspace/datasets/CopilotDatasets/"
+  #+end_src
+  - **`-H` IS MANDATORY, and it was missing from the first draft.**  Plain
+    `-a` does NOT preserve hardlinks: it would rewrite each of the linked
+    paths as an independent full copy, silently INFLATING every destination
+    and discarding the dedup helix proved is there.  `-H` is the difference
+    between replicating the corpus and replicating its expansion.
+  - `--exclude='.git/lfs'` so a seed that was not trimmed cannot push 76G of
+    duplicate cache; the destination gets the trimmed shape either way.
+  - `--no-compress` is deliberate and measured: the payload is xlsx/pptx/zip,
+    already-compressed bytes.  Compressing them burns CPU to save ~nothing and
+    was how the 170 MB/s figure was obtained.
+  - `--partial --inplace` so an interrupted 56G hop resumes instead of restarting.
+  - NO `--delete` in waves B/C.  See D.1 for where --delete is allowed.
+
+  :test_tool: after each item, dest `find | wc -l` == source `find | wc -l`.
+
+  PRE-FLIGHT VERIFIED 2026-10-03T10:0xZ (while A.2 was still pulling).  The
+  EXACT command shape above was run on a 20MB payload across every relay leg
+  this plan uses, so a wave failure cannot be a surprise about reachability
+  or auth.  All PASS, and c04->c00 was md5-verified byte-identical
+  (e633a7e0d9fc both ends) with recursion intact:
+    wave 1: c04->c00, cj09->cj00, c15->c14
+    wave 2 sources: c08->c03, cj00->cj04, cj06->c09 (70ms)
+    risky legs:     cj06->helix (48ms cross-region), c15->c16 (26 MB/s)
+  No rsync leg prompted for auth or needed a key change.  Probes removed
+  fleet-wide afterwards.
+
+* TODO Phase C -- relay wave 2: deputies -> the rest, in parallel
+  :needs: {"tier":"wsl"}
+
+  :parallel_group: Each item below is one room task (`--parent` the Phase C
+  task).  Wave width is bounded by SOURCES, not by free boxes: 3 sources per
+  island, so at most 3 concurrent pulls per island or they contend.
+
+  - [ ] C.1 odsp, 3 sources -> 7 remaining (c01,c02,c03,c05,c06,c07,c17)
+        c04 -> c01, c05, c17 | c00 -> c02, c06 | c08 -> c03, c07
+  - [ ] C.2 main, 3 sources -> 14 remaining
+        cj09 -> cj01, cj02, cj03, cj10, cj11
+        cj00 -> cj04, cj05, cj07, cj08
+        cj06 -> helix(48ms), c09, c10, c11, c12, c13 (70-74ms)
+        :trap: helix and c09-c13 are main-island but NOT japaneast.  They are
+        the 48-74ms legs; expect ~37 MB/s (measured helix<-cj00), not 170.
+  - [ ] C.3 sydney: c15 -> c16 ALONE.  ~26 MB/s, budget ~36 min for 56G.
+        Give it its own task so a slow row does not read as a stuck wave.
+
+  - [ ] C.4 helix is a SPECIAL CASE -- it already holds a non-clone export
+        plus local-only files.  Fill it to a REAL clone without losing them:
+        #+begin_src bash
+        ssh helixwsl 'test -f /workspace/datasets/helix-local-only.tgz' || exit 1  # A.1 ran
+        ssh cj06wsl "rsync -a --partial --inplace --no-compress \
+          /workspace/datasets/CopilotDatasets/ \
+          helixwsl:/workspace/datasets/CopilotDatasets/"
+        ssh helixwsl 'cd /workspace/datasets/CopilotDatasets && git status --porcelain | head'
+        #+end_src
+        Without --delete the export's extra files survive the overlay by
+        construction; the tarball is the belt-and-braces.
+
+* Coverage proof -- 31 = 3 seeds + 28 destinations, checked mechanically
+  Verified at authoring time against ~/.fleet/fleet-ips.json (31 boxes):
+  seeds {c04,cj09,c15} + the B/C destination lists = 31 covered, 28 unique
+  relay destinations, ZERO duplicates, ZERO missing, ZERO names not in the
+  fleet.  Re-run this if any wave list is edited -- a box silently listed
+  twice wastes a 56G hop, and one silently dropped is a box that never gets
+  the corpus and is only noticed by the Goal gate at the very end.
+  #+begin_src bash
+  python3 - <<'PY'
+  import json
+  seeds={'c04','cj09','c15'}
+  waveB={'c04':['c00','c08'],'cj09':['cj00','cj06'],'c15':['c14']}
+  waveC={'c04':['c01','c05','c17'],'c00':['c02','c06'],'c08':['c03','c07'],
+   'cj09':['cj01','cj02','cj03','cj10','cj11'],'cj00':['cj04','cj05','cj07','cj08'],
+   'cj06':['helix','c09','c10','c11','c12','c13'],'c15':['c16']}
+  d=[x for v in waveB.values() for x in v]+[x for v in waveC.values() for x in v]
+  allb={b for r in json.load(open('/root/.fleet/fleet-ips.json'))['regions'].values()
+          for b in r['islands']}
+  print("missing:",sorted(allb-(seeds|set(d))) or "none",
+        "| dup:",sorted({x for x in d if d.count(x)>1}) or "none",
+        "| extra:",sorted((seeds|set(d))-allb) or "none")
+  PY
+  #+end_src
+  :test_tool: PASS = `missing: none | dup: none | extra: none`.
+
+* TODO Phase D -- verify, make re-runnable, document
+  :needs: {"tier":"wsl"}
+
+  - [ ] D.1 Manifest equality, not size equality.  `du` matches while content
+        differs; hash the (path,size) list fleet-wide.
+        #+begin_src bash
+        cd /workspace/cluster && .github/skills/fleet_ssh/fleet-ssh.sh -b all \
+          man='cd /workspace/datasets/CopilotDatasets 2>/dev/null && find . -type f -printf "%P %s\n" | LC_ALL=C sort | md5sum | cut -d" " -f1 || echo MISSING'
+        #+end_src
+        :test_tool: PASS = 31 rows, ONE distinct md5 (helix may differ by its
+        local-only files -- that is expected and is why C.4 exists; record it).
+        :trap: this hashes paths+SIZES, so it proves the tree shape, NOT the
+        bytes.  It cannot see a same-size corruption.  It is cheap (no read of
+        56G) and that is the trade.  The byte-level guarantee comes from rsync
+        itself (checksummed transfer) plus A.3's pointer gate -- so if D.1 and
+        A.3 both pass, do NOT additionally run a 56G -c sweep on 31 boxes.
+        If a byte-level audit is ever genuinely needed, spot-check ONE box:
+        `rsync -an --checksum SRC/ DST/ | head` and expect no output.
+
+  - [ ] D.2 Re-run safety: a second rsync of an already-synced pair must move
+        ~0 bytes.  Prove it rather than assume it.
+        #+begin_src bash
+        ssh c04wsl "rsync -a --partial --inplace --no-compress --stats \
+          /workspace/datasets/CopilotDatasets/ c01wsl:/workspace/datasets/CopilotDatasets/" \
+          | grep -E 'Total transferred file size|Number of regular files transferred'
+        #+end_src
+        :test_tool: PASS = files transferred is 0 (or only genuinely-changed ones).
+
+  - [ ] D.3 Write the durable finding to
+        .github/REPL/fix.archive/corpus-fanout.md: the two rates (5.8 MB/s ADO
+        vs 170 MB/s LAN = 29x), the island!=region trap, the c16 26 MB/s
+        outlier, the LFS-pointer gate from A.3, and the tree-not-star shape.
+        This is the reusable part; the next big corpus should not re-measure it.
+
+* TODO Phase E -- integrate / E2E
+  :needs: {"tier":"wsl"}
+  Posted with --deps on A,B,C,D.  Runs the Goal's end-to-end check and closes
+  the root.
+
+  - [ ] E.1 Run the Goal :test_tool: fleet-wide; attach the 31-row table.
+  - [ ] E.2 Confirm only 3 boxes ever contacted ADO:
+        `fleet-ssh.sh -b all log='test -f /tmp/cd-clone.log && echo CLONED || echo relay'`
+        :test_tool: PASS = exactly 3 CLONED (c04, cj09, c15), 28 relay.
+  - [ ] E.3 Commit the plan + fix.archive note, push to
+        ardincubation/Succinct/cluster master.
+
+* Notes -- rejected alternatives (so they are not re-proposed)
+  - **31 parallel ADO clones.**  31 x 56G of egress at 5.8 MB/s each, almost
+    certainly throttled, and it is exactly what the user's "help each other"
+    instruction rules out.  Rejected on both cost and instruction.
+  - **One global seed, star fan-out to 30.**  Crosses the SPLIT boundary: the
+    route table shows no box reaches all three islands directly, and the one
+    seed's NIC serializes 30 x 56G anyway.
+  - **tar | ssh instead of rsync.**  No resume, no delta, so D.2's
+    re-runnability goal dies and an interrupted 56G hop restarts from zero.
+  - **rsync -z (compression).**  The payload is already-compressed xlsx/pptx/
+    zip; -z spends CPU for ~nothing.  --no-compress is what measured 170 MB/s.
+  - **Seeding FROM the helix export.**  It has no .git, so peers would get a
+    non-clone that cannot `git pull`.  Phase C.4 fills helix instead.

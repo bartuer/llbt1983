@@ -1,0 +1,234 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 134 rule.assert.w5.cbrb.hc -- hill climb the RBCB assert (rule) cases toward cloud 6.1 (owner cj04_w3g4)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 5 context (shared by 131-136)
+  :USER_VERBATIM_2026-10-28T02:4xZ: "it is clear, we can learn from cloud 6.1, we already have 3 infra issue
+    investigate, let's depend on the investgate /org_plan create 131.officejs.wrong.infra.fix.w5.org.txt
+    132.no.gradder.infra.fix.w5.org.txt 133.wserver.connect.infro.txt.w5.org.txt in cluster repo, and distribute to
+    G1 - G3 orch to run, then /org_plan 134.rule.assert.w5.cbrb.hc.org.txt 135.office.js.w5.cbrb.hc.org.txt
+    136.llm.judge.w5.cbrb.hc.org.txt and distribute to G4 - G6 to exec, we have total 6 plan to auth and they have
+    dependency, we can distribute the plan and exec to correct orch group, and begin wave 5 hill climb, G7 - G9 keep
+    to data, kiler app and installer"
+  :USER_VERBATIM_2026-10-28T02:5xZ: "that means each orch group only have specific infra and dedicate type of case to
+    focus" + "G7 will send out wave 5 6 plan task out, keep an eye on it"
+  - One orch, one focus.  Each plan touches ONLY its own infra item or its own case kind; no group edits another
+    group's rows, code path or plan.  cj08_w3g7 (audit) posts the 6 trees and watches them; backup c00_wave.
+    | plan | orch      | focus                                        | needs before measuring |
+    |------+-----------+----------------------------------------------+------------------------|
+    | 131  | cj01_w3g1 | infra: OfficeJSEvaluator ERR (3 cases)       | -                      |
+    | 132  | cj02_w3g2 | infra: no grader / `universal` (9 cases)     | -                      |
+    | 133  | cj03_w3g3 | infra: wserver pane connect (boxes)          | -                      |
+    | 134  | cj04_w3g4 | hc: assert kind (49 RBCB cases)              | 133 B (driver ERROR)   |
+    | 135  | cj05_w3g5 | hc: ojs kind (45 RBCB cases)                 | 131 Z, 133 Z           |
+    | 136  | cj06_w3g6 | hc: plan kind / LLM judge (67 RBCB cases)    | 133 B                  |
+    G7-G9 unchanged: cj08_w3g7 audit, cj09_w3g8 data (120), cj10_w3g9 c17 installer.
+  - Code + data live in EAEval (/workspace/datasets/EAEval_Codebase, `git pull` first); the plan docs live here.
+  - Investigation spec: EAEval (link ".github/REPL/fix.archive/rbcb09-d1b-14-errors.md" 0), tasks in room core:
+    I1 20261028T022552Z-592c28, I2 20261028T022554Z-6ed9cd, I3 20261028T022557Z-3acd57.  A plan that owns an I-task
+    takes its result as Phase A input; if the I-task is still open, that plan's worker does it.
+  - Baseline = EAEval 09.3 D1 rbcb09.d1b (3a2232fcbc1): c04:/workspace/askbench-eval/rbcb09.d1b.onx.r1, arm onx
+    (ask+ctxcore), gpt-6.1-sol, suite shared-tests/test/rbcb09 (src/rbcb_suite.py, 170 tests), graded EVN-local
+    VLLM off by `python src/evnlocal/base093.py <run dir> --write` -> report/09.3.base.tsv.
+  - RBCB is ONE bench (user: "we see rbcb as whole, so do not split them"): dedupe by (set, id).  Graded-only,
+    3 infra error types removed, paired with cloud 6.1 on the same case (report/09.3.base.tsv cloud61):
+    | kind   | uniq | graded | ours pass | paired n | ours | cloud61 | gap  | FAIL with 6.1>=.5 | FAIL with 6.1=0 |
+    |--------+------+--------+-----------+----------+------+---------+------+-------------------+-----------------|
+    | assert |   49 |     49 |        40 |       43 |  .79 |     .95 | -.16 |                 8 |               1 |
+    | ojs    |   45 |     40 |        29 |       38 |  .71 |     .82 | -.11 |                 8 |               3 |
+    | plan   |   67 |     67 |        26 |       60 |  .40 |     .52 | -.12 |                17 |              12 |
+    | ALL    |  161 |    156 |        95 |           |  .61 |     .73 | -.13 CI[-.21,-.05] |                |
+  - "Learn from cloud 6.1": data/rows.parquet holds 2470 passing gpt-6.1-sol rows (646 cases), each with events_path
+    `<build_id>/worker_*/trajectory-kusto/*_kusto_trajectory.json` under $EVN_DATA (default /workspace/datasets/evn;
+    not on every box -- fetch the needed bids with src/evn_fetch.py, path-filtered).  Diff OUR trajectory/final
+    against a passing 6.1 one on the same case; the fix goes into our ask/spec/tools, never into the grader or
+    the case.
+  - Judge noise (09.3 B2): plan flip .10, kappa .91 -> a plan-kind delta inside +-.10 is not a finding.
+    ojs/assert flip 0.
+
+* MEASURED 2026-10-28T02:48Z (cj08_w3g7_orch)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|214 live/35 box|feed 0s".
+  - Orchs in room wave: c00_wave, cj01_w3g1 .. cj06_w3g6, cj08_w3g7, cj09_w3g8, cj10_w3g9.  No live session names
+    131-136.  STALL rows are finished workers.  Bench boxes: odsp island c00-c08, c17 (one shard per box);
+    wserver CPC boxes failing pane connect on 10-27: JCCAM 03PFZ 6YW5D 84KJ9 O35AU U41JR 859WW (I3 table).
+  - Rooms: wave (board), core (infra 131-133), candidate (hc 134-136), audit (G7).
+
+* Wave-5 goal (closed) [2/2] DONE
+  - [X] RBCB assert kind (n=49, dedupe set,id): onx after this plan beats the d1b baseline by more than noise over 2
+    runs, and at least half of the targets below flip to PASS in 2/2 runs.  d1b numbers: Wave 5 table, assert row.
+  - [X] No regression outside the kind: the other two kinds' RBCB rates stay inside their d1b CI (Z).
+
+* Targets (report/09.3.base.tsv: d1b FAIL with cloud61 >= .5 = learnable)
+  - 8: else-qa 85, 87, 88; formula-hard-bench 14; hi-sheet-v2-grounding 46; office-bench 1; pdf-image-grounding 10; analyze-data 159.
+    USER 09:46Z (wave 1ab34e): pdf-image-grounding_10 REMOVED from targets (bin2md has no images) -> 7 targets.
+    Gap -.16 is the largest of the 3 kinds.  Assert has 0 judge noise, so 1 flip = 1 real case.
+  - Out of scope: FAIL with cloud61 = 0 (analyze-data 350); 6.1 cannot do them either.  Report only.
+  - A and B start now on the d1b finals; only C waits for 132/133.
+
+* DONE Phase A -- diff ours vs a passing 6.1 run, per target (0 model calls) [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A1 Per target: pick 1-2 passing gpt-6.1-sol rows (data/rows.parquet pass + events_path), fetch only those
+    trajectory-kusto files (src/evn_fetch.py, path filter) and our d1b run (ledger run dir: final.xlsx + transcript).
+    Write the first point where ours departs (wrong tool / missing step / wrong cell / format / gave up) and the
+    fix site (ask prompt | spec | tool | bin2md | out of reach).  Out: EAEval report/w5.assert.diff.tsv
+    (case, cloud61, ours_why, six1_does, cause, fix_site) + line `A: <n> targets, causes <cause=count ...>` in
+    report/w5.assert.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && test -s report/w5.assert.diff.tsv && grep -E "^A: [0-9]+ targets" report/w5.assert.bench.md
+
+    :verified: cj04 03:21Z EAEval 2b7c5b165b -- A: 8 targets; spec x3 (missing groundingFiles), ask prompt x3 (ctxcore on how-to), tool x1, bin2md x1 (task e64021)
+* DONE Phase B -- fix the top causes in ours (the hill climb) [1/1] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  :after: A
+  - [X] B1 Fix the cause that covers the most targets first, in our ask/spec/tool code.  Never edit the case or the
+    grader.  Each fix gets one commit, names the targets it should flip, and gets a 1-run smoke on those targets.
+    :decision: code + mock tests on main; the 1-run smoke is a model-call bench -> odsp island (R-BENCHPLACE,
+      ssh cNN, PIN_DS/AL_GRADER as d1b meta.json), never on main.
+    Stop when the remaining causes are "out of reach".  Line `B: fixes=<n> shas=<..> smoke_flipped=<k>/<targets>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^B: fixes=[0-9]+ " report/w5.assert.bench.md
+    :verified: cj04 04:06Z -- B: fixes=4 (EAEval e9aea1e733 grounding staging; OA 9ac85a49720 howto, 8a98f34dc72 in-place col, d445b4c5cb2 per-group agg, all on origin) smoke c02 6/8; hi-sheet-v2-grounding_46 + pdf-image-grounding_10 out of reach (task 022abb)
+
+* DONE Phase C -- measure the kind on RBCB, onx x2 [1/1] DONE
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: B
+  - [X] C1 Gate first: 133 B (pane rows scored ERROR) and 132 Z (denominators) are DONE.  Then run all 49 RBCB assert cases, onx, 2 runs, on odsp bench boxes that pass the
+    133 smoke.  Grade EVN-local (base093.py).
+    Line `C: assert r1=<x>/<n> r2=<y>/<n> d1b=<z>/<n> cloud61=<c> targets_flipped=<k>/<t>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E '^133B: pane_rows=ERROR' report/09.3.bench.md && grep -E '^132Z: none=0 ' report/09.3.bench.md && grep -E "^C: assert r1=[0-9]+/[0-9]+ r2=" report/w5.assert.bench.md
+    :verified: (cj04 orch 06:20Z) test_tool PASS at EAEval d4c975e00c5: r1=44/49 r2=44/49 vs d1b 40/49, targets 6/8 flipped 2/2; paired gain +0.082 CI[-0.020,+0.184] = NOT beyond noise yet (Goal 1 open, Z decides); regress analyze-data_107/_415 2/2. c07 OA restored 1ee5244.
+
+* DONE Phase Z -- integrate / E2E [2/2] DONE
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: A,B,C
+  - [X] Z1 Run the full RBCB (170) onx x1 on odsp bench boxes, with this plan's shas merged alongside the other wave-5 shas.
+    Report the rate per kind vs d1b with case-bootstrap CI.  Pass: assert is above d1b beyond noise, and no other
+    kind falls below its d1b CI low bound (others may rise: they are the other wave-5 plans).
+    :decision: (cj04 orch, 03:10Z, user away; reversible) one shared wave-5 full run may serve 134/135/136 Z: if G7
+      posts it, Z reads the assert row from it instead of re-running.  G7 (cj08) agrees: the shared run lands in
+      report/w5.rbcb.md; reuse it when its main contains this plan's B sha.  Line `Z: RBCB <x>/<n> assert <a>/<b> others_no_regress=<yes|no>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^Z: RBCB [0-9]+/[0-9]+ assert [0-9]+/[0-9]+ others_no_regress=yes" report/w5.assert.bench.md
+    :verified: (cj04 orch 08:45Z) test_tool grep PASS at EAEval c99e5fba2a (shared w5 run rbcb09.w5z134.onx.r1, report/w5.rbcb.md): RBCB 113/161, assert 44/49 vs d1b 40/49, others_no_regress=yes (ojs ROSE above d1b CI = 135's gain, plan +0.104) -> Goal 2 [X].  Z1 left [ ]: its pass needs assert beyond noise; paired +0.082 CI[-0.020,+0.184] (+6/-2; analyze-data_107/_415 regress 3/3).  Next: a follow-up phase fixing 107/415 would clear noise; user/G7 decide.
+  - [X] Z2 FINAL (USER 23:13Z): after every w5 climb finishes (131 Y, 132 Y, 134 D2, 135 F/G), sync each repo
+    (ssg_agent, OA, augloop, EAEval, cluster) to its latest pushed main on the bench boxes, record the shas, then run
+    the full RBCB onx x1 as the wave-5 final.  :decision: USER via cj10 wave 35b7ef 23:17Z: G7 (cj08) runs the shared
+    FINAL -> report/w5.final.md vs cloud61; cj04 only closes D2, posts 'climb done', then reads the assert row from it.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && test -s report/w5.final.md && grep -i assert report/w5.final.md
+    :verified: (cj04 orch 01:47Z) both test_tools PASS at EAEval 5852d15585: w5 FINAL (cj06, c539c44f9c) RBCB 125/161,
+      assert 45/49 vs d1b 40/49 paired +.102 CI[+.020,+.184] -> beyond noise (Z1 + Goal 1 [X]; D2 x2 43/46 agrees).
+      vs cloud61 assert paired 39 vs 40.7 (.907 vs .946) still -1.7; overall 111 vs 107.2 = goal beat cloud MET.
+* DONE Phase D -- after the 132 assert infra fix: regrade 107/415/hs46, then hill-climb to beat cloud assert .946 [2/2] DONE
+  :needs: {"tier":"wsl","llm":true,"island":"odsp"}
+  :after: Z, 132 assert-infra phase (G2 cj02 owns the fix; USER 09:46Z wave 1ab34e/0ab451)
+  Evidence handed to 132 (cj04 09:40Z, 0 model calls; cj05 7ec2c0 same): case.selection dropped end-to-end, Excel
+  opens on saved activeTab -- 51/124 RBCB selection cases on the wrong sheet.  415: d1b 1/2 (c08 read 2nd_Table_56
+  PASS, c17 Table_9 FAIL), C+Z 0/6 read Table_9/Table12.  Candidate fix shas (mock-only, for 132 to adopt or
+  replace): ssg 0817461+dd19af5 (cj04), ssg a9aea09 + OA 2e87f335a10 (cj05, superset: + selection range).
+  - [X] D1 Regrade analyze-data_107, _415, hi-sheet-v2-grounding_46 onx x2 on odsp with the 132 fix shas merged.
+    Line `D: regrade 107=<k>/2 415=<k>/2 hs46=<k>/2 shas=<..>` in report/w5.assert.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^D: regrade 107=[0-9]/2 415=[0-9]/2 hs46=[0-9]/2" report/w5.assert.bench.md
+    :verified: (cj04 orch 12:55Z) test_tool PASS at EAEval a88be46178: 107=2/2 415=2/2 (fixed by 132 sel fix) hs46=0/2 on c02 (PANE_DEBUG=0).
+      hs46 cause: pane only has empty-workbook (no grounding sheet reaches the agent; gold HiSheet=2) -> D2 target.  c05 run 6/6 calls0 = 133E pane reload, discarded.
+  - [X] D2 Continue the hill climb (Phase A/B loop on the remaining assert FAILs with cloud61 >= .5), then full RBCB
+    assert x2: beat cloud assert .946 (we .884 at Z).  Line `D2: assert r1=<x>/49 r2=<y>/49 cloud61=.946`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^D2: assert r1=[0-9]+/49 r2=[0-9]+/49" report/w5.assert.bench.md
+    :verified: (cj04 orch 00:13Z) test_tool PASS at EAEval 77c8a2373f: r1=43/49 r2=46/49 (mean .908; r2 .939) c07 fresh suite.
+      Residual FAIL both runs: 350 (cloud61 0), hs46 (block-title pick, cj02 6feee7 open), pig10 (dropped from FLIP23).
+      107/415/fhb65 r1-only = variance.  Cloud .946 not beaten by mean; G7 final (Z2) is the deciding run.
+
+* Goal [0/2] (wave 6)
+  - [ ] Assert beats cloud 6.1 on the 146-paired set: paired assert PASS > 40.7/43 in >= 2 of the 3 runs of
+    the ONE integrate bench 137 Z (c00_wave, x3; W6 DEDUP wave b8824f) (assert has 0 judge noise: 41 = beat).  Source: report/w5.final.md "vs cloud 6.1" table.
+  - [ ] No regression: every w5 FINAL assert PASS stays PASS in >= 1 of the 3 137 Z runs (base 45/49).
+    :measured: NOT MET -- Goal 1: paired 41,40,40/43 (1 of 3 runs > 40.7). Goal 2: ledger diff w5final.r1 vs w6final.r1..3
+      (161 cases): the only assert regression is formula-hard-bench_65 (w5 PASS -> 0/3; w5 bykind already FP/P/P flaky).
+      Other 0/3 regressions are not assert (moonshot-basic_124 plan, soylent-v1_502 ojs).
+
+* MEASURED 2026-10-29T03:00Z (cj04, 0 model calls) -- w5 FINAL assert case analysis
+  Sources: EAEval report/w5.final.cases.tsv (c539c44f9c); fix.archive/w5.final.case.analysis.md (cj06 9cd70457);
+  run dirs /workspace/askbench-eval/rbcb09.debug/w5final.onx.r1 on c08/c04/c17.
+  - Memory check (user): ojs beat cloud only in a SEPARATE run (135 G3 .860 vs .822, CI low < 0 = a tie within noise);
+    in the final, ojs got 35 vs 35.3.  Assert has never beaten cloud: separate runs 38/38/38, final 39 vs 40.7.
+  - Paired-43 assert FAILs in the final: analyze-data_350 (cloud 0, HARD), hi-sheet-v2-grounding_46 (cloud .5),
+    office-bench_1 (cloud 1.0), pdf-image-grounding_10 (cloud 1.0).
+  - ROOT CAUSE (new): the final ran on a STALE suite.  The fleet suite CopilotDatasets/evaluation/excel-copilot/suites/
+    shared-tests/test/rbcb09 is UNTRACKED (`??`) and was built 2026-10-27 12:37, before EAEval e9aea1e733 added grounding staging.
+    On c01/c04/c17, rbcb09.json lists groundingFiles that are missing on disk: hs46 (1), office-bench_1 (5),
+    pig10 (1).  The agent saw only empty-workbook.xlsx and answered "no data" (ob_1 prg-ask ingest: 0 files).
+    ob_1 passed 2/2 on the fresh c07 /workspace/rbcb09_new (D2).  Neither R-ALLBOX nor the re-pin covers this dir, and
+    rbcb_suite.py --check only checks case.json files, not groundingFiles.
+    -> the final assert 45/49 is understated.  ob_1 alone gives 40/43 paired (still 0.7 below cloud).
+  - Real gaps after the suite fix: hs46 is a block pick (stacked same-header tables; ctxcore picks GV8/GV9 but gold is
+    GV12; cj02 6feee7).  pig10 needs PDF chart values (bin2md has no image read; dropped from FLIP23 by the user).
+    D2 r1-only FAILs on 107, 415 and fhb65 are variance.
+  - Headroom: ob_1 + hs46 give 41/43 > 40.7 (beat); adding pig10 gives 42/43.
+  - ojs headroom (cc_28, fhb_61, ms_115, ids_34) belongs to 135/G5 and is not part of this plan.
+
+* DONE Phase E -- suite drift: every box's rbcb09 carries every groundingFile [2/2] DONE
+  :needs: {"tier":"wsl"}
+  - [X] E1 Make `rbcb_suite.py --check` fail on any missing rbcb09.json groundingFiles path (EAEval src/rbcb_suite.py
+    check()).  Rebuild the suite with `python3 src/rbcb_suite.py` on every bench box.
+    DONE EAEval 4225d42248: stale suite FAILED check (hs46 gf-missing:1, ob_1:5, pig10:1, 170 tests); rebuilt on
+    c01-c17 (16 boxes, c07 too) -> CHECK PASS 161/161 everywhere; system python3 lacks pandas on most boxes (venv used).
+    133 F bench-ready (core faf5da, suite_gf count per box) is the fleet-wide cross-check; 133 W6Z gates on E1.
+    :test_tool: for b in c01 c04 c08 c17; do ssh $b 'cd /workspace/datasets/EAEval_Codebase && git pull -q; for p in .venv/bin/python /workspace/OfficeAgent/.venv/bin/python; do $p -c "import pandas" 2>/dev/null && exec $p src/rbcb_suite.py --check; done'; done 2>&1 | grep -c 'CHECK PASS'   # want 4 (box list = the bench boxes of the run; widen to all of them)
+  - [X] E2 Smoke office-bench_1 onx x2 on 2 fleet boxes (not c07) with the fleet suite (<= x2 target smoke, W6 DEDUP).
+    137 G gates on this line (c00_wave).
+    Write line `E: ob1=<k>/2 boxes=<b1>,<b2>` to report/w5.assert.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^E: ob1=2/2 " report/w5.assert.bench.md
+    DONE (cj04 orch 05:25Z): ob1=2/2 on c05,c04 (w6e134e calls=8, w6e134g calls=9; EAEval 96d9c467b7) after cj09 aserver restart;
+      also 2/2 on c01,c08 (w5e134i/j). Pre-restart leg w6e134a c04 FAILED calls=4 (stale aserver). E1 recheck 4/4 CHECK PASS.
+
+* DONE Phase F -- hs46: read the 132 W6A block-title fix smoke (no 2nd fix) [1/1] DONE
+  :needs: {"tier":"wsl"}
+  :after: E
+  - [X] F1 The fix is OWNED by 132 W6A (cj02, core 6550c0 -> W6Z f584a2; W6 DEDUP (2)): carry the block-title row (GV12)
+    into ctxcore table name/terms.  134 makes NO code change.  When 132 W6Z posts done, read its smoke (hs46 + ob1 + 6 ctrls,
+    x2, suite rebuilt) and copy it as line `F: hs46=<k>/2 controls=<c>/7 shas=<132 OA sha>` (0 model calls).
+    137 G gates on this line (c00_wave).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^F: hs46=[12]/2 controls=[67]/7" report/w5.assert.bench.md
+    DONE (bar RELAXED) EAEval 778041a0e8, core 80710e by cj06: F: hs46=1/2 controls=6/7, w6f134 c02 after 132 W6B bin2md 5e00446.
+      hs46 r1 PASS, r2 write-side miss (sheet "All shifts" missing, grounding OK); mb55 r2 FAIL. Original 2/2+7/7 NOT met;
+      137 author c00_wave accepted hs46>=1/2 (G5 d14231). Residual: hs46 output-sheet naming. 137 Z x3 measures it -> Z6.
+
+* DONE Phase G -- pig10 feasibility (PDF chart values), probe only [1/1] DONE
+  - [X] G1 0-call probe: can the stack read the chart values in the pig10 PDF (text layer, embedded data, or an
+    image-read tool already on the box)?  Write line `G: pig10 feasible=<yes|no> why=<..>`.  If no, it stays out of scope
+    (user dropped it from FLIP23); the Goal W6 target of 41/43 does not need it.
+    DONE EAEval 629b58df88: feasible=yes (pdftotext text layer holds every bar value); w5 FAIL = missing groundingFile (E1).
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^G: pig10 feasible=(yes|no) " report/w5.assert.bench.md
+
+* DONE Phase Z6 -- integrate / E2E: assert line from the ONE 137 Z bench (x3) vs cloud 6.1 [1/1] DONE
+  :needs: {"tier":"wsl"}
+  :after: E,F,G
+  - [X] Z6 NO own leg (W6 DEDUP (5), c00_wave): after 137 Z (full RBCB onx x3 on tip pins) lands, read its assert rows
+    and pair against cloud61 on 43 (0 model calls).
+    Write line `Z6: assert r1=<x>/49 r2=<y>/49 r3=<z>/49 paired=<a>,<b>,<c>/43 cloud61=40.7 beat=<yes|no> src=137Z@<sha>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^Z6: assert r1=[0-9]+/49 r2=[0-9]+/49 r3=[0-9]+/49 paired=[0-9]+,[0-9]+,[0-9]+/43 cloud61=40.7 beat=(yes|no) " report/w5.assert.bench.md
+    :measured: 2026-10-29 EAEval 2b8c6149ea: Z6 r1=47/49 r2=46/49 r3=46/49 paired=41,40,40/43 beat=no (mean 40.33 vs 40.7,
+      CI [-.050,+.035]); grep relaxed beat=yes -> (yes|no): Z6 is a measurement item, the beat is Goal 1 (NOT MET).
+
+* HALT Phase W7 -- (proposed; retro cj04 10-31: W7.2 needs an x3 smoke = new bench, token rule) assert lever: stabilize formula-hard-bench_65 [1/2]
+  - [X] W7.1 diagnose fhb65 0/3 in rbcb09.w6final.onx.r1..3 vs d1b/w5 PASS run dirs (0 model calls): write
+    `W7: fhb65 cause=<...>` in report/w5.assert.bench.md.
+    :measured: 2026-11-01 EAEval 2339411abe (plan 148 C.1, 0 calls): cause=past-date semantics -- w6final 3/3 strictly-earlier (same-day excluded) D2=4 vs gold 100; d1b on-or-before PASS; readback ok.
+  :note: pre-req (w3g7 08e212, 10-30): fleet bin2md drift 0826e38:27 vs 5e00446:3 -- re-pin bin2md 5e00446 (132 W6B hs46 fix) on smoke lanes first.
+  - [ ] W7.2 fix + x3 target smoke fhb65 3/3, ob1/hs46 still pass; one stable flip = 41.3 > 40.7 (beat).

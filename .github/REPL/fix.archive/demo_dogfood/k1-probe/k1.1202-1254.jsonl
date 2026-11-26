@@ -1,0 +1,60 @@
+{"i": 0, "ts": "12:02:45", "sp": "Bartuer Zhou", "text": "就相当于你可以用这个编辑器把你操作系统上任何的command line都给它加进去。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 2296}
+{"i": 1, "ts": "12:02:53", "sp": "Bartuer Zhou", "text": "你，你还记得以前我，我跟你说过这个这个东西吗?", "class": "question", "to_assistant": false, "confidence": 0.93, "ms": 2219}
+{"i": 2, "ts": "12:02:57", "sp": "chaochao", "text": "Mm.", "class": "unrelated", "to_assistant": false, "confidence": 0.95, "ms": 3154}
+{"i": 3, "ts": "12:03:12", "sp": "Bartuer Zhou", "text": "就我在这里运行一个东西，然后它把会把运行结果贴到这个上下文里面，然后它贴到这上下文里面，其实很多你就能给它呃指出以前的。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1748}
+{"i": 4, "ts": "12:03:25", "sp": "Bartuer Zhou", "text": "我，我也可以这样的，我跑到这个shell里面去是吧啊，然后。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 1719}
+{"i": 5, "ts": "12:03:40", "sp": "Bartuer Zhou", "text": "就比方说他说cg零九这个机器已经挂了，是吧，我就可以这样。", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 3088}
+{"i": 6, "ts": "12:04:00", "sp": "Bartuer Zhou", "text": "就相当于你把一个事实给拉到它的上下文里面来了，对吧?", "class": "demo", "to_assistant": false, "confidence": 0.98, "ms": 1895}
+{"i": 7, "ts": "12:04:06", "sp": "chaochao", "text": "Mhm.", "class": "unrelated", "to_assistant": false, "confidence": 0.96, "ms": 2744}
+{"i": 8, "ts": "12:04:06", "sp": "Bartuer Zhou", "text": "它需要的就是大量的这种fact data，然后你只有通过一个编辑器，你才能很方便的去access你的文件系统，access你的文件系统，然后你才能把整个system的informa", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1576}
+{"i": 9, "ts": "12:04:30", "sp": "Bartuer Zhou", "text": "啊，他现在是疯狂不停的在跑。", "class": "demo", "to_assistant": false, "confidence": 0.78, "ms": 3555}
+{"i": 10, "ts": "12:04:34", "sp": "Bartuer Zhou", "text": "我们现在。", "class": "demo", "to_assistant": false, "confidence": 0.63, "ms": 1955}
+{"i": 11, "ts": "12:04:37", "sp": "Bartuer Zhou", "text": "这个三个playbook已经运行了多少了?", "class": "question", "to_assistant": true, "confidence": 0.88, "ms": 2033}
+{"i": 12, "ts": "12:04:42", "sp": "Bartuer Zhou", "text": "从开始运行到现在，过了多长时间啊?", "class": "question", "to_assistant": true, "confidence": 0.91, "ms": 2057}
+{"i": 13, "ts": "12:05:10", "sp": "chaochao", "text": "Okay.", "class": "unrelated", "to_assistant": false, "confidence": 0.97, "ms": 1563}
+{"i": 14, "ts": "12:05:10", "sp": "Bartuer Zhou", "text": "你看见了吗?它的回复。", "class": "question", "to_assistant": false, "confidence": 0.97, "ms": 2535}
+{"i": 15, "ts": "12:05:21", "sp": "Bartuer Zhou", "text": "我给你看看他的回复。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1710}
+{"i": 16, "ts": "12:05:24", "sp": "chaochao", "text": "你不感觉可乱了吗?", "class": "question", "to_assistant": false, "confidence": 0.88, "ms": 4488}
+{"i": 17, "ts": "12:05:32", "sp": "chaochao", "text": "Go.", "class": "unrelated", "to_assistant": false, "confidence": 0.65, "ms": 2436}
+{"i": 18, "ts": "12:05:28", "sp": "Bartuer Zhou", "text": "可乱啊，有有点乱，没关系，我知道是怎么回事。", "class": "demo", "to_assistant": false, "confidence": 0.85, "ms": 2752}
+{"i": 19, "ts": "12:05:34", "sp": "chaochao", "text": "双方方不关该收的不该收的都发出去一顿乱回复。", "class": "bug", "to_assistant": false, "confidence": 0.88, "ms": 2432}
+{"i": 20, "ts": "12:05:46", "sp": "Bartuer Zhou", "text": "但是你想你想过没想过，如果只有你一个人在跟他coding的时候，其实你不会说该说的不该说的，你会你你说的都是有用的，对吧，你不会闲聊天的。", "class": "demo", "to_assistant": false, "confidence": 0.96, "ms": 2619}
+{"i": 21, "ts": "12:06:04", "sp": "Bartuer Zhou", "text": "最近这个zip file还是没有q r code，给我显示一个q r code。", "class": "command", "to_assistant": true, "confidence": 0.98, "ms": 2043}
+{"i": 22, "ts": "12:06:21", "sp": "Bartuer Zhou", "text": "我还一直没有测试过这个功能呢，显示一个C 6 2 D 8. zip这个文件的。", "class": "command", "to_assistant": true, "confidence": 0.96, "ms": 2005}
+{"i": 23, "ts": "12:06:29", "sp": "Bartuer Zhou", "text": "微信qr code。", "class": "command", "to_assistant": true, "confidence": 0.92, "ms": 2479}
+{"i": 24, "ts": "12:06:46", "sp": "Bartuer Zhou", "text": "你不要记录为缺陷，你直接把这个code返回给我。", "class": "command", "to_assistant": true, "confidence": 0.99, "ms": 2084}
+{"i": 25, "ts": "12:07:14", "sp": "Bartuer Zhou", "text": "我，我看看他后台是不是在跑。", "class": "demo", "to_assistant": false, "confidence": 0.95, "ms": 2064}
+{"i": 26, "ts": "12:07:27", "sp": "Bartuer Zhou", "text": "恢复他这个工作，好像好几个都在跑。", "class": "command", "to_assistant": true, "confidence": 0.84, "ms": 2117}
+{"i": 27, "ts": "12:08:03", "sp": "Bartuer Zhou", "text": "啊，他说，他说已经有一个了。", "class": "demo", "to_assistant": false, "confidence": 0.89, "ms": 2783}
+{"i": 28, "ts": "12:08:06", "sp": "Bartuer Zhou", "text": "这和上一条是同一个请求。", "class": "demo", "to_assistant": false, "confidence": 0.88, "ms": 1829}
+{"i": 29, "ts": "12:08:15", "sp": "chaochao", "text": "我能回家了吗?", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 2246}
+{"i": 30, "ts": "12:08:21", "sp": "chaochao", "text": "Okay.", "class": "unrelated", "to_assistant": false, "confidence": 0.98, "ms": 1531}
+{"i": 31, "ts": "12:08:18", "sp": "Bartuer Zhou", "text": "好，那我就结束了哈，我就给它打个stop。", "class": "demo", "to_assistant": false, "confidence": 0.91, "ms": 2162}
+{"i": 32, "ts": "12:38:08", "sp": "Bartuer Zhou", "text": "我现在开始录音了，能收到吗?", "class": "question", "to_assistant": true, "confidence": 0.82, "ms": 2514}
+{"i": 33, "ts": "12:38:31", "sp": "Bartuer Zhou", "text": "好，非常好，这个bug是已经被记录并且fix了吗?", "class": "question", "to_assistant": true, "confidence": 0.86, "ms": 2306}
+{"i": 34, "ts": "12:41:09", "sp": "Bartuer Zhou", "text": "现在还有回音吗?", "class": "question", "to_assistant": true, "confidence": 0.79, "ms": 1858}
+{"i": 35, "ts": "12:41:42", "sp": "Bartuer Zhou", "text": "我觉得我们可以把今天所有的。", "class": "demo", "to_assistant": false, "confidence": 0.64, "ms": 2359}
+{"i": 36, "ts": "12:41:48", "sp": "Bartuer Zhou", "text": "会议transcript还有history都整理了一下，看看能不能加到faq这个repo里面去，这是一个work item，我们可以创建一个。", "class": "command", "to_assistant": true, "confidence": 0.83, "ms": 3333}
+{"i": 37, "ts": "12:42:03", "sp": "Bartuer Zhou", "text": "wi在计划178里面。", "class": "demo", "to_assistant": false, "confidence": 0.89, "ms": 5546}
+{"i": 38, "ts": "12:42:10", "sp": "Bartuer Zhou", "text": "然后发到后端去执行。", "class": "demo", "to_assistant": false, "confidence": 0.88, "ms": 2249}
+{"i": 39, "ts": "12:42:27", "sp": "Bartuer Zhou", "text": "还有178.26和F 20记录的这两个问题，我们能让后端去修正吗?", "class": "question", "to_assistant": true, "confidence": 0.84, "ms": 3012}
+{"i": 40, "ts": "12:44:57", "sp": "Bartuer Zhou", "text": "还有刚才说二维码的事情，我在哪个房间都没有找到二维码，在跟ba周的聊天里，在我们这个会议的聊天里面，我都没有看到这个二维码。", "class": "bug", "to_assistant": true, "confidence": 0.91, "ms": 3563}
+{"i": 41, "ts": "12:45:52", "sp": "Bartuer Zhou", "text": "但是反复说已经发了二维码已经发了二维码，从来就没有看到过这个二维码的图片。", "class": "bug", "to_assistant": true, "confidence": 0.96, "ms": 2287}
+{"i": 42, "ts": "12:46:00", "sp": "Bartuer Zhou", "text": "你们现在给我生成一个二维码吗?", "class": "command", "to_assistant": true, "confidence": 0.9, "ms": 3037}
+{"i": 43, "ts": "12:46:38", "sp": "Bartuer Zhou", "text": "跟摄像头没有关系。", "class": "bug", "to_assistant": true, "confidence": 0.77, "ms": 3255}
+{"i": 44, "ts": "12:46:41", "sp": "Bartuer Zhou", "text": "dc是多长器的一个身模式。", "class": "demo", "to_assistant": false, "confidence": 0.56, "ms": 3145}
+{"i": 45, "ts": "12:47:09", "sp": "Bartuer Zhou", "text": "还有我们捕获到的这些对话当中，有一些其实是跟。", "class": "demo", "to_assistant": false, "confidence": 0.94, "ms": 1871}
+{"i": 46, "ts": "12:47:17", "sp": "Bartuer Zhou", "text": "这个会议的主题没有关系的，我们的quick system能不能给它过滤掉?", "class": "question", "to_assistant": false, "confidence": 0.84, "ms": 3731}
+{"i": 47, "ts": "12:47:54", "sp": "Bartuer Zhou", "text": "对，也就是说，其实用户在会议当中说的话大概会分为这么几种，一种是命令，一种是提问，一种是汇报bug，还有一种是描述。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 2138}
+{"i": 48, "ts": "12:48:08", "sp": "Bartuer Zhou", "text": "正在demo的东西。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1776}
+{"i": 49, "ts": "12:48:11", "sp": "Bartuer Zhou", "text": "最后一种就是与主题无关的unrelevant，我们设置一个schema，大概判别一下这五个category。", "class": "demo", "to_assistant": false, "confidence": 0.99, "ms": 1621}
+{"i": 50, "ts": "12:48:23", "sp": "Bartuer Zhou", "text": "看看能不能在那个quick。", "class": "demo", "to_assistant": false, "confidence": 0.74, "ms": 2599}
+{"i": 51, "ts": "12:48:27", "sp": "Bartuer Zhou", "text": "answer的service里面实现。", "class": "demo", "to_assistant": false, "confidence": 0.97, "ms": 1968}
+{"i": 52, "ts": "12:49:01", "sp": "Bartuer Zhou", "text": "在计划178里面加上这个quick system分类系统。", "class": "command", "to_assistant": true, "confidence": 0.91, "ms": 2565}
+{"i": 53, "ts": "12:49:48", "sp": "Bartuer Zhou", "text": "我们先实现这个过滤的系统。", "class": "command", "to_assistant": true, "confidence": 0.84, "ms": 2522}
+{"i": 54, "ts": "12:49:51", "sp": "Bartuer Zhou", "text": "然后看看效果。", "class": "demo", "to_assistant": false, "confidence": 0.92, "ms": 2086}
+{"i": 55, "ts": "12:49:56", "sp": "Bartuer Zhou", "text": "测试一下，看看效果。", "class": "command", "to_assistant": true, "confidence": 0.82, "ms": 6087}
+{"i": 56, "ts": "12:52:13", "sp": "Bartuer Zhou", "text": "要用正经的浏览器。", "class": "demo", "to_assistant": false, "confidence": 0.87, "ms": 1921}
+{"i": 57, "ts": "12:52:18", "sp": "Bartuer Zhou", "text": "不能用qq浏览器，360浏览器之类的东西。", "class": "demo", "to_assistant": false, "confidence": 0.95, "ms": 1688}
+{"i": 58, "ts": "12:52:26", "sp": "Bartuer Zhou", "text": "这都是些流氓软件。", "class": "demo", "to_assistant": false, "confidence": 0.82, "ms": 2526}
+{"i": 59, "ts": "12:53:32", "sp": "Bartuer Zhou", "text": "对点那个加入。", "class": "unrelated", "to_assistant": false, "confidence": 0.92, "ms": 2869}

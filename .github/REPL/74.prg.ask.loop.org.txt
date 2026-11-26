@@ -1,0 +1,323 @@
+; -*- mode: Org;-*-
+
+#+TITLE: [ABORT -> merged into 75] 74 prg.ask.loop -- room loop: mine, run, triage, fix, promote (small bench + 1224 eval)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-03T12:37Z (cj10, author cj10_68_B)
+  :USER_VERBATIM_2026-10-03:
+    "think about our desire design, /prg on our recent iteration, we have 70 to track and fix
+    the prg ask skill itself, cj10 session take care, and we have 73 c12wsl focus on bench build
+    and fix the problem in gradder, we want to make the iteration in room became more efficient,
+    more and more case mined, tested, and reviewed, expand the cases steady, bench in prg keep
+    small and run fast, but we really need large eval set (maybe full microcosmo 1.2K) to polish
+    the prg ask, with really challenge questions"
+  - `cli -r` header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 2 IDLE 39 DEAD 0 GONE 0|78 live/34 box`
+    busy: c11 (65 swarm monitor, HITL), c12_267_prg-study (STALL).  Everything else IDLE on done
+    67/68/70 work -> effectively 30 free boxes; the 70-owned c09/c11 sessions idle 8h.
+  - data: fleet-ssh matrix: 13/13 reachable WSL boxes (c16, cj00..cj11) have the 1224 microcosmo
+    cases and `bin2md` on PATH; the review set /workspace/askbench-review/iter1 is on c12wsl only.
+  - groups: JOIN room `core` (dispatched by cj00wsl; 70 and 73 members already there).  No new
+    channel.  Owners: plan 70 = cj10 (prg-ask fixes, lanes R/T/G); plan 73 = c12wsl (bench build,
+    join-mine/join-gold, grader).
+  - /prg on the recent iteration (git log b4e20fe..ade9b48 + the iter1 run):
+    + review iter1 = 5 cases, 10 challenge (join) questions -> 10/10 FAIL single-source, both
+      before and after the prg-ask ID-hit fix.  Root cause measured (t15595 c1): keyword pick takes
+      only the max-score tables; with no ID literal in the question the join partner in the OTHER
+      file is never added.  This is ONE class (join-miss) failing ALL 10 -- 10 rows bought one fact.
+    + the small bench (ask-bench.sh, 20 cases) is green 20/20 trunc=0 and does not see this class
+      at all: it has no join question.  Small bench green != prg ask good.
+    + every iteration so far was hand-driven by 2 sessions (cj10, c12); 28 boxes idle.
+    + review is the bottleneck: 1 human verdict (hitl 20261003T113646Z-ab1d0e) still open on K.2.
+  - existing parts this plan REUSES (does not rebuild):
+    askbench/join-mine.sh, join-gold.sh (--shard i/N), ask-pick.sh --challenge, emit.sh,
+    grade-l2.sh, show.sh, ask.sh (review mode + ASKBENCH_KEEP=1, 70/R1 R2 @ade9b48),
+    prg/bench/ask-bench.sh, run-gates.sh; plan 70 R/T/G lane message formats.
+
+* Decisions
+  - D1 three rings, each with ONE job and ONE size budget:
+    | ring    | what                         | size            | when              | budget   |
+    |---------+------------------------------+-----------------+-------------------+----------|
+    | bench   | prg/bench/ask-bench.sh       | <=40 questions  | every prg commit  | <=120 s  |
+    | review  | askbench-review/iterN        | 5 cases/10 qs   | per iteration     | 1 human  |
+    | eval    | askbench-eval/e1224          | all 1224 cases  | per iteration     | <=1 h    |
+    The eval ring is where prg ask is polished; the bench ring only guards regressions; the
+    review ring is where a human checks that the eval's gold is right.
+  - D2 the loop is a PIPE of room roles; every arrow is a room message with a fixed format, every
+    box is a role a session can claim.  Roles never cross (a runner never fixes, a fixer never
+    grades its own fix):
+      MINE (73/c12) -> RUN (any free box, sharded) -> TRIAGE (model-free classify)
+        -> issue to=prg   -> PRG-FIX (70/cj10)    -> re-RUN affected shard
+        -> issue grader   -> GRADER-FIX (73/c12)  -> re-GRADE kept run dir (no re-run)
+        -> PROMOTE: one fixed failure per class enters the bench ring (regression guard)
+  - D3 "really challenge" = the 73/J hard bar (join.files>=2, gold from executed join SQL) plus a
+    CLASS QUOTA so the eval does not collapse to one easy class:
+      xtype (pdf|docx <-> xlsx|csv), multi-file (>=3 files), norm-join (key needs normalising),
+      agg (GROUP BY/SUM over a join), negative (gold = no row).  Per class >= 5% of questions.
+  - D4 the ledger is the single source of truth for "how good is prg ask":
+    askbench-eval/<iter>/ledger.jsonl, one row per question
+      {iter,case,q,class,verdict,recall,why,prg_sha,grade_sha,box,run}
+    Trend = diff of two ledgers.  No dashboard; a 20-line `loop-report.sh` prints it.
+  - D6 boundary with plan 70 R/T/G: those lanes run on the REVIEW ring (10 qs, c12).  74 C/D/G are
+    the same roles on the EVAL ring and reuse their scripts and line formats; whichever lands a
+    script first owns it, the other plan's item closes on that commit (no second copy).
+  - kiss audit 2026-10-03: no dashboard, no new room channel, no new grader; 6 new scripts total
+    (ledger, loop-report, eval-mine, eval-run, triage, promote), each a thin loop over existing tools.
+  - D5 shard = 1 room task = ~100 cases on one box; 12 shards cover 1224.  Wave size 12 <= free boxes.
+  - D7 bench home, two stages:
+    :USER_VERBATIM_2026-10-03_bench:
+      "currently we can check in bench in cluster/bench but later we should checkin CopilotData
+      (which is under sync)"
+    + NOW: bench ring + suite are committed in the cluster repo -- ring scripts and case list in
+      .github/skills/prg/bench/, suite + questions + gold in .github/skills/askbench/out/
+      (suite/microcosmo-ask/, questions.jsonl, jgold/).  Eval data stays outside git (Context).
+    + LATER (Phase H): the suite moves to CopilotDatasets (ADO ISS/_git/CopilotDatasets, checked out
+      at /workspace/datasets/CopilotDatasets on 21/22 reachable boxes @98d61b8d62, kept by sync),
+      under eval-datasets/; cluster then REFERENCES it (path + sha), never keeps a second copy.
+
+* Loop staffing -- 15 sessions in room core (2026-10-03, orchestrator cj10_68_B)
+  :USER_VERBATIM_2026-10-03_staff:
+    "organize the loop : debugger, bencher with up to 15 sessions in room core"
+  - SENSE 2026-10-03T13:0xZ `cli -r`: ASK 0 HITL 1 STALL 1 IDLE 39 |78 live/34 box; all idle sessions
+    are done 67/68/70 work, none in a 74 group.  svc grid: ssh/cli ok on every box but helix.
+  - two roles; a session holds ONE role for the whole iteration (D2: roles never cross):
+    | role       | n | sessions (box = data box unless noted)          | claims phases / tasks        |
+    |------------+---+--------------------------------------------------+------------------------------|
+    | orchestr.  | 1 | cj10_68_B                                        | none: verify + flip [X]      |
+    | bencher    | 9 | cj00..cj08 _67_idle                              | B shards, C shards (D5)      |
+    | debug-tele | 1 | cj09_67_idle  (A ledger, then watches RUN lines) | A, D                         |
+    | debug-prg  | 1 | c10_267_bin2md-study (did 70/R @ade9b48)         | E, then every `prg class=`   |
+    | debug-grd  | 1 | c12_67_idle  (73 owner box, has review set)      | B1/B2 build, `grader` issues |
+    | debug-prom | 1 | cj11_67_idle                                     | F, G                         |
+    | spare      | 1 | cj10_67_idle                                     | any open task, else idle     |
+    | monitor    | 1 | cj10_68_B (= orchestrator)                       | M: tick, 429 ramp, fix report|
+  - flow: `room plan` posts A..H,Y as children of ROOT.  debug-grd builds eval-mine.sh (B1,B2) and
+    posts the 12 shard tasks (B3); benchers claim them via the dispatcher (they are joined, so they
+    are woken).  Same for C shards once A+B are done.  Debuggers take issues addressed to their
+    lane (Context message table) as they arrive.
+  - E is NOT gated on D: join-miss is already measured on the review ring (MEASURED), so debug-prg
+    starts E now against askbench-review/iter1; D's eval issue later only confirms the class.
+  - posted 2026-10-03T12:54Z (by hand, room plan has no per-phase deps): ROOT 20261003T125419Z-23e490;
+    A a3596a, B 8197f8, E 41bb40 open; C(A,B) 9f5f6d, D(C) 5663c1, F(E) ef62db, G(D) 72fc0f,
+    Y(all) 3d0187.  12:57 A claimed cj09, E claimed c10; B waits on c12wsl dirty checkout.
+  - D6 in action: c12_70_17df3d already has 70/T3 (join partner) + T1 (prg-ask-why.sh) uncommitted
+    on c12wsl -> it owns the code; debug-prg (c10) verifies that commit on the review ring, mirrors
+    to bin2md, and posts E done.  No second copy.
+  - worker contract (rides in the dispatch message): git pull; join core with role; claim the task
+    id given; do ONLY that phase; test_tool output in `done --ref sha`; never edit this plan doc.
+  - 13:10 B claimed by dispatcher-spawned c13_74_8197f8 (c12_67 lost the race on gate ahead=1);
+    c12_67 stays debug-grd on grader issues.  c12_70 pushed d982582 (70 T1+T3) -> c10 verifies for E.
+  - 13:30 E failed its gate (2/10, need 5): T3 fixed t15595 c1,c2; the other 8 rows are grader
+    wrong-verdict (04e0bb, 04e0ca), pick-miss (79729b, 5ed256, d7945d), and join-miss (9ac42f).
+    13:58 only c13 (B) was busy, so the orchestrator handed work that does not wait on deps:
+    grader fixes -> c12_67, dup-file pick -> c10, t1145/t15619 -> c12_70, eval-run.sh pre-build
+    -> cj09, promote.sh pre-build -> cj11.  Benchers cj00-08 wait for B3's shard tasks, which c13
+    posts once the shard.1 pilot passes (c5f5d97: pilot 24 cases -> 69 q, min class 8.7%).
+
+  :USER_VERBATIM_2026-10-03_monitor:
+    "add monitor role, check the cli llm 429 and try with more and more case like 8 -> 16 -> 32
+     (busy) -> 24 ..., then /exec_plan run the loop like monitor like repair room in cluster"
+    "use this session as monitor, collect the key room message, like bug report coomit, debugger
+     allocated, rerun with update version, report on fixcontinue"
+  - 14:0x B3: 11 shards at --jg 8 (~90 concurrent) -> lserver {type:rate_limited,scope:workspace};
+    prg-llm exit 3 on 429 dropped 96-186 calls per shard (yield 1-3 q/shard vs ~125).  The
+    budget is ONE workspace quota for the fleet, so the ramp is on TOTAL jg, not per box.
+    Fixed b65f094 (prg-llm honors retry_after_s, 4 tries); shard 11 reposted 29e588 at --jg 4.
+
+* ABORT Goal [0/6]
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: 75 Goal (G1 met: 3148 q / 1079 cases -> 75 G5 baseline)
+  - [ ] G1 eval ring exists: >=1000 of 1224 cases mined, >=1500 challenge questions, every D3 class
+        >=5%, gold model-free-decided (bin2md --query), on every data box.
+  - [ ] G2 one eval iteration (run + grade + triage) over all questions finishes in <=1 h wall by
+        12 sharded room tasks, and writes ledger.jsonl with zero rows missing `why`.
+  - [ ] G3 every non-PASS row has a triage class; every class with >=10 rows has ONE open room
+        issue (dedup), routed to=prg or grader per D2.
+  - [ ] G4 bench ring stays small and fast: <=40 questions, <=120 s on one box, includes >=1
+        promoted question per closed failure class; run-gates 17/17.
+  - [ ] G5 two consecutive iterations show a trend line (loop-report.sh iterA iterB): PASS rate
+        and per-class counts; iter2 PASS > iter1 PASS after the join-miss fix.
+  - [ ] G6 review ring: each iteration hands 5 cases (worst classes) to the human via ONE hitl;
+        verdicts recorded verbatim and fed back as MINE rules.
+
+* Dependencies
+  - plan 70 lanes R/T/G (message formats R2, T2; prg-ask-why.sh from T1) -- 74 reuses, never forks.
+  - plan 73 H/I/J (join-mine, join-gold, ask-pick --challenge) -- 74 shards them, never rewrites.
+  - lserver on the MINE boxes (join-gold proposes questions with the strong model; cached).
+  - room `core` on cj00wsl; `room plan` posts this plan's phases as tasks.
+
+* Context
+  - case data: /workspace/datasets/microcosmo/crossapp-cases-1224/cases/<case>/ (13 boxes)
+  - eval home: /workspace/askbench-eval/<iter>/{questions.jsonl,jgold/,shard.<i>/,ledger.jsonl}
+    (outside git -- it is data; only scripts + summary tables are committed)
+  - scripts land in .github/skills/askbench/ (73 skill dir; no bin2md mirror needed)
+    except prg-ask fixes, which land in .github/skills/prg/ + bin2md fork (fork-drift gate).
+  - room message formats (fixed, grep-able; kind in parentheses):
+    | from     | to      | line                                                                         |
+    |----------+---------+------------------------------------------------------------------------------|
+    | RUN      | all     | (finding) run iter=<it> shard=<i>/<n> qs=<k> pass=<p> ledger=<path>@<box>     |
+    | TRIAGE   | prg     | (issue) prg class=<c> n=<rows> iter=<it> sample=<case/q,..> ledger=<path>     |
+    | TRIAGE   | grader  | (issue) grader class=<wrong-gold/wrong-verdict/wrong-score> case=<id> q=<cN>  |
+    | FIX      | issue   | (done --ref sha) before=<p/n> after=<p/n> on shard rerun                      |
+    | PROMOTE  | all     | (progress) promote case=<id> q=<cN> class=<c> bench=<n>/40                     |
+
+* DONE Phase A -- ledger + loop-report: make an iteration a file, not a memory [3/3]
+  - verified 2026-10-03 by cj10_68_B on cj09wsl @204254f: `qs=10 pass=0 rate=0%` (iter0 lives on cj09).
+  - deps: none
+  - [X] A1 askbench/ledger.sh RUN_DIR... -> appends D4 rows (reads answer.json + grade.l2.json +
+        prg-ask-why class when present; `why` = "untriaged" otherwise).
+  - [X] A2 askbench/loop-report.sh ITER [ITER_PREV] -> one table: qs, PASS, per verdict, per
+        class, per D3 question class, and delta vs prev.  <=40 lines.
+  - [X] A3 seed iter0 from the existing review run (iter1 kept run dirs, 10 rows) so A2 has data.
+  :test_tool: bash .github/skills/askbench/loop-report.sh /workspace/askbench-eval/iter0 |
+      grep -E '^qs=10 pass=0 '
+
+* DONE Phase B -- MINE the 1224 into the eval ring, sharded (owner 73/c12) [0/3]
+  - DONE 2026-10-04 in fact, flipped by plan 75 D1: B test true on cj09 (3148 qs); items left unticked as history.
+  :needs: {"tier":"wsl","svc":["lserver"]}
+  - deps: none (parallel with A)
+  - [ ] B1 askbench/eval-mine.sh --shard i/12: join-mine -> join-gold --shard -> ask-pick
+        --challenge per case of shard i -> /workspace/askbench-eval/e1224/shard.<i>/questions.jsonl
+        + jgold/.  jgold-cache rsync'd back so a rerun is 0 model calls.
+  - [ ] B2 tag every question with its D3 class (from join.class + sql shape: GROUP BY, 0 rows,
+        >=3 files, norm fn).  ask-pick fills the class quota per shard, not just top-2 score.
+  - [ ] B3 author posts 12 room tasks (one per shard); merge = cat shard.*/questions.jsonl ->
+        e1224/questions.jsonl; rsync e1224 to all 13 data boxes.
+  :test_tool: jq -se 'length>=1500 and ([.[].case]|unique|length)>=1000 and
+      ([group_by(.qclass)[]|length] | min) >= (length*0.05)'
+      /workspace/askbench-eval/e1224/questions.jsonl
+
+* DONE Phase C -- RUN the eval sharded: one box, ~100 cases, ledger rows [0/3]
+  - DONE 2026-10-04 in fact, flipped by plan 75 D1: iter1 12/12 shards, 3148 rows; items left unticked as history.
+  :needs: {"tier":"wsl"}
+  - deps: A, B
+  - [ ] C1 askbench/eval-run.sh ITER --shard i/12: for each question in the shard, prg-ask
+        (PRG_ASK_NO_MODEL=1) -> grade-l2 -> keep run dir (ASKBENCH_KEEP) -> ledger.sh;
+        cases parallel (-P nproc), post the RUN finding line when the shard ends.
+  - [ ] C2 merge: cat shard ledgers -> <iter>/ledger.jsonl; loop-report.sh prints it.
+  - [ ] C3 time it: the slowest shard <=1 h; if not, split shards (24) before tuning code.
+  :test_tool: bash .github/skills/askbench/eval-run.sh iter1 --shard 1/12 &&
+      jq -se 'all(.[]; .verdict and .why and .prg_sha)' /workspace/askbench-eval/iter1/shard.1/ledger.jsonl
+
+* DONE Phase D -- TRIAGE: classify every non-PASS row, dedupe into issues
+  - DONE 2026-10-04 in fact, flipped by plan 75 D1: D test 0 untriaged; items left unticked as history.
+  - deps: C; uses 70/T1 prg-ask-why.sh (if T1 not done, 74 builds it here and 70/T1 closes on it)
+  - [ ] D1 askbench/triage.sh ITER: prg-ask-why over every non-PASS kept run dir -> fill `why`
+        (pick-miss | join-miss | filter-miss | grader-suspect) in ledger.jsonl.
+  - [ ] D2 dedup: per class with >=10 rows, post ONE issue (format in Context) with 3 sample
+        case/q and the ledger path; per grader-suspect row post a grader issue (G lane takes it).
+        Never more than one open issue per (iter, class).
+  :test_tool: bash .github/skills/askbench/triage.sh iter1 &&
+      jq -se 'map(select(.verdict!="PASS" and .why=="untriaged"))|length==0'
+      /workspace/askbench-eval/iter1/ledger.jsonl
+
+* ABORT Phase E -- FIX the first class: join partner in prg-ask (owner 70/cj10) [0/2]
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: 75 D.joinmiss_multi / D.joinmiss_single
+  - ABSORBED 2026-10-04 by plan 75 D.joinmiss_* (gate 2/10; iter1 baseline 1d308cc includes T3).
+  - deps: none (staffing: join-miss already measured on review ring); 70/T3 against the eval ring
+  - [ ] E1 prg-ask.sh: after the keyword pick, add partner tables in OTHER files from schema
+        `.columns[].fk[].join` / join.prg.jsonl edges; emit a JOIN SQL carrying _row_a,_row_b
+        so both files get addresses.  Mirror to bin2md fork.
+  - [ ] E2 verify on the review ring first (10 qs, seconds), then re-RUN only the shards whose
+        ledger has join-miss rows; post `done --ref sha before=.. after=..`.
+  :test_tool: bash .github/skills/askbench/ask.sh /workspace/askbench-review/iter1 2>&1 |
+      grep -c 'verdict=PASS' | awk '$1>=5{ok=1} END{exit !ok}' &&
+      bash .github/skills/prg/bench/run-gates.sh
+
+* ABORT Phase F -- PROMOTE: keep the bench ring small, fast, and covering closed classes [0/2]
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: F1 -> 75 D step 4 (promote.sh 693d331 exists); F2 cap -> 75 D step 4
+  - deps: E
+  - [ ] F1 askbench/promote.sh ITER CLASS: pick the smallest (fewest files, fastest run) question
+        that FAILED in the previous iter and PASSes now -> add to prg/bench ask-bench case list.
+  - [ ] F2 cap: bench ring <=40 questions; when full, drop the oldest promoted question of a class
+        that has >=2 entries.  ask-bench prints its wall time; >120 s FAILs the bench.
+  :test_tool: bash .github/skills/prg/bench/ask-bench.sh 2>&1 | tail -3 |
+      grep -E 'PASS .*trunc=0' && bash .github/skills/prg/bench/run-gates.sh
+
+* ABORT Phase G -- REVIEW ring per iteration: 5 worst cases to the human, one hitl [0/2]
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: 75 Y2b (review-set.sh 436123e exists)
+  - deps: D
+  - [ ] G1 review-set.sh --from-ledger ITER 5: the 5 cases covering the most-failing classes,
+        built as /workspace/askbench-review/<iter>/ (existing layout), rsync to c12.
+  - [ ] G2 one hitl in core listing case, class, verdict per question; on answer, record
+        :USER_VERBATIM_<date>_<iter>: in this plan and post rejected gold as `grader` issues.
+  :test_tool: ls -d /workspace/askbench-review/iter2/*/ | wc -l | grep -x 5
+
+* ABORT Phase M -- MONITOR: sense the loop like svc-reconcile senses the fleet [4/6]
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: M2 -> 75 D8 + plan 76 Phase A (table kept below as history); M3 -> 75 Loop staffing FIX SUMMARY
+  - deps: none (runs alongside every phase; the orchestrator session holds it)
+  - [X] M1 (superseded by M4; moved to bin/loop-monitor.sh) askbench/loop-monitor.sh --once: ROOM key events (issue/claim/done/failed/RUN/429),
+        FIX table (issue -> owner -> sha -> after=), 429 table per box from lserver server.jsonl
+        (THROTTLE_429, RATE_LIMIT_TERMINATED, last MON_MIN=5 min), RAMP verdict.  1.7 s / tick.
+        Note: room_gate rl429 greps 'Rate limited' in *.response.json and reads 0 under this
+        storm -- lserver now answers {type:rate_limited}; server.jsonl is the source of truth.
+  - [ ] M2 ramp on TOTAL fleet jg (one workspace quota): 8 -> 16 -> 32; any box terminated>0
+        -> x0.75 (32 -> 24), floor 8.  Monitor posts the budget as a finding; shard tasks carry
+        --jg = budget / live shards.  Record each step (jg, req/5min, terminated) here.
+        | ts     | jg_total      | req/5min (15 boxes) | terminated | boxes HOT | verdict      |
+        | 14:28Z | ~90 (11x8)    | 566                 | 129        | 8         | -> 24        |
+        | 14:34Z | 24 (--jg 2)   | 247                 | 97         | 12        | -> 18        |
+        Reading: terminated/req stays ~40% even at 1/4 the load -> the workspace quota is shared
+        with the sessions' own CLI turns; the bench share is what is left, so hold <=18 until a
+        tick shows terminated=0, then ramp 18 -> 24 -> 32.
+  - [ ] M3 per fix: issue -> owner -> sha -> rerun verdict; a closed row gets a rerun on the
+        updated version (FIX format before=/after=) and the monitor posts the fix summary +
+        bench table as one finding per hour to core, and to the user.
+  - [X] M4 :USER_VERBATIM_20261003_1: "now cli has llm to monitor 429, we need cli loop room_name to
+        monitor the loop, keep render the table we ask" / "why loop-monitor.sh is askbench sub
+        command, it should be general".  `cli loop ROOM` -> bin/loop-monitor.sh --chan ROOM:
+        LLM (cli llm line) | SESSIONS (room members x feeder map; POLL = BUSY + last_msg 'waiting')
+        | TASKS (claimed, STALL > 20 min) | ISSUES (unowned) | COMMITS | VERDICT | PROBE
+        (bin/loop-probes.tsv, room -> command).  Run: watch -c -n 60 cli loop core.
+        Finding 15:20Z (:USER_VERBATIM: "almost every one is saying waiting..."): 12/15 BUSY
+        sessions were polling B3 join-gold; verdict POLL-HEAVY.  Pollers must background
+        the wait (sleep inside one shell) and not spend model turns -- turns share the quota.
+  - [X] M5 :USER_VERBATIM_20261003_2: "seems the session cache eval seperately, there is no
+        centerplace like git repo to track the progress".  Cause: eval-mine.sh works in local
+        $EV/shard.i and rsyncs to hub c13 only at the end.  askbench/eval-progress.sh = one ssh
+        per box in parallel -> one SHARD/BOX/STAGE/JGOLD/Q table (1.4 s); it is the core PROBE.
+        First table: shard 11 ran twice (c10 + cj00), 823 q best-per-shard vs G1 >= 1500.
+  - [X] M6 eval-mine.sh beats {shard,box,stage,jgold,q,ts} to hub c13:$EV/progress/shard.I.json
+        every 120 s + on exit; `eval-progress.sh --hub` reads that ledger in one ssh.  Running
+        pre-M6 shards have no beat (the per-box scan covers them).  Was: pushes only at end, so
+        the hub dir is the single ledger; eval-progress.sh then reads one host.
+  :test_tool: bash bin/loop-monitor.sh --chan core --no-probe | grep -cE '^== (LLM|SESSIONS|TASKS|ISSUES|COMMITS|VERDICT)' | grep -qx 6
+
+* ABORT Phase H -- move the bench suite to CopilotDatasets (D7 LATER; after its sync is ready) [0/2]
+  - deps: F; :interrupt: user says CopilotDatasets sync is ready for writes
+  - [ ] H1 askbench/emit.sh writes suite microcosmo-ask into
+        /workspace/datasets/CopilotDatasets/eval-datasets/microcosmo-ask/ (73/E format, unchanged);
+        commit there through its normal sync/PR path.
+  - [ ] H2 cluster keeps only a pointer (path + CopilotDatasets sha) in prg/bench; delete the
+        out/suite copy; ssg cd_import.py reads the CopilotDatasets path.
+  :test_tool: test -f /workspace/datasets/CopilotDatasets/eval-datasets/microcosmo-ask/microcosmo-ask.json &&
+      ! git ls-files --error-unmatch .github/skills/askbench/out/suite/microcosmo-ask/microcosmo-ask.json
+      2>/dev/null && bash .github/skills/prg/bench/ask-bench.sh
+
+* ABORT Phase Y -- integrate / E2E: two iterations, trend up, bench still fast
+  - ABORT 2026-10-04 MERGED into plan 75 (USER_VERBATIM_2026-10-04_merge); transfer: 75 Phase Y (iter2)
+  - SUPERSEDED 2026-10-04 by plan 75 Phase Y (iter2 = full 3148 after the 75 topics land); 75 D1.
+  - deps: A B C D E F G
+  - [ ] Y1 iter1 = full eval run (C) + triage (D) on e1224 before E; iter2 = same after E (+ any
+        grader fixes).  loop-report.sh iter2 iter1 posted as a finding in core.
+  - [ ] Y2 flip G1..G6 against the printed numbers.
+  :test_tool: bash .github/skills/askbench/loop-report.sh /workspace/askbench-eval/iter2
+      /workspace/askbench-eval/iter1 && bash .github/skills/prg/bench/ask-bench.sh &&
+      bash .github/skills/prg/bench/run-gates.sh

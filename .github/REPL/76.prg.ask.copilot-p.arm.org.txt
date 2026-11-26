@@ -1,0 +1,423 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 76 prg.ask.copilot-p.arm -- the agent arm: `copilot -p "/prg ask .."` on the guard set, as the user runs it
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-04T02:59Z (cj10, author cj10_68_B)
+  :USER_VERBATIM_2026-10-04:
+    "make @.github/REPL/75.prg.ask.hillclimb.org.txt halt phase E a seperate plan reference
+    @.github/REPL/fix.archive/success.ghe.account.md I will finish it seperately with help of helix"
+  - origin: plan 75 HALT Phase E (copilot -p arm), moved here verbatim as items A..Y; plan 75 D8 and
+    G6 now point at this plan.  Owner: the user, with helix sessions.
+  - cli -r header: `ASK 0 HITL 2 PERM 0 ERR 0 STALL 2 IDLE 26 DEAD 0 GONE 0|80 live/35 box`
+  - helix: `copilotdata` BUSY (core, c11->c13 data transfer); `al_first_class` STALL (al_build loop,
+    "helix ssh :2200 hang").  No session works on this plan or on a copilot -p arm yet.
+  - kiss audit 2026-10-04: 0 new scripts, 1 eval-run.sh switch, grader/ledger/loop-report reused.
+  - group to join: room `core` (dispatched on cj00wsl; helix_copilotdata already joined).  No new room.
+  - account fact (fix.archive/success.ghe.account.md, measured on helix 2026-10-03): the working
+    Copilot CLI login is github.com `bazhou_microsoft` (id 120790650), config key
+    `https://github.com:bazhou_microsoft`, not a GHE Server host.  Token values are never copied.
+  - iter1 baseline (fix.archive/askbench-iter1-eval-cost-passrate-taxonomy.md): model-free
+    (PRG_ASK_NO_MODEL=1, eval-run.sh:35) 548/3148 PASS = 17.4%, 0 LLM calls, 67 min wall on 12 shards;
+    mining under the fleet-wide 429 limit ran ~44 RPM -- that is the bandwidth this arm competes for.
+
+* MEASURED 2026-10-04T04:42Z (helix, execution owner helix_copilotdata)
+  :USER_VERBATIM_2026-10-04:
+    "all wsl box finally will appear a ghe configure to use the microsoft traffic like ssg_agent bench dc"
+    "use a ghe model like gpt-5.6-tuna, because llm does not support tuna, it is the model only ghe has"
+    "finish a bandwidth limitation test, see if the ghe account also has the 1min 44 request ceiling"
+  - helix already held the working github.com credential; no new HITL/device login was needed.
+  - `bin/ghcp-ghe-auth.sh stage BOX` was proven on c11 first, including a real billed call in WSL
+    and the container.  GitHub `GET /user` on c11 returned the same identity as helix:
+    `bazhou_microsoft`, id `120790650`, public email `bazhou@microsoft.com`.
+  - staged with GNU parallel at width 4: all 31 WSL boxes reported `AUTH=OK` and `wsl STAGED`;
+    all running containers reported `ctr STAGED` (helix has no container and correctly said SKIP).
+  - model-name correction, measured rather than guessed:
+      `gpt-5.6-tuna` -> unavailable;
+      `gpt-5.6-luna` -> `LUNA_OK` on c11, 0.51 AI credits, 7 s.
+    `gpt-5.6-luna` is the GHCP-only discriminator this plan uses.  The user's intended requirement
+    (prove the stock GitHub path with a model unavailable through L-server) is preserved.
+  - real agent-arm proof on c11: Luna loaded the `prg` skill and ran askbench `01 q1`
+    (`t10980v2.q1`) against the corpus, writing a replayable `answer.json`.  Provider/skill/corpus
+    reachability PASS; answer quality FAIL (`recall=0`, replay PASS, 1.92 credits, 28 s).  This is
+    evidence that the hosted arm runs, not a claim that its first answer is good.
+  - total-account rate ramp, measured from each generated Copilot session's own event timestamps:
+
+    | wave | verdict | model-session window |
+    |------|---------|----------------------|
+    | 8 | 8 OK / 0 429 / 0 other | 2026-10-04T04:48:22.132Z..04:48:26.048Z |
+    | 16 | 16 OK / 0 429 / 0 other | 2026-10-04T04:48:40.581Z..04:48:47.433Z |
+    | 32 | 32 OK / 0 429 / 0 other | 2026-10-04T04:49:00.475Z..04:51:05.787Z |
+
+    All 56 requests started inside one 43.257 s window (burst-equivalent 77.675 requests/minute)
+    and all were accepted.  55 completed by 04:49:09.296Z; one isolated cj04 response took
+    124.655 s but still returned OK.  Therefore this account does not share a hard ~44 RPM
+    rejection ceiling; the measured lower bound is at least 56 accepted requests in one rolling
+    minute.  The test did not seek the account's ultimate ceiling after answering that comparison.
+
+* MEASURED 2026-10-04 -- zero-PASS evidence and stopped Opus control
+  :evidence_repo: /workspace/askbench-eval, main, f4940b5 (pushed).
+  :decision: the goal is Copilot-agent/L-server parity through a model-agnostic skill,
+    not merely nonzero agent PASS, a better single-model score, or tuning for cheaper models.
+  :USER_VERBATIM_2026-10-04:
+    "we should not optimize for lower model of our skill, use the most fit one (speed/throttle balance parity/accuracy) we want to improve recall"
+    "commit, push and post to room core fix it"
+    "the goal is agent (via copilot) or lserver (our 35% pass rate) should parity, our skill should be model agnostic"
+  - New completed reference reported by cj10_68_B at08:10Z: hc.guard.o46 has106/300
+    strict PASS(35.3%), hc.guard.o55 has101/300(33.7%), same prg/grade revisions.
+    These use the structured model-plan path, not the old copilot-p agent answer producer.
+    The ~35% target is PASS, not Sol32's35.70% recall. Compare exact matched keys;
+    do not compare a canonical32 score directly to the whole300 guard result.
+    Source: core finding20261004T081011Z-0e6c41; report
+    .github/REPL/fix.archive/guard.opus55.vs.opus46.md on cj10.
+  :interrupt_TAKEN_AND_CLOSED: stop the Opus experiment; do not restart it as part of this repair.
+    :USER_VERBATIM_2026-10-04: "I think we can stop on opus-5-5, very slow"
+  - Canonical32: capacity/sol32-20261004/questions.jsonl, SHA256
+    10f2e8597c6e4e6912b59cd25a3e430da94082e6217db6a3ddc3e072d3cb7034.
+    Deterministic first32 distinct cases from the guard set, not a representative random sample.
+    Frozen grader SHA256 43ba2dffc13c05c923f4b3d6382c9f2772864b35444abecb290cee82e33f83e7;
+    prg last-change 88b477a. Runner custom-provider/interactive support is e6f1e14.
+  | model / provider | graded | recall | strict PASS | rc=0 p50/p95 s | all-grade mean/max s | batch s | observed 429 |
+  | gpt-6-luna / GHE | 32/32 | 30.88% | 0/32 | 188/270 | 194/600 | 600 | 2/32 |
+  | mai-code-1.1-flash / GHE | 32/32 | 15.44% | 0/32 | 227.5/413 | 242.125/600 | 600 | 2/32 |
+  | gpt-5.6-sol / GHE | 32/32 | 35.70% | 0/32 | 101/212 | 132.25/600 | 602 | 0/32 |
+  | claude-opus-5-5 / L-server, STOPPED | 11/32 | 22.91% | 0/11 | 258.5/306 | 404.27/601 | censored | 0/11 |
+  - Recall includes graded execution errors as zero; latency includes CLI startup/tools,
+    excludes rc!=0, and uses nearest-rank p95. Batch time is shard start-to-done, not sum.
+    Luna+MAI shared64 concurrent sessions; Sol ran32; Opus ran at most4. Neither a
+    controlled speed ranking nor a measured "60 request" account ceiling follows.
+    Opus retained6 rc=0 +5 timeouts, plus4 interactive controls. Four cancelled attempts
+    and17 unattempted questions are excluded, NOT scored as failures.
+  - Sol first-failure counts: required-source recall0=19, unrelated=5, replay=4,
+    incomplete gold coverage=3, timeout=1. One answer has full recall but fails replay.
+    This is multiple failure classes; packaging alone cannot explain the19 source misses.
+  - Sol artifacts: 32/32 nonempty session logs and explicit prg skill invocations;
+    32/32 case-root schemas/databases/sidecars; 0/32 session files/prg directories;
+    30/32 traces reference bin2md, 0 prg-silo.sh, 1 prg-ask.sh. Existing corpus access
+    is demonstrated, not absent. 19/32 nonempty retained ask/ folders are NOT replay proof.
+    The inspected ask/ contains evaluator scaffolding and c3.answer.json, not the replay
+    answer.json. Declared /tmp/eval-run.* ask_dir is removed by runner cleanup.
+  - Concrete artifact control: c01 Sol bbbd8cb4-0414-4b6b-bbc5-ac3fb440b330 used the case DB
+    without files/prg; c01 Luna 46951649-9216-4922-9457-318eb3e2ad6d DOES have files/prg.
+    Distinguish missing session silo, unused skill, and invalid replay; they are not synonyms.
+  | matched Opus case/q | prompt recall/verdict | clean interactive recall/verdict |
+  | t1000cv/c1 | 0% ERROR(timeout) | 0% FAIL(required source) |
+  | t10627v2/c1 | 42.9% FAIL(required source) | 71.4% FAIL(unrelated) |
+  | t10698v1/c1 | 6.3% FAIL(required source) | 6.3% FAIL(required source) |
+  | t10707v1/c1 | 38.1% FAIL(required source) | 38.1% FAIL(required source) |
+  :rejected: "copilot -p causes all zero PASS" -- all4 clean -i controls also FAIL, and
+    historical Phase Y already recorded18/300 PASS through -p. Four pairs are not a
+    population estimate; both modes have fresh contexts, so a shared context gap remains open.
+  - Historical exact32 iter1: 5 PASS/26 FAIL/1 ERROR, recall71.265625%, full recall15/32.
+    It is MODEL-FREE keyword prg ask, not an Opus baseline; prg1d308cc/grader75a02b6 differ.
+  - Current upstream changed after the frozen experiments: 93fd989 fixes grader jq argument
+    size, edd075c changes model-plan selection. Never silently mix these with the old hashes.
+    The agent environment sets PRG_ASK_NO_MODEL=1; only1 Sol trace invoked prg-ask.sh.
+    A script improvement is NOT proof the agent consumes it; verify the actual call chain.
+
+* TODO Goal [4/6]
+  - [X] G1 the Microsoft-funded github.com account is authenticated on all 31 WSL boxes:
+        login `bazhou_microsoft`, numeric id `120790650`, no token value recorded; every box has `ghe`.
+  - [X] G2 a GHCP-only model (`gpt-5.6-luna`) runs a real `/prg ask` guard question on another box;
+        the route passes and the measured answer itself grades FAIL (`recall=0`).
+  - [X] G3 the account's TOTAL fleet RPM lower bound is measured with an 8 -> 16 -> 32 ramp:
+        56 accepted inside 43.257 s, 0 429; it does not share the observed hard ~44 RPM ceiling.
+  - [X] G4 the copilot -p arm runs the 300-q guard set once: ledger rows iter=hc.agent.1, each with
+        PASS/FAIL/ERROR, LLM calls and wall.
+        One comparison line vs the model-free guard run (hc.guard.base) records PASS%, calls, wall,
+        flips -- and a written decision whether iter3 measures the script, the agent, or both.
+  - [ ] G5 zero-PASS failure classes have reproducible evidence and regression checks:
+        valid retained replay survives temp cleanup; bad replay and wrong-source controls fail.
+  - [ ] G6 Copilot-agent and structured L-server routes reach parity through the same
+        model-agnostic skill contract: paired strict PASS and macro recall do not regress
+        merely because the route changes. Measure latency/throttling separately.
+        Agent improvement from0% to a score still below the matched L-server baseline is
+        NOT completion. Nor are fixture PASS, regrade-only gains, or reduced denominators.
+
+* Dependencies
+  - plan 75 Phase C: sets/guard.jsonl (300 qs) + hc.guard.base (model-free baseline) + loop-report.sh
+    --flips.  Phase B/Y here cannot start before it.
+  - plan 74 M2: historical concurrency-ramp shape (8 -> 16 -> 32 TOTAL, not per box).
+  - fix.archive/success.ghe.account.md: which login authenticates the CLI; how to report it safely.
+  - helix: historical Phase A owner only; the repair below does not depend on the stopped box.
+  - repair coordination: core cj01_67_idle (76/B), c03_267_R (75/D.grd),
+    c12_267_prg-study (75/D), cj10_68_B (77/C). Check their current claims before editing.
+
+* Context
+  - arm = the skill exactly as the user runs it, one call per question:
+      copilot -p "/prg ask <case files dir> <query>"   -> answer.json in the run dir
+      -> .github/skills/askbench/grade-l2.sh (unchanged, model-free) -> ledger.sh row iter=hc.agent.<n>
+  - the model-free arm is eval-run.sh with PRG_ASK_NO_MODEL=1; the agent arm differs ONLY in the
+    answer producer.  Reuse eval-run.sh's loop, grade and ledger; do not fork a runner.
+  - Keep three labels distinct: model-free keyword script, L-server model-planned script,
+    and Copilot agent (including GHE). The second, not the first, is the live parity target.
+    Skill semantics, evidence/addressing and replay validity are independent of model names.
+    Provider transport/capability negotiation belongs in adapters, not source-selection rules.
+    Model-agnostic does not promise identical intrinsic model quality: compare the same
+    underlying model across routes where available; otherwise disclose model/route confounding.
+  - auth check without leaking a token: login + id from ~/.copilot/config.json (comments stripped) and
+    `GET /user` (the success.ghe.account.md procedure).
+  - `ghe` is an interactive-shell convenience alias.  Eval commands spell the provider-variable
+    unsets explicitly so non-interactive `copilot -p` cannot silently use L-server.
+  - the guard corpus is fleetwide under `/workspace/datasets/CopilotDatasets`; the executable
+    eval set under `/workspace/askbench-eval/sets/guard.jsonl` is produced by plan 75 Phase C.
+
+* DONE Phase A -- provision the stock GitHub arm and measure its shared RPM budget [4/4]
+  :needs: {"tier":"wsl","box":"helix"}
+  - :interrupt_TAKEN_AND_CLOSED: the user selected the Microsoft-funded github.com account and every
+        WSL box; use a GHCP-only model and measure whether its ceiling matches ~44 RPM.
+        :USER_VERBATIM_2026-10-04: recorded in the MEASURED block above.
+  - [X] A1 prove one non-helix box first: stage c11; verify billed calls in WSL + container; call
+        GitHub `GET /user` without printing the credential.  Result: same login/id/email as helix.
+  - [X] A2 stage all 31 WSL boxes at bounded width 4 with `bin/ghcp-ghe-auth.sh stage BOX`; verify
+        every row `AUTH=OK`, and verify every box's `.bashrc` carries `ghe`.
+  - [X] A3 prove the traffic source with `gpt-5.6-luna` on c11, then answer ONE real guard question
+        via `copilot -p "/prg ask ..."` using that model.  A mere `reply OK` is only an auth smoke,
+        not evidence that the agent arm can reach the skill + corpus.  Route PASS; answer FAIL
+        (`t10980v2.q1`, recall 0, replay PASS).
+  - [X] A4 measure the TOTAL account RPM budget: launch short Luna calls in completed waves of
+        8, 16, then 32 across as many distinct WSL boxes as possible; classify each row OK / 429 /
+        other.  The fleet has 31 WSL boxes, so wave 32 uses all 31 plus one second call on helix.
+        Stop at the first wave with 429.  Do not call this a per-box limit: all boxes share one
+        GitHub account.  Result: 56/56 OK in one 43.257 s start window, 0 429, 0 other; one cj04
+        call was a 124.655 s latency outlier.
+  :test_tool: fleet_ssh.sh -b all token='grep -qc copilotTokens ~/.copilot/config.json && echo yes || echo NO'
+      ghe='grep -q "^alias ghe=" ~/.bashrc && echo yes || echo NO'
+      # PASS = 31 rows yes/yes; A3 records route PASS separately from answer grade; A4 records
+      # the no-429 lower bound.
+
+* DONE Phase B -- the arm runner: eval-run.sh answers via GitHub Copilot Luna [2/2]
+  - deps: A, plan 75 C1/C2 (sets exist; 75/C3 consumes this runner, so depending on all of C
+    would be circular)
+  - [X] B1 one switch in eval-run.sh (`ASKBENCH_ARM=agent`) that replaces the prg-ask.sh call by
+        `env -u COPILOT_PROVIDER_* copilot --model gpt-5.6-luna -p ...` and records calls + wall per
+        question; everything after it is unchanged.
+  - [X] B2 smoke on 5 guard questions on one box.
+  :test_tool: head -5 /workspace/askbench-eval/sets/guard.jsonl > /tmp/g5.jsonl &&
+      ASKBENCH_ARM=agent ASKBENCH_AGENT_MODEL=gpt-5.6-luna EVAL_SRC=/tmp/g5.jsonl
+      bash .github/skills/askbench/eval-run.sh hc.agent.smoke --shard 1/1 --no-post &&
+      bash .github/skills/askbench/loop-report.sh hc.agent.smoke hc.guard.base | head -1
+
+* DONE Phase Y -- integrate / E2E: guard set through the agent arm, compared with the script arm [2/2]
+  - deps: A B, plan 75 C3
+  - [X] Y1 (was 75 E1) run the 300 guard qs as hc.agent.1; concurrency per A2's budget (total, not
+        per box).
+  - [X] Y2 (was 75 E2) compare with hc.guard.base: PASS%, LLM calls, wall; post the line in core and
+        write the iter3 decision (script / agent / both) into plan 75 G6.
+        MEASURED 2026-10-04T06:39Z cj01 (cluster 103c97e, prg 7f41ecf), ledger
+        /workspace/askbench-eval/hc.agent.1/shard.1/ledger.jsonl@cj01:
+          agent  hc.agent.1    qs=300 PASS=18 (6.0%)  ERROR=7  calls=3469 (11.6/q)  wall 2808 s @-P8 (median 63 s/q)
+          script hc.guard.base qs=300 PASS=52 (17.3%) ERROR=3  calls=0            (model-free)
+          loop-report --flips: flips=40 gains=6.  Per class agent/script PASS: agg 5/15, join 3/10,
+          multi 3/4, negative 2/11, norm-join 4/10, xtype 1/2 -- the agent loses in every class.
+          FAIL shape: single-source 157, unrelated 56, miss 32, replay 30 (the same 75 D topics).
+        DECISION (iter3): measure the SCRIPT arm.  The agent arm adds 3.5k Luna calls for -11.3 pts; it
+        stays as an opt-in harness (ASKBENCH_ARM=agent) for re-checks after 75 D fixes land in
+        prg ask, since the agent inherits them through the prg skill.
+  :test_tool: bash .github/skills/askbench/loop-report.sh hc.agent.1 hc.guard.base --flips | head -1
+
+* TODO Phase C -- reproduce and repair the agent output/replay contract [0/3]
+  :needs: {"tier":"wsl"}
+  - deps: B; coordinate grader changes with75/D.grd. Own eval-run.sh, answer/replay
+    validation and fixtures; do not change selection logic owned by Phase D.
+  - [ ] C1 build an offline failing fixture from the saved full-recall/replay failure.
+        Audit gold/question consistency separately from solver context. Trace the exact
+        emitted answer, declared ask_dir, retained copy and cleanup order. Keep the original
+        run immutable; diagnose in a new directory. Record file:line and before/after artifacts.
+  - [ ] C2 repair the demonstrated boundary in the existing runner/shared answer contract:
+        retain a self-contained, validated answer/SQL replay bundle with durable paths before
+        cleanup; reject evaluator scratch directories masquerading as replay. Preserve addressed
+        cells and strict grade rules. No fabricated cells, gold in solver input, or bypass of replay.
+        Missing files/prg alone is not a reason to rebuild an already usable case-root corpus.
+  - [ ] C3 add a focused real-grader regression under .github/skills/askbench/bench/
+        named agent-contract-test.sh (to implement). Valid full-recall fixture must PASS
+        after scratch cleanup; missing replay, broken address, unrelated source and missing
+        required-source mutations must FAIL. Include default GHE/custom-provider and
+        prompt/interactive metadata checks; report cancelled versus unattempted separately.
+  :test_tool: bash .github/skills/askbench/bench/agent-contract-test.sh && bash .github/skills/askbench/bench/eval-telemetry-test.sh && python3 .github/skills/askbench/bench/agent-interactive-test.py
+
+* TODO Phase D -- repair missing-source and over-pick behavior on the actual agent path [0/3]
+  :needs: {"tier":"wsl"}
+  - deps: B; independent of C's serialization work. Coordinate with75/D before editing prg.
+    Own skill guidance/retrieval and source-selection fixtures, not runner or grader semantics.
+  - [ ] D1 trace saved sessions for one required-source miss, one wrong-version/over-pick,
+        and one incomplete join; distinguish never-read, wrong address/version, and omitted
+        returned evidence. Check skill context delivery, direct DB queries versus prg-ask.sh,
+        session-ID/artifact-root resolution, and PRG_ASK_NO_MODEL. An absent explicit skill
+        tool call is not proof of absent skill context; inspect delivered/read skill content.
+  - [ ] D2 fix the smallest shared retrieval/skill step that explains those failures.
+        Reuse75/D improvements only if the agent actually traverses that path; do not
+        blindly force the model-free script or tune to these32 answers. No gold-derived
+        source list, query-specific hardcoding, bulk unrelated-cell dumping, or weakened grader.
+        Make the shared evidence/citation contract usable from Copilot/GHE as well as
+        the successful L-server model-plan path. GPT-6-Sol is a desired consumer, not a
+        model-specific branch or an excuse for silently sending GHE work to L-server.
+  - [ ] D3 add agent-source-test.sh under the existing bench directory (to implement):
+        fixture sources include conflicting workbook versions, a required second source,
+        absent-ID negative case, and a join. Assert exact addressed evidence and zero unrelated
+        cells, with a deliberately wrong-source positive failure control. Keep holdout variants
+        separate from fixtures used while fixing; write the expected behavioral change.
+  :test_tool: bash .github/skills/askbench/bench/agent-source-test.sh
+
+* TODO Phase Z -- integrate / E2E: prove quality gains without laundering the benchmark [0/3]
+  :needs: {"tier":"wsl"}
+  - deps: C D. Run assertions separately from any live eval producer. Author owns plan flips;
+    workers commit/push their code and report evidence, never edit this plan's checkboxes.
+  - [ ] Z1 integrate both fixes and run both regression suites with the real grader.
+        Regrade retained answers only into a NEW iteration to quantify packaging-only gains;
+        preserve old grades. Keep question/corpus/gold/grade hashes and measured call-chain
+        evidence; do not present regrading as improved evidence recall.
+        Implement bench/agent-acceptance-test.py to assert complete matched-set keys,
+        comparable metadata, agent/L-server strict PASS and macro-recall parity; reject
+        missing rows, changed gold/grade semantics and cancelled rows hidden by denominator.
+        Include a below-parity control that exits nonzero even though it improves over
+        zero PASS; loop-report's exit0 alone proves none of this.
+  - [ ] Z2 validate the same top-level questions and skill contract across Copilot-agent
+        and L-server model-planned routes, plus untouched fixture variants. Use the
+        canonical32 for a smoke, and the same300 guard set for a claim of parity with
+        the reported ~35% full-guard result. Freeze corpus/gold/grader and document
+        model, provider, concurrency and intended code delta. Prefer the same underlying
+        model across routes; a different-model comparison cannot isolate route effects.
+        Exercise at least two supported models without model-name-specific skill logic.
+        :interrupt: before new billed calls, post the proposed model, total sessions and
+          concurrency for approval. Reuse prior results offline first; Opus remains stopped
+          per the closed ruling above. Do not silently restart the old launch scripts.
+        PASS requires agent strict PASS at least the matched L-server baseline, no net
+        macro-recall loss, and passing holdout/route-contract fixtures. Report paired
+        discordances and sampling uncertainty, not an assertion that all models are identical.
+        If below parity, return to the responsible phase with a new regression; do not
+        declare victory on a small gain, weaken the grader, or hardcode a preferred model.
+  - [ ] Z3 update the four-model table with denominators/status, recall, strict PASS,
+        per-question p50/p95, all-attempt wall stats, batch elapsed and observed429/call counts.
+        Preserve the partial Opus label; quantify latency/throttle tradeoffs rather than
+        claiming a quota ceiling. Commit/push code, fixtures and evidence; post done in core
+        with the exact checks and shas, and have the author verify G5/G6 before closing.
+  :test_tool: bash .github/skills/askbench/bench/agent-contract-test.sh && bash .github/skills/askbench/bench/agent-source-test.sh && python3 .github/skills/askbench/bench/agent-acceptance-test.py "${BASELINE_ITER:?bind approved paired baseline}" "${CANDIDATE_ITER:?bind approved candidate}"
+
+* MEASURED 2026-10-04T07:40Z -- repair dispatch SENSE
+  - Commands: ls ~/.fleet; cli -r; room rooms. Fact files: cluster.md,
+    fleet-connection.json, fleet-ips.json, fleet-service-debug.json, fleet-service.json.
+  - cli header verbatim:
+    ASK 0 HITL 2 PERM 0 ERR 0 STALL 1 IDLE 26 DEAD 0 GONE 0|78 live/34 box|feed 0s
+  - BUSY: cj09. HITL: c11, cj11; STALL: c16. Free/WAIT WSL candidates:
+    c00,c01,c02,c03,c04,c05,c06,c07,c08,c09,c10,c12,c13,c14,c15,c17,
+    cj00,cj01,cj02,cj03,cj04,cj05,cj06,cj07,cj08,cj10.
+    These are session states, not verified admission slots. Container aliases inflate the
+    header's box count; do not subtract34 from31. Recheck gates before placement.
+  - Join existing core (room rooms hub c00wsl), not a new room. No parallel_group is assumed.
+    C/D have disjoint ownership; Z must depend on both in the posted task tree.
+  - Live-session inventory below records GROUP/WORK as displayed (tilde means UI truncation);
+    "*" marks this plan or adjacent prg/grader/telemetry work. All are WAIT unless marked.
+    c11 c11+cluster+6~,swarm+monitor | swarm_~search | 65.session.swarm hitl (HITL)
+    cj11 cj11_67_idle | core | 74.prg.ask.loop/G hitl (HITL) *
+    c16 c16_67_idle | core | 67.core.ready.wsl done (STALL)
+    c00 c00_67_idle | - | 67.core.ready.wsl done
+    c01 c01_67_idle | - | 67.core.ready.wsl done
+    c02 c02_67_idle | - | 67.core.ready.wsl prog
+    c03 c03_67_idle | - | 67.core.ready.wsl done
+    c04 c04_67_idle | - | 67.core.ready.wsl done
+    c05 c05_67_idle | - | 67.core.ready.wsl done
+    c07 c07_67_idle | - | 67.core.ready.wsl done
+    c08 c08_67_idle | - | 67.core.ready.wsl done
+    c09 c09_67_idle | - | 67.core.ready.wsl done
+    c09 c09_70_08e6d2 | - | 70.prg+bin2md *
+    c09 c09_70_37116c | - | 70.prg+bin2md *
+    c09 c09_70_bf437a | - | 70.prg+bin2md *
+    c10 c10_67_idle | - | 67.core.ready.wsl done
+    c11 c11_67_idle | - | 67.core.ready.wsl done
+    c11 c11_70_08e6d2 | - | 70.prg+bin2md *
+    c11 c11_70_37116c | - | 70.prg+bin2md *
+    c11 c11_70_bf437a | - | 70.prg+bin2md *
+    c13 c13_67_idle | - | 67.core.ready.wsl done
+    c15 sentinel-sydney-b | - | issue
+    cj05 cj05_67_A | - | 67.core.rea~.wsl/Z1 done
+    cj05c cj05_68_t73 | - | 68.core.ready.container
+    cj06 cj06_67_B | - | 67.core.ready.wsl done
+    cj07 cj07_67_C | - | 67.core.ready.wsl done
+    cj08 cj08_67_D | - | 67.core.ready.wsl done
+    cj09 cj09_68_A | - | 68.core.rea~ntainer done
+    cj11 cj11_68_C | - | 68.core.rea~ainer/C done
+    c00 cli_fix | repair | prog
+    c00 rescue | repair~plment | done
+    c01 master | swarm_~search | done
+    c01 wsl_plugin_defender | swarm_~m_loop | 71/Z done
+    c02c c02c_68_probe | core,c~tainer | 09.big.memb~ative/S prog
+    c03 c03_267_R | core | 75/D.grd done *
+    c03 sentinel-odsp-a | repair,reboot | done
+    c05 topology_optimize | swarm_~m_loop | 51.ctxcore/Y prog
+    c05 sentinel-odsp-b | repair,reboot | done
+    c05c 'You are the ~r room tasks.' | core | -
+    c06 c06_67_idle | core | 67.core.ready.wsl done
+    c07 c07_oa49E_verify | office~search | 49.merge-ma~le/Deps prog
+    c07 oa_branch | swarm_loop | 50.land-mer~earch/A prog
+    c09 al_smoke | swarm_~_build | 53.datasets~osmo/65 prog
+    c09 al_smoke | office~search | done
+    c10 c10_267_bin2md-study | core | 75/A done *
+    c10 c10_66_8a968d | office~_merge | 66.lserver.~ocation prog
+    c10 c10_70_855083 | core | 74.prg.ask.loop/C done *
+    c10 sentinel-main-a | repair,reboot | done
+    c11 c11_66_0ebbe7 | office~_merge | 66.lserver.~ocation done
+    c12 c12_267_prg-study | core | 75/D failed *
+    c12 c12_66_622fd8 | office~_merge | 66.lserver.~ocation done
+    c12 c12_67_idle | core | 74.prg.ask.loop/E prog *
+    c12 c12_70_17df3d | core | 74.prg.ask.loop/E prog *
+    c13 orch_maintainer | reboot~repair | 58.service.repair prog
+    c14 c14_67_idle | core | 67.core.ready.wsl done
+    c14 sentinel-sydney-a | repair,reboot | done
+    c14c container_core | core | -
+    c15 c15_67_idle | core | 67.core.ready.wsl done
+    c15 al_smoke | office~repair | 68/R prog
+    c17 c17_67_idle | swarm_loop | 67.core.ready.wsl done
+    cj00 cj00_67_idle | core | 67.core.ready.wsl done
+    cj00 commit and push opus-5.5 add | repair | done
+    cj01 cj01_67_idle | core | 76.prg.ask.~p.arm/B prog *
+    cj02 cj02_67_idle | core | 74.prg.ask.loop/B done *
+    cj03 cj03_67_idle | core | 67.core.ready.wsl done
+    cj04 cj04_67_idle | core | 67.core.ready.wsl done
+    cj04 oa_smoke | repair~_merge | done
+    cj05 cj05_67_idle | core | 67.core.ready.wsl done
+    cj06 cj06_67_idle | core | 74.prg.ask.loop/C done *
+    cj07 /exec_plan /w~oom.u2.org.txt | swarm_~repair | done
+    cj07 cj07_67_idle | core | 74.prg.ask.loop/C done *
+    cj07 sentinel-main-b | repair,reboot | done
+    cj08 cj08_67_idle | core | 67.core.ready.wsl done
+    cj09 cj09_67_idle | core | 75.prg.ask.~climb/B done (BUSY) *
+    cj10 cj10_67_idle | core | 75.prg.ask.~imb/R failed *
+    cj10 cj10_68_B | core | 77.askbench~metry/C prog *
+    cj10 oa_merge | office~_merge | prog
+    cj11 dance | office~m_loop | done
+  - KISS audit: two repair owners and one dependent E2E phase; reuse runner/grader/ledger,
+    no replacement harness, no additional model sweep, and no speculative artifact rebuild.
+
+* References
+  (link "/workspace/askbench-eval/capacity/opus36-20261004/comparison.md" 1)
+  (link "/workspace/askbench-eval/capacity/opus36-20261004/comparison.json" 1)
+  (link "/workspace/askbench-eval/capacity/opus36-20261004/stopped.json" 1)
+  (link "/workspace/askbench-eval/capacity/sol32-20261004/README.md" 1)
+  (link "/workspace/askbench-eval/capacity/sol32-20261004/artifact-audit.jsonl" 1)
+  (link "/workspace/askbench-eval/capacity/sol32-20261004/artifact-trace.jsonl" 1)
+  (link "/workspace/askbench-eval/capacity/ghe64-20261004/grade-summary.jsonl" 1)
+  (link ".github/REPL/75.prg.ask.hillclimb.org.txt" 1)
+  (link ".github/REPL/77.askbench.eval.telemetry.org.txt" 1)
+  (link ".github/REPL/fix.archive/guard.opus55.vs.opus46.md" 1)
+  (link ".github/skills/askbench/eval-run.sh" 1)
+  (link ".github/skills/askbench/grade-l2.sh" 1)

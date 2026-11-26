@@ -1,0 +1,229 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 131 officejs.wrong.infra.fix.w5 -- OfficeJSEvaluator ERR rows get a real cause, a fix and a verdict (owner cj01_w3g1)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Wave 5 context (shared by 131-136)
+  :USER_VERBATIM_2026-10-28T02:4xZ: "it is clear, we can learn from cloud 6.1, we already have 3 infra issue
+    investigate, let's depend on the investgate /org_plan create 131.officejs.wrong.infra.fix.w5.org.txt
+    132.no.gradder.infra.fix.w5.org.txt 133.wserver.connect.infro.txt.w5.org.txt in cluster repo, and distribute to
+    G1 - G3 orch to run, then /org_plan 134.rule.assert.w5.cbrb.hc.org.txt 135.office.js.w5.cbrb.hc.org.txt
+    136.llm.judge.w5.cbrb.hc.org.txt and distribute to G4 - G6 to exec, we have total 6 plan to auth and they have
+    dependency, we can distribute the plan and exec to correct orch group, and begin wave 5 hill climb, G7 - G9 keep
+    to data, killer app and installer"
+  :USER_VERBATIM_2026-10-28T02:5xZ: "that means each orch group only have specific infra and dedicate type of case to
+    focus" + "G7 will send out wave 5 6 plan task out, keep an eye on it"
+  - One orch, one focus.  Each plan touches ONLY its own infra item or its own case kind; no group edits another
+    group's rows, code path or plan.  cj08_w3g7 (audit) posts the 6 trees and watches them; backup c00_wave.
+    | plan | orch      | focus                                        | needs before measuring |
+    |------+-----------+----------------------------------------------+------------------------|
+    | 131  | cj01_w3g1 | infra: OfficeJSEvaluator ERR (3 cases)       | -                      |
+    | 132  | cj02_w3g2 | infra: no grader / `universal` (9 cases)     | -                      |
+    | 133  | cj03_w3g3 | infra: wserver pane connect (boxes)          | -                      |
+    | 134  | cj04_w3g4 | hc: assert kind (49 RBCB cases)              | 133 B (driver ERROR)   |
+    | 135  | cj05_w3g5 | hc: ojs kind (45 RBCB cases)                 | 131 Z, 133 Z           |
+    | 136  | cj06_w3g6 | hc: plan kind / LLM judge (67 RBCB cases)    | 133 B                  |
+    G7-G9 unchanged: cj08_w3g7 audit, cj09_w3g8 data (120), cj10_w3g9 c17 installer.
+  - Code + data live in EAEval (/workspace/datasets/EAEval_Codebase, `git pull` first); the plan docs live here.
+  - Investigation spec: EAEval (link ".github/REPL/fix.archive/rbcb09-d1b-14-errors.md" 0), tasks in room core:
+    I1 20261028T022552Z-592c28, I2 20261028T022554Z-6ed9cd, I3 20261028T022557Z-3acd57.  A plan that owns an I-task
+    takes its result as Phase A input; if the I-task is still open, that plan's worker does it.
+  - Baseline = EAEval 09.3 D1 rbcb09.d1b (3a2232fcbc1): c04:/workspace/askbench-eval/rbcb09.d1b.onx.r1, arm onx
+    (ask+ctxcore), gpt-6.1-sol, suite shared-tests/test/rbcb09 (src/rbcb_suite.py, 170 tests), graded EVN-local
+    VLLM off by `python src/evnlocal/base093.py <run dir> --write` -> report/09.3.base.tsv.
+  - RBCB is ONE bench (user: "we see rbcb as whole, so do not split them"): dedupe by (set, id).  Graded-only,
+    3 infra error types removed, paired with cloud 6.1 on the same case (report/09.3.base.tsv cloud61):
+    | kind   | uniq | graded | ours pass | paired n | ours | cloud61 | gap  | FAIL with 6.1>=.5 | FAIL with 6.1=0 |
+    |--------+------+--------+-----------+----------+------+---------+------+-------------------+-----------------|
+    | assert |   49 |     49 |        40 |       43 |  .79 |     .95 | -.16 |                 8 |               1 |
+    | ojs    |   45 |     40 |        29 |       38 |  .71 |     .82 | -.11 |                 8 |               3 |
+    | plan   |   67 |     67 |        26 |       60 |  .40 |     .52 | -.12 |                17 |              12 |
+    | ALL    |  161 |    156 |        95 |           |  .61 |     .73 | -.13 CI[-.21,-.05] |                |
+  - "Learn from cloud 6.1": data/rows.parquet holds 2470 passing gpt-6.1-sol rows (646 cases), each with events_path
+    `<build_id>/worker_*/trajectory-kusto/*_kusto_trajectory.json` under $EVN_DATA (default /workspace/datasets/evn;
+    not on every box -- fetch the needed bids with src/evn_fetch.py, path-filtered).  Diff OUR trajectory/final
+    against a passing 6.1 one on the same case; the fix goes into our ask/spec/tools, never into the grader or
+    the case.
+  - Judge noise (09.3 B2): plan flip .10, kappa .91 -> a plan-kind delta inside +-.10 is not a finding.
+    ojs/assert flip 0.
+
+* MEASURED 2026-10-28T02:48Z (cj08_w3g7_orch)
+  - `cli -r`: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 97 IDLE 0 DEAD 0 GONE 0|214 live/35 box|feed 0s".
+  - Orchs in room wave: c00_wave, cj01_w3g1 .. cj06_w3g6, cj08_w3g7, cj09_w3g8, cj10_w3g9.  No live session names
+    131-136.  STALL rows are finished workers.  Bench boxes: odsp island c00-c08, c17 (one shard per box);
+    wserver CPC boxes failing pane connect on 10-27: JCCAM 03PFZ 6YW5D 84KJ9 O35AU U41JR 859WW (I3 table).
+  - Rooms: wave (board), core (infra 131-133), candidate (hc 134-136), audit (G7).
+
+* Review 2026-10-28 (cj01_w3g1_orch: org_plan + kiss + frontier)
+  - kiss: 3 phases stay; no phase added.  A is diagnosis only; B owns the one code fix + regrade of 5; Z is the only
+    E2E (45 ojs).  No new test file: the `^131B:` / `^131Z:` lines are the checks.
+  - :decision: verdict rule for B -- PASS/FAIL only when the check script returns a JSON verdict; rc!=0, non-JSON,
+    None, or session error -> ERROR with the last stderr lines.  Reversible (one commit); 135 depends on it.
+  - :decision: the ledger `why` string ("evn=ERR err=OfficeJSEvaluator rc=0 ...") has no producer in EAEval src
+    (grep found none); B finds where it is built first (grade runner on the bench box) and fixes it there.
+  - Tree in room core: root 322127, A 777ca0 (claimed c04_131_777ca0, LIVE), B f549e0, Z 57c913.
+
+* Round 2 -- beat cloud 6.1, ojs infra (USER DECISION 1a1bee via cj10, 2026-10-28T09:46Z)
+  - Source: EAEval report/w5.rbcb.cases.tsv (w5 Z iter rbcb09.w5z134.onx.r1), report/w5.ojs.diff.tsv, report/131z.ojs.tsv.
+    Gap: ojs cloud .822 vs ours .791 (43 scored).  pdf-image-grounding_10 dropped from all targets (bin2md: no images).
+  - Split with G3 (cj03, plan 133), one owner per case -- first classification from the ledger why, C1 confirms:
+    | case                  | w5 Z  | ledger evidence                                                         | class            | owner        |
+    | moonshot-basic_115    | ERROR | OfficeJSEvaluator check script: "The requested resource doesn't exist"  | officejs-wrong   | G1 131 D     |
+    | real-world-tests_7    | ERROR | start_session: session evn... failed to start: pane for ...             | wserver-connect  | G3 133       |
+    | collection-coverage_5 | FAIL  | wrote 'Planned expenses' (saved activeTab), case selection is 'Expense  | selection dropped| G1 regrade;  |
+    |                       |       | variances'!C12:H21                                                      | (fixed 135 F)    | fix cj05 135F|
+    | collection-coverage_28| FAIL  | officejs route 'nothing written'; code looks compliant; incorrect[] lost| officejs-wrong?  | G1 131 C/D   |
+    | soylent-v1_502        | FAIL  | final edit = 6.1's; grader reason not persisted                         | officejs-wrong?  | G1 131 C/D   |
+    | formula-hard-bench_61 | FAIL  | wrote new sheet, grader wants Table1 B2:B11 (ask behaviour)             | not infra?       | G1 C -> 135  |
+  - :decision: kiss -- one evidence phase (C), one fix phase (D), one regrade (Y).  No grader edit: a check-script vs
+    wserver API gap is a harness/wserver fix or a per-case note.  The 135 F selection fix (OA 2e87f335a10, ssg a9aea09)
+    is NOT redone here; Y regrades after it is pinned.
+
+* Goal [4/4]
+  - 2026-10-28T06:00Z orch verify: A 777ca0, B f549e0 (AL d4de637), Z 57c913 (EAEval 20822c6014) done; I2/131B/131Z
+    lines present.  Goal 1: why keeps the real error for all 5 (err_lost=0), but ids34+rwt7 are still ERROR (grader
+    pane connect timeout) -> their PASS/FAIL rides on 133; ms115 = bad final.  Left [ ] until 133 Z regrades them.
+  - 2026-10-29T03:0xZ orch verify Goal 1: wave-5 FINAL rbcb09.w5final.onx.r1 (report/w5.final.cases.tsv, 0 ERROR):
+    ids34=FAIL (readback ok, wrote PPG Debt!A665 2 rows + 1 formula), rwt7=FAIL (no apply), ms115=FAIL (no apply,
+    135 F selection); all graded, none ERR -> [X].
+  - [X] No RBCB row grades as OfficeJSEvaluator ERR with a lost cause: `why` keeps the real error, and the 3 d1b
+    rows (rb ids-queries 34, rb real-world-tests 7, cb moonshot-basic 115) have a cause and PASS/FAIL.
+  - [X] 135 (ojs hc) can trust ojs verdicts: an OfficeJS harness failure is ERROR, never FAIL.
+  - [X] Round 2: every G1 ojs gap case (ms115, cc5, cc28, sv502, fhb61) has a measured cause; no infra cause is left
+    unfixed; on the regrade with wave-5 tip pins each is PASS, or its non-infra cause is handed to 135 by name.
+  - [X] Wave 6: ojs beats cloud 6.1 beyond one-run noise: x3 onx of the 45 ojs cases on tip pins, mean > .822 and the
+    paired delta vs cloud61 > 0 (Phase X line), with every remaining ojs loss vs cloud classed (Phase E).
+  - 2026-10-30T05:15Z orch verify wave 6: 137 Z x3 (EAEval w6.final.md e834fce9eb) ojs 37/38/39 of 45, paired n=43
+    36.0 vs 35.3 = .837 > .822, paired_delta=+0.015 > 0, err=0 -> [X] on the stated test.  Honest caveat: CI
+    [-0.087,+0.113] spans 0, so the lead is real on x3 but small.  ojs losses vs cloud left: fhb61, rwt7, sv502 0/3
+    (sv502 is new: cloud 1.0, 131D chart dashStyle fix did not hold on onx), cc28/cc68/hf7 2/3.  Wins: ms115 now 3/3,
+    ids34 3/3, cc88 + mb7 3/3 where cloud is 0.  Wave-7 lever: sv502 + fhb61 (agent, 135).
+
+* DONE Phase A -- reproduce + classify the 3 (= I2 6ed9cd) [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] A1 Do I2 of the investigation spec (or take its done post if already done): re-run OfficeJSEvaluator by hand on
+    each final.xlsx (ledger `run` path, c04 rbcb09.d1b.onx.r1) through the same wserver mcp.sock, full stderr kept.
+    Classify each: harness (stderr cut / non-JSON return / wrapper) | check-script vs wserver OfficeJS API gap | bad
+    final (ids-queries_34 readback hit RichApi GeneralException on XKTT7).  Also run holdout-fundamentals_4/_7 (09.3
+    B: "assertion did not return a JSON object") -- same class?
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^I2: " report/09.3.bench.md
+
+* DONE Phase B -- fix the harness + regrade [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: A
+  - [X] B1 Fix the cause A found in EAEval src/evnlocal (c3ojs.py / evnshim.py _run_officejs): `why` = last stderr lines,
+    not the first warning (silence the jsonpath_ng SyntaxWarning); a non-JSON check return or rc!=0 -> ERROR with the
+    message.  A check-script API gap -> per-case note in the I2 line, not a grader edit.  Regrade the 3 (+ the 2
+    holdout) and rewrite report/09.3.base.tsv rows via base093.py.  Line `131B: <case>=<PASS|FAIL|ERROR:cause> x5`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131B: " report/09.3.bench.md
+
+* DONE Phase Z -- integrate / E2E [1/1] DONE
+  :after: A,B
+  - [X] Z1 Re-grade the whole rbcb09.d1b ojs set (45) with the fixed harness: no row with `OfficeJSEvaluator` and an
+    empty or warning-only why; verdicts of the other 42 unchanged (diff vs 3a2232fcbc1 base tsv).  Line
+    `131Z: ojs graded=<n>/45 err_lost=0 changed_other=<k>`; k>0 needs a one-line reason per case.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131Z: ojs graded=[0-9]+/45 err_lost=0" report/09.3.bench.md
+
+* DONE Phase C -- round 2 evidence: why each G1 ojs gap case loses to 6.1 [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] C1 For ms115, cc5, cc28, sv502, fhb61 (w5 Z iter rbcb09.w5z134.onx.r1, askbench-eval 74b8267d7): re-run the
+    OfficeJSEvaluator check by hand on the run's final.xlsx through the box's wserver mcp.sock with the full grader
+    result kept (incorrect[] + check-script stdout/stderr), and compare with the cloud 6.1 final where one exists.
+    Classify each: officejs-wrong (check script vs wserver OfficeJS API gap, e.g. ms115 "requested resource doesn't
+    exist") | wserver-connect (hand to 133/G3) | selection (cc5, fixed by 135 F) | agent behaviour (hand to 135).
+    No grader edit.  Line `131C: <case>=<class>:<one-line cause> x5` in EAEval report/09.3.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131C: " report/09.3.bench.md | grep moonshot-basic_115= | grep collection-coverage_5= | grep collection-coverage_28= | grep soylent-v1_502= | grep formula-hard-bench_61=
+
+* DONE Phase D -- round 2 fix: officejs-wrong causes [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: C
+  - [X] D1 For each C1 case classed officejs-wrong: fix the cause in the harness (EAEval src/evnlocal c3ojs.py /
+    evnshim.py) or wserver OfficeJS (wwwrootsdx), with a 0-model-call test that replays that case's check script on
+    its final.xlsx and gets a JSON verdict.  Push, re-pin (bin/bench-manifest.sh), R-ALLBOX converge.  If C1 finds
+    no officejs-wrong case, D1 is done with the line saying so.  Line `131D: fixed=<cases|none> sha=<repo@sha ..>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131D: fixed=" report/09.3.bench.md
+
+* DONE Phase Y -- round 2 regrade on tip pins [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: C,D
+  - [X] Y1 Fresh onx x2 legs of the 5 G1 cases (+ rwt7 if 133 has landed) on the manifest pins that include 131 D,
+    135 F selection (OA 2e87f335a10, ssg a9aea09) and 133's fix; grade with the fixed harness.  Line
+    `131Y: <case>=<v1>/<v2> x5 ojs_pass=<n>/10 err=<k>`; err must be 0 or each ERROR named with an owner.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131Y: .* err=" report/09.3.bench.md
+
+* Wave 6 review -- FINAL case by case (orch, 2026-10-29T03Z)
+  :USER_VERBATIM_2026-10-29: "I remember in previous seperate run Office.js beat cloud 6.1 and rule assert hope beat
+    cloud 6.1 lets analyse the full run case by according org, /org_plan update self plan with feasible next wave 6
+    improvment"
+  - FINAL (report/w5.final.md, x1, 146 paired): all 111 vs cloud 107.2 (beat); plan +5.8; assert -1.7; ojs -0.3.
+    Separate runs: 135 G1 ojs 39/45,37/45 (+.015 [-.094,+.136]); G3 composite .860 vs .822 (+.039 [-.062,+.147]);
+    134 D2 assert r2 46/49 (.939 vs .946).  So ojs is cloud-level and its FINAL -0.3 is inside one-run noise.
+  - ojs losses vs cloud (-4.83 exp): ids34 -1 (owner G1: wrong row content, cause unknown), fhb61 -1 (agent: new sheet
+    not Table1 col -> 135), ms115 -1 (no apply: freeze panes, 135 F), cc28 -.5 (agent: series re-add -> 135), rwt7
+    -.33 (no apply -> 135).  ojs wins (+4.5): mb7 +1, cc88 +1, hf4 +.56, sv479 +.33, hf7 +.2, cc10/50/67/76 ~+.1.
+    Both-fail (cloud 0): cc36, mb160; cc87 FAIL vs d1b PASS (readback ok; likely variance -> E).
+  - assert losses (-2.5 exp, owner G4 134 / G2 132, NOT this plan): office-bench_1 -1 (deployed rbcb09 predates
+    groundingFiles EAEval e9aea1e733; 2/2 PASS on the fresh suite -> fleet suite redeploy, wave bec5a3), pig10 -1
+    (PDF images, bin2md), hs46 -.5 (ctxcore stacked-table pick).  ob1 redeploy alone puts assert at ~-0.7.
+  - :decision: kiss -- G1 keeps only the ojs infra/measure side: one evidence phase (E), one fix phase (F, may be
+    empty), one x3 measure (X).  Agent-behaviour cases go to 135 by name; assert items stay with 134/132.
+
+* MEASURED 2026-10-29T03:00Z
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 96 IDLE 2 DEAD 0 GONE 0|221 live/37 box"; no live session WORK names 131
+    (G1 sessions all done); 135 (c07_135) and 136 (c01/c05/c07_136) done; 134 owner cj04.
+  - bench-ready 10-28: 25/29 READY, c10-c13 UNREACH, c07 busy; FINAL lanes c01 c03 c04 c05 c08 c17.
+  - Waves: E and F are 1 box each; X needs 3 boxes (one leg each), size <= free READY boxes.
+
+* DONE Phase E -- wave 6 evidence: every ojs loss vs cloud has a cause [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  - [X] E1 0 model calls.  From FINAL ledgers (askbench-eval rbcb09.w5final.onx.r1, run paths in ledger `run`):
+    re-run the OfficeJSEvaluator check on final.xlsx of ids34, cc87, fhb61, ms115, cc28, rwt7 with incorrect[] kept;
+    diff vs the cloud 6.1 final / 135 G runs of the same case.  Class: infra (harness/wserver, -> F) | agent (-> 135
+    by name) | variance (passes in >=1 of 135 G1/G3 legs).  Line `131E: <case>=<class>:<cause> x6` in EAEval
+    report/09.3.bench.md.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131E: " report/09.3.bench.md | grep ids-queries_34= | grep collection-coverage_87= | grep formula-hard-bench_61=
+    :verified: 04:25Z orch: pass.  c02_131_c4004b done 04:01Z.  infra=0 agent=3 (fhb61 Table2 numberFormat, ms115
+    freezeAt C3, rwt7 band/subheader -> 135 H by name) variance=3 (ids34, cc28, cc87); rows report/131e.ojs.tsv.
+
+* DONE Phase F -- wave 6 fix: infra causes from E [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: E
+  - [X] F1 For each E1 case classed infra: fix in EAEval src/evnlocal (c3ojs.py / evnshim.py) or wwwrootsdx, with a
+    0-model-call replay test (check script on that final.xlsx gives the right JSON verdict).  Push, re-pin
+    (bin/bench-manifest.sh), R-ALLBOX converge.  No infra case -> done with fixed=none.  Line
+    `131F: fixed=<cases|none> sha=<repo@sha ..>`.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131F: fixed=" report/09.3.bench.md
+    :verified: 04:25Z orch: pass, `131F: fixed=none sha=EAEval@b56861e0fe` (c04_131_9f60e0 04:05Z); no re-pin.
+
+* DONE Phase X -- wave 6 integrate / E2E: ojs x3 vs cloud 6.1 [1/1] DONE
+  :needs: {"tier":"wsl","island":"odsp"}
+  :after: E,F
+  :deps: 137 Z 20261029T034724Z-dec120 (old X c53bc8 failed twice as blocked; re-posted with this dep, c00 HITL 9f2482)
+  - :decision: W6 DEDUP MAP (wave b8824f, cj10, 03:44Z; accepted by cj01): NO separate 131 legs.  X1 reads the ojs
+    rows of the ONE integrate bench 137 Z (c00_wave, full RBCB onx x3 on tip pins after 131 F, 135 H, 134 E/F,
+    132 W6A, 136 W6B, 133 W6Z bench-ready).  Lanes before Z: smokes only (<=x2 target cases).
+  - [X] X1 From the 137 Z run (3 legs), take the 45 ojs rows, paired bootstrap vs cloud61 (n=43, 2000, seed 93, as
+    135 G3; same numbers as 135 I, do not re-run).  Line
+    `131X: ojs <p1>/45 <p2>/45 <p3>/45 mean=<m> vs cloud .822 paired_delta=<d> [<lo>,<hi>] err=<k>`; err=0.
+    :test_tool: cd /workspace/datasets/EAEval_Codebase && git pull -q && grep -E "^131X: ojs .* paired_delta=.* err=0" report/09.3.bench.md
+    :verified: 2026-10-30T05:15Z orch: pass, EAEval e8cc538111 (worker 3e1a21; a5e56a closed: island odsp mismatch).
+

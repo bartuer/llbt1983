@@ -1,0 +1,361 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 70 prg+bin2md -- ask anything about a folder, answer in ONE addressed JSON
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-03T03:30Z (cj10, author cj10_68_B)
+  - `cli -r` header, verbatim:
+    ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 38 DEAD 0 GONE 0|70 live/34 box|feed 0s
+  - busy: c11 (HITL, plan 65), c16 (STALL).  free: the other ~38 IDLE sessions (67/68 done).
+  - live sessions on the same files (ssg plan 267, prg + bin2md), all IDLE 13-18h:
+    c03_267_R, c10_267_bin2md-study, c12_267_prg-study
+    -> c10 already knows bin2md (Phase B), c12 already knows prg (Phases A/C).
+  - group: join room `core` (prg + bin2md are system core).  No new room.
+  - waves (free workers >> 3): W1 = {A, B, C} in parallel, W2 = {Z} (deps A B C).
+    file ownership in W1: A = prg/ except prg-silo.sh, prg-ask.sh, schema/answer.schema.json;
+    B = fix.archive/bin2md-core.md; C = those three files.  No two workers touch one file.
+  - shas: cluster b2d4b35, ssg_agent f2ef3d5, bin2md 3f3f205 (`bin2md --help` .version = bin2md/2).
+  - three prg copies exist: bin2md/.github/skills/prg vs cluster differ ONLY in SKILL.md;
+    vs ssg 55 entries differ (fix.archive/prg.diff.md).
+  - coupling today: cluster prg mentions ctxcore/Office.js in SKILL.md:763,764,797,1181,
+    prg-addr.sh:9, jq/table-schema.jq:32, jq/join-run.jq:10.  ssg adds ctxcore.sh,
+    ctxcore-sync.sh and `"chain":"... -> write at .a"` in all 10 bench/sim-cases.
+  - bin2md src names prg scripts only in comments (query.c:177,389 joingraph.c:59 bin2md.c:1525);
+    it runs no prg code.
+  - probe: `bin2md --corpus` on case soc-11-1011.00_task-8825_v2 (4 xlsx, 3 pptx, 1 csv):
+    0.29 s wall, 8/8 ok, 7 artifact kinds, schema.prg.sql 12923 B.
+  - probe: `bin2md --query case.prg.db 'SELECT rowid AS _row, * FROM "<t>" LIMIT 2'`
+    -> cell rows {"r","c","v","src","col"[,"a"]}; r=1 is the header.
+  - python3 jsonschema 4.19.2 is installed on cj10.
+
+* Decisions
+  :decision: layering is one way: bin2md knows nothing of prg, prg knows nothing of
+             ctxcore.  prg adds intent parsing (SOURCE / TERM / TASK); ctxcore adds
+             workbook write-back.  The answer JSON is consumer-neutral.
+  :decision: cluster's prg is canonical; the bin2md copy is kept byte-identical to it.
+             ssg/OfficeAgent copy is NOT edited here; it catches up in its own repo.
+  :decision: the Office.js / write-back phase is out of scope; it happens in OfficeAgent.
+  :decision: (2026-10-03, D/E/Y) prg's product is the OLML program it generates (sql, rg, jq,
+             parallel).  The answer JSON is that program's output, so the program is dumped
+             beside it and can be replayed.  No default row LIMIT: a silent cut is a wrong answer.
+  :decision: prg reads TWO folders: the bin2md artifacts (OUT) and the original folder (DIR)
+             for whatever bin2md did not turn into a token stream.  Uncovered files are listed
+             in the answer, never dropped silently.
+  :rejected: teach bin2md to read txt/eml/... -- bin2md is the binary layer; raw text is
+             already rg-able, so the cheapest reach is a second rg arm in prg.
+  :rejected: raise LIMIT to a bigger number -- it moves the cliff, it does not remove it
+             (soc-17 table = 1560 rows).
+  :rejected: merge ssg prg wholesale -- 267 coupled prg to ctxcore (ctxcore*.sh,
+             "write at .a" chains, ctxcore paths in SKILL.md); that coupling must not land.
+  :rejected: a new answer-only intent model -- schema/parse.py Slots already defines
+             SOURCE/TERM/TASK and its "A FOLDER is a legitimate source" rule.
+
+* TODO Goal [8/9]
+  One command, a folder of binary docs + a free-text question in, ONE
+  well-formatted JSON out, with every xlsx answer cell carrying its
+  real address.  Nothing in prg or bin2md names a downstream consumer.
+
+  - [X] G1 `prg-ask.sh DIR "question"` prints one JSON object valid against
+        `prg/schema/answer.schema.json`:
+        #+begin_src json
+        { "intent":   { "text": "...", "slots": {"source":"/abs/DIR","term":["..."],"task":["sum"]} },
+          "artifacts_dir": "~/.copilot/session-state/<sid>/files/prg/<slug>",
+          "schema":   { "tables": [ {"sqlname","file","sheet","hdr_row","rows"} ] },
+          "sql":      [ "SELECT t.rowid AS _row, ..." ],
+          "token_stream": [ {"file":"x.prg.md","line":N,"text":"..."} ],
+          "cells":    [ {"r","c","v","src","col","a"?,"file"?,"sheet"?} ],
+          "timing_ms":{ "corpus":N, "sql":N, "total":N } }
+        #+end_src
+        `intent` validates against the existing Utterance schema (schema/parse.schema.min.json).
+  - [X] G2 every artifact lives under the GHCP session `files/` dir; DIR stays untouched.
+  - [X] G3 every xlsx-sourced answer cell has a READ address `"a"`, never a computed one.
+  - [X] G4 bench over 20 microcosmo cases: 20/20 valid JSON, addressed cell >= 1 on each xlsx
+        case, 10/10 sim-case oracle PASS, p50 total < 3 s.
+  - [X] G5 layering gates pass: no ctxcore/Office.js in prg, no prg script executed by bin2md.
+  - [X] G6 no silent truncation: every `sql[]` entry reports rows_total == rows_returned
+        (or carries `truncated:true`); soc-15 sim-case gold_hit 240/240 (today 200/240).
+  - [X] G7 every answer leaves its program on disk: the OLML sources (sql / rg / jq /
+        parallel) + answer.json under artifacts_dir/ask/<qid>/; the bench re-runs them
+        and gets byte-identical cells.
+  - [X] G8 no content missed: every regular file under DIR (any depth) is either read by an
+        artifact or searched raw, or listed in `uncovered[]` with a reason.
+
+* Dependencies
+  - `bin2md` bin2md/2 (link "/workspace/bin2md" 0) at 3f3f205 on PATH; source (link "/workspace/bin2md/src" 0), ~21.9k lines C.
+  - jq, rg, python3 jsonschema; pdftotext only if a case has pdf.
+  - merge inventory: (link "/workspace/cluster/.github/REPL/fix.archive/prg.diff.md" 0)
+  - intent contract: (link "/workspace/cluster/.github/skills/prg/schema/parse.py" 0)
+  - reference only, do not copy: (link "/workspace/ssg_agent/.github/REPL/267.prg.bin2md.officeagent.org.txt" 0)
+  - dataset: (link "/workspace/datasets/microcosmo/crossapp-cases-1224/cases" 0) -- 1224 cases,
+    each `files/ meta.json requirement.md`.
+
+* Context
+  - the three layers, each knowing only the one below:
+    | layer   | owns                                                        | repo             |
+    |---------+-------------------------------------------------------------+------------------|
+    | ctxcore | write-back to the workbook                                  | OfficeAgent (out)|
+    | prg     | intent parse (SOURCE/TERM/TASK), artifact scan, SQL, answer | cluster          |
+    | bin2md  | bytes -> token stream, cell stream, schema, sqlite, query   | bin2md           |
+  - bin2md module map (what Phase B explains):
+    | module                       | role                                                        |
+    |------------------------------+-------------------------------------------------------------|
+    | sniff.c zip.c xml.c          | type detection, container read                              |
+    | xlsx/docx/pptx/pdf/csv.c     | per-format extract                                          |
+    | emit.c mdtable.c mdtext.c    | token stream `<src>.prg.md`, cell stream `<src>.prg.jsonl`   |
+    | schema.c schemadoc.c         | header-row detection, `schema.prg.json`                     |
+    | emitsql.c ddlstrip.c         | `schema.prg.sql` (banner `-- FILE [SHEET] hdr_row=N rows=M`), `insert.prg.sql` |
+    | catalog.c joincand.c joingraph.c | `join.prg.jsonl`, `.columns[].fk[].join`                |
+    | query.c                      | static sqlite, `--query` / `--query-loop` -> cell stream    |
+    | bin2md.c                     | CLI, `--corpus` driver, never ingests its own outputs       |
+  - address contract (measured, 3f3f205):
+    - `t.rowid AS _row` in the SELECT -> t's xlsx cells get `"a"`; no rowid -> no `a`.
+    - pptx/csv/docx cells, computed columns and self-joins never get `a`.
+    - CAST numeric columns; `<col>__num` is the typed repair column.
+    - exact-key cross-doc joins under-match: widen ON (trim/lower) before trusting COUNT.
+
+* MEASURED 2026-10-03T09:10Z (cj10, D/E/Y authoring)
+  - `cli -r` header, verbatim:
+    ASK 0 HITL 1 PERM 0 ERR 0 STALL 1 IDLE 40 DEAD 0 GONE 0|79 live/35 box|feed 0s
+  - busy: c11 (HITL, plan 65), one STALL.  free: ~40 IDLE.  room: core (same as A-Z).
+  - truncation, measured on the 10 sim-cases (PRG_ASK_NO_MODEL=1):
+    2/10 pick a table over 200 rows: soc-15 (240 rows) and soc-17 (1560 rows).
+    soc-15 gold_hit 200/240 at LIMIT 200 and 240/240 with no limit; sql_ms 40 either way.
+    soc-17 cells 1270 -> 9371 without the limit, sql_ms 45 -> 107.  The JSON says nothing about it.
+  - the SQL text is gone after the run: the session history holds only the count (`"sql":7`).
+    The L-server copies are just echoes of earlier prompts (prg SQL search, 2026-10-03).
+  - coverage, measured:
+    - prg-silo.sh corpus links `-maxdepth 1` only, so 21 files in subdirs of 5 microcosmo
+      cases are never read.
+    - 6 files linked into this session's OUT dirs got no .prg.md (png/jpg/1 pdf -> `.failed`).
+    - Raw-text kinds seen under OUT: txt 33, eml 2, log, py, R, sas, ipynb, msg, gpx.
+  - waves: W1 = {D, E} in parallel (file-disjoint, below), W2 = {Y} (deps D E).
+
+* DONE Phase A -- clean merge of the ssg prg into cluster (no ctxcore) [3/3]
+  - [X] A1 take from ssg only what is prg: bench/run-gates.sh, the assert-* gates,
+        join-finding/ + join-rank-bench.sh, sim-cases/ + sim-cases-mine.sh,
+        the PRG_XTRACE hook.  NOT prg-silo.sh: Phase C owns that file (parallel-safe).
+        NOT taken: ctxcore.sh, ctxcore-sync.sh.  Drop `schema/__pycache__/`, gitignore it.
+  - [X] A2 strip consumer knowledge: sim-cases `expected.chain` ends at the addressed
+        cells (drop "-> write at .a"); SKILL.md / prg-addr.sh / jq comments say
+        "addressed cells" instead of ctxcore / OfficeJS / Excel.run; SKILL.md:763-764
+        point at prg/bench/sim-cases, not ../ctxcore.  Keep every cluster-only tool
+        and the cluster routing/gap/glossary tables.
+  - [X] A3 copy the result to bin2md/.github/skills/prg so the two stay identical;
+        point assert-fork-drift.sh's default OTHER at that copy.
+  - :test_tool: cd /workspace/cluster &&
+      ! rg -i -l 'ctxcore|office\.?js|excel\.run|getRange' .github/skills/prg --glob '!**/gold-search.tsv' &&
+      diff -r --exclude=__pycache__ .github/skills/prg /workspace/bin2md/.github/skills/prg &&
+      bash .github/skills/prg/bench/run-gates.sh
+      (gold-search.tsv is repo-search gold data, not coupling; run-gates includes assert-native-vs-oracle)
+* DONE Phase B -- understand bin2md (system core) in writing [3/3]
+  - [X] B1 write `.github/REPL/fix.archive/bin2md-core.md`: bytes -> each of the 7
+        artifacts, one paragraph per Context module, the address contract with the
+        enforcing function as file:line, header-row detection, fk/join emission,
+        known limits (non-xlsx unaddressed, exact-key under-match).
+  - [X] B2 each claim carries a one-line repro on the probe case.
+  - [X] B3 state the layering fact: bin2md runs no prg code (comments only).
+  - :test_tool: cd /workspace/cluster &&
+      [ $(rg -o 'query\.c:[0-9]+|emitsql\.c:[0-9]+|schema\.c:[0-9]+|catalog\.c:[0-9]+' .github/REPL/fix.archive/bin2md-core.md | cut -d: -f1 | sort -u | wc -l) -ge 4 ] &&
+      ! rg -n 'prg-[a-z]+\.sh' /workspace/bin2md/src | rg -v ':\s*(\*|//|/\*)' &&
+      rg '^\s*\$ ' .github/REPL/fix.archive/bin2md-core.md | sed 's/^\s*\$ //' | bash -e
+      (repro lines in the doc start with `$ ` and must run against the probe case)
+* DONE Phase C -- silo recipe + prg answer: intent -> bin2md artifacts -> SQL -> ONE JSON [4/4]
+  (C1/C2 and C3/C4 are one phase: prg-ask.sh is the only caller of the corpus verb.)
+  - [X] C1 `prg-silo.sh corpus DIR`: OUT = `~/.copilot/session-state/$COPILOT_AGENT_SESSION_ID/files/prg/<basename DIR>`
+        (`/tmp/prg/<basename>` without a session id); symlink DIR's docs into OUT,
+        `bin2md --corpus OUT`, print OUT.  A few lines; no second builder.
+        Also port ssg's prg-silo.sh `.r`/`.c` non-null cell-test fix (C owns this file, not A).
+  - [X] C2 re-run with unchanged sources does not rebuild (compare source mtimes to case.prg.db).
+  - [X] C3 `prg/schema/answer.schema.json` = Goal G1 shape; `intent` $refs parse.schema.min.json.
+  - [X] C4 `prg-ask.sh DIR "question"`:
+        1. intent: SOURCE = DIR; TERM = question nouns matched against schema column/sheet names;
+           TASK = verb class (find / count / sum / compare ...).  Model via prg-llm.sh;
+           exit 3 (no model) -> keyword fallback.  Output validates as Utterance.
+        2. `prg-silo.sh corpus DIR` -> OUT.
+        3. token_stream: `rg` TERM over OUT/*.prg.md.
+        4. SQL from schema.prg.sql + `.fk[].join` + TERM + TASK; every xlsx table answered
+           from carries `<t>.rowid AS _row`; reject the SQL otherwise.
+        5. `bin2md --query OUT/case.prg.db SQL` -> cells; add file/sheet from schema banner.
+        6. one `jq -n` assembles the object; stdout carries nothing else.
+  - :test_tool: cd /workspace/cluster/.github/skills/prg &&
+      D=/workspace/datasets/microcosmo/crossapp-cases-1224/cases/soc-11-1011.00_task-8825_v2/files &&
+      ./prg-ask.sh --help >/dev/null &&
+      ./prg-ask.sh $D "what is the October variance per account" > /tmp/a70.json &&
+      python3 -m jsonschema -i /tmp/a70.json schema/answer.schema.json &&
+      jq -e '[.cells[]|select(.a)]|length>0' /tmp/a70.json &&
+      O=$(jq -r .artifacts_dir /tmp/a70.json) && ls $O/schema.prg.json $O/schema.prg.sql $O/insert.prg.sql $O/join.prg.jsonl $O/case.prg.db &&
+      [ -z "$(find $D -newer $O/case.prg.db)" ] &&
+      bash prg-noaddrmath.sh --source &&
+      jq -e 'all(.cells[]|select(has("a")); .file|test("\\.xlsx$";"i"))' /tmp/a70.json
+      (--source = no address arithmetic in code; the jq = an "a" only ever on an xlsx cell)
+* DONE Phase Z -- integrate / E2E bench over microcosmo [4/4]
+  - deps: A B C
+  - [X] Z1 `prg/bench/ask-bench.sh N`: the 10 sim-cases (their `query`) + 10 random cases
+        with >= 1 xlsx (question = first paragraph of requirement.md); run prg-ask.sh on
+        each `files/`; TSV per case: case srcs corpus_ms sql_ms total_ms json_valid cells addressed oracle.
+  - [X] Z2 sim-cases: compare `cells` with `expected.sql` run natively
+        (assert-native-vs-oracle normalisation: 1e-9, -0 -> 0, epoch vs ISO).
+  - [X] Z3 result table -> `fix.archive/prg+bin2md.bench.md`.
+  - [X] Z4 re-sync bin2md/.github/skills/prg from cluster (C added files after A3); push bin2md.
+  - :test_tool: cd /workspace/cluster &&
+      bash .github/skills/prg/bench/ask-bench.sh 20 &&
+      bash .github/skills/prg/bench/run-gates.sh &&
+      diff -r --exclude=__pycache__ .github/skills/prg /workspace/bin2md/.github/skills/prg &&
+      ! rg -i -l 'ctxcore|office\.?js|excel\.run|getRange' .github/skills/prg --glob '!**/gold-search.tsv'
+      (ask-bench exits 0 only on 20/20 json_valid, addressed>0 on every xlsx case,
+       10/10 sim-case oracle PASS, p50 total_ms < 3000)
+* DONE Phase D -- the SQL is the product: never truncate, always dump the program [4/4]
+  Our layer is folder + utterance in, JSON out.  Its heavy lifting is the generated
+  One-Line Mini Language (OLML) programs (sql, rg, jq, parallel); the JSON is
+  only their output.  So the programs must be complete and must be kept.
+  Owns: prg-ask.sh step 4/5 + schema/answer.schema.json.  Does not touch prg-raw.sh.
+  - [X] D1 drop `LIMIT $lim` from the generated SELECT; delete PRG_ASK_LIMIT.
+        When a cap is really needed (a guard, not the default), run `SELECT COUNT(*)`
+        alongside it and set `truncated:true`.
+  - [X] D2 `sql[]` becomes `[{q, sql, table, file, sheet, rows_total, rows_returned}]`
+        (rows_total = schema `.shape.rows`, rows_returned = distinct r>1 in the result).
+        Update answer.schema.json.
+  - [X] D3 dump the program: `$OUT/ask/<qid>/` with qid = cksum of the question.
+        Write `NN.sql` (one per statement, exactly what ran), `intent.json`, and
+        `answer.json` (= stdout).  Each run overwrites that dir.
+        `answer.json` gets an `ask_dir` field.
+  - [X] D4 replay: `bin2md --query case.prg.db "$(cat NN.sql)"` per file, rebuilt with the
+        same jq, must give `.cells` byte-identical to answer.json (`bench/assert-ask-replay.sh`).
+  - :test_tool: cd /workspace/cluster/.github/skills/prg &&
+      ! rg -n 'LIMIT \$|PRG_ASK_LIMIT' prg-ask.sh &&
+      F=bench/sim-cases/soc-15-1211.00_task-3483_v4.json &&
+      PRG_ASK_NO_MODEL=1 ./prg-ask.sh "$(jq -r .corpus_dir $F)/files" "$(jq -r .query $F)" > /tmp/d70.json &&
+      python3 -m jsonschema -i /tmp/d70.json schema/answer.schema.json &&
+      jq -e 'all(.sql[]; .rows_total == .rows_returned or .truncated)' /tmp/d70.json &&
+      jq -e --slurpfile s $F '($s[0].expected.gold|map(.a)) - [.cells[]|select(.file==$s[0].expected.file)|.a] == []' /tmp/d70.json &&
+      A=$(jq -r .ask_dir /tmp/d70.json) && ls $A/*.sql $A/answer.json &&
+      bash bench/assert-ask-replay.sh "$A"
+  - verified 2026-10-03 on cj10 @d81e7f0 (worker c10_267_bin2md-study): test_tool rc=0; soc-15 rows 240/240
+    truncated:false; replay 1/1 byte-identical (1864 cells).  rows_total = COUNT(*), not .shape.rows
+    (shape.rows is the sheet extent, would false-flag truncation).
+
+* DONE Phase E -- two folders in parallel, so no content is missed [4/4]
+  The bin2md artifacts (OUT) cover what bin2md parsed.  The original folder (DIR) still
+  holds what it did not parse: plain text (txt/eml/log/sql/py/R/...), `.failed` files,
+  and anything in subdirs.  Search both folders in one pass.
+  Owns: new prg-raw.sh + prg-silo.sh corpus (depth fix).  Does not touch prg-ask.sh.
+  - [X] E1 `prg-silo.sh corpus`: link every regular file at any depth (path flattened:
+        `a/b.txt` -> `a__b.txt`, collisions refused rather than overwritten).
+        The rebuild check uses the same find.
+  - [X] E2 `prg-raw.sh DIR OUT TERM...` -> JSONL, model-free.  It runs as one `parallel`
+        line over two arms:
+          arm OUT = `rg --json` over *.prg.md (token) and *.prg.jsonl (cell text),
+          arm DIR = `rg --json -a`, case-insensitive, over the DIR files that have NO
+                    non-empty <f>.prg.md in OUT.
+        Rows are `{arm, file, line, text}`.  The generated rg/jq/parallel lines are written
+        as `raw.rg`, `raw.jq`, `raw.parallel` to the dir given by `$PRG_ASK_DIR`.
+  - [X] E3 coverage ledger: `prg-raw.sh --ledger DIR OUT` -> one row per DIR file:
+        `{file, covered_by: "artifact"|"raw"|null, why?}`.  null only for binary that
+        neither arm can read (image, `.failed` with no text), with why = the .failed reason.
+  - [X] E4 bench/assert-no-miss.sh over 20 microcosmo cases, including the 5 cases with subdirs.
+        verified on cj10 @3b30fb8: assert-no-miss 20 PASS (coll=5 eml=2 sub=5 txt=17); run-gates 17/17 once /workspace/bin2md was pulled to 440918b (fork-drift was a stale-mirror false fail).
+        Plant a unique token in a temp copy of one txt, one eml and one subdir file.
+        Every planted token must come back from prg-raw.sh, and every ledger null must
+        be an image or `.failed`.
+  - :test_tool: cd /workspace/cluster/.github/skills/prg &&
+      ./prg-raw.sh --help >/dev/null &&
+      bash bench/assert-no-miss.sh 20 &&
+      bash bench/run-gates.sh
+
+* DONE Phase Y -- integrate / E2E: one answer, two folders, four languages [3/3]
+  - deps: D E
+  - [X] Y1 prg-ask.sh runs prg-raw.sh (arm OUT+DIR) in parallel with the SQL loop.
+        token_stream gains an `arm` field, the answer gains `uncovered[]` (ledger nulls),
+        and ask/<qid>/ holds all four languages: NN.sql, raw.rg, raw.jq, raw.parallel.
+  - [X] Y2 ask-bench.sh: new columns `trunc` (count of sql with rows_total > rows_returned),
+        `replay` (assert-ask-replay PASS/FAIL), `uncovered`; exit !=0 on any trunc>0 or
+        replay FAIL.  gold_hit must be full on all 10 sim-cases.  p50 total < 3 s still holds.
+  - [X] Y3 append to fix.archive/prg+bin2md.bench.md: before/after table (gold_hit, cells,
+        sql_ms, raw hits from arm DIR); re-sync bin2md/.github/skills/prg; push both repos.
+  - :test_tool: cd /workspace/cluster &&
+      bash .github/skills/prg/bench/ask-bench.sh 20 &&
+      bash .github/skills/prg/bench/assert-no-miss.sh 20 &&
+      bash .github/skills/prg/bench/run-gates.sh &&
+      diff -r --exclude=__pycache__ .github/skills/prg /workspace/bin2md/.github/skills/prg &&
+      ! rg -i -l 'ctxcore|office\.?js|excel\.run|getRange' .github/skills/prg --glob '!**/gold-search.tsv'
+  - verified on cj10 @14a2b3f (bin2md 437f689): cases=20 json_valid=20/20 oracle=10/10 gold_full=10/10 trunc=0 replay=20/20 uncovered=5 raw_dir=4 p50 total=868ms model=0; assert-no-miss PASS; run-gates 17/17; diff -r empty; ctxcore-free; done_when rc=0.
+
+* MEASURED 2026-10-03T14:00Z (cj10 + c12wsl, author cj10_68_B) -- seed for phases R/T/G
+  :USER_VERBATIM_2026-10-03_R:
+    "we should well plan the try: some session run the case, some debug the running
+    telemetry, some accept the room sent out issue (grader problem like wrong score or
+    verdict) and fix it,"
+  - `ask.sh /workspace/askbench-review/iter1` (cluster b4e20fe, c12wsl): 10/10 FAIL single-source,
+    identical to the K.1 baseline.  prg answered from 1 file in 8/10, never the join partner:
+    t15595 c1/c2 -> xlsx only (gold: xlsx JOIN pdf ON subject); t15619 -> Fall2025_field_sheets.xlsx
+    (gold: MASTER_v3 + ARCHIVE.xls + FieldMaps csv); t16378 -> trace xlsx only (gold: + AMB-200 xlsx).
+  - Three things seen that are NOT prg's fault (lane G work):
+    G-seed-1 t22878v2: question says account 4471902; jgold addr rows are 4469887 WERNER,JAMES A
+             -> gold picks a different account (or the question was mis-typed by the I stage).
+    G-seed-2 t22878v2 c1==c2 same utterance; gold files differ only by csv snapshot (K.1 defect).
+    G-seed-3 t16378v1 `.join.edge` is {} (no a/b col) although `.join.sql` is a real JOIN.
+  - Telemetry gap (lane T work): answer.json `.ask_dir` points at a session-state path that is
+    gone after the run (`ls` -> No such file), so a failed review answer cannot be replayed.
+
+* TODO Phase R -- RUN lane: sessions run review/askbench cases and post per-case rows
+  - deps: none (any box with the review set; today c12wsl only)
+  - role: claim one case dir, run it, post ONE finding line per question, never fix code.
+  - [ ] R1 ask.sh review mode keeps the run dir: ASKBENCH_KEEP=1 copies ask/<qid>/ (NN.sql, final
+        JSON, raw.*) + grade.l2.json into <review>/<id>/<cN>/run.<ts>/ so T and G read files, not memory.
+  - [ ] R2 per-question room line, fixed format (kind=finding, chan core):
+        `run case=<id> q=<cN> verdict=<V> recall=<x> files=<prg files>|<gold files> run=<path>@<box>`
+  - [ ] R3 one task per case posted by the author (5 now, 40 at 73/Y), needs {"tier":"wsl"}.
+  - :test_tool: ASKBENCH_KEEP=1 bash .github/skills/askbench/ask.sh /workspace/askbench-review/iter1/t15595cv-20e52b7f &&
+      ls /workspace/askbench-review/iter1/t15595cv-20e52b7f/c1/run.*/ask/*.sql
+
+* TODO Phase T -- TELEMETRY lane: debug the run, classify every non-PASS row
+  - deps: R (reads R's run dirs; never re-runs a case to look)
+  - role: for each `run ... verdict!=PASS` line, read run.<ts>/ and classify ONE of
+    pick-miss (gold table not in sql[].tbl) | join-miss (both tables picked, no JOIN) |
+    filter-miss (right table, wrong WHERE) | grader-suspect (prg cells look right, grade says no).
+  - [ ] T1 `prg-ask-why.sh RUN_DIR` (model-free): diff gold files/tables vs answer sql[] ->
+        `{case,q,class,gold_tbl[],picked_tbl[],evidence}`.  Header records the 4 classes.
+  - [ ] T2 pick-miss/join-miss/filter-miss -> post kind=issue to=prg (fix lands in prg-ask.sh +
+        bin2md mirror, then R re-runs that case); grader-suspect -> post kind=issue
+        `grader case=<id> q=<cN> class=<wrong-gold|wrong-verdict|wrong-score> evidence=<path>`.
+  - [ ] T3 the known root cause is join-miss: add the join partner from schema fk / join.prg.jsonl
+        edges to tables in OTHER files; emit a JOIN SQL carrying both rowids (_row_a, _row_b).
+  - :test_tool: bash .github/skills/prg/prg-ask-why.sh /workspace/askbench-review/iter1/*/c*/run.* |
+      jq -se 'length==10 and all(.[]; .class|test("pick-miss|join-miss|filter-miss|grader-suspect"))'
+
+* TODO Phase G -- GRADER lane: take room `grader` issues, fix gold/grade, re-grade
+  - deps: none (starts on G-seed-1..3 above; then whatever T posts)
+  - role: `room -c core read`, take `issue grader ...` lines (ack --reply-to = claim), fix in
+    the 73 skill (askbench/: join-gold.sh, ask-pick.sh, grade-l2.sh) -- coordinate with 73's
+    owner via the contract finding 20261003T093314Z-a696cd; never edit prg to make a grade pass.
+  - [ ] G1 each fix ships an assert: a fixture question whose OLD gold/verdict was wrong and NEW
+        is right (bench/assert-grader-<slug>.sh), plus re-grade of the affected case (no re-run:
+        grade-l2.sh on R's kept run dir).
+  - [ ] G2 G-seed-1 account mismatch, G-seed-2 duplicate utterance, G-seed-3 empty join edge.
+  - [ ] G3 reply `done` to the issue with --ref sha and before/after verdict.
+  - :test_tool: for t in .github/skills/askbench/bench/assert-grader-*.sh; do bash $t || exit 1; done
+
+* TODO Phase Y2 -- integrate: all three lanes closed on iter1
+  - deps: R T G
+  - [ ] Y2.1 re-run iter1 (R), table before/after per question; every row is PASS or has a T class
+        + an open issue id; zero grader issues open.
+  - :test_tool: bash .github/skills/askbench/ask.sh /workspace/askbench-review/iter1 2>&1 | tail -12

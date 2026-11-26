@@ -1,0 +1,30 @@
+{
+  "success": true,
+  "requestId": "a24ed7c6",
+  "model": "claude-opus-5-5",
+  "promptFile": "/workspace/L-server/2026-11-25T07-56-43-408Z_a24ed7c6.json",
+  "ts": "2026-11-25T07:56:50.158Z",
+  "durationMs": 6751,
+  "httpStatus": 200,
+  "output": {
+    "modelResponse": "",
+    "toolInvocations": [
+      {
+        "id": "toolu_01N4VssWK6HhY27zMTs8ihAy",
+        "type": "function",
+        "function": {
+          "name": "bash",
+          "arguments": {
+            "command": "C=/workspace/explore/2026-11-22-xls-ab73af96; ls $C/queue/failed; R=$C/runs/20261125T075328; ls $R; cat $R/answer.md 2>/dev/null | head -40",
+            "description": "Check turn result and failed queue"
+          }
+        }
+      }
+    ],
+    "tokenUsage": {
+      "model": "claude-opus-5-5",
+      "inputToken": 165292,
+      "outputToken": 485
+    }
+  }
+}

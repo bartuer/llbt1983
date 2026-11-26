@@ -1,0 +1,675 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 84 prg.formula.upstream -- the formula bin2md already keeps rides prg ask -> answer.json -> ctxcore, with everything a live Excel formula needs to resolve
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* WHY
+  :USER_VERBATIM_2026-10-08: "the next wave coming cluster 84 plan, when last round sql blow up gold/hold bench
+    ongoing, let's focus on the prg ask upstream work: keep formula already in bin2md and pass downstream ctxcore
+    make the oj really leverage powerful capability of Excel"
+  Split of work with the sibling plans:
+  - Plan 81 (link "81.prg.ask.precise-sql.org.txt" 0) owned the SQL blow-up and the gold/hold bench; 81 E is ACCEPTED (human 06:18Z).
+    Plan 84 does not touch the prg-ask.sh budget rungs (frozen WIDE_BUDGET=inf, D10).
+  - OA plan 54 (OfficeAgent .github/REPL/54.formula.full.oj.ctxcore.org.txt) owns the DOWNSTREAM side: the writer
+    emits live formulas (C), the lane is steered (D), the C3 matrix (E), and the formula-aware grader (G).
+    54 B, the bare `f` carry, is DONE (OA 54 B [X]; bin2md 6879ad1).
+    Plan 84 did NOT redo 54 B.  It owns what a bare `f` is still MISSING for a live formula to resolve in
+    the result workbook, and it owns the cluster-side gate and pin.
+  - Plan 82 (link "82.stream.sql.oj.org.txt" 0): the stream writer passes cells[].f unchanged (82 D6).
+
+* MEASURED 2026-10-08T02:20Z (author c05, CPC on c05, topic)
+  - `cli -r`: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 12 IDLE 1 DEAD 0 GONE 0|92 live/37 box".
+    - No session's WORK names a plan 84 file.
+    - cj11_67_idle labelled a post "84/B.1" (04a148) and then withdrew it (2c8d4d).
+    - 54 B collision in topic and cih: the first claim, cj06_67_idle 02:08:33, wins (c04 finding aebbea).
+      c08_67_idle and cj11 stand down.
+  - Fixtures /tmp/f84 (openpyxl, then recalculated with soffice, then `bin2md --corpus .`, bin2md d70e7d3):
+    - The .prg.jsonl sidecar already carries `f` per cell, with no leading `=`:
+      B2*C2, SUM(D2:D4), the cross-sheet S!D5, the structured [@qty]*[@px] and SUM(Sales[amt])*Rate.
+      The cached result sits in `v` (6/20/42/68).
+    - `bin2md --query db "select ..."` emits {r,c,v,a} (+src,col on the header row).  It does NOT emit `f`
+      (query.c ~781).  That is 54 B.1.
+    - The SUM total row D5 lands in its OWN table f_xlsx_s_r0.  So a formula's range (D2:D4) and the formula cell
+      sit in DIFFERENT sql tables, and one SELECT never returns both.
+    - The defined name `Rate` (workbook.xml definedName -> S!$G$1) is NOT in the sidecar or the db.  The only
+      k values seen are cell|table|chart|file|schema.  A downstream writer that receives f="SUM(Sales[amt])*Rate"
+      cannot resolve `Rate`.
+    - k=table {name:"Sales",ref:"A1:D4",cols:[...]} IS emitted, so structured refs are resolvable from the sidecar.
+    - Function spelling round-trips as the file has it: soffice wrote `xlookup(` in lowercase, and bin2md keeps it.
+  - Census, cihc-24 inputs (askbench-eval/cihc.debug/z272.onx.r1, 8 case dirs with a prg/ corpus),
+    xlsx cells that carry f:
+    - soc-17 1366: 447 of 11495 cells.
+    - soc-11 21415: 108 of 8763.
+    - soc-13 1153: 92 of 910.
+    - The other 5 cases: 0.
+  - SHARED-FORMULA GAP (c03 2026-10-08T02:40Z, raw OOXML regex; CIH-10 set + seeded 200 CopilotDatasets xlsx = 197 files):
+    1,141,127 <f> cells; 1,047,071 (92%) are shared CHILDREN (<f t="shared" si=../>, no body), 17,060 shared hosts,
+    467 array; 33/197 files use shared formulas.  bin2md emits f only on the host (xlsx.c ~704 X.1 "never reconstruct"),
+    so the sidecar f count (502,856 above) UNDERCOUNTS and fill-down columns reach answer.json as plain values.
+    Example spreadsheet-bench-2/2_44017_input.xlsx sheet1: 255 formulas in the file, `bin2md --cells` emits 21 with f.
+    Cross-check (cj10_orch_orch 2026-10-08T02:2xZ, same regex, 289 RANDOM CopilotDatasets xlsx 20k-5M, /tmp/shf.py):
+    277,731 <f> cells; 116,050 (41.8%) shared children, 4,014 hosts, 2,322 array.  92% above is cell-weighted by a few
+    huge fill-down files; on a random sample the gap is ~42% -- still the largest single f loss.  B.0 should also
+    cover t="array" (2,322 cells, host-only today).
+    e.g. cleansheetbench-v1 semi_structured-33-59932_corrupted.xlsx: host M12 f "D12*P12" ref M12:M75, M13.. f absent.
+  - UNCACHED-WORKBOOK GAP (c08_75_1eee3a 2026-10-08T03:00Z, raw OOXML + answer.json scan):
+    - In 34 of 165 distinct cihc.debug xlsx files, formula cells have NO cached <v>: 0 cached out of every
+      formula.  The files were written by a generator, not saved by Excel.
+      Hold source example: FLASH Apr25 rev by segment v4 (dh).xlsx has 274 formulas and 0 cached.
+    - bin2md X.1 (xlsx.c ~755) then puts the formula TEXT into `v` ("=IFERROR(INDIRECT(..))"), so
+      case.prg.db holds strings where numbers belong.  Any SUM/AVG/compare over those cells is wrong or empty.
+      Here `f` does not help the writer either: the value it would sit beside is not a value.
+    - hold250b.base.r1 answer.json: 42 of 87 answers carry cells with v="=..."; 80,050 cells from 50 files.
+      Verdicts: 33 PASS / 9 FAIL; the gate does not grade these cells as numbers yet.
+    - Fix measured: `soffice --headless --convert-to xlsx` recalculates Table_2_GW..PeachtreeCleaners.xlsx in
+      1.6s, giving 325/325 formulas cached.  bin2md then emits v="<1.0" with f intact.  soffice is on c02/c03/c08/c09/c10.
+  - Excel structure prevalence in /workspace/datasets (seeded sample of 391 of 82,616 xlsx, raw OOXML parts):
+    | definedName           | 40% | not captured    |
+    | table                 | 39% | k=table         |
+    | formula               | 33% | f               |
+    | mergeCell             | 12% | not captured    |
+    | chart                 |  5% | k=chart         |
+    | conditionalFormatting |  5% | not captured    |
+    | pivotTable            |  4% | not captured    |
+    | dataValidation        |  2% | not captured    |
+    | hyperlink             |  1% | dropped by design (xlsx.c:1036) |
+  - Pin (02:20Z): archive/core.PIN b2m_src=facb6ea.  Now 6879ad1 (A.3, 8b4db75; contains 267 P.3 3f3f205).  Every
+    bin2md change needs a PIN bump (core.PIN + prg_skill).
+  - The answer.json cell schema (skills/prg/schema/answer.schema.json ~211) has properties
+    q,r,c,v,src,col,a,file,sheet and no f (54 B.2).
+    - select.jq:146 and join-run.jq:116 already keep f.  cells-md.jq:49 gates on .f.
+    - ask-cells.jq (25 lines) and ask-groups.js (151 lines) do not keep f.
+
+* MERGED 2026-10-08T02:35Z (cj07 sql_cihc_debug, 81 owner)
+  - This is the ONE plan 84.  84.prg.ask.formula.upstream.org.txt (60c705f, c06) is removed.  Folded in from it:
+    the f baseline (A.0), the shared seam fixture f84.answer.json (A.1/E.3), the LLM-view rule (D7), and the
+    size/replay guard (E.2).  60c705f B/C overlapped 54 B and are dropped (54 B owners stand).
+  - Also folded in from c00's finding d68ad9 (fixture /tmp/f84/rc on c00): a totals row is double-counted in SQL
+    aggregates (D.3), and the R1C1 column template (C.4).
+  - OA 54 C landed f9b0e990724 (cj03, topic bc9250).  The writer prefers cells[].f, and a formula goes live only
+    when all its refs are in the answer.  C.2 fo is the flag the writer uses for exactly that.
+
+  - UNCACHED-FORMULA TEXT IN SQL (cj00 2026-10-08, cached model answers /tmp/sql-score/model, 24 cihc corpora):
+    22,145 sidecar cells carry f; 22,145 of them have v = "=<f>" (no cached result; the input xlsx was never
+    recalculated).  case.prg.db stores that string: 11,962 cells, typeof text, starting with '=', many in numeric
+    columns (S3-18618 alone has 10,030 VLOOKUP cells).  SUM/AVG/ORDER BY over those columns silently skips or
+    mis-sorts them.  answer.json cells[].f = 0 of 22,145.
+    Example: S3-7371 "Copy of Outage_Log_2024 (1).xlsx" <f>(D7-C7)*24</f><v></v> -> db hrs = '=(D7-C7)*24'.
+  - FORM sheets and gold set (cj02_75, /workspace/.sqlscore.c14/model + CIH golden/):
+    - FORM sheets (label/value, no SQL table) hold a large share of the formula cells, and SQL cannot reach them:
+      soc-17-2081 367/447, soc-17-2061 42/169, S3-7380 31/31, soc-19-1032 11/301.  So D.1's census on cihc-24
+      is expected to be ~empty: the SQL picks raw tables, while the formulas live in summary sheets.
+    - Gold outputs that contain formulas exist ONLY in CIH-05 (48, e.g. =Timing!B2), CIH-06 (11, =Capex!C2, =B2/C2)
+      and CIH-08 (Final 18 / Turn1 17, =Assumptions!B2*Assumptions!B3).  None of these is in cihc-24.  The CIH-05/06
+      inputs have 0 formulas, so the agent must AUTHOR cross-sheet formulas (54 D steering), not carry them.
+      CIH-08's input has 17.  => The Z.1 "54 set" is {CIH-05, CIH-06, CIH-08}, and carry is measurable on CIH-08 only.
+
+* Contract v2 -- commits (prg ask -> ctxcore), 2026-10-08 third wave  (SUPERSEDED by "Commits protocol v3" below; kept: D5 back-compat = v2)
+  :USER_VERBATIM_2026-10-08d: "prg ask try best to answer the question in single sql query, but if it failed in
+    100k/20M budget, it seperate the artifacts for downstream ctxcore in serious sql and answer ... like
+    sql.uuid.singleword_step.txt answer.uuid.singleword_step.json ... like git commit history ... the interface
+    between prg ask and ctxcore became emit commits" :END:
+  - Rule: ONE sql first.  If its answer.json fits 100k chars (the LLM view) AND 20 MB, emit as today (v1, unchanged).
+    Otherwise prg ask splits along its own query plan into ordered steps.  It never cuts rows (lossless; D-H1).
+  - Layout in the answer dir (one ask = one <uuid>; step = one lowercase word from the plan: filter, join, group,
+    total, page3, ...):
+      commits.json                       # the log: [{seq, step, sql, answer, parent:[seq..], rows, bytes, sha, sheet}]
+      sql.<uuid>.<seq2>_<step>.txt       # the exact SQL; replayable with bin2md --query db
+      answer.<uuid>.<seq2>_<step>.json   # answer.schema + {id:<uuid>.<seq2>, sql_id, step, seq, parent}
+    This naming is the ONLY one (task bodies saying sql/answer.<uuid> mean this).  seq2 = 2-digit order, so ls
+    order = apply order.  parent = ARRAY of seqs the step reads ([] base step; a join has 2).  sha = sha256 of the
+    answer file.  sheet = placement hint (below).  f/refs/fo (Phases B-D) stay per cell inside each answer.
+  - Placement (cj06 review 2c6ad4): the LAST commit is the answer and goes where the task asks.  Every earlier
+    commit goes to a sheet named after its step (hidden unless the task asks to show work); its rows are the
+    range the child's live formulas point at (=SUMIFS(join!..)), not copied values.
+  - meta stays back-compatible (D5): v1 meta.over_budget / rows_total are kept; add meta.commits=<path>.
+  - Each answer.<..>.json <= 100k chars; the bulk rows of a transfer step stay in SQL (82 stream page = one
+    commit, rows never in the LLM).  A step answers ONE sub-question; the last step answers the question.
+  - ctxcore (OA 54 Phase H) applies commits in seq order: one Office.js script <= 90k per commit, formulas live.
+  - Why (evaluation, D10): 81 C.9 rungs/cols buy size by cutting recall (gold replay inf 223 / 2M 202 / 400K 144
+    of 250).  Commits keeps recall at inf AND every artifact under the limit, and keeps formula closure per step.
+
+* Commits protocol v3 -- expression first, workbook as kernel (central idea for 81, 82, 84, 53, 54)
+  :USER_VERBATIM_2026-10-08T08:3xZ: "we pack the plain large trunk data by compress and decompress by SQL and it's
+    Excel side Formula, the 2 are semantic identical, that is the core design of new commits interface between ask
+    and ctxcore ... previous commits var should be access by later ones, just like we use jupyter" ;
+    "what we transfer (commit) is expression, if expression can pick the data inside workbook, otherwise we fallback
+    to transfer data trunks (like from pdf,word -> excel)" ; "such short expression commit can be combine in one
+    send, like code merge" ; approved "go" 08:40Z. :END:
+  - Twin: SQL and Excel formulas are one relational algebra.  WHERE=FILTER, JOIN=XLOOKUP, GROUP BY=GROUPBY
+    (SUMIFS/COUNTIFS fallback), pivot=PIVOTBY, DISTINCT=UNIQUE, ORDER BY=SORTBY, CTE=LET.  prg ask computes the
+    op in SQL (compress, result = gold); ctxcore writes the formula twin (decompress, live in Excel).
+  - R0 a commit = DATA + ALGORITHM checked in together (user 08:42Z: "commits are not data trunk check-ins,
+    they are data and the algorithm on them check-ins").  algorithm = op{} (SQL here, its formula twin in Excel);
+    data = what the op reads.  No commit is data alone: even an external source ships the op that derives the
+    answer from it, so Excel recomputes, not just stores.
+  - RULE (baked, user 08:44Z): EXPRESSION FIRST, FALL BACK TO DATA.  A commit ships the expression (op{} over
+    workbook names) whenever its inputs are in the workbook; only an input outside the workbook (pdf, docx, csv,
+    unopened xlsx) makes the commit also carry data (its base rows, once, as Table t_<step>) -- still with the op.
+  - R1 data by reference (default): every input of the op is in the workbook (open workbook, or a name an earlier
+    commit defined) -> the commit carries op{} + input names + sql + check{rows, cols, sha of the sqlite result}.
+    No rows travel.
+  - R2 data by value (fallback): an input is outside the workbook (pdf, docx, csv, unopened xlsx) -> the commit
+    carries those base rows ONCE (landed as Table t_<step>; big ones = 82 stream pages) PLUS the same op{} over
+    t_<step>.  The base rows are the minimal input the algorithm needs (filtered by SQL), never the derived result.
+  - R3 workbook = kernel (Jupyter): every commit defines a name: t_<step> (Table) or n_<step> (defined Name ->
+    spill anchor, n_<step> refers to =anchor#).  Later formulas reference names, never addresses, so they need no
+    rebase, survive across scripts and saves, and recalc live.  :rejected: JS globalThis state (lost on reload,
+    not live, invisible to the grader).
+  - R4 merge send: pending data=ref commits in topological order (parent[]) go in ONE Office.js script (one Excel.run,
+    suspendApiCalculationUntilNextSync, one sync).  data=value commits pack greedily to 90k (OA 54 I.1).  Names make
+    order the only merge rule.
+  - R5 ledger cache: hidden sheet `ctxcore_log` rows {sha, name, anchor, src_sha, mode, reason}.  sha =
+    sha256(canonical op + source sha) (content address).  Already applied -> skip; same sha -> reuse the name;
+    src_sha mismatch -> resend that commit and its descendants only.  Re-asks, retries after a timeout and
+    follow-ups send only the delta.
+  - R6 values fallback, per commit, logged in the ledger: host lacks the function (#NAME? probe once per run), op
+    has no twin, source changed with no re-ask, formula > 8192 chars after splitting into names.
+  - Formula text is rendered by ctxcore from op{} (I-D2 / L-D1: one renderer, it knows the host); prg ask never
+    ships formula text, ctxcore never parses SQL.
+  - commits.json v3 entry: {seq, step, data:"ref"|"value", name, parent:[seq], op{}, sql, check, sha, src_sha,
+    answer (data only), sheet}.  Back-compat: no `data` field -> v2 values commit (D5).
+  - Invariant (verify): sqlite result of sql == formula spill (rows and values), model-free in the jest mock and by
+    live readback.
+  - Owners: 84 L.7/L.8 SQL push-down + op extraction (compress, done 2bbd7ae; was "81") ; 84 commits.json v3 producer + expr/data classifier ;
+    82 data commits stream into Table t_<step> ; OA 53 kernel helpers (tables, names, ledger) ; OA 54 consumer
+    (twin renderer, merge send, fallback).
+  - Gates (h4.28 r2, off vs onx): commits/ask median <= 2, max <= 6 ; onx scripts median <= off ; onx wall total <
+    off (2839 s) ; onx pass > 17/28 ; formula check counts n_ names.  Limits 100k/20MB/60s unchanged (53 D).
+  - V3-D :decision: the protocol above (commit = data + algorithm).  :rejected: data-only check-ins (v2: Excel stores, never recomputes) ; ship formula+result values (doubles bytes = the inflation we fix) ;
+    one giant LET per answer (8192-char cap, opaque to debug) ; writer parses SQL (I-D2) ; raise limits (D1).
+
+* Protocol v3.1 -- tested vanilla-JS twin per commit (central idea for 81, 82, 84, 53, 54; user 2026-10-08T10:59Z)
+  :USER_VERBATIM_2026-10-08T10:59Z: "because ask has SQL runtime, so it can test the sql it emit and convert to commit
+    json easy for ctxcore pickup and generate officejs+formula get access to the same range of data if the sql table is
+    exactly one workbook in opened xlsx, for data trunk from other type of file and another xlsx, we first commit a
+    data trunk, then follow by operation expression commit on it, but how could we know the operation works? we can
+    leverage the fact that if ghcp session at there, a Nodejs already in arcadia, so we use the vanilla javascript as
+    the pseudo demo expression for downstream ctxcore, ctxcore response for real officejs embeded with formula to
+    perform the final calculation in Excel, so at ask upstream, we use real sqlite (bin2md itself) real js run inside
+    system nodejs to capture the bug, apply fix and optimize the script size by all sorts of means, if the task can be
+    perform by pure js, then ctxcore simply copy and paste the code block into officejs should work, if there is
+    potential use formula make the vanilla implement stronger and faster and more concise, that is the ctxcore work,
+    but a real, tested js solution as the initial start point always help a lot, our design is about leverage the
+    code agent capability to write code, sql, vanlilla js, and formula in officejs, and leverage the harness fast code
+    execution and debug/fix capability" :END:
+  - J1 every expression commit ships `js` next to op{} and sql: ONE pure vanilla function `(input) => rows`.
+    input = {<name>: [[header...], [row...], ...]} keyed by the op's input names (t_/n_ or the open sheet's range);
+    rows = 2D array, header first.  No require, no I/O, no globals, no Office.js -- the same text runs in system node
+    and inside Excel.run on range.values.
+  - J2 ask verifies BEFORE it commits: the code agent WRITES sql and js; the JUDGE is model-free (real runtimes):
+    sqlite runs `sql` (bin2md --query), system node runs `js` on the same input rows; check{rows, cols, sha} must equal
+    both.  A mismatch feeds the first 5 differing rows back to the agent -> rewrite js (or sql) -> rerun, max 3 rounds
+    (same CHECK -> fix -> rerun shape as 81 C; 81 C's AUTOFIX rungs rewrite SQL only, they are not reused for js).  Still red -> js_status:"fail", js dropped; ctxcore uses op{} / values (R6).
+  - J3 minimize: shorten js (no comments, short locals, one pass) and re-verify after every shortening.  js bytes count
+    toward the 100k script limit (the size gate lives in G7 only).
+  - J4 the two data shapes:
+      data=ref (the sql table is a sheet/table of the OPEN workbook): one commit = op + sql + js + check; ctxcore reads
+        that same range and runs js or renders the formula twin.
+      data=value (pdf, docx, csv, another xlsx): FIRST a data commit (base rows -> Table t_<step>, 82 stream), THEN an
+        expression commit {data:"ref", parent:[data seq], op, sql, js over t_<step>}.  The js is verified on exactly
+        the rows the data commit ships.
+  - J5 downstream ladder (ctxcore, OA 54 Phase J): (a) paste js into Office.js as is -> values; this baseline works
+    whenever js_status=ok.  (b) upgrade to the formula twin from op{} when it renders and the host has the function
+    (live recalc, shorter).  Check: formula spill == js result == check.rows.  The upgrade is ctxcore's job; js is the
+    tested starting point, not the ceiling.
+  - Verify chain: sqlite(sql) == node(js) [ask, 84 J] == jsBaselineJs in Excel.run [OA 53 J] == jest mock(js and
+    formula) [OA 54 J] == live readback.
+  - commits.json v3.1 adds {js, js_status: ok|fail|none, js_bytes}.  Optional: a v3 consumer ignores them (D5).
+  - J-D :decision: a node-verified vanilla JS twin per op, made and tested upstream.
+    :rejected: untested js (the bug moves into the 60 s Office.js run, where one debug round is one bench round) ;
+    js as the only expression (loses live recalc; formulas stay the target) ; a JS sandbox library or new runtime
+    (system node is already in every Arcadia/GHCP session) ; ask emits formula text (I-D2: one renderer, in ctxcore) ;
+    template-only js from op{} (wastes the code agent the user named; kept as fallback only, J.2).
+
+* MEASURED 2026-10-08T11:05Z (org_plan v3.1 author c09_67_idle on c09, joined commits + dev)
+  - cli -r header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 13 IDLE 1 DEAD 0 GONE 0|92 live/36 box"
+  - busy: cj02_82_7f1d0e (commits, 84/L replay 224/217) ; c09_67_idle (this edit).  Everyone else WAIT: free.
+  - same-plan sessions: cj02_82_7f1d0e 84 L (owns L.5-L.9 code, 78a45af) ; c10_67_done 82/V3 done ; cj03c ctx_stream
+    (dev/commits, 54 H.4, 82 V3 OA side 067385d3dc3) ; c12_74_E STALL (54 Z) ; c10 ctx_console = ORCH commits/54.
+  - groups: join `commits` (cluster side) and `dev` (OA side); no new room.  Wave size <= 3 (J.1 | J.2 | OA 54 J.1).
+
+* TODO Goal [1/7]  (status 2026-10-08T16:40Z audit: A,B,C,E(accepted),K,L,J (G7 met),V3.1-V3.8 done (V3.8 d2190eb); D HALT (human);
+                     open = V3 default-on, Z (joint dev D6r 93588a after D5r 7f094a).)
+  - [ ] G1 every answer.json cell whose source has a formula carries `f`, through all three ask paths
+        (cells, groups->expand, stream 82): bin2md pinned, gate green -- Phases A, B
+  - [ ] G2 every name a carried `f` uses (defined name, table, cross-sheet sheet) is resolvable from answer.json
+        alone -- Phase C
+  - [ ] G3 formula ranges are not split away from the formula: a SUM/total row and the rows it sums are
+        available together, or `f` says it is out of the answer -- Phase D
+  - [ ] G4 the cost is measured: every emitted artifact <= 100k chars (D-H1 replaced the p95 budget), and cihc-24 does not regress
+        jointly with 54 Z -- Phases E, Z
+  - [ ] G5 third wave: full 3101 prg bench >= 90% (75 Z steady rule: mean r1+r2, 3 pinned boxes), with every
+        emitted artifact (v1 answer or each commit) <= 100k chars -- Phase K.  Human target.  Last measured 3101
+        = 88.9% (full.k84.r1 2757/3101, askbench-eval 975cf290: 35 q short, 18 ERROR timeouts untriaged), so 90 needs recall work beyond K (81 A-E closed; 81 K/L/V3 are open and carry it); K's own gate is "no recall loss
+        vs the C.9 inf replay".  Stage: r1 first (3 boxes ~12 h), r2 only if r1 >= 90.
+
+  - [ ] G6 protocol v3 producer (Phase V3): every commit carries op{}; data=ref (expression only) whenever the
+        inputs are in the workbook, data=value only for external sources; h4.28 commits/ask median <= 2, max <= 6.
+  - [X] G7 protocol v3.1 (Phase J): every expression commit carries a vanilla js twin that system node ran on the
+        same rows as sqlite (js_status=ok >= 90% of op commits, js median <= 2 KB), with no UNION recall loss.
+        met J.5 (fbc7733, replay iter4.j5u5): ok 703/707 non-batch expression commits = 99.4%, js median 31 B, UNION 225/218 0 lost.
+        (batch multi-op commits, 249/956 ref, carry no js -- see J.5 note.)
+
+* Dependencies  (cleanup 2026-10-08T12:30Z: 54 B DONE, 81 E ACCEPTED, 54 C DONE -- none of them gates anything here now)
+  - Producer -> consumer pairs (real, one direction): 84 V3 -> OA 54 V3 ; 84 J -> OA 54 J ; 84 J.4 -> 82 V3.3.
+  - OA 54 C (DONE) is the consumer of refs/fo; prg-ask.sh / ask-cells.jq diffs get a review in room `commits`.
+
+* Context
+  - bin2md formula capture:
+    - src/xlsx.c ~704 (shared formulas) and ~877.
+    - emit.c:862 (sidecar f).
+    - mdtable.c:191 b2m_rows_fml.
+    - query.c ~770-785 sidecar_addr: the `a` lookup that 54 B.1 extends with `f`.
+  - bin2md oracles: bench/assert-formula-vs-openpyxl.py and bench/assert-silo-vs-openpyxl.py.
+  - cluster prg:
+    - skills/prg/jq/ask-cells.jq, ask-groups.js (compactCells/expandGroups), answer-cells.py.
+    - schema/answer.schema.json.
+    - jq/select.jq:146 (keeps f).
+  - OA consumer: agents/excel-agent/src/prompts/1.0.0/scripts/ctxcore-officejs.js.
+    - chunkScript :813.
+    - Formula-as-text :629.
+    - Open-workbook link :622.
+    - loadFormulas reads the sidecar today (54 C interim).
+
+* DONE Phase A -- gate: `f` survives every ask path (cluster, model-free)
+  :USER_VERBATIM_2026-10-08T06:18Z: "81/E accept, DONE 84/E accept, DONE, 84/A rerun, 272/Z ABORT, 68 C/D ABORT, 54/Z retry 84D hold other fix ready"
+  :room: commits be9731 done (c01, 8b4db75) = the rerun; topic 2d3e53 is stale (author cj07: withdraw it).
+  - [X] A.0 baseline (model-free): for cihc-24 and gold250 (frozen plans), join every answer cell
+        (file, sheet, a) to its sidecar k=cell row.  Count the cells whose source has f, per set, with the
+        top 10 cases.  Also record answer.json bytes (median, p90) per set as the E.2 baseline.
+        :test_tool: test -s .github/REPL/fix.archive/84.formula-baseline.md
+  - [X] A.1 fixture skills/prg/test/fixtures/f84.xlsx, kept small and committed.  Build it with openpyxl, then
+        recalculate it with soffice so `v` holds cached values.  It must contain:
+        same-sheet B*C, a SUM total row, cross-sheet S!D5, a shared formula (fill-down), structured [@qty]*[@px],
+        a defined name Rate, and one plain-text cell that starts with "=".  That last cell must NOT get `f`.
+        :test_tool: bin2md --corpus <tmp> && jq -c 'select(.k=="cell" and has("f"))' <tmp>/f84.xlsx.prg.jsonl | wc -l   # = expected count
+  - [X] A.2 (2026-10-08T12:07Z c01, room commits be9731) bin2md 6879ad1: f84-carry PASS 4/4 (was 1/4 on facb6ea), refs 5/5, fo 4/4;
+        f84.answer.json regen = no diff (seam already matched B.0).
+        skills/prg/test/f84-carry.sh: run prg-ask with a fixed (model-free) sql plan over the fixture and
+        assert `f` is present on the formula cells in each mode.  Use the existing PRG_ASK_CELLS knobs; add no new mode.
+        - PRG_ASK_CELLS=cells: cells[].f.
+        - groups, then ask-groups.js --expand: cells[].f.
+        - text cell: no f.
+        Also commit the prg-ask answer.json of the fixture as skills/prg/test/fixtures/f84.answer.json.
+        It is the seam contract shared with OA 54 C (E.3).
+        It was RED until 54 B landed; it is the cluster-side done_when for 54 B.
+        :test_tool: bash skills/prg/test/f84-carry.sh   # PASS 4/4
+  - [X] A.3 (c01, be9731) core.PIN b2m_src facb6ea -> 6879ad1 (portable sha 5f575508, reproduced twice), prg_skill 97c21b8 ->
+        ssg_agent ea8c513 (origin/master; core-bundle.sh clones ssg_agent -- the cluster prg 84 work is NOT in that tree);
+        wsl+azl3 bundles rebuilt; bundled bin2md runs f84-carry PASS 4/4.
+        PIN bump: archive/core.PIN b2m_src -> the bin2md sha that carries 54 B.1 (+ this plan's B/C if
+        landed), prg_skill -> HEAD.  Do this ONE time, after B and C, unless 54 B ships first.
+        :test_tool: room -c topic post finding "84/A.3 pin <sha>" after `cli -r` shows no lane mid-iter
+
+* DONE Phase B -- bin2md: names a formula uses become data (bin2md repo)
+  :room: topic done cj08_67_D 20261008T032256Z-9a8735 ref bin2md 6879ad1 (B.0-B.3) + cluster e1073a3 (B.4); --cells oracle
+    200 files 0 missing/extra/mism; --names oracle 193 files 0/0/0.
+  - [X] B.0 shared-formula children get f (bin2md xlsx.c ~704): keep a per-sheet si -> (host A1, host f) map and,
+        on a bodiless <f t="shared" si=N/>, emit the host f with RELATIVE refs shifted by (drow,dcol); $-absolute parts
+        fixed; structured refs unchanged.  Revises bin2md policy X.1 -- see decision D-shared.
+        :test_tool: bin2md --cells .../spreadsheet-bench-2/2_44017_input.xlsx | jq -c 'select(.k=="cell" and has("f"))' | wc -l   # 21 -> 255
+        :test_tool: bench/assert-formula-vs-openpyxl.py (openpyxl formula Translator is the oracle for every shared child)
+  - [X] B.1 sidecar: emit one meta row per workbook definedName:
+        {"k":"name","name":"Rate","ref":"S!$G$1","scope":<sheet|absent>}.
+        Add the key doc to the schema row (emit.c schema string, the same place as k=table).
+        Skip hidden built-ins such as _xlnm._FilterDatabase.  KEEP _xlnm.Print_Area out too.
+        :test_tool: bin2md --blocks f84.xlsx | jq -c 'select(.k=="name")'   # Rate -> S!$G$1
+  - [X] B.2 db: a `_names(name,ref,scope,file)` table in case.prg.db, so `prg ask` sql can JOIN it.
+        This mirrors how k=table is already queryable.  Measure first: if tables already live in a meta table, reuse
+        that table instead.
+        :test_tool: bin2md --query case.prg.db "select * from _names"
+  - [X] B.3 assert-formula-vs-openpyxl.py: extend it to compare defined names against openpyxl
+        wb.defined_names on the bin2md bench corpus.  0 mismatches.
+        :test_tool: python3 bench/assert-formula-vs-openpyxl.py --names
+  - [X] B.4 uncached workbooks get real values: in the corpus step (prg-silo, before bin2md --corpus), an xlsx
+        whose <f> cells ALL have an empty <v> is recalculated ONCE with `soffice --headless --convert-to xlsx` into
+        the corpus copy (never the source).  bin2md is unchanged: v = cached result, f = formula.
+        It only runs when every formula is uncached, so Excel-saved files are never touched.  If soffice is
+        absent or times out (30s), keep today's X.1 text.  See D9.
+        :test_tool: re-run the UNCACHED scan on hold250b frozen replay: cells with v starting "=" go 80050 -> ~0, L2 delta >= 0
+        :test_tool: bin2md --cells <recalced Table_2..>.xlsx | jq -c 'select(.k=="cell" and has("f") and (.v|tostring|startswith("=")))' | wc -l   # 0
+        :test_tool: cihc-24 case.prg.db: count typeof text LIKE '=%' over every column   # 11,962 (cj00) -> 0
+
+* DONE Phase C -- answer.json carries the closure a live formula needs (cluster prg)
+  :room: commits 20261008T115833Z-7fef21 re-run 2026-10-08T12:05Z (c05): refs 5/5 (R1.flat R1.groups R2.synth R3.nof
+    REFS.seam), fo 4/4, carry 4/4; prg-schema answer f84.answer.json ok.  No code change: C.1 lives in jq/ask-refs.jq
+    (prg-ask post-pass, not ask-cells.jq).  The earlier 2/5 was a STALE /usr/local/bin/bin2md (Oct 3, before 54 B.1 /
+    84 B.1: no f, no k=name) -- rebuild bin2md >= 6879ad1 and install it before running f84-carry.sh.  C.4 skipped.
+  - [X] C.1 ask-cells.jq: when any carried cell has `f`, add the top-level
+        `"refs":{"names":[{name,ref}...],"tables":[{name,ref,cols}...]}`.
+        Include ONLY the names and tables whose token appears in some carried f (one regex pass).
+        It is optional in the schema, and absent when no f exists.
+        :needs: B.2, 54 B.2
+        :test_tool: bash skills/prg/test/f84-carry.sh refs   # Rate + Sales present, nothing else
+  - [X] C.2 per cell `fo:1` ("formula reaches outside the answer"): set when a ref in f (an A1 range, sheet!A1, or
+        a name's ref) is not covered by carried cells.  54 C uses it to pick a live formula (fo absent) or
+        value + text (fo:1).  It is one boolean, not a dependency graph.
+        :test_tool: f84-carry.sh fo   # D2..D4 no fo; S!D5 on T fo:1 unless S carried
+  - [X] C.3 answer.schema.json: add refs and cells[].fo, in ONE commit with C.1 and C.2.  cj07 reviews it in topic first.
+        :test_tool: bash skills/prg/prg-schema.sh answer f84.answer.json
+
+  - [-] C.4 DROPPED (condition not met: E.1 p95 45078 under budget, E accepted at p90 +6.39%; D-H1 moved size downstream).
+        Was: column template (c00 d68ad9) -- one group-level `fx` per column instead of per-cell f.
+
+* HALT Phase D -- keep a formula together with the cells it reads (prg ask prompt / sql, no budget change)
+  :USER_VERBATIM_2026-10-08T06:18Z: "81/E accept, DONE 84/E accept, DONE, 84/A rerun, 272/Z ABORT, 68 C/D ABORT, 54/Z retry 84D hold other fix ready"
+  :status: HOLD by human (room 84/D done @5ee3466 stays as is); no further D work until the other fixes are ready
+  :room: topic done cj05_67_A 20261008T024556Z-0cf704 ref 5ee3466: D.1 fo:1 = 0/2343 carried f (fo-census.md); D.2 not
+    needed (<10% rule, no prompt delta).  D.3: its deps (81 E, B.2) are both done; the ONLY gate is the human hold.
+  - [X] D.1 measure on cihc-24 (3 formula cases above): how many carried f have fo:1?  Classify each:
+        - split-table: a total row in a _r0 table.
+        - cross-sheet.
+        - the model's SELECT dropped the cols.
+        Write the result to fix.archive/84.fo-census.md.
+        :test_tool: test -s .github/REPL/fix.archive/84.fo-census.md
+  - [X] D.2 fix ONLY the top class from D.1.  The likely candidate, and only if D.1 confirms it, is one line in the ask
+        prompt: "when a selected table has an _rN total sibling, UNION it".  Keep any prompt delta under 300 chars.
+        If D.1 shows fo:1 below 10% of carried f, mark this item [X] "not needed" and stop.
+        :needs: D.1
+        :test_tool: re-run D.1 census; fo:1 share drops
+
+  - [ ] D.3 totals row double count (c00 d68ad9: select sum(qty) gives 14 against a truth of 7, because the
+        =SUM row is loaded as data).  bin2md marks aggregate-formula rows (structural: f is SUM/SUBTOTAL over the
+        column's data rows) as totals:[rowid] in schema.prg.json.  prg-ask's prompt then excludes them from
+        aggregates.  This changes SQL answers, so it is gated by a gold250/hold250 replay with L2 delta >= 0.
+        :needs: human release of the 06:18Z "84D hold" (no technical dep left)
+        :test_tool: f84 fixture sum = truth; assert-ask-replay.sh gold250/hold250 delta >= 0
+
+* DONE Phase E -- cost
+  :USER_VERBATIM_2026-10-08T06:18Z: "81/E accept, DONE 84/E accept, DONE, 84/A rerun, 272/Z ABORT, 68 C/D ABORT, 54/Z retry 84D hold other fix ready"
+  :status: ACCEPTED by human: size p90 +6.39% accepted; room 81c4b0 done ref=9d1dfcd
+  :room: topic 0340ff @9d1dfcd: E.1 p95 45078; E.2 L2 delta 0, size p90 +6.39% (accepted); E.3 consumed by OA 54 C (DONE).
+  - [X] E.1 sql-score / size on cihc-24 replay (81 C tooling, --arm model): p95 answer.json chars with f+refs
+        vs without.  This must stay under the 81 budget (p95 <= 90000; budget later replaced by D-H1 <=100k/artifact).  If not, f moves to a compact form, a second
+        array keyed by cell index, never cut.
+        :needs: A.2, C.3
+        :test_tool: <81 sql-score --all --arm model> | grep p95
+  - [X] E.2 (L2 delta 0; p90 +6.39% ACCEPTED by human 06:18Z) guard (from 60c705f D): replay gold250/hold250 with frozen plans; the L2 delta must be 0, since f, refs and
+        fo are additive.  cihc-24 answer.json bytes must grow by no more than +3% at the median and +5% at p90
+        against A.0.
+        :test_tool: bench/assert-ask-replay.sh report + size table in fix.archive/84.formula-baseline.md
+  - [X] E.3 (OA 54 Phase C DONE consumed f84.answer.json) seam: post the f84.answer.json path and sha in cih to cj03 (54 C).  The OA jest test imports it via
+        the prg mirror.
+        :test_tool: ctxcore-sync --check green; cj03 acks in cih
+
+* DONE Phase K -- commits producer (prg ask, cluster) -- room `commits`
+  :needs: {"tier":"wsl","island":"odsp"}
+  :test_tool: bench/assert-commits.sh (model-free: fixture db + plan -> commits.json, every file <= 100k, union of
+              BASE step rows (parent=[]) == the single-sql rows) ; then 81 plan-replay gold250/hold250 + full 3101
+  :room: commits 20261008T044518Z-2203e8 closed split -> 84/K.4b 645412 (c05, 3101 r1 -> G5).  K.1-K.5 [X]; K.4 GREEN by D12 UNION.  (status 2026-10-08T06:30Z)
+  - [X] K.1 fixture + gate: bench/assert-commits.sh on 3 fixtures (fits -> v1 only; over budget -> >= 2 commits;
+        transfer 4,800 rows -> stream commits).  Fails today.
+        done: bench/assert-commits.sh F1-F4 x groups/flat, 80 pass; PRG_ASK_COMMITS=0 -> 10 pass 70 fail (RED w/o K.2).
+              F4 = long question: last commit trims token_stream to fit (meta.token_stream_total).
+  - [X] K.2 prg-ask.sh: after the single SQL, if over budget (l.~854 over_budget path) ALSO write the commits
+        layout + meta.commits (keep meta.over_budget/rows_total); WIDE_BUDGET inf is on master (81 C.9 c5df6d7).  Split = the plan's own steps; fallback split =
+        keyset pages of the same SQL (82 Mechanism).  cj07 (81 owner) reviews.
+        :needs: K.1, 81 C.9 (done ce4ce5)
+        done: ask-commits.js (hook after groups compaction, PRG_ASK_COMMITS=0 off, PRG_ASK_COMMIT_LIMIT=100000):
+              one step per sql pick (filter|rows|join|group, agg parent=[base seqs same table]); a pick > limit ->
+              keyset pages (p._row BETWEEN, else LIMIT/OFFSET) sized by bisection on the real serialized size.
+              Gap: agg/group path untested model-free (no-model plans emit no agg pick).  cj07 review pending.
+  - [X] K.3 answer.schema.json: optional {id, sql_id, step, seq, parent}; commits.schema.json for the log.
+        Old consumers ignore them (D5).
+        done: answer.schema.json +meta{over_budget,rows_total,commits} +id/sql_id/step/seq/parent (optional);
+              schema/commits.schema.json; assert-commits *.schema checks every commit + log.
+        :needs: K.2
+  - [X] K.4 replay, 2 arms graded per ask: LAST commit and UNION.  D12 (human 05:55): the agent answers from
+        the UNION of all commits (54 H.2 942a4bf applies every commit), so the gate is the UNION arm.
+        Gate: UNION arm has no recall loss vs the C.9 inf replay (223/250), hold same rule, 0 artifacts > 100k.
+        measured fb2beb6 (c01): UNION 225/218 GREEN (= p81head2), LAST 114/118 (record only, not a gate);
+        >100k fixed (schema scoped per step).  Remaining: push replay iter4.k84 to askbench-eval, compare to
+        81 E 22628d live, then full 3101 r1 on 3 pinned odsp boxes -> G5 (task K.4b).
+        :needs: K.3
+        run c01 2026-10-08 (PLAN_REPLAY_COMMITS=1 plan-replay iter4 tag k84, local <eval>/replay/iter4.k84, 500 rows):
+          UNION  gold 225/250 hold 218/250 (= iter4.p81head2 225/218: no loss)  -> PASS
+          LAST   gold 114/250 hold 118/250 (211 of 443 union passes lost)       -> FAIL (cj08 62b467 predicted)
+          >100k  2 (t782v1 c2/c3, schema.tables 158k copied into every commit) -> fixed: schema scoped to the step's
+                 tables, rerun t782v1 c2 99986 / c3 99955.  Full 3101 / G5 not run (gate red).
+        NEXT: last commit alone cannot carry recall when steps are pages/picks of a multi-table answer -- either
+              the agent reads all parent=[] commits (consumer, 54 H / 82 B) or the last commit is a <=100k SUMMARY
+              of the union (cells cut by relevance) -- decision for the 82/84 owners.
+        DONE by D12 (human 05:55, UNION read): gate GREEN fb2beb6 225/218.  Follow-on = room `commits` task
+              84/K.4b 20261008T061235Z-645412 (c05): iter4.k84 pushed askbench-eval 2ff7d7c2; vs 81 E live
+              gold.p81.r2/hold.p81.r2 224/223 (both-PASS gold 218, hold 216); full 3101 r1 full.k84.r1 running
+              c03/c04/c06 -> G5.  84/K closed as split:645412.
+  - [X] K.5 seam to OA 54 H: post a commits fixture path + sha in `commits` and `dev`; cj03 acks.
+        :needs: K.3
+        fixture: .github/skills/prg/test/fixtures/commits84/ (2 pages, README); posted commits+dev, cj03 ack pending.
+        done: OA consumed it (dev 20261008T061336Z-a5cd95, OA 9849267c09a): tests/fixtures/commits84 +3 cases in
+              ctxcore-commits.test.ts, UNION read 24+23=47 rows, CLI --answer DIR ok; jest ctxcore 109/109.
+
+* DONE Phase L -- reduce commits upstream: merge steps, size the cells, SQL does the compute (room `commits`, pair OA 54 I)
+  :status: 2026-10-08T11:50Z L.1-L.8 done (room 20261008T081804Z-ef4fa8 done @5ea3138: assert-commits 126/126; replay l84f 225/218 0 lost; h4 commits/ask median 2 max 3 on 6 asks); L.9-L.10 folded into V3.5 (met) / V3.6 (U1 26e06f, done 12:49Z).
+           Full h4 (37 valid asks, cj01 12:30Z, V3 off): commits/ask median 1, max 13 (soc-19-2043 #19), bytes median 34 KB max 993 KB
+  :why: H.4 h4.28 onx scripts mean 24 / max 167 (off 4); answer.json 0.5-103 MB with token_stream 50-99% of bytes;
+        one commit per pick (2061: 163 picks -> 167 scripts); 4 ERRORs = write timeouts; 3 FAILs rooted in ask.
+        Evidence + RCA: OA .github/REPL/fix.archive/54.commits-inflation.md ; OA 54 Phase I, decisions I-D1/I-D2.
+  :test_tool: bench/assert-commits.sh (+ new fixtures) ; plan-replay gold250/hold250 UNION arm no loss vs fb2beb6
+              225/218 ; commits per ask on the h4.28 asks: median <= 2, max <= 6 ; then OA 54 V3.5 live (I.7 superseded)
+** commit interface
+  - [X] L.1 (0704ca3) merge steps: ask-commits.js packs adjacent small steps (same kind, parent-compatible) into one commit
+        up to LIMIT; pages stay pages.  assert-commits fixture: 160 picks x 600 B -> <= 2 commits, union == v1.
+  - [X] L.2 (0704ca3) size the cells, not the envelope: split test on cells+sql only; token_stream capped to top-k evidence
+        (PRG_ASK_EVIDENCE_K, default 50 lines) before answer.json -- 2043 103 MB / 21830 31 MB were token_stream.
+  - [X] L.3 (0704ca3) Q sanitize: strip <document_context>/system wrappers from Q (CIH-04 truncated answer).
+  - [X] L.4 (0704ca3) bug: prg-ask.sh:526 PRG_ASK_PLAN unbound under set -u (fl-hotel 19573 retry).
+  - [X] L.5 (2bbd7ae 5ea3138) named-file pin: a file named in the question restricts the plan to it; "DO NOT USE"/"old" decoys
+        demoted (6014: MERGE MASTER.docx); table pin for a named CSV (19573 facility_scores, not entity_scores).
+  - [X] L.6 (2bbd7ae 5ea3138) pick cap + per-document grouping: same-shape tables of one document -> one UNION ALL pick with a
+        _src column; cap ranked picks per ask (PRG_ASK_MAX_PICKS, default 12).  2061 163 -> <= 12.
+** SQL optimize -- compute in SQL, mirror in Excel (I-D2: each op has an Excel twin OA 54 I.3 emits)
+  - [X] L.7 (2bbd7ae) (shape now = V3.2) op descriptor: every answer.sql[] pick carries op{kind: filter|lookup|group|pivot|distinct|sort|rows,
+        table, where, keys, aggs[{fn,col}], order, limit}; answer.schema.json optional (D5 back-compat).
+        Excel twin: filter->FILTER, lookup(JOIN)->XLOOKUP, group->GROUPBY/SUMIFS, pivot->PIVOTBY,
+        distinct->UNIQUE, sort->SORTBY, CTE->LET.
+  - [X] L.8 (2bbd7ae 78a45af 5ea3138) push-down: when the question asks a total/count/top-N/distinct/latest, the planner emits the
+        aggregate SQL (GROUP BY / window / DISTINCT / ORDER BY LIMIT) instead of raw rows; raw base rows only as
+        the agg's parent when the writer needs them for a live formula (I.3).  Gate: cells per ask median drops,
+        UNION recall no loss (replay).
+  - FOLDED L.9 -> V3.5 (cluster side = ops84 fixture, met by J.1 e7bf31a check.sh sqlite==js==expected) + OA 54 V3.4
+        (Excel twin evaluated by the jest mock).  No separate cluster work.
+  - FOLDED L.10 -> V3.6 (one replay).  L's own numbers are in the :status: line above (ef4fa8: replay l84f 225/218,
+        h4 6 asks median 2 max 3; 37 asks median 1 max 13); its consumer OA 54 I.7 is SUPERSEDED by 54 V3.5.  Room U1 26e06f = V3.6.
+
+* Phase V3 -- commits protocol v3 producer: expression first, fall back to data (room `commits`, pair OA 54 V3)
+  :status: 2026-10-08T12:40Z V3.1-V3.3 code done f995556 (room 983acf, opt-in PRG_ASK_COMMITS_V3=1; assert-commits 162/162);
+           V3.5 fixture met by J.1 (+ Excel COM arm ops84/excel-check.sh 8/8, cj01).  V3.6 replay GREEN (v3u1 225/218, 0 lost).
+           V3.7 + V3.4 done 14:10Z (room 174a43): h4 families/ask median 1 max 3, data=ref 36% families / 28% picks.
+           V3.8 done d2190eb (every committing ask, batch twins).  Open: flip the V3 default on.
+  :order: V3.6 (done) ; V3.7 -> V3.4 green -> default on.  OA 54 V3.5 (live, dev D5) runs opt-in PRG_ASK_COMMITS_V3=1 in parallel;
+          it does not wait for default on (OA 54 V3.5 :needs:, 792560e).
+  :test_tool: bench/assert-commits.sh (+ v3 fixtures) ; ops84 twin fixtures ; replay gold250/hold250 UNION no loss
+** apply
+  - [X] V3.1 (f995556) (expression first, fall back to data) classifier: each pick -> data=ref when all its sources are xlsx sheets of the open workbook or an
+        earlier commit's t_/n_; else data=value (base rows + op).  Uses the pick's srcs/file (prg-ask.sh :935-952).
+  - [X] V3.2 (f995556) commits.json v3: {seq, step, data:ref|value, name (t_<step>|n_<step>), parent[], op{} (L.7, ALWAYS), sql, check{rows,
+        cols, sha}, sha=sha256(op+src_sha), src_sha, answer (base rows, value only), sheet}.  ref commits write no answer file.
+        :needs: V3.1 (L.7 done)
+  - [X] V3.3 (f995556) op{} references parents by name (table:"t_join" / "n_filter"), not by seq, so the OA renderer is
+        local.  check.sha = sha256 of the sqlite result rows (sorted canonical JSON).
+** verify
+  - [X] V3.4 assert-commits v3: on the h4.28 asks, commits/ask median <= 2 max <= 6 ; data=ref share reported (the target is 81 G6; see its :interrupt:) ;
+        old consumer (no kind) still applies data commits (D5).
+        :status: 2026-10-08T12:30Z cj01 h4 37 valid asks, PRG_ASK_COMMITS_V3=1 PRG_ASK_NO_MODEL=1 (/tmp/l9/h4v3.tsv):
+                 commits/ask median 1 (ok), max 18 (2043 #19, 1.51 MB, pages of 99,985 chars) -> 1/37 > 6 RED;
+                 op.kind!=rows 20/38 commits (53%); data=ref 0/38 -- NOT a classifier verdict: the harness set no
+                 PRG_ASK_WORKBOOK, and isRef needs the open workbook.  Upper bound: 21/38 (55%) commits read one xlsx
+                 sheet -> even then < 80%.  Follow-up = V3.7.
+        :done: 2026-10-08T14:10Z c-box (room 174a43, with V3.7): h4 22 valid asks (26 run: p54 x4 rc=5 bin2md --corpus,
+                 CIH native x2 inputs absent), V3+J4 ON, PRG_ASK_NO_MODEL=1, PRG_ASK_WORKBOOK = case workbook (S1/S4),
+                 PRG_ASK_BUDGET=1e9 (keyword arm unbounded -> 4/22 over LIMIT, rest v1 = 1).  commit families (Tables,
+                 pages of one Table = 1) per ask: median 1, max 3 -> GREEN (was 13 Tables / 207 entries on 2043).
+                 Raw entries: median 1, max 197 (2043: 195 lossless rows-only pages of ONE t_rows_1, 19.5 MB of base rows).
+                 data=ref: 4/11 families (36%) of the 4 committed asks; picks 35/124 (28%) are open-workbook sheets.
+                 < 80% target -- the h4 value picks read csv/docx/other xlsx (not the open workbook), not a classifier miss.
+                 old consumer (no kind): values pages still carry answer + sha (D5, assert F8o).
+  - [X] V3.5 twin fixtures ops84/: per op one {sql, op, input table, expected rows}; posted to dev for OA 54 V3.4.
+        met by J.1 (e7bf31a, ops84 8 ops / 7 kinds, check 16/16); flipped by author cj07 12:45Z.
+  - [X] V3.6 replay gold250/hold250 (PRG_ASK_COMMITS_V3=1, + h4.28 commits/ask, bytes/ask = old L.10): UNION recall
+        no loss vs 225/218 with data=ref commits counted by check rows.  Green -> make V3 the default (G6 says "every").
+        Same run serves 81 V3.1 D replay -- do it once (needs the iter4 frozen plans: a box with askbench-eval plans/iter4).
+        done 12:49Z cj01 (U1 26e06f): askbench-eval replay/iter4.v3u1 @69c46beb, prg 38e1332, V3 ON: UNION gold 225/250,
+        hold 218/250 = k84, 0 lost 0 gained, 500/500 rows.  commits/ask median 1, max 54 gold / 46 hold, 67/500 > 6
+        (V3 OFF l84u1 @0401a4a7: max 24, 23/500 > 6): data=value pays base rows + op commit, so paged big row sets
+        double.  bytes/ask median 57 KB / 55 KB, max 1.9 / 2.3 MB.  Recall gate green; default-on waits on V3.4/V3.7.
+  - [X] V3.7 (follow-up of V3.4/V3.6) commits budget under V3: (a) data=value base rows of a paged pick go in ONE commit
+        family (pages = one Table t_<step>, op commit once, not per page); (b) rerun h4 with PRG_ASK_WORKBOOK = the
+        case's open workbook (askbench sets/*.jsonl `workbook`) so data=ref is measured, not 0.  Gate = V3.4.
+        :needs: V3.1-V3.3 only (done f995556)
+        :done: 2026-10-08T14:10Z (room 174a43): (a) pages = ONE Table already by J.4 (fbc7733: data pages op rows
+               t_<step>, ONE expression commit n_<step>); V3.7 adds: adjacent data=ref picks (open-workbook sheets, no answer
+               file) pack into ONE ref commit op {kind:batch, ops[]} (PRG_ASK_COMMIT_REF_MERGE=0 off), check rows keyed
+               by (q,r).  2081: 20 -> 5 entries (18 sheet refs -> 1), 2112 7 -> 5, 2043 207 -> 197 / 13 -> 2 Tables.
+               (b) h4 rerun with PRG_ASK_WORKBOOK: numbers under V3.4.  assert-commits 175/0 (F8.kinds: one n_rows batch).
+  - [X] V3.8 (done d2190eb, room U7 3180e2, wi 84/V3) under PRG_ASK_COMMITS_V3=1 EVERY committing ask takes the V3 path, not
+        only asks > 100k: ask-commits.js no longer exits early when the ask fits (if it has sqls+cells); fitting asks are never
+        paged/halved (OVER gate), so a fitting ask = t_<step> data + n_<step> ref commits + J twins.  Flag off = v2 unchanged.
+        Limits not raised.  assert-commits 181/0 (new F1v.{groups,flat}: fitting ask -> [t_filter, n_filter] js ok, schema ok).
+        :measured: 2026-10-08 h4.28 V3 ON, PRG_ASK_NO_MODEL=1, PRG_ASK_WORKBOOK = case workbook: 22 valid asks (p54 x4 rc=5,
+               CIH x2 rc=4 as at V3.4); commits.json on 22/22 (was 6/28 = over-budget only), commits/ask median 2 max 7.
+               twins ok 19 / non-batch 21 = 90.5% (G7 green) BUT asks with >=1 twin 7/28: S2/S3 (no xlsx) and most S1/S4
+               picks are ref-merged into ONE n_* op{kind:batch} (V3.7) and batch twins are none by design.
+               PRG_ASK_COMMIT_REF_MERGE=0: twins on 10/28 but share falls to 30/77 (template sheet-ref twins fail).
+        batch twins (same item, 2nd pass): ask-js twins op{kind:batch} member by member -- member m = op.ops[m] over pick
+        st.qs[m]'s cells, each member template projected onto the commit's union header (missing col -> null), concatenated;
+        template-only (no agent call / fix loop for a batch).  A truncated pick (sql[].truncated, read from case.prg.db) twins
+        as op + limit = the distinct rows it ships (the cut is already declared on sql[]; never a silent LIMIT).
+        PRG_ASK_JS_DEBUG=1 writes js_diff on non-ok commits.  assert-commits 183/0 (new F8.*.jsbatch; F8 jsrun input = every
+        member table for a batch).
+        :measured: 2026-10-08 h4.28 rerun V3 ON, NO_MODEL=1, WORKBOOK: commits.json on 26/28 (CIH-04/07 rc=4 only),
+               asks with >=1 ok twin 24/28 (was 7/28), twins 46 ok / 2 fail, non-batch ok 23/24 = 95.8%.
+               left: batch none on S2 soc-13-1023, S3-3508, 3 S4 (a member template null: key-only cells / WHERE not parsed);
+               S4 soc-15-1241 seq 3 fail (a member's db rows exceed its pick: filtered pick shipped untruncated).
+
+* Phase J -- JS twin producer: sqlite == node(js) before commit (room `commits`, pair OA 54 J in `dev`)
+  :needs: {"tier":"wsl"}
+  :order: J.1 (done) -> J.2 -> J.3 ; J.4 in parallel with J.2 (needs only J.1 jstwin.js + V3 f995556, both done) ;
+          J.5 last (needs J.3, J.4 only -- not L.9/L.10; its replay = the ONE V3.6 replay).  cleanup 12:40Z c09.
+          J.1 (ops84 with js) is posted to dev for OA 53 J.1 / 54 J.3; J.2 (js in commits.json) unblocks OA 54 J.3 live; J.5 is this plan's gate, not an OA wait.
+  :met: 82 V3 (stream -> ONE Table t_<step>, --table/--commits) done OA 067385d3dc3 -- J.4's 82 side exists ;
+        82 V3.3 / 81 V3.2 consume J (they verify, J produces -- no work duplicated there).
+  :kiss: one fixture (ops84: sql+op+excel+js+expected, shared with L.9/V3.5), one runner file, one judge, rules J1-J5 --
+         items below say only WHAT is new, not the protocol again.
+  :test_tool: .github/skills/prg/test/fixtures/ops84/check.sh (per op: sqlite == node(js) == expected) ;
+              bench/assert-commits.sh (js_status, js_bytes) ; replay gold250/hold250 UNION no loss
+** apply
+  - [X] J.1 seam fixture: ops84/ops.json gains `js` per op (8 ops / 7 kinds, hand-written reference twins); check.sh runs each
+        with system node over the CSV rows and asserts == sqlite == expected.  (link ".github/skills/prg/test/fixtures/ops84/README.md")
+  - [X] J.2 producer: the code agent writes js per pick next to its sql (user 10:59Z: "leverage the code agent
+        capability to write code"); a per-kind template from op{} is only the fallback when there is no model round.
+        Judge = runner .github/skills/prg/jstwin.js (stdin {js, input} -> rows JSON, 5 s timeout, node from PATH;
+        J.1 check.sh calls the same file) vs the sqlite rows -> check + js_status, written by ask-commits.js.
+        :needs: J.1 (L.7 only for the fallback)
+        DONE (U3 790bee): .github/skills/prg/ask-js.js, hooked in ask-commits.js (V3); one batched forced-tool
+        prg-llm call per ask (jobs grouped by op+inputs+cols+sql); op{} template fallback (rows/filter/sort/
+        distinct/group, SQL WHERE -> JS).  commits.json v3.1 js/js_status(ok|fail|none)/js_bytes (schema).
+        Measured F8 mixed ask: template 21/21 ok (1 none = cite), real agent 21/21 ok round 1, js_bytes median
+        86 max 123.  assert-commits F8.*.js + F8.*.jsrun (jstwin rerun vs check rows x cols) 169/169, ops84 16/16.
+        h4.28/cihc-24 live run dirs are on cj02/cj04 -> the live G7 number rides J.5.
+  - [X] J.3 fix loop + minimize (J2/J3): row diff -> agent rewrites js -> jstwin rerun, max 3 rounds; then shorten
+        and re-judge.  Inside the ask's existing model round (no new ask mode).  Report js_bytes median/max.  :needs: J.2
+        DONE (U3 790bee): first 5 differing rows fed back, PRG_ASK_JS_ROUNDS (3); minify kept only if still green;
+        red after max rounds -> js_status fail, js dropped.  assert-commits F9 (stub agent: bad then right):
+        fixloop ok + minimized <70 B, 3 rounds/3 calls, ROUNDS=1 -> fail.
+  - [X] J.4 data=value (J4): ask-commits.js emits the data commit (op{kind:"rows",table:"t_<step>"}, as 82 V3
+        writes it), then the expression commit with parent=[data seq]; its js verified on the shipped base rows.
+        :needs: J.1 (jstwin.js judge, e7bf31a) -- V3.1 done f995556.  Not J.2: the data->expression ordering and the
+        base-rows judge are independent of who writes the js (ops84 twins / op{} template until J.2 lands).
+        :done: 2026-10-08 -- under V3 each non-ref family's value commits carry op{kind:"rows",table:t_<step>};
+        then ONE expression commit n_<step> (data:"ref", parent=[family data seqs], op = the pick op, check over
+        the family cells).  Its js/js_status/js_bytes come from J.2 twin() (ask-js.js), judged on exactly the rows
+        the data commits ship.  Opt-out PRG_ASK_COMMITS_J4=0.  assert-commits 175/0 (F8.*.j4pair, F8.*.j4js
+        re-judges from the data answer files, F8n.*.off); ops84 16/0.  38a75c2 had stray merge markers; fixed in the next commit.
+** verify
+  - [X] J.5 G7 gate on h4.28 + cihc-24 asks ; replay no recall loss ; post shas to commits + dev.
+        :done: 2026-10-08T14:20Z cj02 (U5 7268b8), prg fbc7733, PRG_ASK_COMMITS_V3=1 (J4 on), agent = prg-llm (L-server):
+        replay askbench-eval replay/iter4.j5u5 @60ac2630: UNION gold 225/250 hold 218/250 = v3u1, 0 lost 0 gained (GREEN).
+        twins (js_status over 140 committing asks, 1494 commits): ok 989 / fail 1 / none 504; js_bytes median 31 B, max 444 B.
+          ref (expression) commits 956: ok 703, fail 1 (filter with a nested IN-subquery, agent returned no js), none 252
+            = 249 op.kind=batch (multi-op merge, not twinnable by design) + 3 lookup (multi-q/key-only skip).
+          G7 share: ok / non-batch expression commits = 703/707 = 99.4% (>= 90% GREEN); all ref incl. batch = 703/956 = 73.5%.
+        h4 (37 valid asks of cj01 /tmp/l9/h4ok, PRG_ASK_NO_MODEL planner, agent twins): 8 asks commit, 63 commits,
+          23/23 twins ok, js median 13 B; ref 25 = 20 batch + 5 ok.  cihc-24 sql-score --arm model V3+J: mean_addr_recall
+          0.986 (base 0.985, no loss); 7 asks commit, 18/18 twins ok; ref 20 = 17 batch + 3 ok.
+        Open (not J.5): batch commits carry no js -> split a batch op into one expression commit per op (V3.7 / K) if
+        OA 54 J needs a twin on every ref commit.
+
+* Phase Z -- integrate / E2E (with OA 54 Z, one shared iter; bench on odsp per R-BENCHPLACE)
+  :room: = dev D6r 93588a (D6 c87a24 closed; joint 54 Z.1 = 82 Z.1 = 84 Z.1).  topic 76d4d9 and commits a053ab are stale (replaced by D6).
+  - [ ] Z.1 hotsync PIN + prg to cj02-04, then take part in the 54 Z.1 / 82 Z.1 joint onx iter (D6).
+        - cihc-24: no regression vs off.
+        - The 54 set: the Phase-G formula check shows live formulas on the cells this plan carried.
+        :needs: D5 (54 live) -- A.3, C.3, 54 C, 81 E all done
+  - [ ] Z.2 flip Goal; post done on dev D6r 93588a with shas + a finding in commits on which refs/fo shapes landed (topic/cih are retired for 84).
+
+* Decisions
+  - D1 54 B is not redone here.  84 A.2 is its cluster-side gate.  (54 B done 6879ad1; takeover clause moot.)
+  - D2 `f` is spelled as bin2md spells it: no leading `=`, function case as stored.  The writer adds `=`.
+  - D3 hyperlinks stay out (54 D3 default; xlsx.c:1036 by design).
+  - D4 mergeCell, CF, DV and pivot (12/5/2/4%) are NOT carried in 84.  They are formatting or structure, not values
+    a formula needs.  The result workbook gets them from the 54 E matrix when the task ASKS.
+    Revisit after Z with a census of task text.
+  - D5 refs and fo are optional and additive.  An old consumer that ignores them still works (v stays authoritative).
+  - D6 no change to prg-ask.sh budget rungs or the vanilla limit (81 owns them).
+  - D7 f stays out of the LLM prompt by default.  answer-cells / cells-md show only a formula mark; the writer
+        uses f, the model does not.  PRG_ASK_F=text opts in.  This keeps the 81 budget.
+  - D8 f is emitted only where `a` is (the same_tbl guard, query.c ~760).  Computed and aggregate columns get no f,
+        because a wrong formula is worse than none.  This is the rule for 54 B.1, restated so C.2 can rely on it.
+
+  - D9 :interrupt: B.4 adds soffice as a dependency of the corpus step (it is optional and falls back when
+        absent).  The alternative is a formula evaluator in bin2md, rejected as a recalculation engine (KISS).
+        Proposed: soffice recalc, behind PRG_RECALC=1 until the D replay shows a delta >= 0, then on by default.
+    :status: implemented as proposed (B.4 e1073a3); no verbatim ruling recorded -- human confirm to close
+
+  - D-shared :interrupt: bin2md X.1 says "never reconstruct a formula the file omits".  92% of formula cells are
+    shared children, so without reconstruction G1 fails on every fill-down column.  Proposed: reconstruct -- OOXML
+    defines a shared child as the host f translated by offset, so this reads the file rather than guessing.
+    :status: implemented as proposed (B.0 bin2md 6879ad1); no verbatim ruling recorded -- human confirm to close
+
+  - D10 (2026-10-08 third wave) stop tuning recall-within-limits in prg ask (81 C.9 rungs/cols): freeze
+        WIDE_BUDGET=inf and spend on Phase K.  Size is solved by splitting into commits, not by cutting.
+  - D11 rooms: Phase K + 82 run in room `commits` (3-5 boxes) so a 429 flush in topic/cih does not stall them;
+        OA 54 runs in `dev`.
+  - D12 commits read = UNION (human 2026-10-08 05:55): ctxcore reads/answers from all commits; the last commit is
+        placement only (answer sheet), not a relevance-cut summary.  K.4 measured LAST 114/118 vs UNION 225/218.
+  - L-D1 (2026-10-08, user via OA 54 I-D2) SQL op <-> Excel formula twin: prg ask computes in SQL and tags the
+        op; OA writes the Excel twin.  :rejected: OA parses SQL text (brittle).  :rejected: raise LIMIT (54 D1).
+        -> extended by V3-D (Commits protocol v3, user go 08:40Z).
+  - J-D (2026-10-08T10:59Z, user) tested vanilla-JS twin per commit -- full text in "Protocol v3.1" (Phase J).
+  - K-D (user 2026-10-08, ruled in 81 Phase K / D-K1) every prg ask runs SQL and the rg/jq/parallel token stream
+    CONCURRENTLY (precise mode included; no db = tokens-only).  For 84: commits (K, V3, J) are produced from SQL
+    results only -- the token_stream is agent evidence beside the commits, never a commit, never twinned, never
+    carries f.  A tokens-only ask (no case.prg.db) emits 0 commits by design: count it as "no-db", not as a G6/G7
+    miss or a commits failure.  The commits.json size rule (<= 100k per artifact, G4/G5) is unchanged; the
+    token_stream stays under the 81 L.2 top-k trim (PRG_ASK_EVIDENCE_K) and the F4 last-commit trim (K, line ~423).
+
+* KISS audit
+  - Commits reuse answer.schema + bin2md --query; the only new file is the commits.json log.  No new ask mode:
+    v1 is the commits case with one step.
+  - Two new shapes (k=name/_names, refs+fo), each justified by a MEASURED fact (Rate unresolvable; D5 split into _r0).
+  - A dependency graph or recalculation engine was rejected: one fo boolean decides live vs value.
+  - J adds no runtime: system node + sqlite (bin2md) already exist; one runner file (jstwin.js), js is an optional
+    field, the judge is sqlite + node, the fixture is ops84 (L.9) -- nothing in J is a second copy.
+  - D.2 is conditional on D.1.  It may be a no-op.
+  - No new ask mode: A.2 reuses PRG_ASK_CELLS.  The PIN is bumped once.

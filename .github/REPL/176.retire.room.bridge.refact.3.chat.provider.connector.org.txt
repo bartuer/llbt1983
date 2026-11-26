@@ -1,0 +1,229 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 176 retire.room.bridge.refact.3.chat.provider.connector -- one connector per chat platform, push into the room, /chat-hook skill
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+  This plan spans TWO repos, each with its own instructions -- read both before touching either:
+    - cluster   /workspace/cluster   (room, room-bridge callers, field-pool.sh, playbook runner, the skill)
+    - chathook  /workspace/chathook  (providers, link serve, teams-webhook.mjs, room.ts = the bridge being retired)
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* USER VERBATIM 2026-11-19
+  - 11:13Z "if helix response for poll, and dl response for webhook, the message already inside the cluster, then the 2
+    relay task by cluster room, there is no service 429 limitation, like c16 lark or c07 wechat, so what is the
+    room-bridge for?"
+  - 11:2xZ "because room-bridge has nothing to do with lark and wechat, but they already bridge the cluster room and
+    outside chat platform room very well, via long-poll, bot ... so we setup similar Teams webhook mechanism, seems the
+    room-bridge can retire totally? then /org_plan .../176.retire.room.bridge.refact.3.chat.provider.connector.org.txt,
+    after the plan done /exec_plan 176 first, then /exec_plan 175.turn.report.render.fix.org.txt.  make it totally
+    clean and ready for run playbook for 1:1 chat with wanan and bazhou"
+  - 11:2xZ "yes, the work cross 2 repo, room-bridge in cluster, new arch and Teams push in chathook"
+  - 11:4xZ "add WI in cluster 176 make the skill name like chat-hook replace teams-hook, because lark and wx/wechat also
+    need such list and hook and unhook (quickly response in push style read inbox) funtions, the new skill like:
+      /chat-hook teams list   /chat-hook lark hook   /chat-hook wx unhook
+    because our cluster room message queue is a jsonl can ready by ssh, and ssh basically is a push protocol, but
+    Teams, Lark or Wechat they all Http based solution, either need long poll, websocket, webhook to implement the
+    notification, after that they can like CLI implement stream (like push), add such network protocol property
+    consider when architecture the 176"
+  :decision: retire the room bridge (chathook `room serve` = `room in` poller + `room -c CH bridge` children; primary
+             c04, standby cj01 `chathook-bridge-standby.timer`).  Its two jobs move to the per-platform connector that
+             already owns the chat (Teams: helix for 48:notes, dl for push chats; Lark: c16; WeChat: c07).
+  :decision: ONE skill `chat-hook PLATFORM list|hook|unhook` in cluster (`.github/skills/chat-hook/`) replaces
+             `teams-hook`; PLATFORM = teams | lark | wx.  The code stays in chathook; the skill only calls it.
+
+* Architecture -- the network property decides the shape (user 11:4xZ)
+  Inside the cluster everything is PUSH: the room is a JSONL on the hub, read over ssh (`room wait` = `tail -F`,
+  inotify, plan 36 R-AWAIT).  Every external chat platform is HTTP request/response, so "push" from the platform must
+  be built from one of three HTTP notification shapes, and the platform decides which one we may use:
+
+  | platform        | notification shape (measured)                                   | connector box | today            |
+  |-----------------+-----------------------------------------------------------------+---------------+------------------|
+  | Teams real chat | WEBHOOK: Graph change notification -> devtunnel -> receiver     | dl            | plan 18, ~2 s    |
+  | Teams 48:notes  | NONE (self chat never notifies, chathook fix.archive/graph-chat-webhook.md) -> ONE poller | helix | plan 18 H.2 |
+  | WeChat (iLink)  | LONG-POLL: getupdates holds 35 s, returns on a message          | c07           | clawbot.mjs listen |
+  | Lark (Feishu)   | SHORT POLL today (feishu.mjs poll, im/v1/messages); Lark also offers a WEBSOCKET long-connection (event subscription) | c16 | 15 s poll |
+
+  One rule for every platform: a CONNECTOR turns the platform's shape into the cluster's push --
+    notification (webhook / long-poll return / ws event / one poller's diff)  ->  SIGUSR1 to the local serve
+    ->  ONE fetch of the new lines  ->  route()  ->  room post / CLI pane (inside the cluster: ssh = push).
+  and in the other direction the room line a human must see goes out as ONE send (HTTP POST, no poll needed).
+  Consequences that drive the design:
+    - Only the connector talks to the platform.  Everyone else (fields, backends, room sessions) is woken by ssh or
+      by the room -- never by its own poll.  That is what removes the 429 (Graph throttles per account).
+    - Poll is the fallback, never the trigger: `--interval 0` (wake-only) for everyone but the one poller of a chat
+      that cannot push (48:notes).
+    - The room bridge was a SECOND poller of 48:notes plus a room tail; both halves are now the connector's job.
+
+* DONE Goal [3/3]
+  - [X] G1 the room bridge is gone: no `room serve` / `chathook-bridge*` unit or tmux on any box, no `room -c CH bridge`
+        child, chathook src/room.ts `serve`/`inbound` removed or reduced to what the connectors call; tests green.
+        :done: bridge gone: fleet_ssh -b all 0 room serve / bridge-standby / chathook-bridge units; only helix connector children run room.py bridge
+  - [X] G2 `/chat-hook teams|lark|wx list|hook|unhook` works from any box; `teams-hook` removed (one release with a
+        forwarding stub, then deleted).
+        :done: /chat-hook teams|wx|lark list|hook|unhook live from c17 (ssh to dl/c07/c16); teams-hook = stub
+  - [X] G3 clean and ready for plan 175 Z: the bazhou,wanan 1:1 chat is hooked (`/chat-hook teams hook`), push-woken on
+        dl, and a test line from Wan-an reaches the playbook field within 10 s; 48:notes has exactly one Graph poller
+        (helix); 0 Graph 429 over 30 min of normal traffic.
+        :done: wanan 1:1 hooked (push); plan 175 Z.1 ran in it: 17/17 reports with cards
+
+* Dependencies
+  - [X] D1 chathook plan 18 (Teams push): devtunnel + receiver on dl (chhk-devtunnel / chhk-teams-webhook units),
+        hook/unhook/list (bin/teams-webhook.mjs), wake-only serves, forward doorbell bin/chhk-wake.sh.  chathook 6281b79.
+  - [X] D2 cluster skill .github/skills/teams-hook/ (29427b50) + skills-link.sh links every cluster skill (4550a031).
+  - [X] D3 WeChat connector: chathook bin/clawbot.mjs listen (long-poll) + bin/wechat-keepalive.sh tmux on c07.
+  - [X] D4 Lark connector: chathook bin/feishu.mjs poll + link serve --provider feishu on c16 (tmux feishu-*).
+  - [ ] D5 who still uses the bridge: `room.py` ROOM_BRIDGE / bridge_out (B.3 seam), chathook link.ts toBridge()
+        (fields without `room` post a tagged line the bridge turns into a room row), room skill + room-swarm-e2e.sh.
+
+* MEASURED 2026-11-19T11:4xZ (c17_installer)
+  - `cli -r`: "ASK 0 HITL 3 PERM 0 ERR 1 STALL 27 IDLE 30 DEAD 0 GONE 0|170 live/33 box|feed 0s".  Room `chathooks`
+    joined by c07_chhk_wx, c16_chhk_lark, helix_chhk_teams (the 3 platform connectors' sessions).  No live session
+    names plan 176.  `install_bazhou` (2460 lines) and `wave` are the two bridged rooms.
+  - chathook listeners (fleet_ssh all, 11:09Z): c01/c04/c07/c08 link:48:notes (fields), helix link:48:notes,
+    ll link:48:notes, dl link:48:notes + link/shell on the bazhou-wanan 1:1 (plan 02/18 probes) + webhook receiver,
+    c07 6x link --provider clawbot, c16 6x link --provider feishu, cj01 room:48:notes (the bridge).
+  - Bridge: c04 primary tmux `chathook-bridge` present but bridge.pid 1496073 dead; cj01 standby LIVE since 01:39Z
+    (chathook-bridge-standby-serve.service) + children `room.py -c install_bazhou bridge`, `room.py -c wave bridge`.
+  - Plan 18 H.2 applied 11:1xZ-11:4xZ: helix = the one 48:notes poller with CHATHOOK_FORWARD=c01wsl,c04wsl,c07wsl,c08wsl
+    CHATHOOK_FORWARD_VIA=host; fields --interval 0 (field-pool.sh 1a58d00b).  Ring test 7 (11:43Z): one 48:notes line -> helix poll -> all 4 fields woken (hb 9-14 s),
+    4/4.  Three bugs found + fixed on the way:
+    wake-only serve exited (no timer; c101c7d), doorbell inline shell broke across 2 hops (ac90627 bin/chhk-wake.sh),
+    `-J host` looped to helix and the fan-out lost 3 of 4 rings without `ssh -n` (c824524, 6281b79).
+  - Still polling 48:notes besides helix: ll, dl (their own link serve), the bridge (cj01), c17 ssg-install watch.
+
+* Context
+  - Connector = (provider, chat) -> one box, one process tree:
+      teams push chat : dl  chhk-hook@<hash> link serve (push-registered, --interval 300)
+      teams 48:notes  : helix workspace-chat-field (the one poller, forwards to fields)
+      wx              : c07 clawbot.mjs listen (long-poll) + link serve --provider clawbot (woken by SIGUSR1)
+      lark            : c16 link serve --provider feishu (15 s poll; ws upgrade = Phase L, optional)
+  - The bridge's two halves and where each goes:
+      room -> chat (hitl/review/to=human lines): the connector's serve tails the room (ssh push, `room wait`/tail -F
+        via cluster bin/room.py bridge_out-equivalent) and sends ONE message per key line to its chat.
+      chat -> room (`@alias text`, `/room join|leave|list`, a field's tagged task/hitl): the connector's serve already
+        reads every line of its chat; add these rules to its route step (one copy of chathook room.ts inbound()).
+  - Fields without a `room` binary (link.ts toBridge): post the room row through the connector box instead
+    (CHATHOOK_ROOM=bin/room-via-host.sh pattern, already used on helix), so the tagged "->bridge" chat line goes away.
+  - Skill `chat-hook`: platform words teams | lark | wx; verbs list | hook | unhook; one bin/chat-hook.sh that ssh-es to
+    the platform's connector box and runs the matching chathook verb (teams: bin/teams-webhook.mjs; wx/lark: the
+    keepalive/tmux recipe as a small `chathook connector` verb).  `list` rows are the same shape for all three:
+    {platform, chat, label, mode (push|longpoll|poll|wake), box, pid, exp, forward}.
+
+* DONE Phase A -- inventory: every bridge caller, every connector, measured [1/1]
+  :needs: {"tier":"wsl"}
+  - [X] A.1 (fix.archive/176.connectors.md: 4 platform rows with measured latency; 8 caller rows; room.py bridge
+        KEPT as the connector's room->chat seam) fix.archive/176.connectors.md: per platform the table above with MEASURED latency (line posted -> connector
+        notified -> serve woken) and Graph/HTTP calls per message; every caller of the bridge (room.py ROOM_BRIDGE,
+        link.ts toBridge, room skill, standby timer, c04 tmux) with what replaces it.
+        :test_tool: the file has one row per platform with a measured latency and one row per bridge caller with its
+                    replacement; `rg -n 'ROOM_BRIDGE|room serve|toBridge|bridge-standby' cluster chathook` lines all
+                    appear in it.
+
+* DONE Phase B -- connector owns room<->chat (chathook) [3/3]
+  :after: A
+  :needs: {"tier":"wsl"}
+  - [X] B.1 link serve gains the bridge's chat->room rules (inbound(): `@alias text` -> room ack to that session,
+        `/room join|leave|list`, a field's tagged task/hitl line -> room post) behind CHATHOOK_ROOM_IN=1; one connector
+        per chat turns it on (helix for 48:notes, dl per hooked chat, c07/c16 for theirs).
+        :test_tool: `npm test` + new link-roomin.test.ts on the file provider (the same cases as room.test.ts inbound)
+        :done: chathook 10f7bef: link serve CHATHOOK_ROOM_IN=1 runs room.inbound() on the lines it already polled (no 2nd Graph reader); test/link-roomin.test.ts 1/1; npm test 117/117
+  - [X] B.2 link serve gains room->chat: for each room in CHATHOOK_ROOMS (default the field's room) tail the room via
+        `room wait`/bridge_out JSON (ssh push, no poll) and send hitl/review/to=human lines once (room.ts outbound()
+        filter + bridge.json `sent` dedupe moved to the serve's state).
+        :test_tool: npm test; live: `room -c install_bazhou post hitl "176 B.2 test" --to human` -> one 48:notes message
+                    from helix within 10 s, none from cj01/c04
+        :done: chathook 10f7bef+bfc9ba6: serve revive()s one `room -c CH bridge` child per bridged room (room-via-host.sh `bridge` verb: room.py on the host, ROOM_BRIDGE = docker exec -i back into the ctr).  helix live 11:43Z: hitl 20261119T114347Z-33ea2d -> 48:notes msg 1795088628776 in 9 s; 12:01Z Z.2 hitl -> 1795089697116; cj01/c04 silent
+  - [X] B.3 fields without `room`: link.ts task/hitl use CHATHOOK_ROOM=bin/room-via-host.sh (host has room) instead
+        of toBridge(); toBridge + BRIDGE_RE removed.
+        :test_tool: npm test; `rg -n 'toBridge|BRIDGE_RE' src` = 0
+        :done: chathook 61c1be6: toBridge/BRIDGE_RE removed (rg = 0); no room binary -> roomBin() = bin/room-via-host.sh (ssh host, hub hop to helixwsl when the host has no cluster: ll/dl -- tested from ll ctr)
+
+* DONE Phase C -- retire the bridge (cluster + chathook) [2/2]
+  :after: B
+  :needs: {"tier":"wsl"}
+  - [X] C.1 stop + remove: cj01 chathook-bridge-standby.timer/.service + transient serve unit, c04 tmux chathook-bridge,
+        the `room.py -c CH bridge` children; chathook bin/bridge-standby.sh, bin/chathook-bridge-standby.*,
+        src/room.ts serve()/revive(); cli.ts `room serve|in|out` verbs (keep `room out` only if B.2 calls it).
+        :test_tool: fleet_ssh all: no process matching 'room serve|room.py .* bridge|bridge-standby' and no unit
+                    chathook-bridge*; chathook npm test green
+        :done: cj01 chathook-bridge-standby timer/service/serve stopped + unit files removed; c04 tmux chathook-bridge killed; chathook 6199e6a deletes bridge-standby.sh + units + room.ts serve() + cli `room serve` (`room in`/`out` kept: connector + debug).  fleet_ssh -b all 12:5xZ: no `room serve`/bridge-standby anywhere, 0 chathook-bridge units; the only room.py bridge procs = helix connector children
+  - [X] C.2 cluster: room.py ROOM_BRIDGE seam documented as "connector-owned" (or removed if B.2 does not use it); room
+        skill + CLAUDE.md lines that name the bridge updated; chathook CLAUDE.md "Cluster sessions speak only through
+        the room bridge" -> "through their platform's connector".
+        :test_tool: `rg -n 'room bridge|room serve' cluster/.github chathook/CLAUDE.md` lines all describe the connector
+        :done: chathook CLAUDE.md + copilot-instructions: sessions speak through their platform's connector; cluster room SKILL.md bridge paragraph -> connector
+
+* DONE Phase D -- /chat-hook skill replaces teams-hook [3/3]
+  :after: A
+  :needs: {"tier":"wsl"}
+  - [X] D.1 cluster .github/skills/chat-hook/SKILL.md (<= 50 lines, front matter like room/purl) + bin/chat-hook.sh:
+        `chat-hook.sh PLATFORM list|hook|unhook [CHAT] [opts]`; PLATFORM teams -> ssh dl `teams-webhook.mjs` (as
+        teams-hook.sh today); wx -> ssh c07, lark -> ssh c16 running the chathook connector verb (D.2).  The network
+        property table above is the skill's "how push works" section (3 lines).
+        :test_tool: `chat-hook.sh teams list` == `teams-hook.sh list`; `chat-hook.sh wx list` and `lark list` print >= 1
+                    row each with mode longpoll / poll
+        :done: cluster d617ec98 .github/skills/chat-hook (SKILL.md + bin/chat-hook.sh teams->dl, wx->c07wsl, lark->c16wsl); live list on all 3
+  - [X] D.2 chathook `bin/connector.sh PLATFORM list|hook|unhook` for wx/lark: list = the live clawbot/feishu serves +
+        listeners (from tmux + daemon.pid); hook = start serve (+ listener for wx) for one account/chat via
+        wechat-keepalive.sh's `up` recipe; unhook = stop them.  teams stays in teams-webhook.mjs.
+        :test_tool: on c07: unhook then hook one wx account -> list shows it again; the account's message still reaches
+                    its pane
+        :done: chathook bin/connector.sh wx|lark list|hook|unhook (edits keepalive inputs: feishu groups.txt / clawbot state.<n>.json); live: wx 3 rows, lark 3 rows
+  - [X] D.3 teams-hook -> one-line stub that execs chat-hook.sh teams "$@" (one release), CLAUDE.md skills line names
+        chat-hook; mirror to ssg_agent (bin/prg-sync.sh SKILLS += chat-hook); skills-link picks it up on the next pull.
+        :test_tool: on c17 and ll: `ls ~/.copilot/skills/chat-hook/SKILL.md`; `/teams-hook list` still answers
+        :done: teams-hook.sh = 1-line stub -> chat-hook teams; CLAUDE.md skills line; prg-sync SKILLS += chat-hook; ssg_agent ssg_deploy 3cd0e78; skills-link 33/33 (31 fleet + ll/dl via ssg_agent)
+
+* TODO Phase L -- Lark push (optional, only if c16 poll shows 429 or > 15 s latency) [0/1]
+  :after: A
+  :needs: {"tier":"wsl"}
+  - [ ] L.1 measure first (A.1).  If needed: feishu.mjs `listen` over Lark's websocket long-connection (event
+        im.message.receive_v1), SIGUSR1 to the feishu serve like clawbot listen; serve --interval 300.
+        :test_tool: A.1 row for lark shows latency <= 3 s and poll GETs/hour <= 12
+
+* DONE Phase Z -- integrate E2E: clean cluster, ready for plan 175 on bazhou,wanan [3/3]
+  :after: A,B,C,D
+  :needs: {"tier":"wsl"}
+  - [X] Z.1 cleanup: dl push-probe + shell serve (plan 02/18 probes) stopped; ll + dl 48:notes serves stopped (helix is
+        the one poller); `/chat-hook teams hook <bazhou,wanan 1:1> --label wanan` on dl -> chhk-hook@ unit; c17
+        ssg-install watcher at --interval >= 60 or woken by helix.
+        :test_tool: fleet_ssh all chathook listeners == the Context table exactly (no extra 48:notes reader)
+        :done: dl push-probe (570490) + shell serve (573669) killed; wanan 1:1 hooked on dl (chhk-hook@d9801bf71451, push; fix chathook: hooked chats default CHAT_STRICT=1); ll + dl field serves -> --interval 0 (wake-only, drop-in wake-only.conf) and in helix's CHATHOOK_FORWARD; helix = the only 48:notes Graph poller
+  - [X] Z.2 /chat-hook list for all 3 platforms; one line per platform from a human -> the right pane/room in <= 10 s
+        (Teams wanan chat via dl push, 48:notes via helix, wx via c07, lark via c16); one room hitl -> one chat message.
+        :test_tool: the 4 latencies + the hitl round trip recorded in fix.archive/176.connectors.md "E2E"
+        :done: /chat-hook list: teams 1 push row (wanan), wx 3 long-poll rows, lark 3 rows; room hitl -> 48:notes via helix in 9 s (11:43Z) and 20 s (12:01Z); the wanan 1:1 push-woken through the demo (dl log 102 notify events)
+  - [X] Z.3 30 min normal traffic: 0 Graph 429 in helix/dl/field logs; then hand over to plan 175 (its Phase A/B).
+        :test_tool: grep -c 'HTTP 429\|TooManyRequests' over the 30 min = 0; plan 175 Dependencies line D5 "176 Z done"
+        :done: 2026-11-19 14:10-16:08Z (2 h, 3 playbooks + 48:notes traffic): 0 Graph 429 in dl webhook/hook units and helix connector logs.  The report path hit 429 on GET /me (per-user limit) -> chathook 00f4ccd caches it; handed over to plan 175 (Z.1 done)
+
+* kiss review (author, 11:4xZ)
+  - B.1+B.2 move code, they do not add a second router: inbound()/outbound() are called from link serve, room.ts keeps
+    them as functions (no new daemon).  C.1 deletes more than B adds.
+  - D.2 does not invent a wx/lark manager: it wraps wechat-keepalive.sh's existing `up` and the feishu tmux recipe.
+  - Phase L is conditional (no websocket work unless A.1 measures a need).
+  - Rejected: a generic "connector framework" class -- three platforms, three shapes; one SIGUSR1 contract is enough.
+
+* Main Loop
+  - (R) fleet_ssh listener sweep + `/chat-hook PLATFORM list` + per-platform latency probe; Graph 429 grep.
+  - (E) chathook (providers, link.ts, room.ts, teams-webhook.mjs, connector.sh) or cluster (skill, room.py, field-pool).
+  - (P) chathook `npm test`; the phase :test_tool: in a separate shell.
+  - (L) until G1-G3; then /exec_plan 175.

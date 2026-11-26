@@ -1,0 +1,389 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 111 h110.34.case.review -- fair per-case review of the plan-110 bench (offp vs onx r2 vs onx h110e1)
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-20T06:26Z
+  - cli -r: "ASK 0 HITL 0 PERM 0 ERR 0 STALL 56 IDLE 0 DEAD 0 GONE 0|110 live/36 box|feed 0s"
+  - Free workers: 0 IDLE.  Room core (dispatcher c00wsl, where 104 ran) members c05_67_idle, c14_67_idle,
+    c15_67_idle, cj10_67_idle, container_core -- all STALL.  Room repair (c00wsl, backup c03wsl) = c00_repair_orch (this
+    author, orch).  No live session touches plan 111, h110.case or bin/h4-case-review.py.  Join room core (104's group);
+    the C wave size = the IDLE count at post time (<= 2 per box, 98 rule).
+  - The 3 compared iters (askbench-eval/h30c.<iter>/shard.*/ledger.jsonl, all 34 rows, model gpt-6-sol):
+    | iter          | arm  | OA      | invoke  | AL PASS | bench PASS | med wall_s | med calls |
+    |---------------+------+---------+---------+---------+------------+------------+-----------|
+    | h30r2.offp.r1 | offp | 0d032e5 | files   | 19/34   | 3/34       |       78.1 |       4.0 |
+    | h30r2.onx.r1  | onx  | 0d032e5 | ctxcore | 23/34   | 31/34      |      112.5 |       5.5 |
+    | h110e1.onx.r1 | onx  | b8069f9 | ctxcore | 28/34   | 15/34      |      113.1 |       6.0 |
+    AL = af_grade 5e6e0b26b with CopilotDatasets 343bda1 (22 S5 gold.af.json).  All 3 ledgers carry `regrade: AL:5e6e0b26b af`
+    + verdict_bench (askbench-eval 296f734ac, 5f9bd6556).  Bench column = fleet PIN_DS b650835 (0 S5 gold.af.json) ->
+    not comparable; b650835..343bda1 only ADDS files (309 A, 0 M), so case inputs are identical across the 3 runs.
+  - UNFAIR TODAY: h30.debug/<iter>/<case>/row.json still holds the BENCH verdict (h110e1 15 PASS, r2.onx 31, r2.offp 3),
+    and the 104 h30.case briefs/reviews were written on those verdicts.  Any brief built now would repeat that error.
+  - Pair classes (offp / r2.onx / e1.onx, AL): PPP 19; FFP 5 (CIH-04, soc-15-1241, soc-19-2043, soc-19-4061, mc36);
+    FPP 4 (CIH-07, p54-consulting-65, p54-finbench-170, p54-supply-chain-123); PFP 2 (cd23, mc06); FFF 4 (soc-15-2051,
+    soc-19-2041, cd03, mc33); FPF 2 (soc-17-2111, cd10).  offp PASS & e1 FAIL: 0.
+  - Residual rounds h110r0/r1/r2 (<= 13 cases, 110 C/D tuning) are NOT compared: subset runs on intermediate OA, used to
+    pick fixes -> selection-biased.  Cited only as evidence of a per-case cause (h30.debug/h110r?.onx.r1/al.grade.tsv).
+
+* DONE Goal [6/6]
+  - [X] h30.debug row.json verdict/recall for the 3 iters = the AL ledger values (bench kept as verdict_bench)
+  - [X] askbench-eval/h110.case/<scen>__<case>/ for the 34 h30d cases, brief.md with 3 AL-verdict rows (offp, r2.onx, e1.onx)
+  - [X] 34 fair case reviews: query, how e1 solved or failed, what plan 110 changed vs r2.onx, why offp lost (or tied)
+  - [X] h110.case/README.md + README.jsonl: taxonomy, 3-iter k/n columns, pair-class + flip table, fix110 histogram
+  - [X] fix.archive/111.h110.case.review.md; askbench-eval + cluster pushed; room finding posted
+  - [X] bin/h4-case-review.py: --set h4 and --set h30 outputs unchanged (h4.case, h30.case git diff empty)
+
+* Dependencies
+  - plan 104: bin/h4-case-review.py --set h30 (build/stat/check/check-all/taxonomy), h30.case (34 names in case.json .name,
+    104 reviews = query text to reuse), bin/h4-scenario-readme.py (S1..S5 section).
+  - plan 110: h30.debug/h110e1.onx.r1/ (34 dirs + al.grade.tsv), h30.debug/110.rca.md, fix.archive/110.h30c.hc.md
+    (fix list: no_visible re-ask a03f0dc, empty-target re-ask 20c6ed1, prov_dump be93b94, which..cond b8069f9).
+  - plan 105: h30.debug/pairs.tsv (offp files listed vs read; r2 rows only).
+  - c00 CopilotDatasets on 343bda1: `ls $CR/S5/*/gold.af.json | wc -l` -> 22 (110 pitfall).
+
+* Context
+  :USER_VERBATIM_2026-10-20a: "@.github/REPL/104.h30.34.case.review.org.txt and @.github/REPL/98.h4.28.case.review.org.txt
+  are previous review, let's have a fair review by /org_plan create review for 110 bench"
+  - "Fair" = the rules every C phase follows:
+    1. one grader for all compared rows: AL 5e6e0b2 + DS 343bda1.  The bench verdict is cited only to explain a disagreement.
+    2. same 34 cases, same model, same inputs for all 3 iters; the only onx variable is OA 0d032e5 -> b8069f9.
+    3. offp stays as the baseline (off mode is byte-identical across OA, 110 claim), so "onx > offp" is measured, not assumed.
+    4. n = 1 per iter: a single flip is a hypothesis.  Call it `cause-proven` only when the e1 trace shows the plan-110 fix
+       firing (e.g. a no_visible re-ask turn); otherwise `noise?`.  The 2 regressions (soc-17-2111, cd10) need that proof.
+    5. No new bench run (limited substrate).  The review is read-only on runs; model use = the reviewer only (GHE lane).
+  - New dir h110.case (not h30.case): the 104 reviews stay as the r2-era record; the new review links them
+    (`../../h30.case/<c>/review.md`) and reuses their Query section rather than re-deriving it.
+
+* Distribution (swarm, 98 rule)
+  - C01..C34 = one :parallel_group: wave, sized to IDLE workers at post time; read + write markdown, 0 bench calls.
+  - ALL phases lane = GHE direct: `ghe` alias = gpt-6.1-sol (fleet default since c71b0be4, user 2026-10-20 "ghe budget,
+    use gpt-6.1-sol ... as soon as possible"); no per-box SLOT_CAP on lane ghe.  Never gpt-5.6-sol on GHE.
+  - Orch (c00_repair_orch): tick 10 min; per child run its --check, flip [X], post verdict; a claim with no commit for
+    30 min -> pane-read, restart once, then re-post; never 2 runners per case.
+
+* Review template (applies to C01..C34)
+  h110.case/<c>/review.md, <= 120 lines, sections in this order:
+  1. Query -- 3-6 lines condensed from ../../h30.case/<c>/review.md Query (link it); what gold scores.
+  2. Solution path -- the h110e1 onx path (intent -> ingest -> sql -> apply/readback -> any re-ask turn -> answer);
+     cite files as h110e1.onx.r1/prg/.../NN.sql or officejs/w-NNN.js.
+  3. Tries -- one row per iter (3): arm, AL verdict, AL recall, bench verdict, calls, wall_s, files read k/n (offp,
+     pairs.tsv).  Then: what changed r2.onx -> e1 and WHY (which plan-110 fix fired, with the trace line), or why it
+     held; for FAIL rows the failure class (110.rca.md classes); for offp why it lost or tied.
+  4. Lessons -- 3-6 bullets: what generalises; is the case a fair discriminator (does gold reward the answer or a dump?).
+  5. Taxonomy -- one line `tags: domain=.. op=.. shape=.. ask=.. risk=.. offp_miss=.. fix110=..`
+     (fix110: no_visible / empty_target / prov_dump / which_cond / none / noise? / gold-ambiguity).
+  Read-only on h30.debug and h30.case; write only h110.case/<c>/review.md; ae-sync.sh push; post done --ref <ae sha>.
+
+* DONE Phase A -- fair verdicts in h30.debug (0 model calls) [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  - [X] A.1 for h30r2.offp.r1, h30r2.onx.r1, h110e1.onx.r1: copy ledger verdict, recall, regrade into
+        h30.debug/<iter>/<case>/row.json; keep the old values as verdict_bench/recall_bench (same shape as the ledger).
+        One jq/python pass, keyed by case; commit askbench-eval.
+  - :test_tool: cd /workspace/askbench-eval && for i in h30r2.offp.r1 h30r2.onx.r1 h110e1.onx.r1; do echo $i
+    $(jq -r .verdict h30.debug/$i/*/row.json | grep -c PASS) $(jq -r .regrade h30.debug/$i/*/row.json | grep -c AL:5e6e0b26b);
+    done -> 19 34 / 23 34 / 28 34
+
+* DONE Phase B -- organise by case: --set h110 (0 model calls) [2/2]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: A
+  - [X] B.1 bin/h4-case-review.py use_set("h110"): SET/TITLE/EXPECTED = h110/h110.34/34; ITERS = h110e1.onx.r1
+        h30r2.onx.r1 h30r2.offp.r1; DEBUG h30.debug; CASES h110.case; NAMES sets/h30d.34.ids; CD h30c first;
+        TAGS + offp_miss + fix110; --set choices += h110.  build(): name falls back to h30.case/<c>/case.json; brief.md
+        rows get `| recall | bench |` (AL recall + verdict_bench) so the disagreement is visible.
+  - [X] B.2 `--set h110 --build`; then `--build` and `--set h30 --build` leave h4.case and h30.case untouched.
+  - :test_tool: bin/h4-case-review.py --set h110 --stat -> dirs=34 (3 iter rows each);
+    git -C /workspace/askbench-eval status --short -- h4.case h30.case | wc -l -> 0
+
+* DONE Phase C01 -- review S1/CIH-04 (F/F/P) [1/1]
+  :after: B
+  - [X] C01.1 read ~/askbench-eval/h110.case/S1__CIH-04/ (3 iter dirs + brief.md) and ../../h30.case/S1__CIH-04/review.md;
+    write h110.case/S1__CIH-04/review.md per the Review template.
+  - FFP: e1 gain over both: name the plan-110 fix that fired (trace line) or mark noise?.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S1__CIH-04
+
+* DONE Phase C02 -- review S1/CIH-07 (F/P/P) [1/1]
+  :after: B
+  - [X] C02.1 read ~/askbench-eval/h110.case/S1__CIH-07/ (3 iter dirs + brief.md) and ../../h30.case/S1__CIH-07/review.md;
+    write h110.case/S1__CIH-07/review.md per the Review template.
+  - FPP: onx win held from r2: confirm the e1 path is the same mechanism, not a different lucky dump.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S1__CIH-07
+
+* DONE Phase C03 -- review S3/S3-19573-fl-hotel (P/P/P) [1/1]
+  :after: B
+  - [X] C03.1 read ~/askbench-eval/h110.case/S3__S3-19573-fl-hotel/ (3 iter dirs + brief.md) and ../../h30.case/S3__S3-19573-fl-hotel/review.md;
+    write h110.case/S3__S3-19573-fl-hotel/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S3__S3-19573-fl-hotel
+
+* DONE Phase C04 -- review S4/p54-consulting-bench-65 (F/P/P) [1/1]
+  :after: B
+  - [X] C04.1 read ~/askbench-eval/h110.case/S4__p54-consulting-bench-65/ (3 iter dirs + brief.md) and ../../h30.case/S4__p54-consulting-bench-65/review.md;
+    write h110.case/S4__p54-consulting-bench-65/review.md per the Review template.
+  - FPP: onx win held from r2: confirm the e1 path is the same mechanism, not a different lucky dump.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__p54-consulting-bench-65
+
+* DONE Phase C05 -- review S4/p54-finbench-170 (F/P/P) [1/1]
+  :after: B
+  - [X] C05.1 read ~/askbench-eval/h110.case/S4__p54-finbench-170/ (3 iter dirs + brief.md) and ../../h30.case/S4__p54-finbench-170/review.md;
+    write h110.case/S4__p54-finbench-170/review.md per the Review template.
+  - FPP: onx win held from r2: confirm the e1 path is the same mechanism, not a different lucky dump.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__p54-finbench-170
+
+* DONE Phase C06 -- review S4/p54-supply-chain-bench-123 (F/P/P) [1/1]
+  :after: B
+  - [X] C06.1 read ~/askbench-eval/h110.case/S4__p54-supply-chain-bench-123/ (3 iter dirs + brief.md) and ../../h30.case/S4__p54-supply-chain-bench-123/review.md;
+    write h110.case/S4__p54-supply-chain-bench-123/review.md per the Review template.
+  - FPP: onx win held from r2: confirm the e1 path is the same mechanism, not a different lucky dump.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__p54-supply-chain-bench-123
+
+* DONE Phase C07 -- review S4/soc-15-1241.00_task-18983_v2 (F/F/P) [1/1]
+  :after: B
+  - [X] C07.1 read ~/askbench-eval/h110.case/S4__soc-15-1241.00_task-18983_v2/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-15-1241.00_task-18983_v2/review.md;
+    write h110.case/S4__soc-15-1241.00_task-18983_v2/review.md per the Review template.
+  - FFP: e1 gain over both: name the plan-110 fix that fired (trace line) or mark noise?.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-15-1241.00_task-18983_v2
+
+* DONE Phase C08 -- review S4/soc-15-2051.02_task-16274_v2 (F/F/F) [1/1]
+  :after: B
+  - [X] C08.1 read ~/askbench-eval/h110.case/S4__soc-15-2051.02_task-16274_v2/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-15-2051.02_task-16274_v2/review.md;
+    write h110.case/S4__soc-15-2051.02_task-16274_v2/review.md per the Review template.
+  - FFF: still FAIL in all 3: failure class (110 residuals) and whether gold or OA is at fault.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-15-2051.02_task-16274_v2
+
+* DONE Phase C09 -- review S4/soc-17-2111.00_task-21880_v2 (F/P/F) [1/1]
+  :after: B
+  - [X] C09.1 read ~/askbench-eval/h110.case/S4__soc-17-2111.00_task-21880_v2/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-17-2111.00_task-21880_v2/review.md;
+    write h110.case/S4__soc-17-2111.00_task-21880_v2/review.md per the Review template.
+  - FPF: REGRESSION r2 PASS -> e1 FAIL: prove cause (a plan-110 change on this path) or show noise (same plan, different sample).
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-17-2111.00_task-21880_v2
+
+* DONE Phase C10 -- review S4/soc-19-2041.00_task-1520_v1 (F/F/F) [1/1]
+  :after: B
+  - [X] C10.1 read ~/askbench-eval/h110.case/S4__soc-19-2041.00_task-1520_v1/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-19-2041.00_task-1520_v1/review.md;
+    write h110.case/S4__soc-19-2041.00_task-1520_v1/review.md per the Review template.
+  - FFF: still FAIL in all 3: failure class (110 residuals) and whether gold or OA is at fault.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-19-2041.00_task-1520_v1
+
+* DONE Phase C11 -- review S4/soc-19-2043.00_task-18618_v3 (F/F/P) [1/1]
+  :after: B
+  - [X] C11.1 read ~/askbench-eval/h110.case/S4__soc-19-2043.00_task-18618_v3/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-19-2043.00_task-18618_v3/review.md;
+    write h110.case/S4__soc-19-2043.00_task-18618_v3/review.md per the Review template.
+  - FFP: e1 gain over both: name the plan-110 fix that fired (trace line) or mark noise?.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-19-2043.00_task-18618_v3
+
+* DONE Phase C12 -- review S4/soc-19-4061.00_task-12969_v1 (F/F/P) [1/1]
+  :after: B
+  - [X] C12.1 read ~/askbench-eval/h110.case/S4__soc-19-4061.00_task-12969_v1/ (3 iter dirs + brief.md) and ../../h30.case/S4__soc-19-4061.00_task-12969_v1/review.md;
+    write h110.case/S4__soc-19-4061.00_task-12969_v1/review.md per the Review template.
+  - FFP: e1 gain over both: name the plan-110 fix that fired (trace line) or mark noise?.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S4__soc-19-4061.00_task-12969_v1
+
+* DONE Phase C13 -- review S5/cd03_biz-ops-bench_38 (F/F/F) [1/1]
+  :after: B
+  - [X] C13.1 read ~/askbench-eval/h110.case/S5__cd03_biz-ops-bench_38/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd03_biz-ops-bench_38/review.md;
+    write h110.case/S5__cd03_biz-ops-bench_38/review.md per the Review template.
+  - FFF: still FAIL in all 3: failure class (110 residuals) and whether gold or OA is at fault.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd03_biz-ops-bench_38
+
+* DONE Phase C14 -- review S5/cd04_biz-ops-bench_37 (P/P/P) [1/1]
+  :after: B
+  - [X] C14.1 read ~/askbench-eval/h110.case/S5__cd04_biz-ops-bench_37/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd04_biz-ops-bench_37/review.md;
+    write h110.case/S5__cd04_biz-ops-bench_37/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd04_biz-ops-bench_37
+
+* DONE Phase C15 -- review S5/cd05_office-retail-bench_78 (P/P/P) [1/1]
+  :after: B
+  - [X] C15.1 read ~/askbench-eval/h110.case/S5__cd05_office-retail-bench_78/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd05_office-retail-bench_78/review.md;
+    write h110.case/S5__cd05_office-retail-bench_78/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd05_office-retail-bench_78
+
+* DONE Phase C16 -- review S5/cd06_finbench-ext_649 (P/P/P) [1/1]
+  :after: B
+  - [X] C16.1 read ~/askbench-eval/h110.case/S5__cd06_finbench-ext_649/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd06_finbench-ext_649/review.md;
+    write h110.case/S5__cd06_finbench-ext_649/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd06_finbench-ext_649
+
+* DONE Phase C17 -- review S5/cd10_itbench_133 (F/P/F) [1/1]
+  :after: B
+  - [X] C17.1 read ~/askbench-eval/h110.case/S5__cd10_itbench_133/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd10_itbench_133/review.md;
+    write h110.case/S5__cd10_itbench_133/review.md per the Review template.
+  - FPF: REGRESSION r2 PASS -> e1 FAIL: prove cause (a plan-110 change on this path) or show noise (same plan, different sample).
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd10_itbench_133
+
+* DONE Phase C18 -- review S5/cd12_consulting-bench_153 (P/P/P) [1/1]
+  :after: B
+  - [X] C18.1 read ~/askbench-eval/h110.case/S5__cd12_consulting-bench_153/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd12_consulting-bench_153/review.md;
+    write h110.case/S5__cd12_consulting-bench_153/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd12_consulting-bench_153
+
+* DONE Phase C19 -- review S5/cd13_consulting-bench_157 (P/P/P) [1/1]
+  :after: B
+  - [X] C19.1 read ~/askbench-eval/h110.case/S5__cd13_consulting-bench_157/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd13_consulting-bench_157/review.md;
+    write h110.case/S5__cd13_consulting-bench_157/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd13_consulting-bench_157
+
+* DONE Phase C20 -- review S5/cd16_manufacturing-bench_144 (P/P/P) [1/1]
+  :after: B
+  - [X] C20.1 read ~/askbench-eval/h110.case/S5__cd16_manufacturing-bench_144/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd16_manufacturing-bench_144/review.md;
+    write h110.case/S5__cd16_manufacturing-bench_144/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd16_manufacturing-bench_144
+
+* DONE Phase C21 -- review S5/cd17_spreadsheet-bench_378 (P/P/P) [1/1]
+  :after: B
+  - [X] C21.1 read ~/askbench-eval/h110.case/S5__cd17_spreadsheet-bench_378/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd17_spreadsheet-bench_378/review.md;
+    write h110.case/S5__cd17_spreadsheet-bench_378/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd17_spreadsheet-bench_378
+
+* DONE Phase C22 -- review S5/cd18_supply-chain-bench_127 (P/P/P) [1/1]
+  :after: B
+  - [X] C22.1 read ~/askbench-eval/h110.case/S5__cd18_supply-chain-bench_127/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd18_supply-chain-bench_127/review.md;
+    write h110.case/S5__cd18_supply-chain-bench_127/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd18_supply-chain-bench_127
+
+* DONE Phase C23 -- review S5/cd19_supply-chain-bench_128 (P/P/P) [1/1]
+  :after: B
+  - [X] C23.1 read ~/askbench-eval/h110.case/S5__cd19_supply-chain-bench_128/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd19_supply-chain-bench_128/review.md;
+    write h110.case/S5__cd19_supply-chain-bench_128/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd19_supply-chain-bench_128
+
+* DONE Phase C24 -- review S5/cd21_office-retail-bench_76 (P/P/P) [1/1]
+  :after: B
+  - [X] C24.1 read ~/askbench-eval/h110.case/S5__cd21_office-retail-bench_76/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd21_office-retail-bench_76/review.md;
+    write h110.case/S5__cd21_office-retail-bench_76/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd21_office-retail-bench_76
+
+* DONE Phase C25 -- review S5/cd23_biz-ops-bench_110 (P/F/P) [1/1]
+  :after: B
+  - [X] C25.1 read ~/askbench-eval/h110.case/S5__cd23_biz-ops-bench_110/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd23_biz-ops-bench_110/review.md;
+    write h110.case/S5__cd23_biz-ops-bench_110/review.md per the Review template.
+  - PFP: r2.onx lost to offp, e1 recovered: which fix, and why r2 failed.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd23_biz-ops-bench_110
+
+* DONE Phase C26 -- review S5/cd24_manufacturing-bench_174 (P/P/P) [1/1]
+  :after: B
+  - [X] C26.1 read ~/askbench-eval/h110.case/S5__cd24_manufacturing-bench_174/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd24_manufacturing-bench_174/review.md;
+    write h110.case/S5__cd24_manufacturing-bench_174/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd24_manufacturing-bench_174
+
+* DONE Phase C27 -- review S5/cd25_healthcare-bench_229 (P/P/P) [1/1]
+  :after: B
+  - [X] C27.1 read ~/askbench-eval/h110.case/S5__cd25_healthcare-bench_229/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd25_healthcare-bench_229/review.md;
+    write h110.case/S5__cd25_healthcare-bench_229/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd25_healthcare-bench_229
+
+* DONE Phase C28 -- review S5/cd27_finance_103 (P/P/P) [1/1]
+  :after: B
+  - [X] C28.1 read ~/askbench-eval/h110.case/S5__cd27_finance_103/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd27_finance_103/review.md;
+    write h110.case/S5__cd27_finance_103/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd27_finance_103
+
+* DONE Phase C29 -- review S5/cd39_baseline-compete_19 (P/P/P) [1/1]
+  :after: B
+  - [X] C29.1 read ~/askbench-eval/h110.case/S5__cd39_baseline-compete_19/ (3 iter dirs + brief.md) and ../../h30.case/S5__cd39_baseline-compete_19/review.md;
+    write h110.case/S5__cd39_baseline-compete_19/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__cd39_baseline-compete_19
+
+* DONE Phase C30 -- review S5/mc06_task-2165 (P/F/P) [1/1]
+  :after: B
+  - [X] C30.1 read ~/askbench-eval/h110.case/S5__mc06_task-2165/ (3 iter dirs + brief.md) and ../../h30.case/S5__mc06_task-2165/review.md;
+    write h110.case/S5__mc06_task-2165/review.md per the Review template.
+  - PFP: r2.onx lost to offp, e1 recovered: which fix, and why r2 failed.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__mc06_task-2165
+
+* DONE Phase C31 -- review S5/mc23_task-3368 (P/P/P) [1/1]
+  :after: B
+  - [X] C31.1 read ~/askbench-eval/h110.case/S5__mc23_task-3368/ (3 iter dirs + brief.md) and ../../h30.case/S5__mc23_task-3368/review.md;
+    write h110.case/S5__mc23_task-3368/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__mc23_task-3368
+
+* DONE Phase C32 -- review S5/mc33_task-18551 (F/F/F) [1/1]
+  :after: B
+  - [X] C32.1 read ~/askbench-eval/h110.case/S5__mc33_task-18551/ (3 iter dirs + brief.md) and ../../h30.case/S5__mc33_task-18551/review.md;
+    write h110.case/S5__mc33_task-18551/review.md per the Review template.
+  - FFF: still FAIL in all 3: failure class (110 residuals) and whether gold or OA is at fault.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__mc33_task-18551
+
+* DONE Phase C33 -- review S5/mc36_task-17217 (F/F/P) [1/1]
+  :after: B
+  - [X] C33.1 read ~/askbench-eval/h110.case/S5__mc36_task-17217/ (3 iter dirs + brief.md) and ../../h30.case/S5__mc36_task-17217/review.md;
+    write h110.case/S5__mc36_task-17217/review.md per the Review template.
+  - FFP: e1 gain over both: name the plan-110 fix that fired (trace line) or mark noise?.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__mc36_task-17217
+
+* DONE Phase C34 -- review S5/mc37_task-17721 (P/P/P) [1/1]
+  :after: B
+  - [X] C34.1 read ~/askbench-eval/h110.case/S5__mc37_task-17721/ (3 iter dirs + brief.md) and ../../h30.case/S5__mc37_task-17721/review.md;
+    write h110.case/S5__mc37_task-17721/review.md per the Review template.
+  - PPP: all PASS: say whether offp ties because gold rewards the answer (fair discriminator?) or by luck.
+  - :test_tool: bin/h4-case-review.py --set h110 --check S5__mc37_task-17721
+
+* DONE Phase D -- taxonomy, flip table, scenarios (0 model calls) [2/2]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24,C25,C26,C27,C28,C29,C30,C31,C32,C33,C34
+  - [X] D.1 `--set h110 --taxonomy`: h110.case/README.md | case | name | query | 7 tags | offp | r2.onx | e1.onx | med wall |
+        med calls | (AL k/n per iter); counts per tag; a `### pair classes` table (PPP/FFP/FPP/PFP/FFF/FPF with cases and
+        fix110); `### plan 110 effect` = fix110 histogram over the 9 flips, cause-proven vs noise?; README.jsonl one object
+        per case (+ pair, fix110).  Reuse h4-scenario-readme.py for `## Scenarios (S1-S5)` + S<n>.README.md with the 3 columns.
+  - [X] D.2 `--build`/`--taxonomy` for h4 and h30 -> no diff (h4.case, h30.case).
+  - :test_tool: bin/h4-case-review.py --set h110 --check-all -> OK=34; jq -s length /workspace/askbench-eval/h110.case/README.jsonl
+    -> 34; grep -c '^| S[1-5] |' /workspace/askbench-eval/h110.case/README.md -> 5 (S2 row = 0 cases, 104 G shape);
+    git -C /workspace/askbench-eval status --short -- h4.case h30.case | wc -l -> 0
+
+* DONE Phase E -- integrate / E2E [1/1]
+  :needs: {"tier":"wsl","lane":"ghe"}
+  :after: A,B,C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24,C25,C26,C27,C28,C29,C30,C31,C32,C33,C34,D
+  - [X] E.1 .github/REPL/fix.archive/111.h110.case.review.md: fairness rules (Context 1-5), the 3-iter table, pair-class
+        table, which plan-110 gains are cause-proven vs noise?, the 2 regressions' verdict, 4 FFF residuals with
+        owner (OA rule / gold fix / drop from h30d), PIN_DS gap (bench 15/34 vs AL 28/34) as the open infra item;
+        link h110.case/README.md and S1..S5.README.md.  Push askbench-eval + cluster; room -c core post finding.
+  - :test_tool: test -s .github/REPL/fix.archive/111.h110.case.review.md && grep -c 'cause-proven\|noise?'
+    .github/REPL/fix.archive/111.h110.case.review.md (>= 1); Phase D :test_tool: still passes;
+    git -C /workspace/askbench-eval log -1 --stat | grep -q h110.case
+  - MEASURED 2026-10-24 07:05Z (w3g5 orch, cj05): landed 2026-10-20 as cluster fff4d393/fb8dcf7d (D), 741d7f5b/27c40cb5 (E),
+    askbench-eval f08cd983c; plan never flipped.  Re-run: check-all OK=34 FAIL=0, README.jsonl 34, S-rows 5, h4/h30 diff 0;
+    archive cause-proven|noise? = 14; h110.case in askbench-eval log.
+
+* Kiss review
+  - No new collector, no bench run: 110 already collected all 3 iters into h30.debug; A is one write-back pass.
+  - No new script: one `--set h110` on h4-case-review.py (+ fix110 tag, recall/bench brief columns); h4 and h30 outputs
+    are pinned by a git-diff test.
+  - 3 iters, not 7: r1 (h30r1) was dropped by 104 D ("only look h30r2"); h110r0-r2 are biased tuning subsets.
+  - 34 C phases (98/104 shape): one small read+write task each with its own --check; the per-phase pair class line tells
+    the reviewer which question matters for that case, so the 19 PPP reviews stay short.
+  - Taxonomy/scenario code is reused; the only new D output is the pair-class + plan-110-effect tables.
+

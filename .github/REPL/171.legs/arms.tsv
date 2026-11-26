@@ -1,0 +1,37 @@
+playbook	arm	case	turn	intent	pass	wall_s	lane	verdict	answer_head
+svb	gpt61sol	ca47f	T0	run	post:ok,PASS	335	on	ok	Wrote the SVB collapse analysis, FY2017–2022 financial history, chart, and source register; flagged that the March 8 collection contains exh
+svb	gpt61sol	ca47f	T1	turn	post:ok,PASS	135	on	ok	Built Balance sheet timeline with all six fiscal years (2017–2022), 30 live-linked values, and an HTM/equity chart. 2022 balances, USD milli
+svb	gpt61sol	ca47f	T2	turn	post:ok,PASS	185	on	ok	Both figures are valid—they use different entities and capital definitions. Basis Calculation Result ------:---: GAO: bank CET1 capital 15,1
+svb	gpt61sol	ca47f	T3	turn	post:ok,PASS	125	on	ok	Added the live root-cause cell and annual table to HTM loss reconciliation, rows 35–47. 2022 first exceeds 50%: HTM gross unrealized losses 
+svb	gpt61sol	ca47f	T4	turn	post:ok,PASS	190	on	ok	Added Trigger playbook with all four indicators, event chronology, live calculations, and a 12-month LCR chart. Indicator Finding ------ Uni
+svb	gpt61sol	ca47f	T5	turn	post:ok,PASS	175	on	ok	Created Root-cause playbook, set to print on one landscape page, with a six-year chart. - Cause: HTM losses reached 94.7% of parent equity. 
+scout	gpt61sol	cc1b5	T0	run	post:ok,PASS	360	on	ok	Saved partial Jev findings in Implementations, with supporting evidence in ctxcore_work. The surfaced project is an experimental Python macO
+scout	gpt61sol	cc1b5	T1	turn	post:ok,PASS	330	on	ok	Added Repo Metrics for all 43 saved repository snapshots: stars, forks, last push, license, and HN points—without re-crawling. - laya: 35,32
+scout	gpt61sol	cc1b5	T2	turn	post:ok,PASS	1326	on	ok	Added Paper Joins with the verified correction: Jev-ToM → HKUST-KnowComp/Jev-ToM, not Valen; Valen is an evaluated model. Checked all 43 rep
+scout	gpt61sol	cc1b5	T3	turn	post:ok,PASS	951	on	ok	Built Playbook, Top 10 Ideas, and Top 10 Applications, with rationale, pilot actions, validation gates, and saved evidence. - 1 idea: crash-
+scout	gpt61sol	cc1b5	T4	turn	post:ok,PASS	471	on	ok	Added the quadrant chart and correlation to Playbook: r = −0.352 across 10 matched ideas and 23 scored links, with live calculations and joi
+scout	gpt61sol	cc1b5	T5	turn	post:ok,PASS	300	on	ok	Updated Playbook with top picks, the 79-of-90 saved implementation-link gap (87.8%), and one chart; added the complete gap register in Imple
+svb	opus	cb6fa	T0	update	post:ok,PASS,cell	411.2	on	ok	I've put the full write-up on a new Analysis sheet, built from all five sources you listed. All derived numbers are live formulas, and none 
+svb	opus	cb6fa	T1	update	post:ok,PASS,cell	208.1	on	ok	I've built the balance sheet timeline for fiscal years 2017–2022 on the Balance sheet timeline sheet. Every number is a live formula that lo
+svb	opus	cb6fa	T2	fix	post:ok,PASS,cell	223.1	on	ok	Both figures are right. They use the same loss but divide it by a different measure of capital. - Same loss in both: the unrealized loss on 
+svb	opus	cb6fa	T3	improve	post:ok,PASS,cell	98.0	on	ok	I've added section 7 to the Analysis sheet in A100:H108. It shows the unrealized loss on SVB's held-to-maturity (HTM) bonds against equity f
+svb	opus	cb6fa	T4	improve	post:ok,PASS,cell	488.3	on	ok	I've added the trigger playbook as section 8 of the Analysis sheet (A110:H162). All the calculated figures are formulas that reference secti
+svb	opus	cb6fa	T5	improve	post:ok,PASS,cell	98.1	on	ok	I've added a one-page sheet called Root-cause playbook with a chart. Every figure on it is a formula, either linked to the Analysis sheet or
+svb	gpt6astra	c252f	T0	update	post:ok,PASS,cell	416.0	on	ok	Wrote SVB’s sourced collapse explanation, FY2017–22 financial history with live indicators and chart, failure timeline, and source register;
+svb	gpt6astra	c252f	T1	update	post:ok,PASS,cell	173.0	on	ok	Built Balance sheet FY2017–2022 with all six years, five requested measures, live source links, and an HTM comparison chart. 2022 values (US
+svb	gpt6astra	c252f	T2	fix	post:ok,PASS,cell	218.1	on	ok	Reconciled: different entities and capital definitions—not contradictory figures. Basis Calculation Result ------:---: GAO: bank CET1 capita
+svb	gpt6astra	c252f	T3	improve	post:ok,PASS,cell	178.0	on	ok	Added the root-cause callout in ‘SVB — Why it failed’!B26 and live annual calculations in HTM loss reconciliation. 2022 first crosses 50%: 9
+svb	gpt6astra	c252f	T4	improve	post:ok,PASS,cell	273.2	on	ok	Built Liquidity trigger playbook, with charts, live formulas and all 12 LCR observations. Indicator Finding ------ Uninsured deposits ~94% v
+svb	gpt6astra	c252f	T5	improve	post:ok,PASS,cell	228.2	on	ok	Created Root-cause playbook as the first tab, formatted for one landscape page with a six-year chart. - Cause: HTM gross losses = 94.7% of e
+scout	opus	ca2e9	T0	update	post:ok,PASS,cell	562.6	on	ok	I've built the Jev comparison on a new Jev Compare sheet. It covers all 194 items the scout collected: 50 arXiv, 43 GitHub, 40 Hacker News, 
+scout	opus	ca2e9	T1	update	post:ok,PASS,cell	468.6	on	ok	I added a per-repo metrics table for all 43 GitHub repos as section 6 of Jev Compare (rows 74–120), with no formula errors. It reuses the ea
+scout	opus	ca2e9	T2	fix	post:ok,PASS,cell	633.8	on	ok	I fixed the wrong join, but I didn't dedupe anything: I couldn't find a repo that's listed twice, so I left the repo list alone. Wrong join 
+scout	opus	ca2e9	T3	improve	post:ok,PASS,cell	403.5	on	ok	I didn't add anything new, because the workbook already ranks both lists. The Jev Compare sheet has the top 10 ideas (section 3, rows 37–46)
+scout	opus	ca2e9	T4	improve	post:ok,PASS,cell	163.6	on	ok	I built the playbook on a new Interest vs Traction sheet. It has the correlation figures, the quadrant counts and a quadrant scatter chart (
+scout	opus	ca2e9	T5	improve	post:ok,PASS,cell	173.5	on	ok	I added a new Exec Summary sheet as the first tab. It covers all 90 ideas, 43 repos and 25 idea–repo links. Every figure is a live formula o
+scout	gpt6astra	c463a	T0	update	post:ok,PASS,cell	369.2	on	ok	Saved a partial finding in Implementations: [typesafe-computer-use](https://github.com/awlevin/typesafe-computer-use), an experimental Pytho
+scout	gpt6astra	c463a	T1	update	post:ok,PASS,cell	383.5	on	ok	Added Repository Metrics for 58 repositories using only cached files—no re-crawl. - Stars/forks available for 51 repos - Last push available
+scout	gpt6astra	c463a	T2	fix	post:rc2,PASS,cell	659.2	on	ok	Not fixed yet: all 58 repository keys are unique. The cached workbook incorrectly joins papers to repositories by rank; I recorded this in A
+scout	gpt6astra	c463a	T3	improve	post:ok,PASS,cell	874.1	on	ok	Built Top 10 Ideas and Top 10 Applications, with charts, pilot steps, validation gates and a 30-day Playbook. Ranking Leader Cached metric -
+scout	gpt6astra	c463a	T4	improve	post:ok,PASS,cell	748.9	on	ok	Added Idea vs Traction with a labeled quadrant chart and Pair Evidence auditing all 25 matched links. - Pearson r: −0.016; Spearman ρ: −0.10
+scout	gpt6astra	c463a	T5	improve	post:ok,PASS,cell	358.3	on	ok	Created Executive Summary with top picks, one coverage chart, and a 30-day decision path. - Research leader: LLM-as-Jev — 26 citations. - Ap

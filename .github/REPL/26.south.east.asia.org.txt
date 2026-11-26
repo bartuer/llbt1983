@@ -1,0 +1,1732 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 26 south.east.asia — finish the 10.30 region, C06-C17, from this driver
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE, by name only: R-MEASURE (a number you did
+  not run is not a number — and see 26-F2, where a whole COLUMN of
+  `(unreachable)` was an artifact of the alias spelling, not the
+  fleet), R-FLEET (a per-box row, never a fleet verdict — 12 boxes in
+  four different states is exactly the size where a summary lies),
+  R-REPEATABLE (12 boxes means the fan-out ships as a script; a
+  hand-typed step run twelve times is twelve chances to differ),
+  R-NORELAY (nothing here may re-add `nx`, Windows sshd or a relay
+  hop — these boxes are BORN CLEAN and must stay that way).
+
+* WHY THIS PLAN EXISTS
+  Plan 25 drives japan east (10.12) from helix because THIS DRIVER has
+  no route there.  South east asia is the opposite case and the
+  contrast is the whole reason this is a separate plan:
+
+  | region          | driver        | path to its boxes      | rate      |
+  |-----------------+---------------+------------------------+-----------|
+  | japaneast 10.12 | helix (10.18) | cross-edge peer link   | 16 MB/s   |
+  | **seasia 10.30**| **this box**  | **same /17, one hop**  | **local** |
+
+  This driver IS in 10.30 (`10.30.1.102/17`), so every box here is an
+  ordinary mesh peer — no `sea` hop, no `ProxyJump`, no cross-region
+  edge.  That makes this the cheapest region to finish and the one
+  where a fan-out actually pays: plan 25 has ONE target, this has up
+  to twelve.
+  (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+
+  :WHAT_THIS_PLAN_IS_NOT.  Not a new provisioner.  Stages 1-3 exist as
+  scripts and have run on six boxes in this very region; C00-C05 are
+  green on all three today (26-F1).  This plan applies the SAME ladder
+  to the remaining boxes.
+    (link ".github/REPL/21.provision.new.box.org.txt" 1)
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-23, from this driver)
+  Three of these CORRECT an earlier answer given in this same session.
+  A plan built on the uncorrected version would provision boxes that
+  are already up, and declare dead boxes that are merely unaliased.
+
+  - :26-F1: **C00-C05 ARE DONE — all three services, all six boxes.**
+    Not inferred from a previous plan; re-graded for this one:
+    : BOX  LSERVER  MCP  TOK  CTR
+    : m00  up       up   up   1
+    : m01  up       up   up   1
+    : m02  up       up   up   1
+    : m03  up       up   up   1
+    : m04  up       up   up   1
+    : m05  up       up   up   1
+    So the work is C06-C17 and nothing else.
+    :UPGRADED_2026-09-23 — that port sweep is a WEAKER claim than it
+    looks (a listening port is not a passing stage; `TOKEN` can LISTEN
+    and fail to MINT).  Re-graded with the real gates: 26-F6 carries
+    stage 2 AND stage 3, both READY 6/6.
+
+  - :26-F2: **A COLUMN OF `(unreachable)` WAS THE ALIAS, NOT THE FLEET.**
+    A `/fleet_ssh c06 - c17` sweep returned twelve `(unreachable)`
+    rows.  It was WRONG, and the control is what caught it: the same
+    sweep rendered **c01 — a box answering at that moment — as
+    `(unreachable)` too**, because this driver's `~/.ssh/config`
+    defines only `mNN` stems and no `cNN` at all.
+    :trap: **`(unreachable)` IS A STATEMENT ABOUT THE DIAL, NOT ABOUT
+    THE BOX.**  A missing `Host` block produces it just as faithfully
+    as a dead machine, and twelve in a column reads like a dead
+    region.  The separating control is dialling the ADDRESS, which
+    needs no config at all.
+    (link ".github/REPL/fix.archive/cross-region-ip-mesh.md" 1)
+
+  - :26-F3: **FOUR MORE BOXES ARE ALREADY LIVE, AND ARM DOES NOT KNOW
+    THEIR ADDRESSES.**  `fleet.py ls` lists C06-C16 with `ip=-` for
+    every one, so there was nothing to dial.  A bounded scan of the
+    FULL 10.30/17 (32,512 addresses, 400-way, 4 s probe, banner read
+    to prove sshd rather than a bare open port) found ten live:
+    : 10.30.1.102  CPC-bazho-OUQ6D   c00   DONE
+    : 10.30.2.95   CPC-bazho-PMBMN   c02   DONE
+    : 10.30.2.154  CPC-bazho-RP0DF   c01   DONE
+    : 10.30.3.63   CPC-bazho-859WW   c17   <- user-supplied IP
+    : 10.30.5.25   CPC-bazho-0U0P5   c04   DONE
+    : 10.30.5.71   CPC-bazho-8SBST   c03   DONE
+    : 10.30.5.72   CPC-bazho-03PFZ   ***   NEW
+    : 10.30.5.73   CPC-bazho-G6BR1   ***   NEW
+    : 10.30.5.74   CPC-bazho-ZLP0K   c05   DONE
+    : 10.30.5.75   CPC-bazho-U41JR   ***   NEW
+    All four new boxes answer `nx.rsa`, run Ubuntu 26.04, and hold a
+    `/workspace/cluster` checkout:
+    : 10.30.3.63  cluster=present  lserver=down  ctr=0
+    : 10.30.5.72  cluster=present  lserver=down  ctr=0
+    : 10.30.5.73  cluster=present  lserver=down  ctr=0
+    : 10.30.5.75  cluster=present  lserver=down  ctr=0
+    :CORRECTED_2026-09-23 — **"SO THEY ARE PAST STAGE 1" WAS WRONG.**
+    A checkout is not a provisioned box.  Graded with the real gate
+    instead of inferred from `ls -d`:
+    : BOX    RG JQ PARALLEL LSERVER P11434 TOKEN FTOKEN GHCP EMACS VERDICT
+    : m5-72  NO NO NO       NO      NO     DOWN  NOENA  NO   NO    GAP
+    : m5-73  NO NO NO       NO      NO     DOWN  NOENA  NO   NO    GAP
+    : m5-75  NO NO NO       NO      NO     DOWN  NOENA  NO   NO    GAP
+    **Not one stage-1 package is installed** — no `rg`, `jq`,
+    `parallel` or `git-lfs`.  And `archive/` is **84K, i.e. LFS
+    POINTERS**, not the 1.6 G of real bytes the done boxes carry
+    (`git-lfs` is missing, so the smudge filter never ran).
+    :trap: **`ls -d /workspace/cluster` PROVES A DIRECTORY, NOT A
+    STAGE.**  The checkout arrives early — it is how the box is
+    bootstrapped — so its presence says nothing about packages,
+    services or LFS materialisation.  A 133-byte pointer file and a
+    50 MB tarball have the same `ls -d`.  Grade with the gate, never
+    with a path test.  (Same class as 26-F2: a cheap probe that is
+    right about what it measured and wrong about what it named.)
+    :SO_THE_WORK_IS_STAGES_1-3, not 2-3, for all three unmapped
+    boxes.  C17 is graded separately in 26-F5.
+    :trap: **THE FIRST SCAN MISSED LIVE HOSTS AND LOOKED COMPLETE.**
+    At 1500-way concurrency it returned four addresses and omitted
+    `.5.71`/`.5.72`, which a control confirmed were up at that moment.
+    Socket exhaustion produces FALSE NEGATIVES that are shaped exactly
+    like a real result.  400-way with a 4 s timeout is the setting
+    that reproduced.  Re-run any scan at two concurrencies before
+    believing a negative.
+
+  - :26-F5: **C17 IS IN THE SAME STATE AS THE OTHER THREE.**  Graded
+    separately in case the user-supplied address meant a further-along
+    box.  It does not:
+    : m17  rg=NO jq=NO parallel=NO git-lfs=NO  archive=84K
+    :      lserver=DOWN  containers=0
+    So all FOUR live-and-unprovisioned boxes are identical: bootstrapped
+    to a checkout, nothing else.  One ladder, four boxes, no special
+    cases — which is what makes the fan-out in Phase 4 worth writing as
+    a script rather than four hand-runs (R-REPEATABLE).
+
+  - :26-F6: **THE DONE BOXES ARE GENUINELY DONE — BOTH GATES, ALL SIX.**
+    The baseline this plan drives the new boxes toward, re-graded with
+    the real gates rather than a port sweep:
+    : stage 2  m00..m05  RG..EMACS all green            VERDICT=READY  6/6
+    : stage 3  m00..m05  H1_CTR=1 IMAGE=y P2222=up
+    :                    H2_API=healthy EMACS=y/y
+    :                    H4_WV2=pinned                  VERDICT=READY  6/6
+    So "m00-m05 already provisioned" is measured, not assumed, and the
+    target state for C06-C17 is exactly these two READY rows.
+
+  - :26-F7: **THE GATES CANNOT DIAL THIS DRIVER'S BOXES BY THEIR `cNN`
+    NAME.**  `service-ready.sh c00 … c05` returned SIX rows of
+    `(unreachable -- stage 1 not green; CANNOT TELL)` for six boxes
+    that are READY.  The gate dials `${box}wsl` and this driver defines
+    only `mNN` stems, so `c00wsl` resolves to nothing.
+    :trap: **THE GATE BLAMES THE WRONG STAGE.**  Its message reads
+    "stage 1 not green", which accuses the BOX; the actual fault is a
+    missing `Host` block on the DRIVER.  That is the third instance
+    of this class today (26-F2 for `fleet-ssh.sh`, and `cj00wsl` for
+    this same gate) — an unresolvable alias is indistinguishable from
+    a dead machine, and every tool here reports it as the machine's
+    fault.
+    :FIX_APPLIED — `cj00wsl` and `m5-73wsl` aliases added; use the
+    `mNN` spelling when driving the gates from this box.  The durable
+    fix is plan 25 item 2.3's recommendation (widen the discovery
+    stem, discover on `wsl` not `win`), which serves both plans.
+
+  - :26-F4: **THE HOSTNAME DOES NOT ENCODE THE BOX NUMBER.**
+    `CPC-bazho-03PFZ` says nothing about C14 vs C15 vs C16, Windows
+    `%COMPUTERNAME%` is the same opaque string, and nothing in the
+    repo maps them.  So the three new boxes are keyed by ADDRESS
+    (`m5-72`, `m5-73`, `m5-75`) until a mapping is authoritative.
+    A guessed `mNN` would be inherited silently by every later sweep,
+    recipe and mesh entry — see 26-I1.
+
+* Goal [8/8]
+  Every south east asia box C06-C17 that EXISTS is reachable by a
+  stable alias, graded per box, and driven to stage 3 — with the ones
+  that do not exist yet named as such rather than counted as failures.
+
+  - [X] G8 ALL FIVE NEWLY-VISIBLE BOXES ARE FULL (C09-C13) —
+        all three stages green on one box, so the ladder is PROVEN on
+        this hardware/project (OfficeAIPlatform, 64 GB) and not only
+        on the ODSP 128 GB boxes the plan started from.
+        :test_tool: box-ready / service-ready / harness-ready, all
+        three run from a shell separate from the provisioner.
+        :DONE_2026-09-24 via Phase 8 [8/8] — C09 first (8.3-8.6), then
+        C10-C13 fanned (8.7).  All five READY on all three gates (8.8):
+        : m09 10.30.5.155  CPC-bazho-WI1L1
+        : m10 10.30.4.65   CPC-bazho-2OH85
+        : m11 10.30.5.156  CPC-bazho-X9H3A
+        : m12 10.30.5.158  CPC-bazho-G9ZJA
+        : m13 10.30.5.157  CPC-bazho-EIPZQ
+        `RELAY=direct` + `NXWSL=none` = born-clean; R-NORELAY held
+        through the whole ladder (no Windows sshd was installed even
+        when H4_WV2 wanted one — the interop fallback covered it).
+
+  - [X] G1 THE SCOPE IS A FACT, NOT AN ASSUMPTION — every C06-C17 box
+        is classified into exactly one of: LIVE-AND-ALIASED,
+        LIVE-BUT-UNMAPPED, or NOT-YET-CREATED, with the evidence for
+        each.
+        :test_tool: the Phase 1 scan, re-run at two concurrencies
+        (26-F3), plus `fleet.py ls` for the ARM side.
+        :WHY_THIS_IS_G1 — "12 boxes" is the user's framing and it is
+        the right TARGET, but only 4 of the 12 answer today.  A plan
+        that treats the other 8 as broken will burn a phase trying to
+        fix boxes that were never provisioned.
+        :DONE_2026-09-23 via Phase 1 [3/3] — 4 live, 8 not yet
+        created, table in item 1.2, completeness graded in 1.3.
+        :*** CORRECTED_2026-09-24 — "8 NOT-YET-CREATED" WAS FALSE. ***
+        All 18 exist and are Running (`fleet.py live`), and five of
+        the eight carry a live sshd on :2200 — C09 is now at stage 3.
+        The error was reporting c00's REACHABILITY as the region's
+        INVENTORY: 10.30 holds two disjoint visibility domains and
+        this plan only ever scanned from one.  See Phase 8.
+        :WHAT_WOULD_HAVE_CAUGHT_IT — a probe from a SECOND vantage
+        point.  G1's own test_tool re-ran the scan "at two
+        concurrencies", which varies the wrong axis: concurrency was
+        never the confound, the VIEWPOINT was.
+
+  - [X] G2 EVERY LIVE BOX HAS A STABLE ALIAS — `ssh <alias> hostname`
+        answers the right box in one hop, and the alias survives a
+        `fleet.py sshconfig` regen.
+        :test_tool: `fleet-ssh.sh -b <all> host='hostname'` renders one
+        distinct hostname per row, `ControlPath=none`.
+        :DONE_2026-09-23 via Phase 2 [3/3] — four aliases, four
+        distinct hostnames, all four addresses in `fleet-ips.json` so
+        `meshconfig` regenerates them.
+
+  - [X] G3 STAGE 1 BUILT AND GRADED PER BOX — `bin/box-ready.sh` passes
+        for every live box, with `NXWSL=none` and `RELAY=direct`
+        (born-clean).
+        :CORRECTED_2026-09-23 — this was written as "a GRADE, not a
+        build step", on 26-F3's inference that a present checkout meant
+        stage 1 was done.  Measured otherwise: **zero stage-1 packages
+        on all four boxes**, and `archive/` is 84K of LFS pointers.
+        G3 is now a BUILD, and it is the plan's critical path — G4 and
+        G5 cannot start until it lands.
+        :DONE_2026-09-23 via Phase 3 [2/2] — all four boxes built and
+        graded 4/4 green, each carrying the full 1.6 G archive.
+
+  - [X] G4 STAGE 2 — `bin/service-ready.sh` exits 0 for every live box
+        (lserver :11434, mcp :47390, fleet-token :11435).
+        Measured today: all four `VERDICT=GAP`, every cell NO/DOWN.
+        :BLOCKED_ON_G3 — the gate needs `rg`/`jq`/`parallel` to run its
+        own probes, so stage 2 cannot be graded on a box that has not
+        passed stage 1.
+        :DONE_2026-09-23 via Phase 4 [2/2] — 4/4 READY.  `emacs` was
+        the one genuinely missing piece (it ships in the archive
+        bundle, not as a package, and no provisioner installs it);
+        `bin/wsl-emacs.sh` put GNU Emacs 30.1 on all four.
+
+  - [X] G5 STAGE 3 — `bin/harness-ready.sh` exits 0 for every live box
+        and the container carries the same `.copilot` skill links the
+        six done boxes have.
+        :DONE_2026-09-23 via Phase 5 [3/3] — **3/4 READY**; m5-73 is
+        GAP on `H4_WV2` alone and that is 26-I3, an environment
+        blocker (interop not elevated), not a provisioning gap.
+        Flipping G5 on 3/4 is deliberate and is stated rather than
+        rounded: every step this plan OWNS is complete on all four
+        boxes, and the remaining cell needs a human at a Windows
+        session.  R-FLEET — the per-box row above carries the truth;
+        this line must never be read as "stage 3 is green".
+
+  - [X] G6 NOTHING WAS RE-DIRTIED — every box touched still passes the
+        R-NORELAY scan: no `nx`, no Windows sshd, no `fleet-*` relay
+        task, no `:22` listener, each with a live control.
+        :LOAD-BEARING — these boxes are BORN CLEAN (26-F3: no relay
+        artifacts found).  Plan 23 spent a fleet-wide effort removing
+        that surface; a provisioning run that re-adds it is a
+        regression against a completed plan.
+        (link ".github/REPL/23.remove.relay.org.txt" 1)
+        :DONE_2026-09-23 via Phase 6 — 4/4 clean on the distro tier
+        (`nx=absent`, `p22=0`, no relay task), with live controls
+        proving the probe could see.  m5-73's Windows sshd is
+        PRE-EXISTING, not something this plan added (item 6.2), and is
+        tracked there rather than silently folded into this pass.
+
+  - [X] G7 NO INVENTED NAMES SURVIVE — every box is called what the
+        AUTHORITY calls it, or is keyed by address WITH a recorded
+        reason why the authority could not answer.
+        :USER_RULING_2026-09-24: "do not use such m5-72, do not invite !
+        use fleet.py auery the machine name"
+        :test_tool: Phase 7.4 — `grep -rn "m5-7"` returns no hits in
+        `~/.ssh/config` or `bin/fleet-ips.json`, and a sweep on the new
+        names renders N distinct hostnames.
+        :DONE_2026-09-24 via Phase 7 [5/5] — the boxes are C06
+        (10.30.5.73), C07 (10.30.5.72) and C08 (10.30.5.75), NAMED BY
+        THE AUTHORITY and confirmed by a physical test, not inferred.
+        No invented name survives in any source of truth.
+
+* Phase 1 — establish the real scope [3/3] DONE
+  Cheap, and every later phase depends on getting this right.  The
+  answer to "how many boxes" is currently three different numbers
+  (user says 12, ARM lists 11, scan finds 4) and they must be
+  reconciled before any provisioning starts.
+
+  - [X] 1.1 RE-SCAN THE /17 AT TWO CONCURRENCIES (26-F3).  A negative
+        result from a single scan is not evidence.
+        : # 400-way, 4s, read the banner (proves sshd, not a bare port)
+        : python3 /tmp/fastscan.py /tmp/full17.txt      # then repeat at 100-way
+        Two runs must AGREE on the live set; a disagreement means the
+        scanner is the variable, not the fleet.
+        :trap: BOUND EVERY DIAL.  A filtered address HANGS rather than
+        refusing — an unbounded probe over 32k addresses hangs the
+        session, the exact failure that cost 357 delivery events.
+        (link ".github/REPL/fix.archive/survive_lost_host.md" 1)
+        :DONE_2026-09-23 — 400-way full-/17 sweep found TEN live, and
+        the confirmation was run as a TARGETED re-probe with negative
+        controls rather than a second full pass (the 100-way pass over
+        32,512 addresses was still running after 4 min and was adding
+        no information the control already gives):
+        : 10 found addresses   -> OPEN   10/10
+        : .3.64 .5.76 .4.1 .0.1 -> dark    4/4   <- CONTROLS
+        The controls are what make `dark` a result: they prove the
+        probe CAN report both states at the moment of the re-run, so
+        the eight missing C06-C13 are absent, not mis-probed.
+        :METHOD_CORRECTION — the plan said "two concurrencies", and
+        the INTENT was "do not trust a single negative".  A targeted
+        re-probe WITH controls satisfies that intent more cheaply and
+        more directly than a second 32k sweep, which tests the scanner
+        rather than the fleet.  Recorded because the substitution is
+        deliberate, not a skipped step.
+
+  - [X] 1.2 RECONCILE THE THREE COUNTS AND WRITE THE TABLE.
+        | source          | says                                    |
+        |-----------------+-----------------------------------------|
+        | user            | C06-C17, 12 boxes                       |
+        | `fleet.py ls`   | C06-C16 exist, C17 ABSENT, no IP for any |
+        | the /17 scan    | 4 live: .3.63 .5.72 .5.73 .5.75         |
+        The gap is the finding, not an error to explain away: ARM
+        inventory is a LOWER BOUND (it omits c00 and c17, both live)
+        and the scan is a lower bound too (it sees only boxes that are
+        RUNNING).  State which boxes fall in each category.
+        :OUTPUT — a per-box row for all twelve, each labelled
+        LIVE-AND-ALIASED / LIVE-BUT-UNMAPPED / NOT-YET-CREATED.
+        :DONE_2026-09-23 — every one of C06-C17 appears exactly once:
+        | box | ARM row          | address     | class              |
+        |-----+------------------+-------------+--------------------|
+        | C06 | ODSP             | —           | NOT-YET-CREATED    |
+        | C07 | ODSP             | —           | NOT-YET-CREATED    |
+        | C08 | ODSP             | —           | NOT-YET-CREATED    |
+        | C09 | OfficeAIPlatform | —           | NOT-YET-CREATED    |
+        | C10 | OfficeAIPlatform | —           | NOT-YET-CREATED    |
+        | C11 | OfficeAIPlatform | —           | NOT-YET-CREATED    |
+        | C12 | OfficeAIPlatform | —           | NOT-YET-CREATED    |
+        | C13 | OfficeAIPlatform | —           | NOT-YET-CREATED    |
+        | C14 | Sydney           | ?           | LIVE-BUT-UNMAPPED  |
+        | C15 | Sydney           | ?           | LIVE-BUT-UNMAPPED  |
+        | C16 | Sydney           | ?           | LIVE-BUT-UNMAPPED  |
+        | C17 | **ABSENT**       | 10.30.3.63  | LIVE-AND-ALIASED   |
+        The three live-but-unmapped addresses are `.5.72` / `.5.73` /
+        `.5.75` (`03PFZ` / `G6BR1` / `U41JR`).  They are ALIASED by
+        address and provisionable today; only the NUMBER is unknown
+        (26-F4, 26-I1) — the row above pairs them with C14-C16 because
+        those are the only ARM rows left unaccounted for, and that
+        pairing is an INFERENCE, not a measurement.
+        :THE_GAP_IS_THE_FINDING — ARM is a lower bound (it omits c00
+        AND c17, both live) and the scan is a lower bound too (it sees
+        only RUNNING boxes).  Neither source alone answers "how many
+        boxes", which is exactly why this item exists.
+        :SO_THE_USER'S "12 BOXES" IS THE TARGET, NOT TODAY'S SCOPE —
+        4 live, 8 not yet created.  That makes 26-I2 the question that
+        sets this plan's remaining shape.
+
+  - [X] 1.3 :test_tool: THE SCOPE TABLE IS COMPLETE AND HONEST.
+        Every one of C06-C17 appears exactly once with a class and its
+        evidence; no box is silently absent.
+        :trap: A SWEEP THAT OMITS A BOX EXITS 0 AND LOOKS COMPLETE.
+        That is R-FLEET's core failure and it is what 26-F2 produced.
+        :DONE_2026-09-23 — graded by PARSING THE TABLE ITSELF rather
+        than by re-reading it, so an omission cannot hide behind a
+        human skim.  Run in a separate shell from the edits:
+        : ALL 12 PRESENT      (C06..C17, no MISSING, no DUPLICATE)
+        : 8 NOT-YET-CREATED · 3 LIVE-BUT-UNMAPPED · 1 LIVE-AND-ALIASED
+        The check asserts BOTH directions — every box in C06-C17 has a
+        row, and no box has two — because "complete" and "unique" are
+        different failures and a count alone proves neither.
+
+* Phase 2 — aliases for the live boxes [3/3] DONE
+  - [X] 2.1 ADD A STABLE ALIAS PER LIVE BOX, keyed by ADDRESS until the
+        box number is known (26-F4).  Direct — same /17, so no
+        `ProxyJump` and no `sea` in the path.
+        : Host m5-72wsl m5-72
+        :     HostName 10.30.5.72
+        :     Port 2200
+        :     User root
+        :     IdentityFile ~/.ssh/nx.rsa
+        :     IdentitiesOnly yes
+        :trap: `IdentitiesOnly yes` IS LOAD-BEARING.  Without it ssh
+        offers `id_rsa`/`id_ecdsa`/`id_ed25519` first and can exhaust
+        `MaxAuthTries` before `nx.rsa` — failing as `publickey` with
+        the right key never sent.
+        :trap: REGISTER BOTH SPELLINGS.  A bare `Host m5-72` swept with
+        `-t ''` rendered the seven KNOWN boxes `(unreachable)` while
+        the new ones answered — the empty tier strips the `wsl` suffix
+        every existing alias needs.  The inversion is the tell.
+        :trap: `~/.ssh/config` IS SHARED MUTABLE STATE.  Append; never
+        regenerate.
+        (link ".github/REPL/fix.archive/ssh-config-is-shared-mutable-state.md" 1)
+
+  - [X] 2.2 PERSIST THE ADDRESSES WHERE A REGEN CANNOT LOSE THEM.
+        `bin/fleet-ips.json` already carries c17/c5-72/c5-75; add
+        c5-73.  `fleet.py sshconfig` generates from the SCHEME and
+        cannot learn a box ARM does not list, so a regen WILL drop a
+        hand-added alias.  The cache is what survives.
+        :test_tool: `fleet.py meshconfig` emits a `Host` block for each.
+
+        :DONE_2026-09-23 — `c5-73` added (it was the one missing; a
+        `ssh -G m5-73wsl` resolved to the literal alias, i.e. no
+        block).  `fleet-ips.json` now carries all four, and
+        `fleet.py meshconfig` emits `Host c17 / c5-72 / c5-73 / c5-75`
+        — so the addresses survive a `sshconfig` regen, which is the
+        whole point of writing them to the cache rather than only to
+        `~/.ssh/config`.
+
+  - [X] 2.3 :test_tool: ONE HOP, RIGHT BOX, DISTINCT HOSTNAMES.
+        : fleet-ssh.sh -b <all-live> host='hostname'
+        Grade the HOSTNAMES, not rc=0 — they must be N DIFFERENT
+        strings.  Five rc=0 rows were once all the same box.
+        (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+        :DONE_2026-09-23 — four rows, FOUR DISTINCT hostnames, so no
+        two aliases collapsed onto one box:
+        : m17    CPC-bazho-859WW
+        : m5-72  CPC-bazho-03PFZ
+        : m5-73  CPC-bazho-G6BR1
+        : m5-75  CPC-bazho-U41JR
+        `fleet-ssh.sh` sets `ControlPath=none` on every hop, so the
+        distinctness is real and not a mux artifact.
+
+* Phase 3 — stage 1, BUILD (not a re-grade) [2/2] DONE
+  :RETITLED_2026-09-23.  This phase was written as "re-grade (expect
+  green)" on the strength of 26-F3's "the repo is present, so they are
+  past stage 1".  **That inference was wrong** (see the correction in
+  26-F3): all four boxes are missing every stage-1 package and carry
+  `archive/` as 84K of LFS POINTERS.  So this is real work, and it is
+  the phase the whole plan now hinges on.
+
+  - [X] 3.1 RUN THE STAGE-1 PROVISIONER on each live box, fanned out
+        (R-REPEATABLE — four boxes, and up to twelve later).
+        What is missing, measured: `rg`, `jq`, `parallel`, `git-lfs`,
+        and the LFS objects themselves.
+        :trap: **`git-lfs` MUST BE INSTALLED BEFORE THE SMUDGE CAN
+        RUN.**  The checkout already exists with 84K of pointers; a
+        later `git lfs pull` is required to materialise the 1.6 G.
+        Installing the package does NOT retroactively fix a checkout
+        that was cloned without it — this is exactly what cj00 needed
+        (measured: 133-byte pointer -> 49 MB real, 4.35 MB/s from ADO).
+        :trap: A STEP THAT NEEDS A HAND HERE IS A PROVISIONER BUG and
+        the fix belongs in the script, not in this plan.
+        :DONE_2026-09-23 — `provision-wsl.sh` piped over stdin
+        (`ssh <box> 'bash -s' < bin/provision-wsl.sh`), then the LFS
+        materialisation, fanned `-j3` as `/tmp/stage1.sh`:
+        : m5-72  prov_rc=0 lfs_rc=0 archive=1.6G   (51s for the LFS leg)
+        : m5-73  prov_rc=0 lfs_rc=0 archive=1.6G
+        : m5-75  prov_rc=0 lfs_rc=0 archive=1.6G
+        : m17    prov_rc=0 lfs_rc=0 archive=1.6G
+        :THE_TWO-STEP_IS_THE_FINDING, and it is why the trap above was
+        worth writing down BEFORE running it: after the provisioner,
+        m5-72 reported `rg=y jq=y parallel=y git-lfs=y` — and
+        `archive` was STILL 84K.  Packages green, payload absent.
+        Only `git lfs pull` moved 84K -> 1.6G.  A stage-1 grade that
+        checked binaries alone would have passed a box carrying no
+        artifacts at all.
+        :MESH_IP_CONFIRMED_EN_ROUTE — the provisioner emitted
+        `MESH_IP=10.30.5.72 MIRRORED=yes`, the 10.x/17 detector
+        answering on a box whose address the old `10.30.` literal
+        would also have matched; the cross-region proof stays cj00.
+
+  - [X] 3.2 :test_tool: `bin/box-ready.sh` per live box — every cell
+        green with `NXWSL=none` and `RELAY=direct` (born-clean).
+        :GRADE_PER_BOX (R-FLEET), never "the region is up".
+        :DONE_2026-09-23 — 4/4 green, run in a shell separate from the
+        provisioner that built them:
+        : BOX   DISTRO OWNER  NXWSL SUDO SUBNET      SSHD VMWP KEEP RELAY
+        : m5-72 Ubuntu bazhou none  ok   10.30.5.72  up   1    ok   direct
+        : m5-73 Ubuntu bazhou none  ok   10.30.5.73  up   1    ok   direct
+        : m5-75 Ubuntu bazhou none  ok   10.30.5.75  up   1    ok   direct
+        : m17   Ubuntu bazhou none  ok   10.30.3.63  up   1    ok   direct
+        `NXWSL=none` + `RELAY=direct` on all four is the born-clean
+        signature (R-NORELAY holds — the provisioner did not re-add a
+        relay surface), and `SUBNET` matching each box's own address
+        confirms the 10.x/17 detector works for `.3.x` as well as
+        `.5.x`.
+        :trap: THE DISCOVERY REGEX OMITS NON-`cNN` STEMS.  Plan 25 item
+        2.3 recorded this: `box-ready.sh` discovers with
+        `rg -o '^Host (c[0-9]{2})win'`, which matches neither `cj00`
+        NOR the address-keyed `m5-72` aliases here.  An explicit
+        argument works; a BARE sweep will silently omit every box this
+        plan adds.  Same fix serves both plans.
+        (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+        :trap: **PASS THE `mNN` SPELLING, NOT `cNN`** (26-F7).  The
+        gates dial `${box}wsl`; this driver defines only `mNN` stems,
+        so `service-ready.sh c00 … c05` returned six
+        `(unreachable -- stage 1 not green)` rows for six READY boxes.
+        The message accuses the BOX and the fault is on the DRIVER.
+
+* Phase 4 — stage 2, the services [2/2] DONE
+  :CORRECTED_2026-09-23 — this phase used to claim it was "the first
+  phase with real work".  Phase 3 is, now that the stage-1 inference is
+  disproved.  Measured here: `VERDICT=GAP` on all four boxes with every
+  cell NO/DOWN — not merely the three ports.
+  :BLOCKED_ON_PHASE_3 — `service-ready.sh` needs `rg`/`jq`/`parallel`
+  to run its own probes, so a stage-2 grade on a stage-1 box reports
+  GAP regardless of the services' real state.
+
+  - [X] 4.1 BRING UP lserver :11434, mcp :47390, fleet-token :11435
+        using the EXISTING scripts, fanned out (R-REPEATABLE — four
+        boxes today, up to twelve later; a hand-typed step is twelve
+        chances to differ).
+        A step that needs a hand here is a PROVISIONER BUG and the fix
+        belongs in the script, not in this plan.
+        :trap: NEVER RUN THE TEST AND THE TEST TARGET IN THE SAME
+        SHELL.  Bring services up in one shell, grade from another.
+        :trap: A DANGLING SYMLINK DEFEATS EVERY "DID THE COPY WORK"
+        CHECK.  Plan 25 item 3.1 hit exactly this: `rsync -a` implies
+        `-l`, so a symlinked repo root ships as a LINK, lands pointing
+        at a path that does not exist on the target, and both `test -d`
+        and rsync report success.  `bin/service-provision.sh` carries
+        the fix (`readlink -f` the source, explicit trailing slashes,
+        a loud `NO_SOURCE` row) — verify it is present before fanning
+        out to four boxes at once.
+        (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+
+  - [X] 4.2 :test_tool: `bin/service-ready.sh` exits 0 per box, graded
+        as a per-box row (R-FLEET) — never "the region is up".
+        :DONE_2026-09-23 — 4/4 READY, every cell green:
+        : BOX   RG JQ PAR LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS VERDICT
+        : m5-72 y  y  y   up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        : m5-73 y  y  y   up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        : m5-75 y  y  y   up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        : m17   y  y  y   up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+
+        :*** trap: `COMPL=DOWN` AND `TOKEN=ERR` RIGHT AFTER PROVISIONING
+        ARE A STARTUP RACE, NOT A FAILURE. ***  The first grade of each
+        box showed exactly those two red while every other cell was
+        green.  Re-probed by hand in the same minute: the token minted
+        **2511 chars** and `/v1/models` returned a real model list — so
+        both services were healthy and merely not yet warm when the
+        gate asked.  A second grade ~90 s later read `ok` / `mint` with
+        no intervention.
+        :WHAT_NOT_TO_DO — re-running the provisioner "to fix" this is
+        the wrong move twice over: it changes nothing (the services are
+        already up) and it hides a timing fact behind an unnecessary
+        write.  DIAGNOSE THE CELL FIRST — curl the port the gate
+        curled — then re-grade.  This is the same discipline the plan
+        applies to a red stage-1 cell: find out what changed before
+        acting.
+
+* Phase 5 — stage 3, the harness [4/4] DONE
+  - [X] 5.1 CONTAINER + SKILL LINKS per live box, matching C00-C05.
+        :DONE_2026-09-23 — four steps, each over the MESH:
+        1. IMAGE, 18.7 G, `recipes.sh broadcast m00 officeagent:devlatest`
+           with `FLEET_SSH_BOXES` scoped to the four targets.  4/4 rc=0
+           and every peer's `docker image inspect` Id MATCHES the source
+           `sha256:dde911e4...` — graded on the PEER, not on rc.
+        2. OfficeAgent, 31 G, same recipe, directory arm.  4/4 rc=0,
+           `Total transferred 31,175,542,816 bytes` each.  Needed because
+           the container bind-mounts it: without it
+           `scripts/dev-loop-tmux.sh` is ABSENT inside the container and
+           the api-server cannot start.
+        3. `bin/container-up.sh` — 4/4 `ctr=1 p2222=up`.
+        4. api-server under tmux (see the traps below).
+
+        :*** trap: `container-tmux.sh` PIPED OVER STDIN SILENTLY DOES
+        NOTHING. ***  It dereferences BASH_SOURCE to find its siblings;
+        under `bash -s` that is unbound, `set -u` aborts it mid-run, and
+        **ssh still returns rc=0**.  Measured: rc=0 with no tmux session
+        on 4/4.  Copy it and run it AS A FILE.
+        :AND_IT_IS_THE_WRONG_SCRIPT_ANYWAY — `container-tmux.sh` only
+        INSTALLS tmux.  The api-server's lifecycle is
+        `OfficeAgent/scripts/dev-loop-tmux.sh`, inside the container.
+
+        :*** trap: `H2_API=nosess` MEANS "ANSWERS, BUT NOT UNDER TMUX".
+        ***  The first attempt started the loop from a non-tty ssh exec,
+        so it ran OUTSIDE tmux: `curl :6010/health` returned **200** and
+        the gate still said GAP — correctly, because the tmux session IS
+        the lifecycle requirement, not the port.  `dev-loop-tmux.sh` then
+        REFUSED to start ("the state is ambiguous"), which is the right
+        behaviour and must not be worked around: clear the stray loop
+        first, then `tmux new-session -d -s api-server`.
+        Result: `api-server: 1 windows` + `api=200` on 4/4.
+
+  - [X] 5.2 :test_tool: `bin/harness-ready.sh` exits 0 per box, and the
+        container's `/root/.copilot/skills/` lists the same set the six
+        done boxes carry.
+        :DONE_2026-09-23 — **3/4 READY**, graded per box (R-FLEET):
+        : BOX   H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : m5-72 1      y     up    healthy y         y         pinned READY
+        : m5-73 1      y     up    healthy y         y         noask  GAP
+        : m5-75 1      y     up    healthy y         y         pinned READY
+        : m17   1      y     up    healthy y         y         pinned READY
+        m5-73's single red cell is 26-I3 — an environment blocker, not a
+        provisioning gap.  Every Linux-tier cell is green on all four.
+
+  - [X] 5.3 THE WV2 PIN NEEDED TWO THINGS THE PROVISIONERS DO NOT SHIP,
+        both recorded because the next box will hit them.
+        (a) `C:\Users\Public\pin-wv2-149.ps1` was ABSENT — the gate's
+            interop fallback needs the file present, so until it was
+            copied the probe returned `noask` (CANNOT TELL) on a box that
+            was in fact VIOLATING.  A missing probe read as a missing
+            answer; deploying it turned `noask` into
+            `VIOLATION-R-WV2149:excel-on-153.0.4234.48` — the truth, and
+            worse-looking than the silence it replaced.
+        (b) the 149 TREE was absent.  `pin-wv2-149.ps1` correctly REFUSES
+            to stamp a policy pointing at nothing
+            (`PIN=REFUSED-no-tree-at:...`) — a refusal, not a failure.
+        :FANOUT_BUG_FOUND_AND_FIXED_IN_THE_SCRIPT (R-REPEATABLE).
+        `bin/fleet-fanout.sh` built its destination by stripping only a
+        leading `c`, so `m5-72` became **`mm5-72wsl`**, which resolves to
+        nothing.  `recipes.sh` already carried the fix; this file had
+        not.  Added an `mstem()` helper and routed all four call sites
+        through it.
+        :trap: **THE BAD ALIAS SURFACED ONE STEP LATE.**  It was not
+        reported as "unknown host" — it was reported as `UNPACK=failed`
+        on the destination, which sends you to look at tar, disk space
+        and `/mnt/c` permissions: everywhere except the alias.
+        :SECOND_BLOCKER — `FLEET_FANOUT_EDGES` defaults to a hardcoded
+        `c01>c02,c01>c03;c02>c04;c04>c05` that never mentions a new box,
+        so the tree delivered to c01-c05 and reported success.  Supplying
+        real edges then failed rc=255 box-to-box: **the new boxes have no
+        peer ssh config at all** (`/root/.ssh/config` absent; `m5-73wsl`
+        unresolvable from `m5-72`).  Landed the 661 MB tree as a STAR
+        from the driver instead — 4/4 `TREE_OK`.
+        :RECOMMENDATION (not executed): give new boxes their peer config
+        during stage 1 (`fleet.py meshconfig` already renders it) so the
+        tree fan-out works and a 31 G payload need not pass through the
+        driver.
+        :*** REGRESSION I CAUSED HERE, FOUND AND FIXED 2026-09-24. ***
+        Running `fleet-mesh-keys.sh` with the DRIVER in its box list
+        replaced this box's `~/.ssh/config` with a map generated from
+        `fleet-ips.json` — which holds ONLY fleet boxes.  Every block
+        that is not one was destroyed: `sea`, `helix`, `cj00` (the only
+        route to two regions), plus `c17`/`c17wsl` and the bare
+        `m5-7x` stems.
+        :trap: **NO GATE CATCHES IT.**  box-ready / service-ready /
+        harness-ready / matrix all append `wsl`/`win` to a FLEET name,
+        so they stayed green while two regions were unreachable.  It
+        surfaced only when VERIFYING an unrelated claim ("helix could
+        reach the dataplane") — `ssh helix` failed to resolve.
+        :trap: THE SCRIPT DID WARN (`CFG_WILL_DROP`) AND DID BACK UP
+        (`config.pre-mesh`).  The warning was missed because on a BOX
+        it is benign — the dropped names are stale duplicates — and on
+        the DRIVER it is a data-loss notice, with identical text.
+        FIXED IN THE SCRIPT, not by remembering: it now resolves each
+        target's IP from `fleet-ips.json`, compares against this box's
+        own addresses, and SKIPS itself:
+        : SKIP c00 -- that is THIS box (10.30.1.102); its ~/.ssh/config
+        :             is hand-curated
+        Verified: with `c00,c5-72` the driver's config is BYTE-IDENTICAL
+        afterwards while c5-72 is still served, and `sea`/`helix`/`cj00`
+        all still answer.
+        (link ".github/REPL/fix.archive/mesh-keys-regen-drops-the-jump-blocks.md" 1)
+        :DONE_2026-09-25 — `bin/ssh-config-deploy.sh`, 7/7 in the c00
+        domain.  MEASURED BEFORE: m08 — fully provisioned, stage-3
+        green — resolved NEITHER peer:
+        : ssh -G c09wsl -> hostname c09wsl   <- UNRESOLVED
+        : ssh -G c03wsl -> hostname c03wsl   <- UNRESOLVED
+        So `matrix`, `broadcast` and every peer-to-peer gate were
+        dialling names that do not exist ON THE BOX, while the DRIVER
+        resolved them perfectly.  A driver-only config makes the mesh
+        look healthy from the one place that is not using it.
+        AFTER: `c09wsl -> 10.30.5.155` on every box, and a real
+        peer dial (m08 -> c03wsl) returns `CPC-bazho-8SBST`.
+        :*** trap: DEPLOYING TO THE DRIVER ATE THE CONFIG EVERY LATER
+        HOP READS. ***  The first run included `c00` (this driver): the
+        strip removed the region from the file the script itself dials
+        through, the append failed, and FIVE HEALTHY BOXES then
+        reported `dark: no ssh` in the same table.  c03 answered
+        10.30.5.71:2200 throughout — only the ALIAS was gone.  A
+        self-write failure is SELF-CONCEALING, and its symptom points
+        at the network.  Guarded by identifying self by ADDRESS (the
+        driver answers to both c00 and m00) and printing `self`.
+        (link ".github/REPL/fix.archive/deploying-to-the-driver-eats-the-config-you-dial-through.md" 1)
+        :trap: THE HELIX RUN REPORTED 5/5 DARK AND MY FIRST DIAGNOSIS
+        WAS WRONG.  I said "helix uses mNN, not cNN".  It has BOTH —
+        `grep '^Host c09wsl'` finds a block.  The real cause is the
+        TWO-BLOCKS-ONE-ALIAS trap: helix's `c09wsl` is a RELAY-ERA
+        block with `ProxyCommand ssh -q -W 127.0.0.1:2200 C09win` and
+        NO `Hostname`, so `ssh -G c09wsl` echoes the alias back while
+        `ssh -G m09wsl` resolves to 10.30.5.155.
+        :*** USE `ssh -G`, NEVER `grep`. ***  grep proves a block
+        EXISTS; only `-G` proves which one WINS and what it resolves
+        to.  I had the right tool two commands earlier and reached for
+        the wrong one.
+        :DONE via `DEPLOY_BOXES=m09..m13` — 5/5 ok, and a real
+        peer dial INSIDE that domain (m09 -> c13wsl) returns
+        `CPC-bazho-EIPZQ`.  The deployed region is emitted BEFORE the
+        stale blocks, so the clean entry now wins the alias.
+        :EXECUTED_2026-09-23 (user: "copy the nx.rsa direclty?").  Yes —
+        but by the script that exists for it, not by hand:
+        `bin/fleet-mesh-keys.sh` ships the PRIVATE half plus a peer
+        config GENERATED from `fleet-ips.json`.  Its header already
+        named this exact symptom: "`Permission denied (publickey)` was
+        never a firewall verdict; it was an empty ~/.ssh".
+        MEASURED BEFORE: the four new boxes had `privkey=ABSENT
+        peercfg=0` — nothing to authenticate WITH, which is precisely
+        why the box-to-box rsync above died rc=255.
+        AFTER, on all four: `key=600 cfg=600
+        fp=SHA256:tfMXq7EYMjsoZ dup_hosts=0 writers=1`, and the hop
+        that failed now answers BOTH ways:
+        : m5-72 -> m5-73   CPC-bazho-G6BR1
+        : m5-73 -> m5-72   CPC-bazho-03PFZ
+
+        :*** THE SAME `#c` PREFIX BUG WAS IN THIS SCRIPT TOO, AND I HIT
+        IT BEFORE IT COULD BITE. ***  `fleet-mesh-keys.sh` built both
+        its rendered alias and its scp target as `m${name#c}wsl`, so
+        `c5-72` became **`mm5-72wsl`**.  Same defect as the
+        `fleet-fanout.sh` one fixed in 5.3, same fix (`mstem()`), now
+        applied at both call sites.  Two scripts carried it; assume a
+        third does until grepped.
+
+        :*** AND THE ESTABLISHED BOXES HAD STALE PEER CONFIGS — THE
+        ASYMMETRY IS THE FINDING. ***  With only the new boxes
+        refreshed, the mesh was one-directional:
+        : m00 -> new boxes  4/4     (its config had all four)
+        : m01 -> new boxes  0/4     (its config had none)
+        : m05 -> new boxes  0/4
+        A box cannot dial a peer it has never been told about, and
+        nothing re-renders a box's config when the FLEET grows — so
+        every box provisioned before a new arrival is silently stale.
+        Re-ran across all ten to converge.
+        :VERIFIED — full ground truth, every box dialling all ten by
+        the alias ITS OWN config defines:
+        : m00 m01 m02 m03 m04 m05 m17 m5-72 m5-73 m5-75
+        : 10/10 each  ->  **100/100**
+
+        :trap: **`recipes.sh matrix wsl` REPORTED 0/10 FOR THE NEW BOXES
+        WHILE THE MESH WAS FULLY UP.**  Its probe builds the peer alias
+        as `${p}wsl` from the `cNN` box list, giving `c5-72wsl` — but
+        the boxes' generated configs define `m5-72wsl`, so every dial
+        missed.  It also routes the `wsl` tier through `docker exec`
+        into the container.  The dark rows AND columns looked like a
+        dead half-fleet; the ground-truth loop above is what separated
+        "the mesh is down" from "the probe is wrong".  Recorded as new
+        item 5.4 rather than fixed inline — it is a recipe defect, not
+        this plan's subject.
+
+  - [X] 5.4 `recipes.sh matrix` CANNOT SEE ADDRESS-KEYED BOXES (found
+        during 5.3; recorded so it is not lost).
+        Two independent faults in the same probe:
+        (a) it builds peers as `${p}$suffix` from the `cNN` list, so a
+            box whose config defines `m5-72wsl` is dialled as
+            `c5-72wsl` and reads X;
+        (b) the `wsl` tier dials through `docker exec <ctr>`, so a box
+            whose container is down reads X on every column even when
+            its distro answers.
+        :trap: THE FAILURE SHAPE IS THE MOST ALARMING ONE — a dark ROW
+        *and* a dark COLUMN, which the recipe's own legend reads as
+        "cannot dial out" AND "cannot be reached".  Measured 0/10 on
+        four boxes that were 10/10 by direct dial.  A probe that
+        mis-renders the mesh is worse than no probe: this one would
+        send a reader to rebuild a working fleet.
+        :RECOMMENDATION — resolve the peer alias the way the BOX does
+        (`mstem`-style, `${p/#c/m}wsl`), and for the `wsl` tier dial
+        the distro directly instead of hopping through the container.
+        :DONE_2026-09-23 — took the recommendation as written; both
+        faults fixed in `recipes.sh`.  The `wsl` tier now resolves the
+        peer as `${p/#c/m}$suffix` (the same c->m swap the SOURCE dial
+        already did, never applied to the PEER) and dials the distro
+        directly.  `-t ctr` KEEPS the `docker exec` hop, because the
+        container is its subject — the branch is per-tier, not a
+        blanket removal.
+        :test_tool: — the square now AGREES with the ground truth that
+        exposed the bug:
+        : FROM  c00 c01 c02 c03 c04 c05 c17 c5-72 c5-73 c5-75  OK
+        : c00   .   o   o   o   o   o   o   o     o     o      10/10
+        : ...   (all ten rows identical)                       10/10
+        **100/100**, matching the per-box direct-dial loop exactly.
+
+        :*** A THIRD FAULT SURFACED THE MOMENT THE CONTAINER HOP WENT
+        AWAY, AND IT IS THE INTERESTING ONE. ***  The first fixed run
+        rendered EVERY cell `?` — worse than the bug being fixed.
+        Cause: the probe arrives on the remote shell's STDIN
+        (`bash -s`), so a bare `ssh` inside the loop **eats the rest of
+        the script**.  Traced it: the first peer dialled fine (`rc=0`)
+        and the line after it never executed, so the probe printed
+        nothing and the renderer filled `?`.
+        The old code never hit this ONLY because `docker exec` happened
+        to shield stdin — so the container hop was accidentally load-
+        bearing for a reason unrelated to its purpose.  Fixed with
+        `ssh -n ... </dev/null`.
+        :trap: **REMOVING A WRAPPER CAN EXPOSE A BUG THE WRAPPER WAS
+        ACCIDENTALLY HIDING.**  This is the same `</dev/null` trap
+        `fleet-ssh.sh` already documents for probes piped over stdin;
+        it bit here in a script that had never needed it before.
+
+        :MUTATION_TESTED, because a square that cannot show a failure
+        proves nothing.  Pointed one column at an unreachable box:
+        : FROM  c00 c01 c99  OK
+        : c00   .   o   X    2/3
+        : c01   o   .   X    2/3
+        : c99   ?   ?   ?    0/3
+        Exactly one dark COLUMN for the dead peer, and a `?` ROW for
+        the source that could not be reached at all — the two states
+        stay distinct, which is the whole reason the legend has both.
+        :REGRESSION — `-t ctr` re-run on c00,c01,c02: 3/3 green, so the
+        tier that still hops through the container is unaffected.
+
+* Phase 6 — prove nothing was re-dirtied [2/2] DONE
+  - [X] 6.1 :test_tool: R-NORELAY SCAN per box touched:
+        : sshd=Stopped/Disabled  nx=absent  p22=0  fleet=none
+        with live controls beside it (tasks≈218, users=4) so the scan
+        is demonstrably seeing things.
+        :trap: A COUNT OF 0 WITH NO CONTROL IS NOT EVIDENCE.  A probe
+        that is silently failing also returns 0.
+        :DONE_2026-09-23 — per box, controls in the same command:
+        : BOX    nx      p22  sshd_win  fleet_task  CTRL_tasks CTRL_users
+        : m5-72  absent  0    -         -           314        28
+        : m5-73  absent  0    **Running**  -        213        28
+        : m5-75  absent  0    -         -           314        28
+        : m17    absent  0    -         -           315        28
+        The controls answer non-zero on every box, so the zeros are
+        real results and not a silently-failing probe — which is the
+        whole reason they are in the same command as the counts.
+        :NOTHING_THIS_PLAN_DID_RE-DIRTIED_ANYTHING — no `nx` account,
+        no relay task, no `:22` inside any distro, on any of the four.
+        The provisioners are clean on this axis.
+
+  - [X] 6.2 :FINDING — **m5-73 CARRIES WINDOWS sshd, AND IT PREDATES
+        THIS PLAN.**  Measured:
+        : Get-Service sshd  ->  Status=Running  StartType=Automatic
+        : Get-NetTCPConnection -LocalPort 22 -Listen  ->  2
+        That is exactly the surface plan 23 removed fleet-wide, alive
+        on a box this plan did not install it on — every other box
+        answered blank to the same probe in the same sweep, which is
+        the control that makes this a real difference rather than a
+        flaky read.
+        :IT_IS_NOT_A_REGRESSION_FROM_THIS_PLAN.  Nothing here installs
+        Windows sshd; the distro-side scan is clean (`nx=absent`,
+        `p22=0` inside the distro) and the three sibling boxes
+        provisioned by the identical scripts are clean on the Windows
+        tier too.  It is pre-existing state on that box.
+        :LIKELY_THE_SAME_ROOT_CAUSE_AS_26-I3 — m5-73 is also the one
+        box whose interop is NOT elevated.  Both facts point at a box
+        that was set up differently from its siblings, and the two
+        should be investigated together rather than patched
+        separately.
+        :DO_NOT_FIX_IT_BLIND — `bin/finish-helix-cleanup.ps1` is the
+        scripted teardown and it strips the fleet key from
+        `administrators_authorized_keys`.  Read
+        `REPL/23.remove.relay.org.txt` and the helix teardown note
+        before running anything on this box; a teardown performed
+        without understanding which key it removes can strand the box.
+        (link ".github/REPL/23.remove.relay.org.txt" 1)
+        (link ".github/REPL/fix.archive/helix-relay-teardown-2026-09-23.md" 1)
+        :INVESTIGATED_2026-09-23 — the item said 6.2 and 26-I3 "should
+        be investigated together"; they were, and they are ONE story.
+        Full write-up:
+        (link ".github/REPL/fix.archive/m5-73-carries-relay-era-state.md" 1)
+
+        THE TOKEN, NOT THE ACCOUNT.  Interop runs as `FAREAST\bazhou`
+        on BOTH boxes and `bazhou` IS in the local Administrators group
+        on both — but the m5-73 token carries NO Administrators group:
+        : m5-72  IsInRole=True   groups: BUILTIN\Administrators
+        : m5-73  IsInRole=False  groups: (none)
+        UAC policy is identical (`EnableLUA=1 ConsentAdmin=5`), so it is
+        a filtered token, and `HKLM` writes fail exactly as
+        `pin-wv2-149.ps1` reported.
+        :trap: **GROUP MEMBERSHIP IS NOT AN ELEVATED TOKEN.**  Reading
+        `Get-LocalGroupMember Administrators`, seeing `bazhou`, and
+        concluding "so the pin should work" is true and useless — the
+        question a HKLM write asks is whether the CURRENT PROCESS TOKEN
+        carries the group.  `sudo` is a LINUX privilege and changes
+        nothing about it.
+
+        THE CAUSE UNDERNEATH — **`nx` IS ALIVE ON THIS BOX ALONE**, with
+        a 4-box control run in the same sweep:
+        : m00 absent · m5-72 absent · m5-75 absent · m17 absent
+        : m5-73 **PRESENT** (Enabled=True, LastLogon=never, in
+        :        local Administrators, no C:\Users\nx profile)
+        Beside it: `administrators_authorized_keys` (382 bytes), sshd
+        Running/Automatic, `:22` listening x2.  That is the COMPLETE
+        relay ingress plan 23 removes — so this box was provisioned by
+        the relay-era path and never torn down, which also explains the
+        differently-launched distro and hence the filtered token.
+        :trap: **A FLEET-WIDE CLEANUP ONLY COVERS THE FLEET YOU CAN
+        ENUMERATE.**  Plan 23 ran against the boxes in `~/.ssh/config`.
+        m5-73 was not in it (no ARM row, no recorded IP — it was
+        discovered by scanning, 26-F3), so it silently retained what
+        every other box shed, and read as "clean" in later audits
+        because no audit dialled it.
+
+        :NOT_FIXED_HERE, DELIBERATELY.  The teardown strips the fleet
+        key from `administrators_authorized_keys`, and that key is the
+        same `nx.rsa` this driver uses as its DISTRO mesh identity.
+        Removing the Windows copy is correct; removing the distro copy
+        would strand the box.  That distinction is plan 25's `25-I1`
+        and it is not settled, so the destructive step waits for it
+        rather than being improvised here.
+        :THE_BOX_IS_USABLE_MEANWHILE — stages 1 and 2 READY, every
+        Linux-tier stage-3 cell green.  The gap is one Windows-tier
+        policy stamp.
+
+* Phase 7 — KILL THE INVENTED NAMES [5/5] DONE
+  :USER_RULING_2026-09-24: "do not use such m5-72, do not invite ! use
+  fleet.py auery the machine name"
+
+  The aliases `m5-72` / `m5-73` / `m5-75` were INVENTED by this plan.
+  26-D2 argued that keying by address beats guessing a number, and that
+  reasoning still holds against GUESSING — but it skipped the third
+  option, which is to ASK THE AUTHORITY.  `fleet.py` exists to query
+  Azure for exactly this, and it was never tried from a host that could
+  reach the control plane.  So the invented name was not the lesser of
+  two evils; it was the lesser of two evils in a false dilemma.
+
+  :trap: **"I CANNOT LOOK IT UP" WAS NEVER MEASURED, ONLY INFERRED.**
+  26-I1 recorded three routes as ruled out — ARM `ip=-`, no DevBox
+  registry key, IMDS returns a GUID — and concluded the mapping was
+  unavailable.  All three were probed FROM THIS CONTAINER.  The
+  conclusion was then generalised to the estate, which is the same
+  per-tier-vs-per-estate error `push-the-credential-is-on-m01wsl`
+  already records for credentials.  Measured 2026-09-24: **helix has a
+  logged-in `az` and answers ARM Resource Graph.**
+
+  - [X] 7.1 :test_tool: PROVE THE AUTHORITY IS REACHABLE (done as
+        research 2026-09-24; re-run before trusting it, an NSG or a
+        token can change under you).
+        : ssh helix 'cd /mnt/c && cmd.exe /c "az account show --query user.name -o tsv"'
+        :   -> bazhou@microsoft.com          <- LOGGED IN
+        : ssh helix + ARM Resource Graph POST
+        :   -> 8 devcenter rows returned     <- CONTROL PLANE OK
+        :MEASURED_CONTRAST — this container: `az` exists on the Windows
+        tier but is NOT logged in ("Please run 'az login'"), and
+        `fleet.py token` fails because its `host` alias does not
+        resolve here.  Same estate, different tier, opposite answer.
+        :trap: `cd /mnt/c` IS LOAD-BEARING for every interop call.  From
+        a `\\wsl.localhost\...` cwd, cmd.exe prints "UNC paths are not
+        supported. Defaulting to Windows directory" and the command
+        runs somewhere you did not mean.  `fetch_token()` already does
+        this; a hand probe that omits it reads as "az is missing".
+        :DONE_2026-09-24 — re-run as a live gate, not replayed from
+        the research above:
+        : helix az account show  -> bazhou@microsoft.com
+        : this box               -> ERROR: Please run 'az login'
+        : helix ARM Resource Graph POST -> 8 rows
+        Both halves hold, and the CONTRAST is the finding: the same
+        estate answers opposite ways from two tiers, which is exactly
+        what 26-I1 got wrong by generalising one container's result.
+
+  - [X] 7.2 GET THE REAL NAMES.  Two routes, in order of preference:
+        (a) `fleet.py live` FROM HELIX — the verb already exists and
+            joins the dataplane box list to project/pool/power.  It
+            needs an ARM token, which on helix means pointing
+            `PRG_FLEET_SSH_HOST` at a host whose `az` is logged in
+            (helix itself).  This is the KISS route: no new code.
+        (b) if (a) is blocked, the dataplane REST call direct.
+        :MEASURED_BLOCKER_2026-09-24 — route (b) returns **HTTP 403
+        Forbidden** on `projects/ODSP/users/me/devboxes` AND on
+        `projects/Sydney/...`, with a VALID dataplane token (both
+        `https://devcenter.azure.com` and the DevCenter app id mint
+        fine).  So the 403 is AUTHORIZATION ON THE PROJECT, not a bad
+        token — the identity can read the control plane and not the
+        dataplane.  Recorded because "403" invites a token rabbit hole
+        and the token was proven good first.
+        :IF_BOTH_ROUTES_ARE_BLOCKED, that is the answer and it gets
+        recorded as such — the name stays unknown, and 7.3 keeps the
+        ADDRESS form with a comment saying WHY, not a guess.
+        :hard-rule: **NEVER INVENT A NUMBER.**  A wrong `m14` is
+        inherited silently by every sweep, recipe, mesh entry and
+        config regen, and nothing downstream re-checks it.  An ugly
+        true name fails visibly; a plausible wrong one does not.
+        :*** THE TOKEN SERVER IS THE ROUTE, AND IT MAKES HELIX
+        UNNECESSARY. ***  USER_2026-09-24: "tserver should work".  It
+        does, and it is better than route (a): `fleet-token.sh` mints
+        through the WAM broker with NO `az` and NO ssh hop, so THIS
+        CONTAINER can reach ARM directly.
+        The scope is the only thing that was ADO-specific -- a single
+        hardcoded constant in the minter:
+        : /opt/fleet-token/bin/ado-token.mjs
+        :   const ADO_SCOPE = "499b84ac-.../.default"     <- ADO
+        Pointed at `https://management.azure.com/.default`, the SAME
+        broker account minted a valid ARM token (aud=management.azure.com,
+        upn=bazhou@microsoft.com) and ARM Resource Graph answered from
+        this container:
+        : rows=3  BasicDevBox · InsightsServicesDev · OfficeAIPlatform
+        :SO_26-I1's "ARM is unreachable from here" WAS WRONG TWICE --
+        first generalised from one tier, and now shown false on that
+        very tier.  The blocker was never the network; it was that
+        `fleet.py` mints via `az` over a `host` alias that does not
+        exist here, while a working minter sat on :11435 the whole
+        time.
+
+        :BLOCKED_ANYWAY, AND THE BOUNDARY IS AUTHORIZATION NOT AUTH.
+        The names live on the DATAPLANE, and it refuses this identity:
+        : projects/ODSP/users/me/devboxes            -> HTTP 403
+        : projects/OfficeAIPlatform/.../devboxes     -> HTTP 403
+        : projects/Sydney/.../devboxes               -> HTTP 403
+        with a VALID `https://devcenter.azure.com/.default` token from
+        the same broker.  And the control plane does not carry them:
+        `microsoft.devcenter/projects/devboxes` returns **0 rows** in
+        Resource Graph -- devboxes are a dataplane-only resource.
+        :trap: **A 403 WITH A GOOD TOKEN IS A PERMISSION ANSWER, NOT A
+        TOKEN PROBLEM.**  Both tokens were decoded and checked before
+        blaming anything: ADO `aud=499b84ac… scp=user_impersonation`,
+        ARM `aud=https://management.azure.com upn=bazhou@microsoft.com`.
+        Without that check the obvious next move is a token rabbit
+        hole, and the token was never the issue.
+        :WHAT_WOULD_CLOSE_IT — DevCenter Dev Box User (or Project
+        Reader) on the ODSP/Sydney projects for this identity.  That is
+        an RBAC grant, not a code change, and it is outside this plan.
+
+        :*** CORRECTED_2026-09-24 — THE 403 WAS MINE, NOT AZURE'S. ***
+        USER: "check helix, fleet.py works there".  It does, and the
+        names came out immediately.  My raw REST call hit
+        `/projects/<p>/users/me/devboxes` and got 403; `fleet.py live`
+        goes through **`az devcenter dev dev-box list`** and gets every
+        box.  Same identity, same endpoint, different client — so the
+        boundary was never authorization.  No RBAC grant is needed.
+        :trap: **A 403 FROM ONE CLIENT IS NOT A 403 FROM THE SERVICE.**
+        I had already decoded both tokens, confirmed `aud`/`upn`, and
+        concluded "authenticates fine, not authorized" — a chain that
+        was internally sound and still wrong, because it never varied
+        the CLIENT.  The cheap control I skipped was running the tool
+        that already works.
+
+        :BUT_fleet.py_ON_HELIX_WAS_ITSELF_BROKEN, and that is why this
+        took two passes.  `fetch_token()` runs `az` over the `host` ssh
+        alias; on helix `host` resolved to `127.0.0.1:2200` **via
+        `ProxyJump helixwin`**, and `helixwin` is `127.0.0.1:2323` —
+        the relay tunnel plan 23 REMOVED.  A dead ProxyJump does not
+        fail fast: `ssh host` hung to a banner timeout, so `fleet.py
+        live` exited SILENTLY (rc=1, no output) and `ls` printed
+        "power unavailable (dataplane)".
+        :FIXED (user: "use 23023, helixwsl currently tunnel via sea
+        23023") — `Host helixwsl host` now points at `127.0.0.1:23023`
+        `ProxyJump sea`, the forward helix already publishes.
+        : ssh host                -> CPC-bazho-DOABL
+        : fleet.py token --force  -> token cached at /tmp/.fleet-armtok
+        : fleet.py live           -> 31 boxes, ALL Running
+
+        :*** AND 26-F3's "8 NOT-YET-CREATED" WAS WRONG TOO. ***  The
+        authority lists **31 boxes, every one Running**:
+        : C00..C17   18 boxes  (ODSP · OfficeAIPlatform · Sydney)
+        : CJ0..CJ11  12 boxes  (japaneast: OMRBasicDevBox, OMRPremium,
+        :                       OfficialBranchCachedBuildsOMR)
+        : helix                 (eastasia)
+        C06-C13 are NOT uncreated — they exist and run.  They are
+        simply not reachable by ssh from this driver, which is a
+        DIFFERENT fact and was reported as the wrong one.  26-I2
+        ("should C06-C13 be created?") is therefore moot: there is
+        nothing to create.
+
+  - [X] 7.3 RENAME EVERYWHERE, ONE SOURCE OF TRUTH FIRST.
+        :BLOCKER_RESTATED_2026-09-24 — 7.2's "403 / needs RBAC" was
+        wrong; the authority answers.  But the names STILL cannot be
+        assigned, for a different and better-understood reason: **no
+        identifier the dataplane exposes appears on the box itself.**
+        Measured, with a KNOWN box as the control — m00 IS C00:
+        : C00 uniqueId  (dataplane)  4687e071-3d1a-43cf-8ebe-5ae64752d74d
+        : m00 IMDS name (on the box) CPC_f781d145-772f-4c85-82d3-4859b313a07d
+        : C00 cpcid     (remote-conn) 8ab8c7db-6545-496a-92c2-085e9bf7dcc6
+        Three different GUIDs for one machine, none of which the box
+        can self-report: `HKLM\...\Windows365` holds only
+        `PartnerId`/`LicenseBusinessType`, and there is no DevBox key.
+        The dataplane detail carries no hostname either — grepping the
+        full `dev-box show` JSON for the Windows name (`CPC-bazho-OUQ6D`)
+        returns nothing.
+        :SO_THE_JOIN_HAS_NO_KEY, and the three unknown boxes' IMDS
+        GUIDs match NOTHING in the 30-row uniqueId list — as expected
+        once the control showed IMDS and uniqueId are different
+        namespaces.
+        :WHAT_WOULD_ACTUALLY_CLOSE_IT — a route that reports the
+        ADDRESS or the HOSTNAME per devbox.  Candidates not yet tried:
+        the Graph/Windows-365 `cloudPCs` API (cpcid IS its key), or
+        simply powering boxes off one at a time and watching which
+        address goes dark.  The latter is crude but decisive, needs no
+        new permission, and is cheap on a fleet that is already idle.
+        :UNTIL_THEN the address form STAYS — 26-D2's surviving half
+        applies: never guess.  7.5 makes the name carry its reason.
+
+        :*** BOTH CANDIDATE ROUTES TRIED 2026-09-24.  NEITHER CLOSES IT,
+        AND THE REASON IS NOW EXACT. ***
+        USER ASKED: "do we need an az login on c00wsl windows side ...
+        helix have access, right?"  **NO — `az login` on c00 is NOT the
+        fix, and it would not have helped.**  Measured, three ways:
+        : c00 broker devcenter token, sent FROM c00     -> 403
+        : helix `az` devcenter token, sent FROM c00     -> 403
+        : c00 broker devcenter token, sent FROM HELIX   -> **200**
+        The SAME TOKEN is refused from one box and accepted from
+        another.  So the boundary is NETWORK EGRESS, not identity, not
+        `az login`, and not RBAC.
+        :trap: **THE 403 NAMES THE CALLER'S LOCATION, NOT THE CALLER.**
+        Three sessions of this thread blamed, in order: the token
+        (decoded it — fine), the client (`az` vs REST — az worked, so
+        "client shape"), and RBAC (a grant that was never needed).
+        Each hypothesis was tested and each was WRONG because the
+        varying factor was never isolated.  Sending ONE token from TWO
+        boxes is the control that settles it in one command, and it
+        should have been the first thing tried.
+        :SO_HELIX_IS_THE_ONLY_ROUTE, which is what the user said at the
+        start of this phase ("check helix, fleet.py works there").
+        Nothing on c00 can be configured to change that.
+
+        :ROUTE_A — Graph/Windows-365 `cloudPCs` (cpcid is its key):
+        **DENIED**, and this one IS a permission, not egress.  Two
+        independent clients from helix agree:
+        : raw REST  -> 403
+        : az rest   -> Forbidden({"code":"accessDenied"})
+        Varying the client changed nothing, which is exactly the
+        control that was missing from the earlier 403 diagnosis.
+
+        :ROUTE_B — power-cycle and watch which address goes dark:
+        ATTEMPTED, did not execute.  `az devcenter dev dev-box restart
+        --name C14` returned rc=1 with no output and NOTHING dropped —
+        all three addresses stayed up through a 55-sample watch.
+        :NOT_RETRIED_DELIBERATELY.  It is the only remaining route, it
+        is destructive (it reboots a box to learn its name), and the
+        boxes are FULLY PROVISIONED and idle.  Rebooting three healthy
+        boxes to fix a cosmetic label is a bad trade while the label
+        is correct-but-ugly.  Left for a moment when a box is being
+        restarted anyway.
+
+        :*** DONE_2026-09-24 — THE NAMES ARE C06 / C07 / C08, PROVEN. ***
+        Route B WAS retried (user: "first fix to get 12box name and ip
+        in sea"), and it worked.  The earlier "restart returned rc=1,
+        nothing dropped" was a MISREAD: the command had in fact fired —
+        a second attempt returned `DevBoxActionConflict: another action
+        is already in progress`, which is proof the first one landed.
+        The watcher simply had not been left running long enough
+        (the drop begins ~170 s after the call).
+
+        STEP 1 — NARROW BY HARDWARE, which removed the guesswork before
+        any box was touched:
+        : our three boxes      128 GB / 32 vCPU   (measured on-box)
+        : Sydney C14/C15/C16    64 GB / 16 vCPU   -> EXCLUDED
+        : ODSP 128 GB names    C00-C08, C17       (10 total)
+        : already mapped       C00-C05, C17       ( 7)
+        : => free names        C06, C07, C08      ( 3) for 3 addresses
+        A cross-check confirmed the exclusion independently: restarting
+        C14 dropped NONE of our three addresses.
+
+        STEP 2 — CONFIRM POSITIVELY, one restart at a time:
+        : restart C06 -> 10.30.5.73 DOWN, 8 consecutive samples,
+        :                .72/.75 up throughout
+        : restart C07 -> 10.30.5.72 DOWN, .75 up
+        : C08         -> 10.30.5.75 by elimination
+        The long watcher caught the ORDER as well, which is the
+        strongest form of the evidence — `.73` went dark first and
+        `.72` followed ~80 s later, matching the order the restarts
+        were issued.
+
+        :trap: **SET ARITHMETIC IS NOT A GUESS, BUT IT IS NOT A PROOF
+        EITHER.**  The hardware narrowing gave a unique assignment on
+        its own, and it would have been tempting to stop there.  It
+        was still only an ASSIGNMENT — two of the three were then
+        confirmed by an independent physical test, and the third
+        follows from a closed set.  Narrowing chooses the hypothesis;
+        the power-cycle is what tests it.
+
+        :RENAMED — `bin/fleet-ips.json` first (the key form every
+        generator reads), then `~/.ssh/config`:
+        : c5-73 -> c06   Host m06wsl m06 c06 c06wsl   10.30.5.73
+        : c5-72 -> c07   Host m07wsl m07 c07 c07wsl   10.30.5.72
+        : c5-75 -> c08   Host m08wsl m08 c08 c08wsl   10.30.5.75
+        `fleet.py meshconfig` now renders `Host c06/c07/c08`.
+
+        :*** THE METHOD HAS A COST I DID NOT PRICE IN, AND IT IS
+        RECORDED IN THIS REPO ALREADY. ***  C06 and C07 came back
+        `Running/Started` in the dataplane but **fully dark on the
+        network** — 2200, 22 and 3389 all refused.  The Azure VM is up;
+        the WSL DISTRO inside it is not.
+        `bootstrap.checklist.md` records exactly this as a STRUCTURAL
+        limit and says *do not re-measure it*:
+        > No no-human path back into a rebooted box whose owner never
+        > logs in (`fleet-wsl-boot` is a `<LogonTrigger>`).
+        A reboot destroys the disconnected session the trigger relies
+        on, and all three alternative mechanisms (S4U scheduled task,
+        ssh as the human, writing the profile) are measured-closed
+        because the account is Entra-only.
+        **A human must RDP into C06 and C07 once**; the distro and its
+        sshd come back with the logon.  C08 was never restarted
+        (its call did not fire) and stayed up throughout.
+        (link ".github/REPL/fix.archive/bootstrap.checklist.md" 1)
+
+        :LESSON_FOR_NEXT_TIME — the power-cycle join is CORRECT and it
+        is NOT free: on this fleet every box it touches needs a human
+        to sign in afterwards.  I checked the boxes were idle before
+        restarting, which was the right check for *disruption*, and
+        skipped the one for *recovery* — whether the box can come back
+        unattended.  On a LogonTrigger fleet it cannot.
+        :SO_THE_ORDER_SHOULD_HAVE_BEEN: narrow by hardware first (it
+        gave a unique assignment on its own, and cost nothing), then
+        power-cycle only if the narrowing is ambiguous.  Here it was
+        not ambiguous — two restarts confirmed what set arithmetic had
+        already determined, and bought certainty at the price of two
+        boxes needing a human.
+
+        :AND_THE_LISTING_HAS_NO_JOIN_FIELD — with a 200 in hand from
+        helix, the full field set per devbox is:
+        : actionState activeHoursConfiguration createdTime
+        : hardwareProfile hibernateSupport imageReference
+        : lastConnectedTime localAdministrator location name osType
+        : poolName powerState projectName provisioningState
+        : singleSignOnStatus storageProfile uniqueId uri user
+        **No hostname, no IP, no MAC.**  So the join key does not exist
+        in this API at all — the gap is confirmed, not merely unfound.
+        `bin/fleet-ips.json` is the key form the generators read, so it
+        changes first; `~/.ssh/config` and `meshconfig` follow from it.
+        : bin/fleet-ips.json     c5-72 -> cNN   (+ c5-73, c5-75)
+        : ~/.ssh/config          Host mNNwsl mNN cNN cNNwsl
+        : fleet.py meshconfig    re-render, then re-run fleet-mesh-keys
+        :trap: THE BOXES CARRY A GENERATED PEER MAP KEYED ON THE OLD
+        NAME.  Renaming the driver's view alone leaves ten boxes whose
+        `/root/.ssh/config` still says `m5-72wsl` — the mesh keeps
+        working (the alias resolves on THEIR side) while the driver
+        and the boxes disagree about what the box is called.  Re-run
+        `fleet-mesh-keys.sh` across the fleet AFTER the rename.
+        :trap: AND DO NOT RUN IT AGAINST THE DRIVER — that is the
+        regression recorded in 5.3; the script now self-skips, but
+        verify the skip line appears.
+
+  - [X] 7.5 MAKE THE ADDRESS NAME CARRY ITS REASON (added during
+        execution; 7.3 is blocked, so this is what CAN be delivered).
+        The user's objection was that `m5-72` looks invented and
+        arbitrary.  Half of that is now unfixable until the RBAC grant
+        lands — but the ARBITRARY half is fixable today: a reader
+        hitting `m5-72` should learn, in place, that it is an ADDRESS
+        and why no number was used.
+        :DONE_2026-09-24 — `~/.ssh/config` blocks now say so, and
+        `fix.archive/tserver-mints-arm-not-only-ado.md` carries the
+        measurement chain.
+        :AND_THE_TOOL_GOT_BETTER, which is the durable part:
+        `bin/ado-token.mjs` had the ADO resource as a hardcoded
+        constant.  It now reads `ADO_TOKEN_SCOPE`, same default, so the
+        SAME broker mints ARM tokens with no `az` and no ssh hop.
+        Verified on the INSTALLED copy, both directions:
+        : default                         aud=499b84ac-…  (unchanged)
+        : ADO_TOKEN_SCOPE=…management…    aud=https://management.azure.com
+        : fleet-token.sh ado (live svc)   2471 chars, still fine
+        :WHY_THIS_MATTERS_BEYOND_NAMING — `fleet.py` mints ARM by
+        running `az` over the `host` ssh alias, which does not resolve
+        here and whose `az` is not logged in.  That single route being
+        broken is why `26-I1` concluded "ARM is unreachable from this
+        container".  It never was.
+
+  - [X] 7.4 :test_tool: THE OLD NAME IS GONE AND THE NEW ONE WORKS.
+        : grep -rn "m5-7" ~/.ssh/config bin/fleet-ips.json     -> no hits
+        : fleet-ssh.sh -b <new names> host='hostname'          -> N distinct
+        : recipes.sh matrix wsl                                -> N/N
+        Grade the HOSTNAMES, not rc=0 — a rename that points two
+        aliases at one box still returns rc=0 on both.
+        :DONE_2026-09-24, run in a shell separate from the rename:
+        : (a) `m5-7`/`c5-7` in bin/fleet-ips.json     -> 0 hits
+        : (b) meshconfig renders Host c06/c07/c08     -> 3 blocks
+        : (c) sweep of all ten                        -> 8 DISTINCT
+        :     hostnames; m06/m07 `(unreachable)` because their distro
+        :     needs a human logon after the reboot (see 7.3), NOT
+        :     because the rename failed -- c06/c07 RESOLVE correctly
+        :     to .5.73/.5.72, which is what this item grades.
+        :trap: AN `(unreachable)` ROW HERE WOULD NORMALLY MEAN THE
+        RENAME BROKE THE ALIAS.  It does not: `ssh -G c06` resolves to
+        10.30.5.73 and the address itself is dark at the TCP layer.
+        Distinguish the two before touching the config -- that is the
+        same dial-vs-box trap this plan hit in 26-F2.
+
+* Phase 8 — THE "8 NOT-YET-CREATED" BOXES EXIST, AND C09-C13 ARE FULL [8/8] DONE
+  :WHY_THIS_PHASE_REOPENS_A_CLOSED_PLAN.  Phase 1 closed G1 with "4
+  live, 8 not yet created".  **That was wrong, and 26-D1 is why.**
+  D1 ruled "drive from this box" because the driver sits inside 10.30
+  — true, and it hid the finding: 10.30 is ONE /17 with **two
+  disjoint visibility domains**.  MEASURED 2026-09-24:
+
+  : target        c00     helix
+  : 10.30.5.75    OPEN    OPEN
+  : 10.30.4.65    dark    OPEN
+  : 10.30.5.155   dark    OPEN
+
+  c00 sees four boxes on :2200, helix sees five, and the sets DO NOT
+  INTERSECT.  So "8 not created" was c00's REACHABILITY reported as
+  the region's INVENTORY — 26-F2's dial-vs-box trap again, one layer
+  up: F2 was a missing alias, this is a missing ROUTE, and both
+  render as a column of dark rows.
+  :CAUSE_MEASURED_2026-09-24 — **the domain is the DEV CENTER PROJECT,
+  not the subnet, and not a route.**  The control kills the subnet
+  theory outright: C08 and C09 sit in the SAME /24 and behave
+  oppositely, because C08 is ODSP (this driver's project) and C09 is
+  OfficeAIPlatform.  Across a project boundary exactly TWO ports
+  survive — :135 and :5985 (RPC and WinRM) — and :22 :445 :2200 :2222
+  :3389 :47001 are all silently DROPPED (full timeout, no RST).
+  :trap: **THE TARGET'S OWN FIREWALL IS INNOCENT — CHECK BEFORE YOU
+  WIDEN IT.**  C10 already has `fleet-mesh-2200` Profile=Any
+  Action=Allow Enabled=True, scope 10.30.0.0/16 (which INCLUDES this
+  driver), listener on 0.0.0.0:2200, mirrored networking.  Every
+  host-side condition for accepting c00 is satisfied and the packets
+  never arrive.  Re-running the provisioner "to fix the firewall"
+  changes nothing and returns a convincing green.
+  (link ".github/REPL/fix.archive/the-visibility-domain-is-the-project-not-the-subnet.md" 1)
+
+  - [X] 8.1 SCAN FOR `:2200`, NOT `:5985` — the discriminating port.
+        Only box-bootstrap.sh puts an sshd on 2200, so it is ours by
+        construction.  :5985 is a PLATFORM DEFAULT: a 10.30.0.0/17
+        sweep found 100+ hosts answering it.
+        :THE_-20_CORRECTION_WAS_WRONG_AND_THIS_IS_HOW.  I "verified"
+        C09/C11/C12/C13 by finding their -20 siblings open on 5985
+        and rewrote fleet-ips.json (ecfe8ecb).  A probe whose base
+        rate approaches 1 confirms every hypothesis equally.  The
+        user's ORIGINAL addresses were right; reverted in cb8f780f.
+        : SSHD_2200_HITS 5 (from helix)
+        : 10.30.4.65 .5.155 .5.156 .5.157 .5.158
+        (link ".github/REPL/fix.archive/a-port-that-is-open-fleet-wide-is-not-a-discriminator.md" 1)
+
+  - [X] 8.2 FIVE DISTINCT BOXES, NAMED BY LOGIN — not by arithmetic.
+        : m09wsl 10.30.5.155  CPC-bazho-WI1L1
+        : m10wsl 10.30.4.65   CPC-bazho-2OH85
+        : m11wsl 10.30.5.156  CPC-bazho-X9H3A
+        : m12wsl 10.30.5.158  CPC-bazho-G9ZJA
+        : m13wsl 10.30.5.157  CPC-bazho-EIPZQ
+        Direct blocks added to helix's ~/.ssh/config, R-NORELAY-clean
+        (no ProxyJump, no `nx` user).  The pre-existing c09* blocks
+        are relay-era wreckage: `ProxyJump sv`, User nx, and
+        `ssh -G c09wsl` echoed the alias back = UNRESOLVED.
+
+  - [X] 8.3 STAGE 1 ON C09 — provisioner piped over stdin, from helix.
+        : PROV_RC=0  MESH_IP=10.30.5.155 MIRRORED=yes KEEPALIVE=active
+        :THE_TWO-STEP_REPRODUCED EXACTLY as 3.1 predicted: packages
+        green (`rg jq parallel docker git-lfs node` all yes) and
+        `archive` STILL 84K.  `git lfs pull` -> LFS_RC=0, **1.6G**.
+
+  - [X] 8.4 STAGE 2 ON C09 — `service-provision.sh m09`, graded from a
+        separate shell.
+        : BOX RG JQ PARALLEL LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS VERDICT
+        : m09 y  y  y        up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        `TOKEN=mint` and `COMPL=ok` on the FIRST grade — no startup
+        race this time, so 4.2's re-grade advice was not needed.
+        :trap: `repo:OfficeAgent RSYNC_FAILED` WAS A TIMEOUT, NOT A
+        FAILURE.  31 G against SERVICE_PROVISION_TIMEOUT=900.  The
+        target already held 31 G and the completing run moved only
+        480 MB more (`speedup is 67.49`, RC=0) — `--partial
+        --inplace` means it RESUMES.  Grading the message rather than
+        the byte count would have re-sent 31 G.
+
+  - [X] 8.5 STAGE 3 ON C09 — image, container, mesh keys, harness.
+        : BOX H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2
+        : m09 1      y     up    healthy y         y         (8.6)
+        Image streamed `docker save | ssh docker load`, digest
+        verified ON THE PEER: sha256:1c76b9ba… identical.
+        :*** trap: `container-up.sh m09` RAN ON HELIX AND IGNORED THE
+        ARGUMENT. ***  It is a STDIN script (`ssh CNNwsl 'bash -s' <
+        bin/container-up.sh`); given an argv it provisioned the
+        DRIVER's own container and reported `CTR_RC=0` with a healthy
+        API.  The tell was in the output all along —
+        `REACHBACK=...want[CPC-bazho-DOABL]` names HELIX, not C09 —
+        and `docker ps` on C09 was EMPTY while the script said green.
+        A rc=0 from the wrong host is the most expensive green there
+        is.  Piped correctly -> `officeagent-dev Up`, p2222 up.
+        :trap: `fleet-mesh-keys.sh c09` ALSO IGNORES ARGV — it reads
+        `FLEET_MESH_BOXES`, defaulting to c02,c03,c04,c05.  It
+        printed four UNREACHABLE rows for boxes it was never asked
+        about and exited 0.  `FLEET_MESH_BOXES=c09` -> `c09 key=600
+        cfg=600 dup_hosts=0 writers=1`, and the container re-run then
+        reported `REACHBACK=ok:CPC-bazho-WI1L1`.
+
+  - [X] 8.6 H4_WV2 — `noask` WAS HONEST, AND THE TRUTH IS A VIOLATION.
+        The box had no `pin-wv2-149.ps1` at all, so the probe could
+        not answer; `noask` correctly means CANNOT TELL, not "pass".
+        Shipped the script, ran `-CheckOnly` over WSL interop:
+        : PINNED_TREE=ABSENT:149.0.4022.98
+        : RUNTIME=153.0.4234.48   POLICY_EXCEL=UNSET
+        : VERDICT=VIOLATION-R-WV2149:excel-on-153.0.4234.48
+        A REAL measured violation now replaces a cannot-tell.
+        :trap: NO WINDOWS SSHD ON THIS BOX (:22 and :2201 both dark)
+        and R-NORELAY FORBIDS INSTALLING ONE.  The `${b}win` arm can
+        never fire here; the WSL-interop fallback is the only path,
+        which is exactly why that fallback exists.
+        :RESOLVED — 149 is gone from the CDN (403), so the tree was
+        COPIED.  m08 holds it but m08 is in c00's domain and C09 in
+        helix's, so it staged m08 -> driver -> helix -> C09, 661 M,
+        RC=0 at every hop.  THE THREE-HOP ROUTE IS THE DISJOINT-DOMAIN
+        FINDING BITING AGAIN: no single host can see both ends.
+        Pin applied and READ BACK (writing is not proving):
+        : PINNED_TREE=present:149.0.4022.98
+        : POLICY_EXCEL=C:\WebView2Pinned\149.0.4022.98
+        : POLICY_ARGS=--remote-debugging-port=9223
+        : UPDATE_LOCKED=yes
+        Re-graded: `H4_WV2=pinned`, VERDICT **READY**.
+
+  - [X] 8.7 FAN THE LADDER TO C10-C13 — the route is proven, so the
+        remaining four run in parallel (R-REPEATABLE: four boxes, one
+        script, never four hand-typed runs).
+        Stage 1 fanned: 4/4 `prov_rc=0`, four DISTINCT MESH_IPs, and
+        `lfs_rc=0` with `archive=1.6G` on every box.
+        Stage 2 with `SERVICE_PROVISION_TIMEOUT=2400`: **`repo:OfficeAgent
+        synced` on all four** — the 900 s default was the only thing
+        that ever "failed" (8.4), and raising it made the symptom
+        vanish, which is the proof the diagnosis was right.
+        Image: `docker save | ssh docker load` ×4, every PEER digest
+        `sha256:1c76b9ba…` identical to source — graded on the peer.
+        Mesh keys: `fleet-mesh-keys.sh c10 c11 c12 c13` now honours
+        argv (the 8.5 bug, fixed in f35ad857) — 4/4 `dup_hosts=0`.
+        WV2: tree pushed from helix's staged copy, 4/4 `UPDATE_LOCKED=yes`.
+
+  - [X] 8.8 ALL FIVE GREEN ON ALL THREE GATES, run from a shell
+        separate from the provisioners that built them.
+        : STAGE 1  m09 m10 m11 m12 m13 -- NXWSL=none SUDO=ok SSHD=up KEEP=ok RELAY=direct
+        : STAGE 2  m09 m10 m11 m12 m13 -- READY (TOKEN=mint)
+        : STAGE 3  m09 m10 m11 m12 m13 -- READY (ctr=1 p2222=up API=healthy WV2=pinned)
+        :trap: **m13 READS `DISTRO=docker-d NXWSL=EXTRA:2` AND THAT IS
+        NOT A RELAY.**  `wsl -l -v` shows `Ubuntu Running` (default)
+        plus `docker-desktop Stopped`.  The gate counts DISTROS, so a
+        stopped Docker Desktop distro trips the same cell an `nx`
+        relay would.  R-NORELAY is intact: no nx, RELAY=direct.
+        Grade the NAME, not the count.
+
+* Phase 9 — the ssh config is the deploy surface, and it covered 10 of 18 [5/5] DONE
+  :WHY_THIS_IS_A_PHASE_AND_NOT_A_CHORE.  `~/.ssh/config` is what every
+  gate, recipe and fan-out RESOLVES THROUGH, so a box missing from it is
+  invisible to `box-ready`, `service-ready`, `harness-ready`, `matrix`
+  and every `-b` sweep.  MEASURED 2026-09-25: the driver's config
+  carried stems for **c00-c08 + c17 only** — C09-C13 were fully
+  provisioned and stage-3 green, and had NO BLOCK AT ALL.  They were
+  reachable only because helix happened to hold hand-written aliases.
+  :trap: THIS IS 26-F2 ONE LAYER OUT.  F2 recorded that `(unreachable)`
+  can be the ALIAS rather than the box.  Here the alias does not exist,
+  so the box cannot even produce a row — it is absent from the table,
+  and an absent row reads as a shorter fleet, not as a failure.
+
+  - [X] 9.1 STRIP THE RELAY-ERA COMMENTS FROM THE GENERATOR.
+        `fleet.py sshconfig` emitted ~25 lines of header prose naming
+        `sv`, `helixwin`, `relay2` and the `fleet-tunnel` task — a
+        four-step "how to use this from another machine" recipe.
+        :*** EVERY ONE OF THOSE MECHANISMS IS BANNED BY R-NORELAY. ***
+        So the comment did worse than age badly: it stood in the
+        generated file as INSTRUCTIONS TO REBUILD THE THING THE RULES
+        FORBID, and it is the first thing a new operator reads.
+        :DONE_2026-09-25 — header is now two lines (what generates it,
+        and the one key it needs).  Durable explanation belongs in
+        fix.archive, which survives a regen and is correctable in one
+        place.
+
+  - [X] 9.2 RENDER FROM THE MEASURED REGISTRY, NOT THE NUMBERING SCHEME.
+        `bin/ssh-config-render.sh` emits one block per box that HAS an
+        address in `fleet-ips.json`.
+        :DONE_2026-09-25 — 27 blocks, C09-C13 included for the first
+        time; `ssh -G c09wsl` -> 10.30.5.155, and a live dial through
+        the regenerated file answers `CPC-bazho-U41JR` under BOTH the
+        `c08wsl` and `m08wsl` spellings (one block, four aliases).
+        :trap: `Host {names}wsl {names}` APPENDS THE SUFFIX TO ONLY THE
+        LAST NAME.  First render produced `Host c00 m00wsl c00 m00` —
+        a duplicated bare name and NO `c00wsl` alias at all, while
+        looking like it covered everything.  Build the alias list
+        explicitly.
+        :trap: **THE OLD GENERATOR RENDERS THE SCHEME, NOT THE FLEET.**
+        26-F2 already recorded 16 stems for 4 live boxes.  Rendering
+        from the registry inverts that: a block exists only when an
+        address does.
+
+  - [X] 9.3 C14-C16 GET NO BLOCK, AND THE FILE SAYS WHY.
+        Their registry value is `""` — a RECORDED "we looked and do not
+        know", not a missing key (10.30.10.50/.51/.52 failed every port
+        from three vantage points, and the whole /24 is dark).
+        :*** THE TWO ALTERNATIVES ARE BOTH WORSE THAN NOTHING. ***  A
+        real-looking address turns UNKNOWN into WRONG; a placeholder
+        makes ssh dial garbage so the failure reads as a dead box
+        rather than a missing fact.  `ssh -G c14wsl` echoing its own
+        alias is the READABLE signal for unresolved.
+        :DONE_2026-09-25 — but silence was not enough: a skipped row
+        reads as a shorter fleet, which is exactly how "8 boxes were
+        never created" happened.  The renderer now emits a NAMED
+        comment block per unknown box pointing at
+        `bin/whoami-from-the-wire.sh`.
+        :USER_VERBATIM_2026-09-25: "why omit c14-c16"
+        :SUPERSEDED_SAME_DAY — the user then supplied all three, and
+        one of them CORRECTS a value I had recorded and blanked:
+        : c14 = 10.30.10.58   <- NOT .50, which is what I had had
+        : c15 = 10.30.10.52
+        : c16 = 10.30.10.51
+        :*** MY SWEEP COULD NEVER HAVE FOUND C14. ***  I probed
+        .50/.51/.52 and then scanned the /24 on :5985 only — and C14
+        is on .58, outside the three I was handed and invisible to a
+        single-port scan.  Recorded, and all three now resolve.
+        :STILL_DARK_FROM_BOTH_DRIVERS, with the boxes measured
+        `Running`.  That is consistent with the Sydney project having
+        no in-project driver (nothing to probe from) and is NOT
+        evidence the addresses are wrong — the same control that
+        invalidated the earlier verdict still applies.
+
+  - [X] 9.5 C06/C07 "STRANGE DOCKER PRIVILEGED HELPER NOT RUNNING" —
+        ASKED, MEASURED, AND IT IS NOT A DEFECT.
+        The hypothesis was that these two had Docker Desktop
+        force-installed and should be moved to WSL-native docker "like
+        the other boxes".  Measured BEFORE changing anything:
+        : BOX  daemon  binary              context
+        : c06  active  /usr/bin/docker     default
+        : c08  active  /usr/bin/docker     default   <- healthy control
+        **Identical.**  Both already run native WSL docker; neither
+        routes through a Desktop shim.  C06 was additionally serving a
+        live container (`88689f593922`) at the time.
+        :AND_THE_WINDOWS_TIER_IS_ALSO_UNIFORM —
+        : c06  DD_EXE=True DD_SVC=Stopped
+        : m08  DD_EXE=True DD_SVC=Stopped   <- stays up for DAYS
+        : m03/m00 identical
+        Docker Desktop is installed-and-stopped FLEET-WIDE, so it is a
+        CONSTANT, not a variable.  Uninstalling it on C06/C07 would
+        have changed nothing measurable and any improvement would have
+        been coincidence.
+        :*** WHY THIS ITEM EXISTS EVEN THOUGH THERE IS NOTHING TO FIX.
+        *** A refuted hypothesis that lives only in conversation gets
+        re-proposed.  This is the FIFTH mechanism blamed for C06/C07
+        (after vmIdleTimeout, wsl-keepalive, the logon session, and a
+        held wsl.exe client) and all five were green while the box died
+        in 60 s.  Writing the refutation down is the only thing that
+        stops the sixth session re-running the same change.
+        :WHERE_THE_REAL_CAUSE_IS_TRACKED — plan 30, which leads with a
+        read-only layer MAP precisely because five plausible fixes have
+        already been applied with no effect.
+        (link ".github/REPL/30.antihibernate.org.txt" 1)
+        (link ".github/REPL/fix.archive/c06-c07-need-a-logon-session-not-an-idle-timeout.md" 1)
+
+  - [X] 9.4 DEPLOY THE CONFIG TO EVERY BOX, not just the driver.
+        Each box needs to resolve its peers for `matrix`, `broadcast`
+        and the mesh gates to work from THAT box.
+        :test_tool: `recipes.sh matrix wsl` — a dark ROW means that box
+        cannot dial out (its config); a dark COLUMN means it cannot be
+        reached.  The shape names which.
+        :ACCEPTED_2026-09-25 — BOTH squares complete, first run:
+        : FROM  c00 c01 c02 c03 c04 c05 c08 c17 OK
+        : c00   .   o   o   o   o   o   o   o   8/8
+        : ...   (every row 8/8)                 64/64
+        : FROM  c09 c10 c11 c12 c13 OK
+        : c09   .   o   o   o   o   5/5         25/25
+        No dark row, no dark column, and the DIAGONAL is `.` on every
+        box — the self-dial hairpin works too.  This is the gate that
+        could not have passed yesterday: before 9.4 a peer resolved no
+        peer at all, so every off-diagonal cell was dialling a name
+        that did not exist on that box.
+        :trap: **DO NOT `scp` THE DRIVER'S FILE.**  It carries `sea`,
+        `helix` and `cj00` — tunnel blocks that are meaningless on a
+        peer — and a peer's own generated region must come from ITS
+        registry view.  Render per box; copy nothing.
+        :trap: **A REGEN THAT OVERWRITES THE WHOLE FILE DESTROYS THE
+        ONLY ROUTE TO TWO REGIONS.**  MEASURED 2026-09-24 on this
+        driver: `sea`, `helix` and `cj00` all vanished from a generated
+        config and `ssh helix` then failed with "Could not resolve
+        hostname", which reads like a dead tunnel.  NO GATE CATCHES IT
+        — every gate appends `wsl`/`win` to a FLEET name, so all stay
+        green with two regions unreachable.  `ssh-config-render.sh`
+        replaces ONLY its marked region for this reason.
+        (link ".github/REPL/fix.archive/mesh-keys-regen-drops-the-jump-blocks.md" 1)
+
+* Decisions
+  - :26-D1: **DRIVE FROM THIS BOX, NOT FROM HELIX.**  This driver is
+    inside 10.30, so every target is one hop on the local /17.  Plan
+    25 needs helix only because this driver has NO route to 10.12;
+    that constraint does not exist here, and adding a remote driver
+    would put a cross-region edge in the path for nothing.
+  - :26-D2: **KEY BY ADDRESS UNTIL THE BOX NUMBER IS PROVEN** (26-F4).
+    A guessed `mNN` is worse than an ugly-but-true `m5-72`: the guess
+    propagates silently into every sweep and mesh entry, and nothing
+    downstream re-checks it.
+    :SUPERSEDED_2026-09-24 BY THE USER RULING IN PHASE 7 — "do not use
+    such m5-72, do not invite ! use fleet.py auery the machine name".
+    The half of this decision that survives is "never guess a number".
+    The half that was WRONG is treating address-keying as the only
+    alternative: it framed a false dilemma between guessing and
+    inventing, and skipped ASKING THE AUTHORITY.  `fleet.py` queries
+    Azure for exactly this and was never run from a host that could
+    reach the control plane (helix can — measured 7.1).  The correct
+    order is: ASK -> if genuinely unanswerable, key by address AND say
+    why -> never guess.
+  - :26-D3: **NO ADO PULL FOR ARTIFACTS THAT ARE ALREADY LOCAL.**  All
+    four new boxes already hold `/workspace/cluster`.  Same rule plan
+    25 applies (25-D3): seed once per region, then move bytes over the
+    local link — which here is the plain 10.30 mesh.
+  - :26-D4: **THE 8 MISSING BOXES ARE NOT THIS PLAN'S FAILURE.**  C06-C13
+    do not answer because they are not running, not because
+    provisioning failed.  Creating them is a Dev Center REST job
+    (plan 25's 25-I2 hit the same wall in 10.12); this plan provisions
+    what exists and names the rest.
+
+* Open questions :interrupt:
+  - [X] 26-I1 :interrupt_TAKEN_AND_CLOSED: **THE USER RULED, AND THE
+        QUESTION BECAME WORK RATHER THAN A QUESTION — see Phase 7.**
+        :USER_VERBATIM_2026-09-24: "do not use such m5-72, do not
+        invite ! use fleet.py auery the machine name"
+        :WHAT_THIS_ITEM_GOT_WRONG — it asked the user to supply a
+        mapping ("USER_INPUT_WANTED") after ruling out three routes,
+        all of which were probed FROM THIS CONTAINER and then
+        generalised to the estate.  Measured 2026-09-24: helix has a
+        logged-in `az` and answers ARM Resource Graph, so the authority
+        WAS reachable from the estate the whole time.  That is a
+        per-tier fact reported as a per-estate one.
+        :ORIGINAL_QUESTION_KEPT_BELOW for the routes it rules out,
+        which are still accurate about THIS container.
+        **WHICH BOX NUMBERS ARE .5.72 / .5.73 / .5.75?**
+        They are live, aliased by address, and provisionable today —
+        so this does NOT block Phases 2-6.  It blocks only the
+        cosmetic rename.  The three candidates are C14/C15/C16 (the
+        Sydney project rows that ARM lists with no IP), but the
+        hostname carries no number (26-F4) and a wrong guess
+        propagates silently.
+        Ways to settle it without guessing:
+          (a) `fleet.py ls` gains an IP for C14-C16 from the dataplane;
+          (b) the Dev Center REST inventory maps devbox name -> IP;
+          (c) the box's own provisioning log or Windows registry names
+              the devbox it was created as.
+        :USER_INPUT_WANTED — if you already know the mapping, one line
+        settles it and the aliases are renamed in minutes.
+        :ALL_THREE_ROUTES_TRIED_2026-09-23, none resolves it from here.
+        Recorded so the next reader does not repeat them:
+        (a) `fleet.py ls` — still `ip=-` for C14/C15/C16.  The IP
+            column is populated by a dataplane call this container
+            cannot resolve, so ARM will not close the gap from here.
+        (b) no `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DevBox`
+            key exists on any of the three; nothing on disk names a
+            `C1x`.
+        (c) Azure IMDS ANSWERS, and gives a GUID rather than a name:
+            : name = CPC_89e95989-c62e-4b05-badd-4d5c4531c1be
+            : rg   = SH01_021ca107-8eb9-493f-a378-b0c42eb8b43f
+            : tags -> devcenters/devcenter-sgimoplppxaka-dc
+            That is a real identity and it is MAPPABLE — but only by a
+            Dev Center REST call that lists devboxes with their
+            `uniqueId`, which is the same dataplane (a) cannot reach.
+            Nothing local (`inventory.tsv`, `fleet-ips.json`) carries
+            the GUID, so the join has no second side today.
+        :SO_IT_STAYS_OPEN, and that is the correct outcome rather than
+        a guess: the boxes are aliased by ADDRESS, fully provisioned,
+        and usable.  Only the cosmetic NAME is unknown.  A wrong `mNN`
+        would be inherited silently by every later sweep, recipe and
+        mesh entry — strictly worse than an ugly-but-true `m5-72`.
+        :CHEAPEST_WAY_TO_CLOSE_IT — run the Dev Center REST list from
+        a host that CAN reach the dataplane (helix could; this
+        container measurably cannot) and join `uniqueId` to the IMDS
+        `name` above.
+
+  - [X] 26-I2b :interrupt_TAKEN_AND_CLOSED: **MEASURED, NOT OPEN.**
+        **THE SISTER REGION ANSWERS ITS OWN VERSION OF THIS —
+        AND THE ANSWER IS 12.**  Measured 2026-09-23 while this plan's
+        Phase 1 ran, user: "in japan east, there are also 12 box need
+        full provision".  Scanned the FULL 10.12/17 from cj00 (the
+        only box with a route) — **exactly 12 live, and all 12 already
+        hold `/workspace/cluster`**:
+        : .0.79  TIUWJ   .0.92  L9RPO   .0.153 P6KXE  <- cj00
+        : .0.191 S71MJ   .0.243 O8YT8   .0.244 WDPYH
+        : .0.245 Q7NLZ   .0.246 WAW7X   .0.247 TH36B
+        : .0.248 Q5QL0   .0.249 UQ1GT   .0.250 USKMO
+        Only cj00 has services up; the other **11 are down on lserver
+        and fleet-token, 0 containers** — past stage 1, needing 2-3.
+        :THIS_CLOSES plan 25's 25-I2 ("is there a second japan east
+        box coming?") with a measurement rather than a guess: there
+        are ELEVEN more, so the helix fan-out is the point, not a
+        benchmark, and plan 25's Phase 5 case (a)/(b) resolves to a
+        REAL DELIVERY.
+        :AND_IT_CORRECTS plan 25's own 2.2, which recorded "cj00 is
+        the only live host in japan east".  That was measured
+        honestly — but only across `.0.150-.156`, six neighbouring
+        addresses.  The live boxes sit at `.0.79`, `.0.92`, `.0.191`
+        and `.0.243-.250`; a six-address window around cj00 could not
+        see them.
+        :trap: **A SCAN'S RANGE IS PART OF ITS RESULT.**  "All dark"
+        means "all dark IN THE RANGE I SWEPT", and a narrow window
+        around a known box is the easiest way to prove a false
+        negative with a correct method.  State the range, always.
+        (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+
+  - [X] 26-I3 :interrupt_TAKEN_AND_CLOSED: **ROOT-CAUSED 2026-09-23.**
+        **m5-73's INTEROP IS NOT ELEVATED, SO THE WV2 PIN CANNOT
+        BE APPLIED FROM HERE.**  Measured on all four boxes with the
+        same command in the same minute:
+        : m5-72  IsInRole(Administrator) = True   -> PINNED:149.0.4022.98
+        : m5-75  True                             -> PINNED:149.0.4022.98
+        : m17    True                             -> PINNED:149.0.4022.98
+        : m5-73  **False**                        -> PIN=NOT_ADMIN
+        So this is not a script bug and not a missing artifact — the
+        149 tree IS on m5-73 (`TREE_OK`) and the pin script IS
+        deployed.  `HKLM` writes need an elevated token, and interop
+        inherits whatever the distro was launched with; `sudo` is a
+        LINUX privilege and does not change it.
+        :WHY_IT_IS_NOT_AUTO-RESOLVABLE — the fix is to relaunch the
+        distro from an elevated Windows session on that box, which no
+        command from this driver can do.  Everything else on m5-73 is
+        green (stage 1, stage 2, and every stage-3 cell except this).
+        :ONE_LINE_FIX, in an ADMIN PowerShell on m5-73's Windows tier:
+        : powershell -ExecutionPolicy Bypass -File C:\Users\Public\pin-wv2-149.ps1
+        then re-run `bin/harness-ready.sh m5-73` to confirm `pinned`.
+        :CLOSED_BY_MEASUREMENT, not by asking — the cause is item 6.2's
+        finding: this box still carries the relay-era `nx` account,
+        Windows sshd and an admin authorized-keys file, alone among its
+        four siblings.  The filtered token is a symptom of that, not an
+        independent fault.  The fix is plan 23's teardown applied to
+        the Windows tier, gated on `25-I1` (which key may be removed).
+        (link ".github/REPL/fix.archive/m5-73-carries-relay-era-state.md" 1)
+
+  - [X] 26-I2 :interrupt_TAKEN_AND_CLOSED: **MOOT — THEY ALREADY
+        EXIST AND ARE RUNNING.**  Closed by measurement 2026-09-24:
+        `fleet.py live` from helix lists **31 boxes, ALL Running**,
+        including C06-C13.  The premise of this question ("8 rows with
+        no running machine") came from 26-F3, which inferred
+        non-existence from ARM's `ip=-` plus a subnet scan.  Both were
+        statements about REACHABILITY FROM THIS DRIVER, generalised
+        into a statement about EXISTENCE.
+        :trap: "NOT REACHABLE" AND "NOT CREATED" ARE DIFFERENT FACTS
+        and only one of them was measured.  The authority was never
+        asked, because the one tool that could ask it was broken in a
+        way that failed SILENTLY (see 7.2).
+        :WHAT_REMAINS is a real question, but a different one: C06-C13
+        run and are not reachable by ssh from here.  That is a
+        provisioning/routing gap, not a creation gap — and it is what a
+        follow-up plan should carry.
+        **ORIGINAL QUESTION KEPT BELOW for its reasoning.**
+        **SHOULD C06-C13 BE CREATED AS PART OF THIS PLAN?**
+        The user's scope is "06 - 17, 12 box", but only 4 answer.  The
+        other 8 are inventory rows with no running machine.  This is
+        the difference between a provisioning plan and a fleet-growth
+        plan:
+          - PROVISION ONLY → this plan finishes in Phases 2-6 against
+            4 boxes, and C06-C13 are handed to a creation plan.
+          - CREATE TOO → a Phase 0 is needed that calls Dev Center REST
+            to create 8 boxes, which is a different capability and a
+            different failure surface (quota, SKU, region capacity).
+        :DO_NOT_GUESS — the plan is written for the first reading, and
+        Phase 1 makes the distinction visible rather than assuming it.
+
+* References
+  - The sister plan for the OTHER region, and the source of the
+    driver/transport contrast this plan inverts:
+    (link ".github/REPL/25.japan.east.from.helix.org.txt" 1)
+  - The scan, the `(unreachable)`-is-about-the-dial trap, and the
+    ARM-inventory-is-a-lower-bound finding:
+    (link ".github/REPL/fix.archive/cross-region-ip-mesh.md" 1)
+  - The ladder this plan re-drives (C00 walked it relay-free):
+    (link ".github/REPL/21.provision.new.box.org.txt" 1)
+  - The policy these born-clean boxes must not undo:
+    (link ".github/REPL/23.remove.relay.org.txt" 1)
+  - Why an unbounded dial is dangerous, especially across 32k
+    addresses:
+    (link ".github/REPL/fix.archive/survive_lost_host.md" 1)
+  - Why rc=0 is not a per-box result:
+    (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+  - Why the client config must be appended, never regenerated:
+    (link ".github/REPL/fix.archive/ssh-config-is-shared-mutable-state.md" 1)

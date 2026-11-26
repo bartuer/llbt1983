@@ -1,0 +1,408 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 29 hibernate — a box that sleeps is a box that is not in the fleet
+#+STARTUP: overview
+
+* SUPERSEDED BY 31.stay.awake.org.txt  (2026-09-25)
+  This plan is MERGED into `.github/REPL/31.stay.awake.org.txt`.
+  User ruling: the three plans "seems said about the same thing, and
+  can be resolve by wsl configure and windows task".  They share one
+  symptom and one layer map, and the split cost a duplicated C06/C07
+  investigation.
+  :READ_THIS_FILE_FOR_ITS_MEASUREMENTS, NOT FOR ITS WORK ITEMS — the
+  findings below are the evidence base 31 is built on and are still
+  correct.  EXECUTE 31, not this.
+  (link ".github/REPL/31.stay.awake.org.txt" 1)
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE: R-MEASURE (this plan exists because a
+  diagnosis was asserted THREE TIMES without being measured once —
+  29-F1), R-FLEET (per-box rows; "the fleet is up" is exactly the
+  sentence that hid five hibernated boxes), R-NORELAY (the sanctioned
+  keepalive is `vmIdleTimeout=-1` + an in-distro systemd unit, **NOT**
+  a Windows scheduled task — and a dark box is precisely when adding
+  one looks obviously correct), R-AWAIT (a wake is a control-plane
+  operation that RETURNS; do not sleep-and-hope).
+
+* WHY THIS PLAN EXISTS
+  2026-09-24.  Five boxes (C09-C13) were driven to full stage-3 green,
+  verified per box, committed and pushed.  **Four hours later all five
+  were `Hibernated` and the work was unreachable.**  Two others
+  (C06/C07) had already been woken FOUR TIMES in the same session, each
+  time going dark again within the hour.
+
+  The provisioning ladder is solved.  **Persistence is not**, and every
+  hour spent provisioning a box that sleeps is spent again.
+
+  :THIS_IS_NOT_A_PROVISIONING_BUG.  `box-ready` / `service-ready` /
+  `harness-ready` were all green on all five.  Nothing was misbuilt.
+  The boxes were correct and then they stopped existing, which no
+  stage gate asks about because every gate is a SNAPSHOT.
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-24)
+
+  - :29-F1: **THE THING I BLAMED THREE TIMES WAS ALREADY SET.**
+    I reported "C06/C07 need `vmIdleTimeout=-1`" three separate times.
+    Then I read the file:
+    : C06 C:\Users\bazhou\.wslconfig
+    :   [wsl2]
+    :   networkingMode=mirrored
+    :   vmIdleTimeout=-1
+    Byte-identical to C08, which stays up for days.  The fix I kept
+    proposing was a NO-OP, and one `Get-Content` would have said so at
+    any point.  R-MEASURE is in this plan's header because of this.
+
+  - :29-F2: **THE DISCRIMINATOR IS A WINDOWS LOGON SESSION.  9/9.**
+    : BOX  quser                                  distro
+    : m00  bazhou 2 Disc 1+06:01 (9/22)           stays up
+    : m03  bazhou 2 Disc 5+22:10 (9/16)           stays up
+    : m08  bazhou 2 Disc 1+06:01 (9/15)           stays up
+    : m17  bazhou 2 Disc    9:13 (9/22)           stays up
+    : C03  bazhou 2 Disc 5+16:00 (9/16)           stays up
+    : C06  "No User exists for *"                 dies <60s
+    : C07  "No User exists for *"                 dies <60s
+    Note `Disc` — DISCONNECTED, not logged off.  Nobody is sitting at
+    these machines; someone RDP'd in once weeks ago and closed the
+    window.  **The session OBJECT is what matters, not a human.**
+    WSL2 binds the distro's lifetime to the session that started it, so
+    a `wsl.exe` launched over WinRM runs in a network logon (type 3)
+    that is destroyed when the call returns — taking the distro with
+    it.  MEASURED signature: `vmwp=1` **alongside** `wsl -l -v` saying
+    `Ubuntu Stopped`.  The VM worker survives; the distro does not.
+    :WHY_THIS_IS_BELIEVABLE_AND_NOT_YET_PROVEN — it predicted both of
+    my failed fixes IN ADVANCE (29-F3), and the separation is perfect
+    across 9 boxes.  It is still CORRELATION: the causal test is one
+    RDP login to C06, disconnect, and confirm persistence.  Item 1.1.
+
+  - :29-F3: **TWO PLAUSIBLE FIXES, BOTH MEASURED, BOTH USELESS.**
+    Recording the failures because each one still LOOKS right:
+    | fix                  | why it looks right        | measured |
+    | `vmIdleTimeout=-1`   | it is the idle knob       | already set (29-F1) |
+    | `wsl-keepalive` unit | R-NORELAY names it        | **0/6 over 3 min** |
+    The keepalive is the instructive one.  It is the SANCTIONED
+    mechanism, it was `active`+`enabled`, and it changed nothing —
+    because it runs INSIDE the distro.  A process cannot hold open the
+    thing being destroyed around it.  It stops the VM going idle; it
+    cannot stop the VM being torn down from outside.
+
+  - :29-F4: **THE POOL POLICY IS NOT THE DISCRIMINATOR EITHER.**
+    All four of our pools are IDENTICAL:
+    : SPO_southeastasia             stopOnDisconnect=Enabled grace=60
+    : AugLoopWorkFlowsSouthEastAsia stopOnDisconnect=Enabled grace=60
+    : AugLoopWorkflowsAsia          stopOnDisconnect=Enabled grace=60
+    : 1ESSydney_SouthEastAsia       stopOnDisconnect=Enabled grace=60
+    Yet C00-C08/C17 stay up for DAYS under that policy while C09-C13
+    hibernated.  So `stopOnDisconnect` is the MECHANISM and the logon
+    session is what satisfies it — the policy stops a box that has no
+    session to disconnect from.
+    :trap: **DO NOT "FIX" THIS BY ASKING FOR THE POOL POLICY TO CHANGE.**
+    Nine boxes live happily under the identical policy.  A request to
+    disable it would be asking someone else to absorb a cost we have
+    already shown is avoidable per box.
+
+  - :29-F5: **A WAKE IS NOT A FIX, AND THE COST IS REAL.**
+    `fleet.py start` returns `START_ACCEPTED` and the box comes back —
+    but MEASURED, the five boxes were still dark on :2200 minutes
+    after all five were accepted.  Hibernate→running→systemd→sshd is a
+    multi-minute ladder.  C06/C07 were woken FOUR TIMES in one session;
+    each wake bought less than an hour.
+
+  - :29-F6: **NO GATE ASKS "IS IT STILL THERE?"**  Every stage gate is
+    a snapshot, so a fleet can be 100% green and 0% present.  The
+    session that found this was only looking because a SWEEP was run
+    for an unrelated reason.  Nothing would have reported it.
+
+  - :29-F7: **C14-C16 ARE HIBERNATED, WHICH REFRAMES YESTERDAY'S
+    "WRONG ADDRESSES".**  Found by the Phase-2 checker on its first
+    real run (2.1), which is the point of building it:
+    : c14 (unknown)  Hibernated
+    : c15 (unknown)  Hibernated
+    : c16 (unknown)  Hibernated
+    I restarted C14 through the control plane earlier the SAME DAY and
+    watched its address stay dark.  It is Hibernated again now — so the
+    restart completed and the pool put it straight back to sleep.
+    Sessionless, exactly like C06/C07 and C09-C13.
+    :WHAT_THIS_DOES_NOT_PROVE — it still does not confirm
+    10.30.10.50/51/52 are the right addresses.  A hibernated box is
+    dark at ANY address.  What it removes is the need to blame the
+    address for the darkness: the power state explains it.
+    :trap: **THIS IS WHY POWER AND PORT ARE TWO COLUMNS.**  A checker
+    that printed only reachability would have shown three dark rows and
+    re-opened the address question for the third time today.
+
+* Goal [4/6]
+  Every box that has been provisioned STAYS provisioned — and when one
+  does sleep, the fleet notices without a human looking.
+
+  - [X] G1 THE CAUSE IS PROVEN, NOT CORRELATED — one controlled test
+        that could FALSIFY the logon-session hypothesis.
+        :DONE_2026-09-25 — the test RAN and the hypothesis FAILED
+        (item 1.2).  The goal asked for a controlled test, not for a
+        particular answer; a refutation closes it exactly as a
+        confirmation would.  G2's SESSION column survives as a
+        CORRELATE, and box-ready.sh now says so in the code.
+        :test_tool: RDP to C06, disconnect, re-probe :2200 at
+        t+5/30/60 min against C07 as an untouched control.
+        :WHY_A_CONTROL — C06 alone cannot distinguish "the logon fixed
+        it" from "this wake happened to last longer".  C07 is the same
+        pool, same image, same absent session.
+
+  - [X] G2 EVERY BOX HAS A PERSISTENT SESSION, or is recorded as
+        knowingly exempt with the reason.
+        :test_tool: a `quser` sweep rendering one row per box.
+        :DONE_2026-09-24 as a GATE rather than a one-off sweep — which
+        is stronger: `box-ready.sh` now carries a SESSION column and
+        FAILS the row on `NONE` (item 4.2).  A sweep answers today; a
+        graded column answers every time anyone checks a box.
+        Measured: m00/m03/m08/m17 `yes`; C06 `NONE` (over WinRM, the
+        only tier that outlives its distro).
+
+  - [X] G3 HIBERNATION IS DETECTED WITHOUT A HUMAN — a check that
+        reports power state per box and is cheap enough to run often.
+        :test_tool: `fleet.py live` filtered to non-Running.
+        :DONE_2026-09-24 — `bin/fleet-awake.sh` (item 2.1).  It found
+        C14-C16 asleep on its first pass and ELEVEN boxes asleep fleet
+        wide, none of which any gate was watching.
+
+  - [X] G4 WAKE IS ONE COMMAND FOR N BOXES and grades the PORT, not
+        the API's acceptance (29-F5).
+        :DONE_2026-09-24 — `bin/fleet-wake.sh` (Phase 3).  Woke
+        C14/C15/C16 3/3, and declined to report success for boxes whose
+        port it cannot see.
+
+  - [ ] G5 THE PROVISIONERS REFUSE TO LEAVE A BOX SLEEPABLE — whatever
+        G1 proves becomes part of the ladder, so this cannot recur on
+        the next box built.
+
+  - [ ] G6 THE FINDING IS DURABLE — the three dead ends (29-F1, F3,
+        F4) are written down so the next session does not re-run them.
+        :WHY_A_GOAL — I ran the SAME wrong fix three times in one
+        session.  A finding that is not recorded is a finding that
+        will be re-derived at full price.
+
+* Phase 1 — prove the cause [2/4] — HYPOTHESIS REFUTED
+  Nothing else in this plan is worth building on a correlation.
+
+  - [X] 1.1 THE FALSIFYING TEST.  RDP to C06 as bazhou, then
+        DISCONNECT (close the window — do NOT log off; `Disc` is the
+        state every healthy box shows).  Leave C07 untouched.
+        Probe both at t+5, t+30, t+60 min.
+        :accept: C06 alive at t+60 AND C07 dark = hypothesis SURVIVES.
+        Both alive = the wake was the variable, not the session, and
+        29-F2 is demoted to an open question.
+        :interrupt: needs a human with RDP — this is the one step no
+        script can take, which is itself the finding.
+        :recommend: if no human is available, do NOT block the rest of
+        the plan: Phase 2 and 3 are useful regardless of the cause.
+
+  - [X] 1.2 RECORD THE RESULT EITHER WAY, including a refutation.
+        A disproof here is worth more than the plan's other five
+        goals, because it would mean the fleet has an unexplained
+        failure mode and nine boxes are surviving it by luck.
+        :*** DONE_2026-09-25 — AND IT IS A DISPROOF. ***  The user
+        supplied the missing cell: both C06 and C07 now carry a LIVE
+        session (`Active`, not even the `Disc` form healthy boxes
+        have).  Woken over WinRM, both reached `UP on 2200`.  Then
+        measured for five minutes:
+        : t+00m00s  C06=dark C07=UP
+        : t+00m30s  ... through t+04m30s, BOTH DARK
+        **A session was present and the distro still died inside a
+        minute.**  29-F2 is REFUTED as a cause.
+        :WHY_9/9_PROVED_NOTHING — every healthy box had a session AND
+        stayed up; C06/C07 had neither.  No sample carried one property
+        without the other, so the correlation could not discriminate
+        between "the session keeps it alive" and "both are downstream
+        of a third thing".  Perfect separation across 9 samples felt
+        like strong evidence and was worth almost nothing.  The test
+        that mattered produced the MISSING CELL, and only a human with
+        RDP could create it — which is exactly why 1.1 was an
+        :interrupt: and why gating the plan on it was right.
+        :SECOND_HYPOTHESIS_ALSO_DEAD — Docker Desktop, offered as the
+        cause ("force-installed on C06/C07, use WSL docker like the
+        others").  Measured BEFORE acting:
+        : C06  DD_EXE=True DD_SVC=Stopped
+        : m08  DD_EXE=True DD_SVC=Stopped   <- stays up for days
+        : m03/m00 identical
+        Installed and stopped FLEET-WIDE, `wsl -l -v` identical (single
+        Ubuntu, no docker-desktop distro).  Uninstalling it on C06/C07
+        would have changed a variable that is already constant, and any
+        improvement would have been coincidence.  (m13 *does* carry a
+        stopped docker-desktop distro and stays up — a second,
+        independent refutation.)
+
+  - [ ] 1.4 THE EVIDENCE NOW POINTS AT WSL'S OWN IDLE TERMINATION.
+        Hyper-V names the actor: `was shut down by the guest operating
+        system` — orderly, not killed from outside.  The distro's
+        journal carries the request:
+        : WSL (2 - init-systemd(Ubuntu)) ERROR: InitTerminateInstanceInternal:2763:
+        :   systemctl poweroff did not terminate the instance in 10000 ms,
+        :   calling reboot(RB_POWER_OFF)
+        That is the path `vmIdleTimeout=-1` exists to disable.
+        :*** AND THE CONFIG IS PRESENT AND CORRECT. ***  A first read
+        returned EMPTY and looked decisive; it was an ARTIFACT — the
+        distro died mid-command.  Re-read over WinRM, which outlives
+        it: `LEN=53`, `vmIdleTimeout=-1`, exactly one `.wslconfig`.
+        :trap: **NEVER DIAGNOSE A DYING BOX WITH A PROBE THAT RUNS
+        INSIDE IT.**  The empty read was a property of the corpse, and
+        acting on it would have meant rewriting a correct file.
+        :NEXT — the question is no longer "what is missing" but "why is
+        a present setting being ignored".  Two testable branches: the
+        setting is not honoured on these boxes, or a second mechanism
+        drives the same code path.
+
+  - [ ] 1.3 If 1.1 SURVIVES, establish a session on every box that
+        lacks one (C06, C07, and any G2 finds).
+        :trap: THE AUTOMATED ROUTES ARE CLOSED AND ARE NOT WORTH
+        RE-TRYING.  `bootstrap.checklist.md` records S4U scheduled
+        tasks failing because the account is Entra-only; R-NORELAY
+        bans `New-LocalUser` and `fleet-wsl-*` tasks; registry
+        autologon needs a stored credential, which is worse than the
+        problem it solves.  One RDP login per box, once, is cheaper
+        than any of them.
+
+* TODO Phase 2 — see it without looking [1/3]
+  29-F6: no gate asks whether a box still exists.
+
+  - [X] 2.1 `bin/fleet-awake.sh` — one row per box: power state from
+        the control plane, `:2200` from the wire, and `quser` when
+        reachable.  Per box, never a fleet verdict (R-FLEET).
+        :trap: POWER STATE AND REACHABILITY ARE DIFFERENT FACTS.
+        MEASURED 29-F5: all five read `Running` minutes before :2200
+        answered.  A check that stops at the API reports a box nothing
+        can reach.  Grade BOTH and show both.
+        :trap: IT MUST RUN FROM TWO VANTAGE POINTS.  c00 and helix see
+        DISJOINT sets on :2200 (the domain is the PROJECT, not the
+        subnet) — a one-driver sweep renders five healthy boxes as
+        `(unreachable)`.
+        (link ".github/REPL/fix.archive/the-visibility-domain-is-the-project-not-the-subnet.md" 1)
+        :DONE_2026-09-24 — built and run from BOTH drivers.  It found
+        29-F7 (C14-C16 Hibernated) on its first real pass.
+        :THREE_SILENT_FAILURES_IT_HAD_TO_SURVIVE, each of which
+        rendered as a column of `?` rather than an error:
+        1. **c00 cannot mint an ARM token**, so POWER was `?` on all 18
+           rows.  A column of `?` reads as missing data about the BOXES;
+           it was total absence of data about the CALL.  Now WARNS and
+           names the remedy (`--via helix`).
+        2. **The local branch omitted `PRG_FLEET_SSH_HOST=local`** that
+           the `--via` branch set, so helix ALSO returned `?` — while
+           `fleet.py live` printed perfect JSON one command earlier.
+        3. **The inline `python3 -c` parser was mangled** by this
+           file's quoting plus the ssh layer above it, producing the
+           SAME `?` from good JSON.  Moved to a temp script: a file has
+           no quoting layers.
+        :trap: all three looked IDENTICAL in the output.  A tool whose
+        failures are indistinguishable from its findings is worse than
+        no tool, which is why the warning names the CALL, not the data.
+
+  - [ ] 2.2 RUN IT ON A SCHEDULE that does not violate R-NORELAY.
+        :decision: the rule bans a *fleet-tunnel/fleet-wsl* scheduled
+        task on the BOXES; it says nothing about the driver running a
+        read-only poll of its own.  Prefer the driver.
+
+  - [ ] 2.3 :test_tool: induce the condition rather than wait for it —
+        hibernate ONE box deliberately and confirm the check says so
+        within one interval.  A monitor never seen to fire is a
+        monitor that has not been tested.
+
+* TODO Phase 3 — wake N boxes, graded on the port [2/2] DONE
+  - [X] 3.1 `fleet.py start` accepts one box; make the fan-out a
+        script, since 5-of-18 asleep is the normal case (R-REPEATABLE).
+        :trap: `START_ACCEPTED` IS THE API AGREEING, NOT A BOX COMING
+        BACK (29-F5).  Poll :2200 and report per box; a wake that
+        returns before sshd binds is the same false green as
+        `vmwp=1`.
+
+  - [X] 3.2 WIRE IT TO THE TWO EXISTING MECHANISMS rather than adding
+        a third.  `wsl-wake.sh` (WinRM, in-guest, needs the box
+        RUNNING) and `fleet.py start` (control plane, needs the box
+        STOPPED) cover different states — pick by measured state, do
+        not guess.
+        :DONE_2026-09-24 — `bin/fleet-wake.sh`, built and exercised.
+        `--asleep` found ELEVEN hibernated boxes across two regions
+        (C14-C16 + eight japan east) that nothing was tracking.
+        Woke C14/C15/C16: 3/3 `START_ACCEPTED`, and the control plane
+        then read `Running` for all three — the FIRST time all three
+        have been awake at once.
+        :*** trap: IT REFUSED TO CLAIM SUCCESS IT COULD NOT VERIFY. ***
+        C14-C16 have no known address, so the port cannot be graded;
+        the tool says exactly that rather than reporting the API's
+        `accepted` as a box coming back.  That is the 29-F5 discipline
+        applied to its own output.
+        :trap: RUN IT FROM A DRIVER THAT CAN MINT A TOKEN.  On c00 it
+        exits 1 and NAMES the reason; an earlier shape would have
+        printed "nothing to wake", which is a false green built from an
+        empty control-plane answer.
+
+* TODO Phase 4 — make it not recur [1/2]
+  - [ ] 4.1 Fold the G1 answer into `box-bootstrap.sh` so a newly
+        built box cannot be left sleepable.  If the answer is "a
+        session must exist", the provisioner must at minimum REFUSE
+        SILENTLY PASSING without one — a loud row beats a green box
+        that evaporates.
+
+  - [X] 4.2 Add the persistence question to the stage gates: a box is
+        not READY if it will not be ready in an hour.
+        :DONE_2026-09-24 — `box-ready.sh` grew a **SESSION** column and
+        `verdict_row` GRADES it.  The file's own rule demanded this:
+        "a printed-but-ungraded cell is worse than no cell -- it looks
+        like a check."
+        : BOX  ... VMWP KEEP SESSION RELAY
+        : m00  ... 1    ok   yes     direct
+        : m03  ... 1    ok   yes     direct
+        : m08  ... 1    ok   yes     direct
+        : m17  ... 1    ok   yes     direct
+        Self-test **57 checks, 0 failed**, including four new cases:
+        `NONE`->RED, `yes`->green, and two that must NOT fail —
+        :trap: **`?` AND AN OMITTED ARGUMENT MUST BOTH STAY GREEN.**
+        `?` means the probe could not tell; failing on it turns the gate
+        red on its OWN BLINDNESS, which is how a check gets switched
+        off.  And an absent 8th argument is an older caller — adding a
+        column must not retro-fail every box that predates it.
+        :trap: **C06 COULD NOT BE GRADED END-TO-END, AND THAT IS THE
+        FINDING, NOT A GAP IN THE TEST.**  Twice the row rendered
+        `(unreachable)`: the distro dies faster than box-ready finishes
+        its Windows probe.  Verified the predicate the only way that
+        survives — asked C06 over WinRM directly, which needs no distro:
+        `session=NONE`.  A box too short-lived to grade is exactly the
+        box this column exists to name.
+
+* Decisions
+  - :29-D1: **PROVE BEFORE BUILDING.**  Phase 1 gates the rest on a
+    falsifiable test, because this plan's entire subject is a diagnosis
+    that was asserted three times and measured zero times.  Building
+    automation on 29-F2 while it is still a correlation would
+    institutionalise it.
+
+  - :29-D2: **DO NOT ASK FOR THE POOL POLICY TO CHANGE** (29-F4).
+    Nine boxes live under the identical policy.  The fix is per box and
+    already demonstrated by those nine.
+
+  - :29-D3: **A WAKE IS TREATMENT, NOT A CURE.**  Phase 3 exists
+    because boxes WILL sleep while Phase 1 is pending — not as the
+    answer.  C06/C07 were woken four times in one session; that is the
+    shape of treating a symptom.
+
+* Open questions :interrupt:
+  - Does a `Disc` session survive a HOST reboot, or does the box need
+    a fresh login after every restart?  If the latter, the estate has
+    a recurring human cost that should be named and budgeted.
+  - C14-C16 (project Sydney) are unresolved for a DIFFERENT reason —
+    no in-project driver exists.  Out of scope here; tracked in
+    fix.archive/c14-c16-unresolved-not-wrong.md.
+
+* References
+  (link ".github/REPL/fix.archive/c06-c07-need-a-logon-session-not-an-idle-timeout.md" 1)
+  (link ".github/REPL/fix.archive/the-visibility-domain-is-the-project-not-the-subnet.md" 1)
+  (link ".github/REPL/fix.archive/winrm-wakes-a-dark-box-without-a-human.md" 1)
+  (link ".github/REPL/fix.archive/bootstrap.checklist.md" 424)
+  (link ".github/REPL/26.south.east.asia.org.txt" 1)

@@ -1,0 +1,378 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 104 h30.34.case.review -- one review per h30 case, offp vs onx, from the h30 screen rounds
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-10-16T08:45Z (c00_cli_fix)
+  - cli header: "ASK 0 HITL 1 PERM 0 ERR 0 STALL 54 IDLE 14 DEAD 0 GONE 0|97 live/35 box"
+  - live session naming h30: c01_103_0597f8 (IDLE, core, plan 103 B.2); none names 104/105.
+  - group `core` exists (dispatched c00wsl, backup c03wsl): JOIN it, no new group.
+  - case set = h30d, 34 cases (askbench-eval sets/h30d.34.ids; CD users/cih/h30c b6508358ea):
+    S1 2, S3 1, S4 9, S5 22.
+  - review inputs (4 iters, gpt-6-sol, 27-28 run hosts each):
+    | iter               | rows (h30d) | PASS | med wall_s | med calls |
+    |--------------------+-------------+------+------------+-----------|
+    | h30c.h30r1.offp.r1 | 33 of 44    | 1    | 81.9 (44)  | 4         |
+    | h30c.h30r1.onx.r1  | 33 of 44    | 31   | 115.4 (44) | 5         |
+    | h30c.h30r2.offp.r1 | 34          | 3    | 78.5       | 4         |
+    | h30c.h30r2.onx.r1  | 34          | 31   | 112.5      | 6         |
+  - r1 has no row for S4/p54-consulting-bench-65 (103 B.2: n = 1 per arm there), so its dir has 2 iter rows.
+  - r2 pairs: offp FAIL / onx PASS 28; FAIL/FAIL 3 (CIH-04, cd05_office-retail-bench_78, cd27_finance_103);
+    PASS/PASS 3 (S3-19573-fl-hotel, cd23_biz-ops-bench_110, p54-finbench-170).
+  - offp gets every input file (r2 verified: full-path line in all 34 prompts, 0 not-found); it reads 0-4 of
+    7-18 listed files in ~40 s on S4 (plan 102 class B/C).  The review says WHY per case.
+
+* DONE Goal [7/7]
+  - [X] every row of the 4 iters organised by case in askbench-eval/h30.case/<scen>__<case>/ (34 dirs)
+  - [X] 34 case reviews: the query, how onx (ask + ctxcore officejs) solved it, why offp failed, what the
+        tries teach
+  - [X] taxonomy + stat over the 34 reviews (h30.case/README.md + README.jsonl, 98 G/H columns + an
+        `offp_miss=` tag)
+  - [X] fix.archive/104.h30.34.case.review.md; askbench-eval and cluster pushed
+  - [X] plan 103 C.1 can cite h30.case/README.jsonl for each kept/dropped case
+  - [X] every h30 case has a unique short name (case.json .name), shown in the README `name` column, same as h4.case
+  - [X] h30.case/README.md has a `## Scenarios (S1-S5)` section and S1..S5.README.md (S2 = 0 cases), same as h4.case
+
+* Dependencies
+  - plan 105 Phase A (askbench-eval/h30.debug/<iter>/<case>/ = every row, PASS too) and Phase B
+    (h30.debug/pairs.tsv: files listed vs read per offp row).  104 B starts after 105 A; C phases use 105 B.
+  - plan 98: bin/h4-case-review.py (--build/--stat/--check/--check-all/--taxonomy), Review template, README
+    short name + 5 tag columns (G), README.jsonl (H).
+  - plan 103: case set h30d (34), CD case.json under <CD>/evaluation/excel-copilot/suites/shared-tests/test/h30c/
+    cases/<scen>/<case>/case.json (query, files, class).
+
+* Context
+  :USER_VERBATIM_2026-10-16h: "/org_plan acoording to @.github/REPL/98.h4.28.case.review.org.txt create
+  104.h30.34.case.review.org.txt, and also according to @.github/REPL/99.hillclimb.next.wave.org.txt create
+  105.h30.hc.org.txt to create the h30.debug folder at askbench-eval, 104 can benefit from 105, then /exec_plan
+  104 and 105 in room core"
+  - 98 built h4.case from h4.debug with a hard-coded ITERS/DEBUG/CASES.  104 reuses the same script with a
+    `--set h30` switch (ITERS = the 4 h30 iters, DEBUG = h30.debug, CASES = h30.case, case list = sets/h30d.34.ids,
+    CD h30c first in SOURCE_ROOTS).  Default (no --set) stays h4: h4.case must rebuild byte-identical.
+  - offp rows are the off lane + full-path prompt (plan 102 fix): no ask, no ctxcore; their "solution path" is
+    the tool calls in traces/aserver/<sid>/events.jsonl.
+
+* Distribution (swarm, 98 rule)
+  - C01..C34 are one :parallel_group: wave, any box, main or odsp (0 bench calls, read + write markdown).
+  - Debug/review lane = GHE (plan 99 lanes): workers `h gpt-5.6-sol` via lserver, <= 2 per box; Substrate only
+    while `cli llm` rpm < 30/41.
+  - Orch (c00_cli_fix): tick 10 min; per child run its --check, flip [X], post verdict; a claim with no commit for
+    30 min -> pane-read, restart once, then re-post; never 2 runners per case.
+
+* Review template (applies to C01..C34)
+  review.md, <= 120 lines, sections in this order:
+  1. Query -- what the user asks, the input files/sheets, what "right" is (gold).
+  2. Solution path -- the onx ask steps (intent -> ingest -> sql -> answer) and the ctxcore officejs writes that
+     produced the result; cite files as <iter>/prg/.../NN.sql.
+  3. Tries -- one row per iter (4): arm, verdict, recall, calls, wall_s, files read k/n (105 pairs.tsv), what
+     differed.  Then: WHY offp failed (did not open file X / wrong join / gave up early / asked for input), or
+     why onx failed when it did.
+  4. Lessons -- what generalises (query pattern, ask feature used, offp failure mode, what makes the case
+     "hard"); 3-6 bullets.
+  5. Taxonomy -- one line `tags: domain=.. op=.. shape=.. ask=.. risk=.. offp_miss=..`
+     (offp_miss: unread-files / shallow-read / wrong-calc / format / none).
+  Read-only on h30.debug; write only review.md; commit + push in askbench-eval (ae-sync.sh push); post done
+  --ref <askbench-eval sha>.
+
+* DONE Phase A -- h30.debug ready (plan 105 A)
+  - [X] A.1 wait for plan 105 Phase A done (its :test_tool: passes); do not re-collect here.
+  - :test_tool: cd /workspace/askbench-eval && git pull -q && for i in h30r1.offp.r1 h30r1.onx.r1 h30r2.offp.r1
+    h30r2.onx.r1; do echo $i $(ls -d h30.debug/$i/*/ | wc -l); done -> r1 >= 44, r2 >= 34 (gap = named dark box)
+
+* DONE Phase B -- organise by case (0 model calls)
+  :after: A
+  - [X] B.1 bin/h4-case-review.py: add `--set h30` (ITERS = h30r2.onx.r1 h30r2.offp.r1 h30r1.onx.r1 h30r1.offp.r1,
+        DEBUG h30.debug, CASES h30.case, names from sets/h30d.34.ids, CD h30c first in SOURCE_ROOTS, symlink
+        ../../h30.debug/...).  brief.md gets an `arm` column; --check accepts the 6th tag `offp_miss=`.
+  - [X] B.2 `bin/h4-case-review.py --set h30 --build`; `bin/h4-case-review.py --build` (h4) leaves h4.case
+        unchanged (git diff --stat empty).
+  - :test_tool: bin/h4-case-review.py --set h30 --stat -> 34 dirs, each brief.md with >= 2 iter rows (>= 3 except consulting-65);
+    git -C /workspace/askbench-eval diff --stat -- h4.case | wc -l -> 0
+
+* DONE Phase C01 -- review S1/CIH-04
+  :after: B
+  - [X] C01.1 read ~/askbench-eval/h30.case/S1__CIH-04/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S1__CIH-04/review.md per the Review template.
+  - r2 onx FAIL too (FF): name the onx failure class (105 C rca.md) next to the offp one.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S1__CIH-04
+
+* DONE Phase C02 -- review S1/CIH-07
+  :after: B
+  - [X] C02.1 read ~/askbench-eval/h30.case/S1__CIH-07/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S1__CIH-07/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S1__CIH-07
+
+* DONE Phase C03 -- review S3/S3-19573-fl-hotel
+  :after: B
+  - [X] C03.1 read ~/askbench-eval/h30.case/S3__S3-19573-fl-hotel/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S3__S3-19573-fl-hotel/review.md per the Review template.
+  - r2 offp PASS too (PP): say what made it easy for offp; flag it as a 103 C.1 drop candidate.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S3__S3-19573-fl-hotel
+
+* DONE Phase C04 -- review S4/p54-consulting-bench-65
+  :after: B
+  - [X] C04.1 read ~/askbench-eval/h30.case/S4__p54-consulting-bench-65/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__p54-consulting-bench-65/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__p54-consulting-bench-65
+
+* DONE Phase C05 -- review S4/p54-finbench-170
+  :after: B
+  - [X] C05.1 read ~/askbench-eval/h30.case/S4__p54-finbench-170/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__p54-finbench-170/review.md per the Review template.
+  - r2 offp PASS too (PP): say what made it easy for offp; flag it as a 103 C.1 drop candidate.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__p54-finbench-170
+
+* DONE Phase C06 -- review S4/p54-supply-chain-bench-123
+  :after: B
+  - [X] C06.1 read ~/askbench-eval/h30.case/S4__p54-supply-chain-bench-123/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__p54-supply-chain-bench-123/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__p54-supply-chain-bench-123
+
+* DONE Phase C07 -- review S4/soc-15-1241.00_task-18983_v2
+  :after: B
+  - [X] C07.1 read ~/askbench-eval/h30.case/S4__soc-15-1241.00_task-18983_v2/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-15-1241.00_task-18983_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-15-1241.00_task-18983_v2
+
+* DONE Phase C08 -- review S4/soc-15-2051.02_task-16274_v2
+  :after: B
+  - [X] C08.1 read ~/askbench-eval/h30.case/S4__soc-15-2051.02_task-16274_v2/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-15-2051.02_task-16274_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-15-2051.02_task-16274_v2
+
+* DONE Phase C09 -- review S4/soc-17-2111.00_task-21880_v2
+  :after: B
+  - [X] C09.1 read ~/askbench-eval/h30.case/S4__soc-17-2111.00_task-21880_v2/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-17-2111.00_task-21880_v2/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-17-2111.00_task-21880_v2
+
+* DONE Phase C10 -- review S4/soc-19-2041.00_task-1520_v1
+  :after: B
+  - [X] C10.1 read ~/askbench-eval/h30.case/S4__soc-19-2041.00_task-1520_v1/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-19-2041.00_task-1520_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-19-2041.00_task-1520_v1
+
+* DONE Phase C11 -- review S4/soc-19-2043.00_task-18618_v3
+  :after: B
+  - [X] C11.1 read ~/askbench-eval/h30.case/S4__soc-19-2043.00_task-18618_v3/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-19-2043.00_task-18618_v3/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-19-2043.00_task-18618_v3
+
+* DONE Phase C12 -- review S4/soc-19-4061.00_task-12969_v1
+  :after: B
+  - [X] C12.1 read ~/askbench-eval/h30.case/S4__soc-19-4061.00_task-12969_v1/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S4__soc-19-4061.00_task-12969_v1/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S4__soc-19-4061.00_task-12969_v1
+
+* DONE Phase C13 -- review S5/cd03_biz-ops-bench_38
+  :after: B
+  - [X] C13.1 read ~/askbench-eval/h30.case/S5__cd03_biz-ops-bench_38/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd03_biz-ops-bench_38/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd03_biz-ops-bench_38
+
+* DONE Phase C14 -- review S5/cd04_biz-ops-bench_37
+  :after: B
+  - [X] C14.1 read ~/askbench-eval/h30.case/S5__cd04_biz-ops-bench_37/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd04_biz-ops-bench_37/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd04_biz-ops-bench_37
+
+* DONE Phase C15 -- review S5/cd05_office-retail-bench_78
+  :after: B
+  - [X] C15.1 read ~/askbench-eval/h30.case/S5__cd05_office-retail-bench_78/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd05_office-retail-bench_78/review.md per the Review template.
+  - r2 onx FAIL too (FF): name the onx failure class (105 C rca.md) next to the offp one.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd05_office-retail-bench_78
+
+* DONE Phase C16 -- review S5/cd06_finbench-ext_649
+  :after: B
+  - [X] C16.1 read ~/askbench-eval/h30.case/S5__cd06_finbench-ext_649/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd06_finbench-ext_649/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd06_finbench-ext_649
+
+* DONE Phase C17 -- review S5/cd10_itbench_133
+  :after: B
+  - [X] C17.1 read ~/askbench-eval/h30.case/S5__cd10_itbench_133/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd10_itbench_133/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd10_itbench_133
+
+* DONE Phase C18 -- review S5/cd12_consulting-bench_153
+  :after: B
+  - [X] C18.1 read ~/askbench-eval/h30.case/S5__cd12_consulting-bench_153/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd12_consulting-bench_153/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd12_consulting-bench_153
+
+* DONE Phase C19 -- review S5/cd13_consulting-bench_157
+  :after: B
+  - [X] C19.1 read ~/askbench-eval/h30.case/S5__cd13_consulting-bench_157/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd13_consulting-bench_157/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd13_consulting-bench_157
+
+* DONE Phase C20 -- review S5/cd16_manufacturing-bench_144
+  :after: B
+  - [X] C20.1 read ~/askbench-eval/h30.case/S5__cd16_manufacturing-bench_144/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd16_manufacturing-bench_144/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd16_manufacturing-bench_144
+
+* DONE Phase C21 -- review S5/cd17_spreadsheet-bench_378
+  :after: B
+  - [X] C21.1 read ~/askbench-eval/h30.case/S5__cd17_spreadsheet-bench_378/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd17_spreadsheet-bench_378/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd17_spreadsheet-bench_378
+
+* DONE Phase C22 -- review S5/cd18_supply-chain-bench_127
+  :after: B
+  - [X] C22.1 read ~/askbench-eval/h30.case/S5__cd18_supply-chain-bench_127/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd18_supply-chain-bench_127/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd18_supply-chain-bench_127
+
+* DONE Phase C23 -- review S5/cd19_supply-chain-bench_128
+  :after: B
+  - [X] C23.1 read ~/askbench-eval/h30.case/S5__cd19_supply-chain-bench_128/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd19_supply-chain-bench_128/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd19_supply-chain-bench_128
+
+* DONE Phase C24 -- review S5/cd21_office-retail-bench_76
+  :after: B
+  - [X] C24.1 read ~/askbench-eval/h30.case/S5__cd21_office-retail-bench_76/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd21_office-retail-bench_76/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd21_office-retail-bench_76
+
+* DONE Phase C25 -- review S5/cd23_biz-ops-bench_110
+  :after: B
+  - [X] C25.1 read ~/askbench-eval/h30.case/S5__cd23_biz-ops-bench_110/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd23_biz-ops-bench_110/review.md per the Review template.
+  - r2 offp PASS too (PP): say what made it easy for offp; flag it as a 103 C.1 drop candidate.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd23_biz-ops-bench_110
+
+* DONE Phase C26 -- review S5/cd24_manufacturing-bench_174
+  :after: B
+  - [X] C26.1 read ~/askbench-eval/h30.case/S5__cd24_manufacturing-bench_174/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd24_manufacturing-bench_174/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd24_manufacturing-bench_174
+
+* DONE Phase C27 -- review S5/cd25_healthcare-bench_229
+  :after: B
+  - [X] C27.1 read ~/askbench-eval/h30.case/S5__cd25_healthcare-bench_229/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd25_healthcare-bench_229/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd25_healthcare-bench_229
+
+* DONE Phase C28 -- review S5/cd27_finance_103
+  :after: B
+  - [X] C28.1 read ~/askbench-eval/h30.case/S5__cd27_finance_103/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd27_finance_103/review.md per the Review template.
+  - r2 onx FAIL too (FF): name the onx failure class (105 C rca.md) next to the offp one.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd27_finance_103
+
+* DONE Phase C29 -- review S5/cd39_baseline-compete_19
+  :after: B
+  - [X] C29.1 read ~/askbench-eval/h30.case/S5__cd39_baseline-compete_19/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__cd39_baseline-compete_19/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__cd39_baseline-compete_19
+
+* DONE Phase C30 -- review S5/mc06_task-2165
+  :after: B
+  - [X] C30.1 read ~/askbench-eval/h30.case/S5__mc06_task-2165/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__mc06_task-2165/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__mc06_task-2165
+
+* DONE Phase C31 -- review S5/mc23_task-3368
+  :after: B
+  - [X] C31.1 read ~/askbench-eval/h30.case/S5__mc23_task-3368/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__mc23_task-3368/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__mc23_task-3368
+
+* DONE Phase C32 -- review S5/mc33_task-18551
+  :after: B
+  - [X] C32.1 read ~/askbench-eval/h30.case/S5__mc33_task-18551/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__mc33_task-18551/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__mc33_task-18551
+
+* DONE Phase C33 -- review S5/mc36_task-17217
+  :after: B
+  - [X] C33.1 read ~/askbench-eval/h30.case/S5__mc36_task-17217/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__mc36_task-17217/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__mc36_task-17217
+
+* DONE Phase C34 -- review S5/mc37_task-17721
+  :after: B
+  - [X] C34.1 read ~/askbench-eval/h30.case/S5__mc37_task-17721/ (<= 4 iter dirs + brief.md + its rows in h30.debug/pairs.tsv);
+    write h30.case/S5__mc37_task-17721/review.md per the Review template.
+  - :test_tool: bin/h4-case-review.py --set h30 --check S5__mc37_task-17721
+
+* DONE Phase D -- taxonomy + stat
+  :after: C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24,C25,C26,C27,C28,C29,C30,C31,C32,C33,C34
+  - USER_VERBATIM_2026-10-16i: "only look h30r2 is okay" -> remaining analysis/verdict uses h30r2 (offp+onx, 34) only; r1 dirs stay as collected but are not read.
+  - [X] D.1 `bin/h4-case-review.py --set h30 --taxonomy` (offp k/n, onx k/n, wall, calls from h30r2 only): h30.case/README.md (case | name | query | domain | op |
+        shape | ask | risk | offp_miss | offp k/n | onx k/n | med wall | med calls) + counts per tag + cross-case
+        lessons (why offp fails, what onx does that offp does not); h30.case/README.jsonl one object per case.
+  - :test_tool: bin/h4-case-review.py --set h30 --check-all -> OK=34; jq -s length
+    /workspace/askbench-eval/h30.case/README.jsonl -> 34
+
+* DONE Phase F -- case short name (98 G shape, user 2026-10-16T10:10Z)
+  :after: D
+  :USER_VERBATIM_2026-10-16j: "update cluster 104 to add case short name, per-scenario readme and we have
+  scenarios section: s1 - s5"  (asked first: "we have case short name and scenario read just like h4.case?")
+  - MEASURED 10:15Z: README `name` column empty for 34/34; h30.case/*/case.json has no .name.  12 S1/S3/S4 cases
+    already have a name in h4.case/<same dir>/case.json; the 22 S5 cases have none.
+  - [X] F.1 bin/h4-case-review.py --set h30 --build: if h30.case/<c>/case.json has no .name, copy it from
+        h4.case/<c>/case.json (12 cases).  Keep an existing name (98 G.1 rule).
+  - [X] F.2 22 S5 names: 3-5 words, _ linked, unique across h4.case + h30.case, taken from the case's review.md
+        Query section; write them into h30.case/S5__*/case.json .name (one jq edit per case, no model run needed).
+  - [X] F.3 rerun `--set h30 --taxonomy`; ae-sync.sh push.
+  - :test_tool: cd /workspace/askbench-eval && jq -r .name h30.case/*/case.json | grep . | sort -u | wc -l -> 34;
+    for c in h30.case/S5__*/; do jq -r .name $c/case.json; done | grep -cxFf <(jq -r .name h4.case/*/case.json) -> 0;
+    awk -F'|' '/^\| \[S/ && $3 ~ /^ *$/' h30.case/README.md | wc -l -> 0
+
+* DONE Phase G -- scenarios S1..S5: section + per-scenario README (98 K shape)
+  :after: F
+  - h4 has it via bin/h4-scenario-readme.py (S1..S4 table SCEN, section() appended by --taxonomy only when SET==h4,
+    --h4case DIR writes S<n>.README.md).  h30 has neither, and no S5 row exists anywhere.
+  - S5 (plan 103 A, plan 101 G7/G8 Phase J/K): join-mined cases, 17 CD cdhard (cd*, files/j) + 5 microcosmo e1224
+    (mc*); each is a verbatim question that only a JOIN of >= 2 tables (cross-file or many sheets in one workbook)
+    answers; model-free SQL gold; picked because offp FAIL + onx PASS (j4.41).
+  - [X] G.1 bin/h4-scenario-readme.py: add S5 to SCEN (title "Join-mined cross-table question", what/built/z
+        from the bullet above; z = j4.41 offp 0/22 -> onx 21/22 (103 r1)).  The h4 output must not change: h4 keeps
+        S1..S4 (S5 only when the set has S5 cases; section title from the scenarios present).
+  - [X] G.2 --set h30 --taxonomy appends `## Scenarios (S1-S5)` with columns
+        | scen | what | cases | offp k/n | onx k/n | detail | (h30r2 only); and writes h30.case/S<n>.README.md
+        for every scenario with >= 1 case (S1 2, S3 1, S4 9, S5 22) plus S2.README.md saying "0 cases in h30d:
+        all 4 S2 dropped in 103 B.2 (offp passes)".  Per-scenario table = | case | name | query | offp k/n | onx k/n |.
+  - [X] G.3 `bin/h4-case-review.py --taxonomy` (h4) -> git diff --stat h4.case empty; ae-sync.sh push; commit cluster.
+  - :test_tool: cd /workspace/askbench-eval && grep -c '^| S[1-5] |' h30.case/README.md -> 5;
+    ls h30.case/S?.README.md | wc -l -> 5; for s in 1 3 4 5; do grep -c '^| \[' h30.case/S$s.README.md; done -> 2 1 9 22;
+    git diff --stat -- h4.case | wc -l -> 0
+
+* DONE Phase E -- integrate / E2E
+  :after: A,B,C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C18,C19,C20,C21,C22,C23,C24,C25,C26,C27,C28,C29,C30,C31,C32,C33,C34,D,F,G
+  - [X] E.1 .github/REPL/fix.archive/104.h30.34.case.review.md: method, taxonomy table, offp_miss histogram,
+        top lessons (h30r2 evidence only), which cases 103 C.1 should drop (PP / FF) with the review link; push cluster + askbench-eval;
+        room -c core post finding.
+        Include the per-scenario offp/onx table (G) and link S1..S5.README.md.
+  - :test_tool: git -C /workspace/askbench-eval log -1 --stat | grep h30.case; test -s
+    .github/REPL/fix.archive/104.h30.34.case.review.md; Phase F and G :test_tool: still pass
+
+* Kiss review
+  - F/G add no new script: F = a copy-if-missing in --build + 22 jq edits; G = one S5 row in SCEN plus a SET switch
+    in the existing h4-scenario-readme.py.  S2.README.md is kept (one line) so S1..S5 links never dangle.
+  - No new collector (105 A) and no new reviewer script: one `--set` switch on h4-case-review.py, h4 default kept.
+  - 34 C phases = one per case (98 shape), so the room wave is 34 small read+write tasks with a per-case --check.
+  - D/E are 98 D/E with one extra tag (offp_miss) because the h30 question is "why offp loses", which h4 never asked.

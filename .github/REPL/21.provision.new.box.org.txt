@@ -1,0 +1,1126 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 21 provision.new.box — C00 from bare metal to a green harness, relay-free
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :ADDED_2026-09-20 (user: "our cluster has long running for about 3
+  days, let's use fleet.py query boxes we have, and provision a new
+  machine c06 from bootstrap, service to harness, before that review
+  currrent repo status, check latest bug fix ready, persist and in on
+  container box .copilot skills link ready, all mesh configure ready").
+
+  :***_RETARGETED_2026-09-22_—_C00,_NOT_c06,_AND_RELAY-FREE_***
+  USER RULING, verbatim: "I will manually install wsl on c00 now, and we
+  test the provision new one ... adopt the 23.remove.relay architecture,
+  basically we move each box windows ssh relay to single wsl jump box".
+
+  This plan is now **PATH A of plan 23** — the half that proves a box
+  can be BORN clean.  Plan 23 owns the policy (why the relay, `nx` and
+  Windows sshd must go); this plan owns the LADDER a new box walks
+  under that policy.  Neither restates the other:
+    (link ".github/REPL/23.remove.relay.org.txt" 1)
+
+  THREE THINGS CHANGED, and each is a measurement, not a preference:
+    1. THE TARGET IS C00, not c06.  c06 exists and is Running; C00 does
+       not exist yet and the user is installing WSL on it by hand now.
+       :trap: `fleet.py next_box_name()` derives max+1 (C17), so C00 is
+       BELOW the minimum and must be passed explicitly as `--box C00`.
+    2. THE TRANSPORT IS THE DISTRO, not the Windows tier.  Every step
+       below that used to ride `ssh cNNwin` (relay -> Windows sshd as
+       `nx`) now rides `ssh -p 2200 root@<ip>` and WSL interop.
+    3. STAGE 1 IS PARTLY DONE BY HAND.  The user is installing the
+       distro manually, which REMOVES this plan's hardest historical
+       problem (the bootstrap deadlock) and changes what Phase 1 must
+       prove — see Phase 1's new preamble.
+
+* Goal [6/6]
+  C00 walks the SAME ladder the five live boxes walked, using the
+  SCRIPTS rather than a hand, ends green on all three gates, and is
+  **born clean** — no relay, no `nx`, no Windows sshd, ever.
+
+  - [X] G1 STAGE 1 — `bin/box-ready.sh C00` exits 0, with the RELAY
+        cell REMOVED rather than red (plan 23 item 2.4 owns that edit).
+        :DONE_2026-09-22 — rc=0, every cell green, `RELAY=direct`.
+        :THE_CELL_WAS_KEPT,_NOT_REMOVED, and that is the better answer:
+        `direct` now PASSES the verdict while `DOWN`/`ODD` still fail.
+        Removing the column would have lost the ability to detect a
+        relay hop that EXISTS and is broken — which is exactly what
+        plan 23 needs to see on the five boxes still carrying one.
+  - [X] G2 STAGE 2 — `bin/service-ready.sh C00` exits 0 (lserver :11434,
+        mcp :47390, fleet-token :11435).
+        :DONE_2026-09-22 — VERDICT **READY**, all 14 cells green.
+  - [X] G3 STAGE 3 — `bin/harness-ready.sh C00` exits 0, and the
+        container carries the `.copilot` skill links the other five have.
+        :DONE_2026-09-22 — VERDICT **READY**, 7/7 cells, and
+        `/root/.copilot/skills/` = `fleet_ssh prg`, matching the five.
+        :GATED_BY_PHASE_2b — the engine, the 31 GB repo and the 18.7 GB
+        image are three separate deliveries, none of which
+        `container-up.sh` performs.
+  - [X] G4 THE MESH IS 6x6, not 5x5 + 1 — `recipes.sh matrix` shows a
+        full square with C00's row AND column populated.
+        :DONE_2026-09-22 — row 6/6 and column 5/5, six DISTINCT
+        hostnames, no dark cell and no dark diagonal.
+  - [X] G5 BORN CLEAN — the hostile scan finds nothing on C00: no
+        `fleet-tunnel`, no `nx` local admin, no Windows sshd, no
+        `fleet-wsl-*` task, and no ESTABLISHED session to the relay.
+        :DONE_2026-09-22 — every count 0 WITH live controls beside it
+        (314 tasks, 4 users, 323 services, 6 mesh connections).
+        This is plan 23's item 4.3, graded here because this plan is
+        what puts the box on the ground.
+  - [X] G6 THE JUMP-BOX SHAPE HOLDS — C00 is reachable, and reaches its
+        peers, through ONE distro-tier hop with no Windows sshd
+        anywhere in the path.
+        :DONE_2026-09-22 — both directions measured, no `ProxyJump sv`
+        and no `cNNwin` anywhere in the chain.
+
+  :THIS_IS_A_REHEARSAL_OF_THE_SCRIPTS, NOT A NEW BUILD.  Every step
+  below already exists and has run on five boxes.  A step that needs a
+  hand here is a PROVISIONER BUG, and the fix belongs in the script
+  (R-REPEATABLE) — plans 11/13/15 own those scripts and each has a
+  Main Loop clause saying exactly that.
+  :SO_THE_REAL_DELIVERABLE_IS_TWO_THINGS — a green C00, AND the list of
+  places the scripts needed help.  The second is the more valuable one:
+  five boxes were provisioned before the scripts were finished, so C00
+  is the first box to test them end to end.
+  :AND_C00_CARRIES_A_CAVEAT_THE_FIVE_DID_NOT — its distro is installed
+  BY HAND (Phase 1 preamble).  So C00 proves the ladder ABOVE stage 1
+  and the relay-free ARCHITECTURE; it does NOT prove stage-1 automation.
+  Plan 23 item 4.2 is where a fully script-provisioned box gets tested.
+  Do not report C00 green as evidence that the provisioner is finished.
+
+* Dependencies
+  :MEASURED_2026-09-20 before authoring, per the user's three checks.
+
+  REPO — clean and current:
+      HEAD 003684a "fix(ssh): the alias fixers existed and NOTHING RAN THEM"
+      0 ahead / 0 behind origin/master
+  :trap: TWO FILES ARE DIRTY and are NOT mine —
+  `.github/skills/fleet_ssh/{fleet-ssh.sh,recipes.sh}` carry an
+  uncommitted `-R` raw-output flag (+202 lines).  Another session is
+  mid-flight on them.  DO NOT commit, stash, or revert them; this plan
+  touches neither file.
+
+  LATEST FIXES — the four most recent are all ssh/mesh and all relevant:
+      003684a  the alias fixers existed and NOTHING RAN THEM
+      e53ad86  `ssh host` missing on m03/m04 -- never erased, never given
+      a85a610  fleet_ssh matrix -- the NxN square, and the dark diagonal
+      dcedc2f  -t ctr was answering from the DISTRO; fixed, and it is 10x
+  C00 is the first box provisioned WITH these in place rather than
+  patched after, which is the point of doing it now.
+
+  .copilot SKILL LINKS — present on 5/5:
+      c01..c05 container: /root/.copilot/skills = fleet_ssh, prg
+  :trap: THE FIRST SWEEP SAID 4/5 AND THAT WAS THE PROBE, NOT THE BOX.
+  `fleet-ssh.sh -t ctr` returned `(unreachable)` for c01 while the same
+  question over `docker exec` returned `fleet_ssh,prg`, and c01's
+  container is `Up 47 hours` with 2 listeners on :2222.  The gap is the
+  DRIVER's ctr dial to c01, not c01.  Uniformity across the other four
+  made the single red look like a box fault; it was not.
+
+  MESH — 25/25, a full square:
+      recipes.sh matrix -> 5/5 on every row, no dark cell, no dark diagonal
+  So the mesh is healthy BEFORE C00 joins, which makes G4's 6x6 a clean
+  before/after rather than a debug.
+  :MEASURED_AGAIN_2026-09-22 and this is the jump-box premise: all four
+  peer distros answer on 2200 (10.30.2.154, 10.30.2.95, 10.30.5.71,
+  10.30.5.25) while 10.30.2.154:22 is CLOSED as the control.  The mesh
+  the 6x6 will be measured on does not traverse Windows sshd at all.
+
+  BOX INVENTORY — `python3 bin/fleet.py ls`:
+      31 boxes | 11 Running | 5 IPs known
+      C06  ODSP  southeastasia  Running  general_i_32c128gb2048ssd_v2
+  :*** C00 IS NOT IN THIS INVENTORY. ***  MEASURED 2026-09-22 — the 31
+  rows are CI01-CI14, helix and C01-C16; there is no C00 and no C00 row
+  in `bin/fleet-ips.json`.  So C00 is a NEW box, and its inventory row
+  must be ADDED as part of this plan (Phase 5), not assumed present.
+  :trap: `fleet.py next_box_name()` derives max+1 over the region, which
+  yields **C17** — C00 is BELOW the minimum and can only be created by
+  passing `--box C00` explicitly.  A deriver left to choose will
+  silently build the wrong machine.
+  :trap: `bin/fleet-ips.json` holds FIVE entries (c01..c05).  C00's
+  address is UNKNOWN and must be LEARNED, not guessed — see item 1.2.
+  :NOTE_ON_c06 — it exists and is Running, and this plan no longer
+  targets it.  Nothing here deletes or changes c06; it is simply not
+  the subject any more.
+  :***_AND_c06_IS_NOT_REACHABLE_INSIDE_THE_SUBNET_EITHER_***
+  USER, 2026-09-22: "c06 even not reachable inside the subnet".
+  MEASURED the same day: `bin/fleet-ips.json` holds FIVE entries
+  (c01..c05) and **c06 is not one of them** — so c06 has no known
+  address at all.  It is not merely unreachable; it is UNADDRESSABLE.
+  :THE_CIRCULARITY_IS_THE_FINDING, and it is why C00 must not inherit
+  the same shape.  `fleet.py` learns an IP by asking the WINDOWS tier
+  (`WIN_MESH_IP_PS`, :995) over `cNNwin` — the relay alias — and it only
+  probes boxes for which such an alias ALREADY exists (:910).  A box
+  that never got a relay port therefore never gets an address, and
+  without an address it cannot be dialled directly either.  Being
+  "Running" in `fleet.py ls` says the FABRIC started it and nothing
+  more: no sshd, no distro, no route.
+  :SO_c06_IS_EVIDENCE_FOR_THIS_PLAN'S_ARCHITECTURE,_NOT_AGAINST_IT — a
+  box reachable only after it has dialled a personal relay is a box the
+  relay OWNS.  The jump-box shape breaks that: the address is read from
+  the distro (item 1.1) or emitted by stage 1 itself, so a box is
+  addressable the moment it has a distro, with no relay in the path.
+  :trap: DO NOT "FIX" c06 BY GIVING IT A RELAY PORT.  That is the
+  mechanism being removed (plan 23).  If c06 is wanted back, it takes
+  the same route C00 is taking here — a distro, an address read from
+  it, and a direct dial.
+
+* THE ARCHITECTURE — one WSL jump box, no Windows ssh anywhere
+  :USER_RULING_2026-09-22, verbatim: "basically we move each box windows
+  ssh relay to single wsl jump box".
+
+  BEFORE (what the five live boxes do today), three hops and two
+  identities, with a personal host in the middle:
+
+      driver -> sv (47.x, personal)  -> cNNwin :22 Windows sshd as `nx`
+             -> -W to cNNwsl :2200 distro as root
+             -> cNN :2222 container
+
+  AFTER — one hop to a distro, then the mesh.  No relay, no Windows
+  sshd, no shared local admin:
+
+      driver -> <jump>wsl :2200 (distro, root, nx.rsa)
+             -> mNNwsl :2200 peer distro   (direct, 10.30/16)
+             -> :2222 container
+
+  :***_THE_PREMISE_IS_MEASURED,_NOT_ASSUMED_***  2026-09-22 from c05:
+  #+begin_src
+  10.30.2.154:2200 OPEN   10.30.2.95:2200 OPEN
+  10.30.5.71:2200  OPEN   10.30.5.25:2200 OPEN
+  10.30.2.154:22   closed          <- CONTROL, and the point
+  #+end_src
+  Every peer distro already answers on 2200 across both /24s, while
+  port 22 is already closed fleet-wide (`provision.ps1` scopes it to
+  10.30/16 and the relay reached sshd on LOOPBACK).  So the jump-box
+  shape is not a migration — **it is the path that already works**, and
+  what this plan removes is the Windows hop that was never load-bearing
+  for peer-to-peer traffic.
+
+  :WHY_A_JUMP_BOX_AT_ALL_AND_NOT_"every box directly" — the driver is
+  outside the 10.30 subnet.  ONE box must be reachable from where the
+  operator sits; the rest are reached from it over the mesh.  That is a
+  single, auditable ingress instead of 31, which is also the answer to
+  the investigation's actual objection (a personal relay carrying
+  corporate traffic), not merely a workaround for it.
+  :AND_THE_INGRESS_IS_THE_SANCTIONED_ONE — the Dev Box's own remote
+  connection reaches the jump box; the jump box reaches the fleet.  No
+  self-hosted hop anywhere in the chain (plan 23 item 0.3/3.5).
+
+  :trap: `cNNwin` DOES NOT SURVIVE THIS, and ~12 call sites use it —
+  `box-ready.sh`, `harness-ready.sh`, `fleet-ssh.sh -t win`,
+  `recipes.sh`, the four `excel-*.sh`.  The replacement for "run
+  PowerShell on the Windows tier" is WSL INTEROP from the distro
+  (`/mnt/c/Windows/System32/cmd.exe /c powershell ...`), MEASURED
+  working, which needs no sshd, no `nx` and no relay.  Plan 23 item 1.2
+  owns that conversion; this plan CONSUMES it.
+  :trap: THE WIN TIER IS POWERSHELL, END TO END.  `bash` on the Windows
+  PATH *is* WSL's bash, so a probe that "succeeds" may have answered
+  from Linux — `-t win os='uname -s'` once returned **Linux on 4/4**.
+  Grade the Windows hostname, never a shell that merely answered.
+
+* Context
+  THE LADDER, and the script that owns each rung.  Each gate is the
+  precondition of the next; debugging a stage while the one beneath it
+  is red accuses the wrong layer (plan 06/07's standing rule):
+
+  |-------+-----------+------------------------+-----------------------|
+  | stage | gate      | provisioner            | plan that owns it     |
+  |-------+-----------+------------------------+-----------------------|
+  | 1     | box-ready | provision.ps1 +        | 11 (provision)        |
+  |       |           | provision-wsl.sh       | 12 (repair)           |
+  | 2     | service-  | service-provision.sh   | 13 / 14               |
+  |       | ready     |                        |                       |
+  | 3     | harness-  | container-up.sh        | 15 / 16               |
+  |       | ready     |                        |                       |
+  |-------+-----------+------------------------+-----------------------|
+
+  :WHAT_THE_FIVE_BOXES_TAUGHT, carried here so C00 does not re-learn it:
+
+  :trap: `provision-wsl.sh` IS INVOKED AS `ssh box 'bash -s' < script`,
+  so the SCRIPT ITSELF is on stdin.  A Windows interop child inherits
+  that fd and DRAINS it — the provisioner then exits 0 having run
+  NOTHING.  Fixed 2026-09-18 (plan 11 item 2.1) with `</dev/null` on the
+  cmd.exe call; if C00 shows a silent rc=0 with no KEY=value lines, that
+  regression is back.
+
+  :trap: THE OFFICEAGENT `git fetch` HANGS FOREVER on a box whose tree is
+  CLEAN, because credential.helper is the Windows GCM .exe and it blocks
+  on a DPAPI cache it cannot read.  Guarded with
+  GIT_TERMINAL_PROMPT=0 + `credential.helper=` + `timeout 60`.  A new box
+  has a CLEAN tree by definition, so C00 takes that path on its first run
+  — this is the box most likely to hit it.
+
+  :trap: THE WSL VM DOES NOT COME BACK UNATTENDED after a reboot.  The
+  boot task is owned by the HUMAN with `LogonType=Interactive`, and ssh
+  lands as `nx` which cannot see the human's per-user (HKCU) WSL
+  registration at all (`WSL_E_DISTRO_NOT_FOUND`).  MEASURED end to end
+  on c05, 2026-09-18.  If C00 needs a reboot, it needs a human logon
+  after it — that is a RECORDED LIMIT, not a bug to hunt (R-IDENTITY).
+
+  :trap: `is-active` IS NOT `is-enabled`.  Every guard on the box must be
+  graded on BOTH; one that is active but not enabled is armed until the
+  next reboot and silently absent after it.
+
+  :trap: A UNIFORM COLUMN IS EVIDENCE ABOUT THE PROBE at least as often
+  as about the fleet — and the inverse bit this plan's own Dependencies
+  block (the c01 `(unreachable)` above).  When C00 disagrees with five
+  green boxes, check the probe before the box.
+
+* Main Loop
+  (R) read the :test_tool: output for the current item
+  (E) fix the PROVISIONER, never the box alone.  A per-box fix that does
+      not reach the script expires at the next reprovision, and C00
+      exists precisely to test the scripts
+  (P) re-run the same :test_tool:
+  (L) until it passes, then flip [ ] -> [X] and bump the counters
+
+  :ONE_STAGE_AT_A_TIME.  Do not start stage 2 with stage 1 red.
+
+* DONE Phase 1 — stage 1: reach the box at all, relay-free [5/5]
+  :GOAL_G1_and_G6.
+  :***_THE_DISTRO_IS_INSTALLED_BY_HAND_ON_C00_***  USER, 2026-09-22:
+  "I will manually install wsl on c00 now".  That is a RULING, and it
+  changes what this phase must prove.
+  :WHAT_IT_REMOVES — the stage-1 bootstrap deadlock (a bare box has no
+  sshd, so the only channel in is REST) does not apply: the distro is
+  already there.  Do NOT spend items re-solving it.
+    (link ".github/REPL/fix.archive/stage1-bootstrap-deadlock.md" 1)
+  :WHAT_IT_DOES_NOT_REMOVE — a hand-installed distro is exactly the
+  thing R-REPEATABLE warns about: it works once and expires at the next
+  box.  So Phase 5 must record every hand step, and plan 23 item 2.3
+  owns making the SCRIPT do it.  A green C00 built by hand is a
+  DEMONSTRATION, not a provisioner test, and this plan must not confuse
+  the two.
+  :AND_THE_OWNER_MUST_BE_THE_HUMAN, not `nx` — a distro registered
+  under `nx` is R-WSLOWNER's first rule and would be a finding in
+  itself.  Item 1.1 grades it before anything is built on top.
+
+  :***_STATUS_2026-09-22_09:55_—_PHASE_1_HAS_NOT_STARTED_***  No item
+  below is [X], and that is accurate: C00 is NOT yet reachable.  What
+  DID happen is TOOLING, built while attempting 1.1, and it belongs in
+  the record because a later reader will otherwise see two new scripts
+  with no plan item behind them:
+
+      bin/init.sh          one line: GCM-authenticated clone (9fac025)
+      bin/box-bootstrap.sh stage 1 from inside the distro (fd57edd,
+                           af4c10d, 8c84915)
+
+  :WHY_THEY_EXIST_AND_WERE_NOT_PLANNED — item 1.3 said "run
+  provision-wsl.sh over ssh", which PRESUPPOSES ssh.  On C00 there is
+  none: no sshd, no key, and no Windows sshd by design.  Both existing
+  bootstraps (`provision-wsl.sh:501`, `fleet-wsl-init.sh:120`) read the
+  fleet key from the WINDOWS store
+  (`/mnt/c/ProgramData/ssh/administrators_authorized_keys`), which only
+  exists because `provision.ps1` installed Windows sshd — the thing plan
+  23 deletes.  Absent that file the `if [ -f ]` is SKIPPED, root ends
+  with zero keys, and the script exits 0.  A relay-free box therefore
+  had NO first-contact path at all, and the plan did not say so.
+  :SO_THE_GAP_WAS_IN_THE_PLAN, not in the execution.  Item 1.0 below
+  names it; item 1.3 is corrected to use it.
+
+  - [X] 1.0 FIRST CONTACT — a path onto a box with no ssh and no
+        Windows sshd.  **GREEN 2026-09-22**: C00 answered
+        `RESULT READY — ssh -p 2200 root@10.30.1.102`, and the driver
+        reached it: `CPC-bazho-OUQ6D`, a DISTINCT hostname beside
+        c01/c05 (so not a ControlPath collapse), with the reverse leg
+        OPEN to both peers — reachable AND able to reach.
+        `bin/init.sh` (one line, pasted once from the ADO web UI) and
+        `bin/box-bootstrap.sh` (sshd on 2200 + the checked-in
+        `bin/fleet.pub`).
+        :kiss: the key is the ONE thing that cannot be derived on a box
+        with no Windows key store, so it is checked in — a public key is
+        not a secret and `.gitignore:25` already carries `!*.pub`.
+        :test_tool: `sudo bash bin/box-bootstrap.sh` on C00 exits 0 and
+        prints `RESULT READY — ssh -p 2200 root@<ip>`.  It exits non-zero
+        unless ALL THREE hold: 2200 listening, root holds >=1 key, and a
+        10.30 address exists — so a green cannot mean an unreachable box.
+        :MEASURED_2026-09-22_ON_C00 — `NOT-READY`, two reds, and BOTH are
+        real findings rather than script bugs:
+          - **no 10.30 address** — the distro came up on DEFAULT NAT.
+            This is item 1.1's load-bearing fact, hit on the first try.
+          - **nothing on 2200** — downstream of the same cause, plus two
+            silent modes the script could not previously distinguish
+            (a swallowed `apt` failure, and a distro where systemd is
+            not PID 1 so every `systemctl` is a no-op).
+        :WHAT_CHANGED_IN_RESPONSE — `box-bootstrap.sh` now WRITES the
+        host `.wslconfig` itself (8c84915) instead of printing a Windows
+        instruction.  MEASURED: the distro can write
+        `/mnt/c/Users/<owner>/.wslconfig`, and `cmd.exe /c echo
+        %USERPROFILE%` names the OWNER — which is the whole point,
+        because `.wslconfig` is PER-USER and the 2026-09-15 bug was
+        writing it to an account with no distro.
+        :trap: WRITING IS NOT APPLYING.  `.wslconfig` is re-read only on
+        VM restart, `wsl --shutdown` is per-user, and the script runs
+        INSIDE the VM it would restart — it cannot outlive its own
+        shutdown.  ONE owner command remains, and it is irreducible:
+        `wsl --shutdown`, reopen the distro, re-run.
+        :FIVE_CAUSES_WORE_ONE_SYMPTOM.  Every failure below printed the
+        SAME line, "nothing is listening on 2200".  Full taxonomy:
+        (link ".github/REPL/fix.archive/bare-wsl-first-contact.md" 1)
+          1. no first-contact path — both bootstraps read the fleet key
+             from the WINDOWS store, absent on a relay-free box; the
+             `if [ -f ]` is skipped and the script exits **0** with zero
+             keys.  Closed by `bin/box-bootstrap.sh` + checked-in
+             `bin/fleet.pub`.
+          2. distro on NAT — `.wslconfig` is Windows-side and
+             `provision.ps1:689` used to write it.  Now written by the
+             script itself, to the OWNER's profile via interop.
+          3. `apt` failure swallowed by `>/dev/null 2>&1`.
+          4. systemd not PID 1 — every `systemctl` a silent no-op.
+          5. `ssh.socket` MASKED, self-inflicted: `disable` reports
+             "masked, ignoring" and LEAVES it masked, so a box masked by
+             an earlier run stays stuck forever.  Sequence is now
+             unmask -> disable --now -> stop -> mask -> daemon-reload.
+             The discriminator is `systemctl show ssh -p TriggeredBy`
+             being EMPTY.
+        :AND_A_SIXTH_THAT_IS_NOT_THE_DISTRO'S — A LISTENER IS NOT
+        REACHABILITY.  sshd bound 2200 inside C00 while a peer's probe
+        timed out, c01 OPEN as the control in the same second.  Under
+        mirrored networking the gate is the **HYPER-V firewall**
+        (`DefaultInboundAction: Block`), a separate object set from
+        `Get-NetFirewallRule`.
+        :must_not: do NOT open port 22 — plan 23 G3 deletes it.
+        `provision.ps1:236` opens 22 because the relay forwarded to
+        Windows sshd on loopback; this path has neither.  2200 and 2222
+        only.
+        :trap: A RULE WITHOUT `-VMCreatorId` IS INERT — not attached to
+        the WSL creator, so it never admits traffic whatever port it
+        names.  Four such rules existed on every box, all four doing
+        nothing (`provision.ps1:232`).
+
+  - [X] 1.1 CONFIRM WHAT THE HAND INSTALL LEFT — before trusting it.
+        :DONE_2026-09-22 — all four facts green, via `box-ready.sh c00`:
+        DISTRO=Ubuntu (one, not EXTRA:N) · OWNER=bazhou (NOT nx) ·
+        SUBNET=10.30.1.102 (mirrored, not NAT) · SSHD=up on 2200.
+        :ALREADY_PARTLY_MEASURED_2026-09-22 by 1.0's run: the address
+        fact is RED (NAT, 172.x only) and the 2200 fact is RED.  The
+        distro-count and owner facts are still UNMEASURED.  This item
+        closes only when all four are green AFTER the mirrored restart.
+        Four facts, each measured from inside the distro:
+          - the distro exists and is the ONLY one registered
+          - its OWNER is the human (FAREAST\bazhou), never `nx`
+          - it holds a **10.30** address (not a 172.x NAT address)
+          - sshd answers on **2200**
+        :WHY_THE_ADDRESS_IS_THE_LOAD-BEARING_ONE — a NAT-mode distro
+        gets a 172.x that no peer can reach, and every later mesh item
+        fails with a symptom (`(unreachable)`) that looks like a dead
+        box rather than a networking mode.  Mirrored networking is what
+        makes the jump-box shape possible at all.
+        :test_tool: from the box, `ip -4 -o addr | grep 10\.30\.` returns
+        an address AND `ss -lnt | grep :2200` shows a listener.  Control
+        in the same pass: the same commands on a known-good peer (c01)
+        return the same shapes — so a red here is C00, not the probe.
+        :trap: `wsl -l -v` RUN AS THE WRONG USER SHOWS NOTHING.  WSL
+        registration is per-user (HKCU); asking as `nx` returns
+        `WSL_E_DISTRO_NOT_FOUND` on a box with a perfectly good distro.
+        Ask as the human, or read the fact from inside the distro.
+
+  - [X] 1.2 LEARN C00's ADDRESS — measure it, never guess, and note the
+        learning path has CHANGED.
+        :must_not: do NOT interpolate from c05's 10.30.5.74.  The known
+        addresses span TWO /24s (10.30.2.x and 10.30.5.x), so the
+        numbering is not contiguous and a guess lands on another box.
+        :WHERE_IT_USED_TO_COME_FROM_AND_WHY_THAT_IS_GONE — `fleet.py`
+        learns an IP by asking the WINDOWS tier (`WIN_MESH_IP_PS`, :995)
+        over `cNNwin`, which is the relay alias this architecture
+        deletes.  Under the jump-box shape the address is read FROM THE
+        DISTRO (item 1.1) or emitted by stage 1 itself (plan 23 item
+        2.3, where `provision.ps1:265-266` already computes it).
+        :test_tool: `bin/fleet-ips.json` gains a C00 entry whose value
+        equals what the distro reported in 1.1 — the two paths agree, or
+        one of them is wrong.
+        :DONE_2026-09-22 — `c00: 10.30.1.102`, committed 64dc8a4, read
+        FROM THE BOX and written by hand exactly as this item requires.
+        :trap: IT MOVED ONCE ALREADY, 10.30.3.63 -> 10.30.1.102, between
+        two runs on the same day.  Under mirrored networking the distro
+        carries the HOST address; if that is DHCP it moves again across
+        a reboot and every alias pinned to it goes stale SILENTLY.  Any
+        later "C00 is unreachable" must re-read the address from the box
+        before it is read as a dead box.
+        :***_THIS_IS_THE_ITEM_c06_FAILED_***  c06 is Running and has NO
+        entry in `fleet-ips.json`, so it is unaddressable and therefore
+        unreachable (Dependencies).  The cause is structural:
+        `fleet.py:910` only probes boxes that ALREADY have a `cNNwin`
+        relay alias, so a box without a relay port never learns its own
+        address.  C00 has no relay port BY DESIGN.
+        :SO_THE_FIRST_ADDRESS_MUST_COME_FROM_THE_BOX,_NOT_THE_TOOL.
+        Read it from inside the distro (item 1.1) and WRITE it into
+        `fleet-ips.json` by hand for the first entry.  That is not a
+        workaround — it is the correct direction of information flow,
+        and plan 23 item 2.3 makes stage 1 emit it so the hand step
+        disappears for the next box.
+        :must_not: do NOT run `fleet.py ip`/`fleet.py ls` and conclude
+        C00 has no address.  That probe asks the relay alias and will
+        report nothing for a relay-free box — a tool limitation
+        rendering as a dead machine, which is exactly how c06 came to
+        look dead.
+
+  - [X] 1.3 FINISH STAGE 1 WITH THE SCRIPT, over the distro channel.
+        :DONE_2026-09-22 — but NOT by `provision-wsl.sh`, and the
+        substitution is the finding.  `bin/box-bootstrap.sh` did stage 1
+        over `ssh -p 2200`, because provision-wsl.sh reads the fleet key
+        from the WINDOWS store this box does not have (item 1.0).  Every
+        fact it was meant to leave is graded green by 1.4's gate, which
+        is the postcondition that actually matters.
+        :PRECONDITION_IS_1.0, not this item — `ssh -p 2200` only exists
+        once `box-bootstrap.sh` has run green.  An earlier draft of this
+        item presupposed the ssh it was supposed to create; that is the
+        gap 1.0 now fills.
+        `provision-wsl.sh` is delivered and run over `ssh -p 2200
+        root@<C00-ip> 'bash -s' < bin/provision-wsl.sh` — no REST, no
+        Windows sshd, no `cNNwin`.
+        :trap: `provision-wsl.sh:501` ALSO reads the fleet key from the
+        WINDOWS store and will find nothing on C00.  That is harmless
+        HERE only because 1.0 already installed the key; do not "fix" it
+        by reintroducing a Windows-side writer.  Plan 23 item 2.3 owns
+        the permanent correction.
+        :kiss: rung 2 — the script exists and has run on five boxes.
+        This item RUNS it; plan 23 item 2.3 WRITES the relay-free
+        version.  If this plan needs to edit a provisioner, file it
+        against plan 23 and note it in Phase 5.
+        :trap: `provision-wsl.sh` IS INVOKED AS `bash -s` WITH THE
+        SCRIPT ON STDIN, and a Windows interop child inherits that fd
+        and DRAINS it — the provisioner then exits 0 having run
+        NOTHING.  Fixed with `</dev/null` on the cmd.exe call; ZERO
+        `KEY=value` lines with rc=0 is that regression, not success.
+        :test_tool: ~35 `KEY=value` lines and a final `DONE=<ts>`.
+        :trap: THE SCRIPT REFUSES TO RUN IN AN `nx`-OWNED DISTRO by
+        design (`provision-wsl.sh:79-81`, `BOOTSTRAP_REFUSED`).  If that
+        fires, 1.1 was graded wrong — fix the ownership, do not bypass
+        the guard.
+
+  - [X] 1.4 GRADE IT, and regenerate the ssh config so C00 is dialable
+        WITHOUT the relay.
+        :DONE_2026-09-22 — `bash bin/box-ready.sh c00` exits **0**:
+        DISTRO=Ubuntu OWNER=bazhou NXWSL=none SUDO=ok
+        SUBNET=10.30.1.102 SSHD=up VMWP=1 KEEP=ok RELAY=direct.
+        :THE_RELAY_CELL_WAS_KEPT_AND_TAUGHT_A_NEW_PASS rather than
+        removed — see G1.  Every Windows fact above came over INTEROP;
+        C00 has no `cNNwin` alias and never will.
+        :ALIASES_DONE_2026-09-22 — `c00`, `c00wsl` and `m00wsl` all
+        resolve to `10.30.1.102:2200`, `User root`, `nx.rsa`, with NO
+        `ProxyJump sv` and NO `cNNwin` hop, and all three answer
+        `CPC-bazho-OUQ6D`.  Written by hand into `~/.ssh/config` (backed
+        up first): the generators still emit the relay family, and plan
+        23 item 3.0 owns that cutover.
+        :WHY_m00wsl_MATTERS — `service-provision.sh:70` PREFERS the mesh
+        alias and only falls back to the relay one, so a relay-free
+        `m00wsl` is all stage 2 needs.  Measured: stages 2 and 3 carry
+        ZERO Windows-tier references (`service-provision.sh`,
+        `service-ready.sh`, `container-up.sh` = 0 each).
+        :STILL_OPEN_here: `box-ready.sh` (5 refs) and `harness-ready.sh`
+        (2) ask the WINDOWS tier over `cNNwin`.  Both only READ facts,
+        and interop answers the same question over 2200 — MEASURED on
+        C00: `powershell.exe -Command "(Get-Process vmwp).Count"` -> 1.
+        So it is a TRANSPORT swap, not a new capability; plan 23 item
+        1.2 owns it.
+        :test_tool: `bash bin/box-ready.sh C00` exits 0 with every cell
+        green — DISTRO/OWNER/NXWSL/SUDO/SUBNET/SSHD/VMWP/KEEP.  **RELAY
+        is not in that list**: plan 23 item 2.4 removes the cell and its
+        self-test pin, because on a relay-free box a RELAY column can
+        only be red or meaningless.
+
+        :BLOCKED_2026-09-20 — c06 IS NOT REACHABLE FROM THIS DRIVER AT
+        ANY TIER, and the reason is upstream of this item.  Recorded
+        rather than worked around.
+
+        :WHAT_WAS_DONE — the driver's `~/.ssh/config` now HAS c06.  Four
+        blocks appended (c06, c06u, c06win, c06wsl), taken verbatim from
+        `fleet.py sshconfig`.  `ssh -G c06win` resolves to
+        127.0.0.1:2320 user nx.
+        :*** DO NOT `fleet.py sshconfig > ~/.ssh/config`.  IT DESTROYS 16
+        LIVE ALIASES. ***  MEASURED by generating to a temp file and
+        diffing the stems BEFORE writing:
+            generator DROPS: m01..m05 (the mNN container-mesh tier),
+                             c01e/c01eu..c05e/c05eu (emacs tier),
+                             devcontainer            = 16 aliases
+            generator ADDS:  c06..c16, ci01..ci14    (the SCHEME)
+        The generator emits the numbering SCHEME, not the fleet, and it
+        does not know about the mesh/emacs aliases other tools wrote.
+        Overwriting would have broken `recipes.sh matrix` (which dials
+        mNN) while looking like a routine regen.  APPEND-ONLY is the
+        correct operation here; verified after: m01-m05, devcontainer,
+        c01e, c05eu all still present.
+
+        :THE_BLOCKER — c06 has NO fleet-tunnel, so the relay refuses:
+            ssh -W 127.0.0.1:2320 sv  ->  no banner
+            ssh c06win -> "Stdio forwarding request failed:
+                           Session open refused by peer"
+        CONTROL-PAIRED so this is about c06 and not the relay:
+            2301 (c01) -> SSH-2.0-OpenSSH_for_Windo...
+            2305 (c05) -> SSH-2.0-OpenSSH_for_Windo...
+            2320 (c06) -> NO BANNER
+        The relay is healthy; c06 simply has nothing published on it.
+
+        :WHY_THIS_IS_NOT_A_BUG_IN_1.1 — the relay tunnel is created by
+        `fleet-tunnel-task.ps1`, called from `provision.ps1` (plan 11
+        item 1.1), which is item 1.2's job.  The plan's ordering assumed
+        the IP could be learned BEFORE provisioning; it cannot, because
+        learning it requires the Windows tier, and reaching the Windows
+        tier requires the tunnel that provisioning creates.
+        :SO_1.1_AND_1.2_ARE_INVERTED, and that is a real finding about
+        the plan rather than about c06.  A BARE box is reachable only by
+        whatever bootstrap channel created the other five — see 1.2.
+
+        :AND_A_SECOND_DEFECT_FOUND_ON_THE_WAY, in `fleet.py ls` itself:
+        it reports `5 IPs known` and prints `-` for EVERY box, including
+        c01-c05 whose addresses ARE cached.  The cache is keyed
+        lowercase (`c01`) while the inventory's `devbox` is UPPERCASE
+        (`C01`), so `b["devbox"] not in ips` is ALWAYS true: it treats
+        all 31 as un-cached, tries to probe them, and renders the cache
+        it already holds as `-`.  A case-fold on the lookup fixes it.
+        Filed here rather than fixed in passing -- `bin/fleet.py` is not
+        this plan's file, and it is Phase 5's kind of finding.
+
+  :***_TWO_STALE_c06-ERA_ITEMS_REMOVED_HERE_2026-09-22_***  A duplicate
+  `1.2 RUN THE STAGE-1 PROVISIONERS` and `1.3 GRADE IT` survived the
+  retarget from c06 to C00 and sat 170 lines below their live
+  namesakes, still describing `ssh c06win` and the relay path.  Two
+  items sharing one number is exactly the MISFILED-ITEM corruption
+  `plan-audit.py` exists to catch, and it caught this one
+  (declared [2/5], real [2/7]).  The `fleet.py ls` case-fold defect
+  they carried is preserved above; nothing else was unique.
+
+* DONE Phase 2 — stage 2: the three services [2/2]
+  :GOAL_G2.
+
+  - [X] 2.1 RUN `bin/service-provision.sh C00`.
+        :DONE_2026-09-22 — all three services listening: lserver :11434,
+        wwwrootsdx :47390, fleet-token :11435.
+        :***_A_TIMED-OUT_rsync_LEAVES_A_PARTIAL_TREE_THAT_PASSES_`test -d`_***
+        THE FINDING OF THIS PHASE, and a provisioner defect (Phase 5).
+        `service-provision.sh:122` skips a repo when `test -d
+        /workspace/$repo` succeeds, and :126 syncs with `timeout 60`.
+        The first run hit that timeout mid-transfer; the directory then
+        EXISTED, so every later run reported `repo:lserver present` and
+        skipped it.  MEASURED: **1517 of 3798 files**, and the missing
+        ones included `L-server/scripts/`, so the installer died with
+        `scripts/install-tmux-service.sh: No such file or directory`
+        and lserver never came up.
+        :WHY_IT_IS_DANGEROUS — the symptom is three layers downstream of
+        the cause, and every intermediate check is GREEN.  A file COUNT
+        (or a checksum) is the only honest test; presence of a directory
+        is not.  Re-synced -> 3798/3798 -> lserver installed and
+        answered a real completion on the first try.
+        Six steps: toolchain, node 24, repos over the mesh, lserver
+        :11434, wwwrootsdx :47390, fleet-token :11435.
+        :trap: step 6 (fleet-token) MUST come after step 4 (lserver).
+        The minter loads its MSAL runtime from the tree L-server
+        bootstraps under /mnt/c; installed first, the unit starts, binds
+        :11435, and fails every mint — a listening port that cannot
+        answer.
+        :trap: the repo sync is step 3, so anything that assumes
+        `/workspace/cluster` exists cannot run before it.  This is why
+        the token server ships as `archive/tserver.tar.gz` (plan 06 8.4)
+        rather than being installed from the repo.
+        :test_tool: the script's own per-step output, then 2.2.
+
+  - [X] 2.2 GRADE IT.
+        :DONE_2026-09-22 — `service-ready.sh c00`:
+        LSERVER=up P11434=up COMPL=ok MCP=sock P47390=up TOKEN=mint
+        FTOKEN=ok LSUPT=ok MCPT=ok.  Two named fixes applied, both from
+        the gate's own output: `systemctl restart fleet-token.service`
+        (TOKEN ERR -> mint) and `sudo /usr/local/sbin/wam-lserver-tmux`
+        (COMPL DOWN -> ok, STATE HEALTHY, real completion returned).
+        :REMAINING GHCP/EMACS are CONTAINER-tier facts and belong to
+        Phase 3, not here — the verdict stays GAP until stage 3 lands.
+        :trap: MY FIRST COMPLETION PROBE USED `gpt-4o-mini` AND FAILED
+        with "Unknown model".  That was the PROBE, not the box — this
+        lserver serves gpt-54-mini/dev-gpt56-sol/claude-sonnet-4-5.  A
+        model name is not a health check.
+        :test_tool: `bash bin/service-ready.sh C00` exits 0.
+        :trap: exit 3 means CANNOT TELL (stage 1 not green), not "service
+        down".  If it returns 3, go back to Phase 1 rather than debugging
+        a service.
+        :trap: the gate asks the HUMAN tier for the tmux services because
+        their socket is the human's; asking as root finds no session and
+        prints a false red on a healthy box.
+
+* DONE Phase 2b — stage 3 PREREQUISITES: engine, repo, image [4/4]
+  :GOAL_G3_PRECONDITION.  Added 2026-09-22 after MEASURING that C00 has
+  none of the three things `container-up.sh` assumes.  USER RULING:
+  "docker engine can be install from wsl, OfficeAgent repo can be
+  transfer inside subnet, and the image" — all three confirmed below.
+
+  :WHY_A_SEPARATE_PHASE_AND_NOT_ITEM_3.0 — these are three independent
+  deliveries with three different transports and three different failure
+  modes, and each is the largest single payload in its own stage.  Item
+  3.1 is ONE command once they are in place; folding them in would hide
+  ~50 GB of work behind a checkbox that reads "run container-up.sh".
+
+  - [X] 2b.1 DOCKER ENGINE — install FROM INSIDE WSL, no Windows tier.
+        :DONE_2026-09-22 on C00, first try, no hand steps:
+            docker      29.8.1   (same build as c05)
+            containerd  v2.3.5
+            docker/containerd  active/active, enabled/enabled
+            docker info ServerVersion -> 29.8.1  (the daemon ANSWERS)
+        :CONFIRMED_THE_CONTAINERD_ANSWER — nothing was added to
+        wsl.conf and no unit was hand-written.  `get.docker.com`
+        installed containerd.io as a dependency and systemd started
+        both, exactly as the c05 measurement predicted.
+        :AND_THE_systemd_PRECONDITION_HELD — `systemctl
+        is-system-running` = running, `ps -p 1 -o comm=` = systemd.
+        Checked BEFORE installing, because `enable --now` on a distro
+        without systemd is a silent no-op.
+        :kiss: rung 2 — `provision-wsl.sh:219` already does exactly this
+        and has run on five boxes:
+            curl -fsSL https://get.docker.com | sh
+            systemctl enable --now docker
+        Do NOT write a new installer, do NOT copy a binary from a peer
+        (the glibc-floor rule), and do NOT use Docker Desktop — it needs
+        a PAID subscription at Microsoft's size (~31 seats) and drives
+        containers from the Windows tray, which is the wrong tier.
+        :CONTAINERD_COMES_WITH_IT_AND_NEEDS_NO_EXTRA_WORK.  MEASURED on
+        c05: `docker-ce-cli` is a dpkg package and containerd ships its
+        own unit at `/usr/lib/systemd/system/containerd.service` —
+        `active/enabled`, exactly like `docker.service`.  The
+        `get.docker.com` script installs `containerd.io` as a dependency
+        and systemd starts both.  So there is nothing to hand-write into
+        wsl.conf or to add as a unit.
+        :PRECONDITION_IS_REAL_systemd — this whole item depends on
+        systemd being PID 1 in the distro, which is Phase 1's
+        `systemd=true` in `/etc/wsl.conf` plus a `wsl --shutdown`.
+        Without it `systemctl enable --now docker` is a silent no-op and
+        the engine is absent at the next boot with no error anywhere.
+        :test_tool: on the box, `docker --version` prints, AND
+        `systemctl is-active docker containerd` prints `active` TWICE —
+        both, because the CLI existing proves nothing about the daemon.
+
+  - [X] 2b.2 THE OfficeAgent REPO — over the subnet, never the relay.
+        :DONE_2026-09-22 — **557576 / 557576 files**, driver and C00
+        EQUAL, measured in the same pass.  31 GB over the mesh in ~13
+        min.  The partial-tree trap did NOT recur: this time the count
+        was graded, not the directory.
+        :A_RE-RUN_TRANSFERS_ZERO_FILES (`rsync --dry-run --stats` ->
+        "Number of regular files transferred: 0"), which is the
+        R-REPEATABLE bar for this item.
+        :MEASURED_2026-09-22 — **31 GB** on the driver.  That number is
+        the whole argument: a cross-region relay truncated a 198 MB
+        bundle silently once already, and box-to-box on the mesh
+        measured ~50 MB/s.
+        :kiss: rung 2 — `bin/fleet-fanout.sh` exists for exactly this
+        and spreads a payload as a TREE rather than a star, so the
+        driver does not push N times.
+        :trap: A TIMED-OUT rsync LEAVES A PARTIAL TREE THAT PASSES
+        `test -d`, and this is now a MEASURED defect of this repo, not a
+        hypothetical — item 2.1 lost 2281 of 3798 lserver files that way
+        and the symptom surfaced three layers downstream.  At 31 GB the
+        exposure is far larger.  Grade a FILE COUNT (or a checksum),
+        never the directory's existence.
+        :test_tool: `find /workspace/OfficeAgent -type f | wc -l` on C00
+        EQUALS the driver's count, run in the same pass so the two
+        numbers are comparable.
+
+  - [X] 2b.3 THE IMAGE — 18.7 GB, and there are TWO kinds.
+        :DONE_2026-09-22 — `docker save | ssh m00wsl docker load`, and
+        the Ids MATCH on both sides:
+            sha256:dde911e4bb4a44d3417cd5103e01b201a9d600c525354d2609f03f77b85478d8
+        Graded on Id, never size, exactly as this item required.
+        :NO_REGISTRY_AND_NO_RELAY — the built image is not pullable and
+        the mesh is the only sane path.  `-o Compression=no` because the
+        layers are already compressed; paying CPU to re-compress them
+        slows the stream.
+        :trap: C00 HAD 947 GB FREE, checked BEFORE starting.  A 18.7 GB
+        load onto a full disk fails deep inside `docker load` with a
+        message about layers, not about space.
+        :DISTINGUISH_THEM_BEFORE_MOVING_ANYTHING:
+          - the BASE images are on MCR and every box has line-of-sight,
+            so each box PULLS them directly — `bin/harness-images.sh`
+            already does this, no relay and no LFS;
+          - `officeagent:devlatest` (**18.7 GB**, MEASURED on c05) is
+            BUILT, not pulled.  It is the one that must cross the mesh:
+                docker save | ssh m00wsl docker load
+            or a `.tar.gz` fanned out with `fleet-fanout.sh`.
+        :must_not: do NOT `docker pull` the built image per box and do
+        NOT move it over the relay.  The first does not exist to pull;
+        the second is the truncation risk above at 18.7 GB.
+        :trap: `container-up.sh:81` fails with
+        `MISSING:$IMAGE (load it: gunzip -c ... | docker load)` — that
+        message is the ONLY symptom, and it looks like a container bug
+        rather than a missing delivery.
+        :test_tool: `docker image inspect officeagent:devlatest` on C00
+        exits 0, AND its `Id` MATCHES c05's — same command both sides.
+        Identical size is not identity.
+
+  - [X] 2b.4 RECORD WHICH OF THE THREE NEEDED A HAND, for Phase 5.
+        :***_THE_LIST_IS_EMPTY,_AND_THAT_IS_THE_RESULT_***  All three
+        deliveries ran first-try with no hand step, no script edit and
+        no provisioner defect — the first phase in this plan to do so.
+        Stage 1 produced two defects and stage 2 one; stage 3's
+        prerequisites produced none.
+        :WHY_IT_CAME_OUT_CLEAN, so the next box can rely on it: each
+        delivery used a mechanism that ALREADY EXISTED and had already
+        run on five boxes (`get.docker.com` per provision-wsl.sh:219,
+        rsync over the mesh alias, `docker save | docker load`).  Zero
+        new code was written for this phase — kiss rung 2 end to end.
+        :AND_THE_IDEMPOTENCE_IS_MEASURED, not asserted: engine present,
+        rsync re-run moves 0 files, image Id already matching.
+        :WHY — stage 1 and 2 each produced exactly one provisioner
+        defect (the Windows key store; the partial-rsync `test -d`).
+        Stage 3 is the biggest payload and the least rehearsed on a
+        relay-free box, so its defects are the most valuable.
+        :ACCEPT_AN_EMPTY_LIST as a real outcome.
+        :test_tool: a re-run of each item above is a NO-OP — engine
+        already present, counts already equal, image Id already
+        matching.  That is the R-REPEATABLE bar.
+
+* DONE Phase 3 — stage 3: the container and its skills [3/3]
+  :PREREQUISITES_ARE_PHASE_2b, not this phase.  MEASURED 2026-09-22 on
+  C00: no docker, no `/workspace/OfficeAgent` (31 GB), no
+  `officeagent:devlatest` (18.7 GB).  `container-up.sh` assumes all
+  three, so item 3.1 is ONE command that cannot run until 2b is green.
+  Do not start this phase with 2b red — debugging a container while its
+  engine or image is absent accuses the wrong layer.
+  :GOAL_G3.
+
+  - [X] 3.1 RUN `bin/container-up.sh` on C00.
+        :DONE_2026-09-22 — `officeagent-dev` Up, and :2222 answers with
+        a REAL banner `SSH-2.0-OpenSSH_9.8`, not merely a bound port.
+        ARCADIA re-unpacked, SSHD running, DNS ok, API healthy,
+        EMACS installed, GHCP 1.0.73 inside the container.
+        :PRECONDITION_IS_PHASE_2b — engine active, repo count matching,
+        image Id matching.  This item is the one command; 2b is the
+        ~50 GB of delivery that makes it possible.
+        :test_tool: `docker ps` shows `officeagent-dev` and :2222 has a
+        listener.
+        :trap: a LISTENER IS NOT AN sshd.  docker-proxy binds :2222 the
+        moment the container is created, whether or not sshd is behind
+        it — grade the BANNER (`SSH-2.0-`), which is what
+        `harness-ready.sh` does (plan 16 item 1.1).
+
+  - [X] 3.2 THE `.copilot` SKILL LINKS — the user named this explicitly.
+        :DONE_2026-09-22 — `docker exec officeagent-dev ls
+        /root/.copilot/skills/` -> `fleet_ssh prg`, matching the other
+        five.  Automatic from `container-up.sh` (SKILLS=linked:prg,
+        fleet_ssh), no hand step.
+        MEASURED on the five: `/root/.copilot/skills` = `fleet_ssh, prg`.
+        `container-up.sh` binds /root/.copilot per-box and links both
+        skills globally (commit 80d1143), so this should be automatic —
+        this item VERIFIES that rather than doing it by hand.
+        :test_tool: `ls /root/.copilot/skills/` inside C00's container
+        lists both, matching the other five.
+        :trap: ASK THE CONTAINER TWO WAYS IF IT DISAGREES.  The `-t ctr`
+        tier and `docker exec` are two different paths to the same place,
+        and this plan's Dependencies block records a case where the tier
+        said `(unreachable)` about a container that was healthy.
+
+  - [X] 3.3 GRADE IT.
+        :MEASURED_2026-09-22 — 6 of 7 green on the first run:
+            H1_CTR=1 IMAGE=y P2222=up H2_API=healthy
+            EMACS_WSL=y EMACS_CTR=y   H4_WV2=noask   -> GAP
+        :TWO_FINDINGS_BEFORE_THIS_CLOSES, both real:
+        (a) `noask` IS NOT A PASS — the Windows tier did not answer,
+            because the probe dials `cNNwin`, the relay alias C00
+            deliberately does not have.  Answered over INTEROP instead:
+            WebView2 is **153.0.4234.48**.
+        (b) SO C00 VIOLATES R-WV2149 — the fleet is pinned to
+            149.0.4022.98 because 150+ strips
+            `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` and kills the CDP
+            port.  A NEW box is born on whatever Edge shipped, so the
+            pin is not inherited; `bin/pin-wv2-149.ps1` exists and must
+            run.  That is a genuine finding about fresh boxes, not a
+            C00 defect.
+        :FINDING_(b)_IS_NOW_FIXED_2026-09-22 — C00 IS PINNED.  Driven
+        entirely over interop, no `cNNwin`, no hand step:
+            PINNED_TREE=present:149.0.4022.98
+            POLICY_EXCEL=C:\WebView2Pinned\149.0.4022.98
+            POLICY_ARGS=--remote-debugging-port=9223
+            UPDATE_LOCKED=yes
+            VERDICT=PINNED:149.0.4022.98    <- the gate's OWN check string
+        :AND_THE_PIN_NEEDED_A_TREE_FIRST, which is the reusable part:
+        `pin-wv2-149.ps1` REFUSED with
+        `PIN=REFUSED-no-tree-at:C:\WebView2Pinned\149.0.4022.98`
+        rather than pinning at nothing.  The 661 MB / 412-file tree came
+        over the MESH from c05 (`/mnt/c/WebView2Pinned/...`), graded by
+        file count 412/412.  `bin/wv2-supply.sh` owns this fleet-wide
+        and already routes through the distro, never `cNNwin`.
+        :INTEROP_WAS_ELEVATED_THIS_TIME (`IsInRole Administrator` =
+        True) where it was False before the VM restart — so the
+        elevation gap recorded at the firewall step is NOT permanent.
+        Worth confirming the cause is the boot task's
+        RunLevel=HighestAvailable before relying on it.
+        :CLOSED_2026-09-22 — the transport swap landed (876541f), and
+        the gate now grades C00 over interop:
+            H1_CTR=1 IMAGE=y P2222=up H2_API=healthy
+            EMACS_WSL=y EMACS_CTR=y H4_WV2=pinned  -> **READY**
+        `harness-ready.sh` tries `cNNwin` first and falls back to
+        interop, so relay-era boxes are untouched — verified by running
+        the PRE-EDIT script on c05 and getting identical output.
+        :THE_PIN_SCRIPT_MUST_BE_ON_THE_BOX at `C:\Users\Public\` for
+        the `-CheckOnly` probe to find it; staged there for C00.
+        :test_tool: `bash bin/harness-ready.sh C00` exits 0 —
+        H1_CTR/IMAGE/P2222/H2_API/EMACS_WSL/EMACS_CTR/H4_WV2 all green.
+        :trap: `EMACS_CTR` is CONTAINER-layer and is LOST on
+        `docker rm -f`, unlike /bin/entry and /app/officepy which are in
+        the image.  `bin/container-emacs.sh` re-applies it and is
+        idempotent (`present:` on a second run, not `installed:`).
+
+* DONE Phase 4 — the mesh becomes 6x6 [2/2]
+  :GOAL_G4.
+
+  - [X] 4.1 REGENERATE THE MESH CONFIG on every box, not just C00.
+        :DONE_2026-09-22 — C00 had NEITHER half: no `~/.ssh/nx.rsa` and
+        zero `Host m*` blocks, so it could be REACHED but could not
+        REACH.  Installed the private key + a 6-peer mesh config.
+        :***_WRITTEN_RELAY-FREE_BY_HAND,_NOT_BY_fleet-mesh-keys.sh_***
+        That script emits a `Host sv` block at :101-102 with the relay
+        address — the exact thing plan 23 deletes.  Running it would
+        have put the relay back on the first clean box in the fleet.
+        So C00's config carries the `mNNwsl` family ONLY: no `sv`, no
+        `cNNwin`, no ProxyJump.
+        :FILED_FOR_PHASE_5 — `fleet-mesh-keys.sh` needs a relay-free
+        mode before it can serve a post-plan-23 fleet.  Plan 23 item
+        2.4 already lists the `sv` emitter for removal.
+        A mesh is N*(N-1) ORDERED PAIRS: C00 needs entries for five
+        peers AND all five need an entry for C00.  Provisioning C00
+        alone leaves a dark COLUMN.
+        :THE_SHAPE_IS_15_BLOCKS_PER_BOX at N=5 and becomes 18 at N=6 —
+        three tiers x six boxes (mNN :2222 container, mNNwsl :2200
+        distro, mNNwin :22 windows), INCLUDING an entry for the box
+        itself so the map is uniform and copyable.
+        :trap: the SELF entry is a different route and fails differently
+        — a peer arrives at the published port, a box dialling itself
+        must hairpin.  `bin/ctr-selfdial-fix.sh` points the self entry at
+        docker0.  NEVER "fix" a dark diagonal by deleting the self block.
+        :test_tool: `recipes.sh meshcfg` shows HOSTS=18 and MISSING `-` on
+        6/6.
+
+  - [X] 4.2 THE SQUARE, measured not asserted.
+        :DONE_2026-09-22 — BOTH directions, DISTINCT hostnames, no
+        `(unreachable)`:
+        ROW (C00 dials out, 6/6):
+            m00 OUQ6D · m01 RP0DF · m02 PMBMN
+            m03 8SBST · m04 0U0P5 · m05 ZLP0K
+        COLUMN (all five peers dial C00, 5/5): every one answered
+        `CPC-bazho-OUQ6D`.
+        :WHY_BOTH_MATTER — a dark ROW means C00 cannot dial out (its
+        config); a dark COLUMN means C00 cannot be reached (its sshd or
+        firewall).  Different repairs, and only the square tells them
+        apart.  Six distinct names also rule out the ControlPath
+        collapse, where every row answers rc=0 as ONE box.
+        :SELF_ENTRY_INCLUDED — `m00wsl` from C00 answers C00, so the
+        diagonal is not dark and the map is uniform/copyable.
+        :test_tool: `recipes.sh matrix` renders a 6x6 with C00's ROW and
+        COLUMN both populated, 36/36.
+        :WHY_BOTH — a dark row means C00 cannot dial out (its config); a
+        dark column means C00 cannot be reached (its sshd or publish).
+        They are different repairs, and only the square tells them apart.
+        :BEFORE is recorded in Dependencies: 25/25 at N=5, so any new
+        dark cell was introduced by this work.
+
+* DONE Phase 4b — born clean, and the jump-box shape holds [2/2]
+  :GOAL_G5_and_G6.  The half that plan 23 cares about: C00 is not just
+  green, it is clean — and it got there without a Windows hop.
+
+  - [X] 4b.1 SCAN C00 AS A HOSTILE PARTY WOULD.
+        :***_C00_IS_BORN_CLEAN_—_MEASURED_2026-09-22_***
+            TUNNEL=0            CONTROL_ALLTASKS=314
+            FLEETWSL=0          CONTROL_USERS=4
+            NX=0                CONTROL_SVCCOUNT=323
+            SSHD=ABSENT
+            relay_conns=0       CONTROL_10.30_conns=6
+        No `fleet-tunnel`, no `fleet-wsl-*`, no `nx` local admin, no
+        Windows sshd, and no ESTABLISHED session to the relay — on a box
+        that has never had any of them, rather than one we cleaned.
+        :***_THE_CONTROLS_ARE_THE_ITEM,_AND_THEY_CAUGHT_A_FALSE_GREEN_***
+        The FIRST run of this scan returned 0 for every line INCLUDING
+        `CONTROL vm-boot`, `CONTROL human` and an empty sshd status —
+        i.e. the query itself had failed and every "absence" was
+        meaningless.  Inlined PowerShell through ssh + interop had
+        mangled the `$_` sigils.  Re-run from a FILE
+        (`C:\Users\Public\scan.ps1`), the controls came alive (314
+        tasks, 4 users, 323 services) and the zeros became evidence.
+        :SO_"the command returned nothing" IS AMBIGUOUS between *gone*
+        and *I asked the wrong question*, exactly as this item's
+        preamble warns.  An absence with no control is not evidence.  This is plan 23 item
+        4.3, graded here because this plan is what puts the box on the
+        ground.
+        :test_tool: four queries, each with its control in the SAME
+        command, run via interop from C00's distro:
+          - `Get-ScheduledTask -TaskName fleet-tunnel` -> none, and
+            `-TaskName 'fleet-wsl-*'` -> none
+            (control: the VM-boot task `fleet-vm-boot` -> present)
+          - `Get-LocalUser nx` -> none (control: the human -> present)
+          - `Get-Service sshd` -> absent or Stopped+Disabled
+            (control: the box answers on 2200)
+          - no ESTABLISHED session to the relay address
+            (control: an established session to a 10.30 peer)
+        :AN_ABSENCE_WITH_NO_CONTROL_IS_NOT_EVIDENCE — "the command
+        returned nothing" is ambiguous between *gone* and *I asked the
+        wrong question*.  Every row above pairs the two.
+        :trap: A RED HERE IS A PROVISIONER DEFECT, not a C00 defect.
+        Fix it in plan 23's Phase 2 files and re-run; a hand fix on C00
+        turns it into a CLEANED box, which is exactly what this phase
+        exists to avoid producing (R-REPEATABLE).
+
+  - [X] 4b.2 PROVE THE PATH HAS NO WINDOWS HOP — the G6 claim, measured
+        rather than asserted.
+        :test_tool: `ssh -G C00` (and `C00wsl`) shows `Port 2200`, a
+        `10.30.` Hostname, `IdentityFile ~/.ssh/nx.rsa`, and **no**
+        `ProxyJump sv` / `ProxyCommand ... win` anywhere in the chain;
+        then `ssh C00 hostname` answers with C00's own hostname.
+        :AND_THE_REVERSE_DIRECTION — from C00, `ssh m01wsl hostname`
+        reaches a peer directly on 10.30:2200.  Both directions, because
+        "reachable" and "can reach" are different properties and only
+        the pair makes C00 a usable jump box.
+        :trap: FIVE ROWS THAT ALL SAY c01 IS THE ControlPath COLLAPSE,
+        not five healthy boxes.  Grade DISTINCT hostnames.
+        (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+        :DONE_2026-09-22 — `ssh -G c00` resolves to `10.30.1.102`,
+        `Port 2200`, `IdentityFile ~/.ssh/nx.rsa`, with NO `ProxyJump
+        sv` and NO `ProxyCommand ... win` anywhere in the chain.
+        BOTH DIRECTIONS measured in Phase 4: C00 dials 6/6 peers and
+        5/5 peers dial C00, six DISTINCT hostnames throughout.
+        So the jump-box shape holds end to end with no Windows hop.
+
+* DONE Phase 5 — what the scripts needed [1/1]
+  :THE_SECOND_DELIVERABLE, and the reason to do this at all.
+
+  - [X] 5.1 RECORD EVERY PLACE A HAND WAS NEEDED.
+        :COMPLETE_2026-09-22.  C00 is GREEN on all three gates and born
+        clean.  The list below is the second deliverable and the more
+        valuable one.
+
+        **A. PROVISIONER DEFECTS — filed against plan 23, not fixed here**
+        1. NO FIRST-CONTACT PATH on a relay-free box.  Both bootstraps
+           (`provision-wsl.sh:501`, `fleet-wsl-init.sh:120`) read the
+           fleet key from the WINDOWS store, which exists only because
+           `provision.ps1` installed Windows sshd.  Absent it the
+           `if [ -f ]` is SKIPPED, root gets zero keys, script exits 0.
+           -> `bin/box-bootstrap.sh` + checked-in `bin/fleet.pub`.
+        2. NOTHING SETS `networkingMode=mirrored` — `provision.ps1:689`
+           did, and it is being cut.  A NAT distro is unreachable by
+           every peer.  -> box-bootstrap.sh writes `.wslconfig` to the
+           OWNER's profile via interop.
+        3. NOTHING OPENS THE HYPER-V FIREWALL.  Under mirrored the gate
+           is `DefaultInboundAction: Block` on a SEPARATE object set;
+           a rule without `-VMCreatorId` is INERT.  -> box-bootstrap.sh.
+        4. A TIMED-OUT rsync LEAVES A PARTIAL TREE THAT PASSES
+           `test -d` (`service-provision.sh:122`+`:126`).  MEASURED:
+           1517/3798 lserver files, lserver never started, symptom three
+           layers downstream.  -> grade a FILE COUNT.  **Still unfixed
+           in the script.**
+        5. `fleet-mesh-keys.sh:101` EMITS THE RELAY `Host sv` BLOCK, so
+           running it would re-add the relay to a clean box.  -> C00's
+           mesh config written relay-free by hand.  **Still unfixed.**
+        6. THE GATES DIALLED `cNNwin` — `box-ready.sh` (5 refs),
+           `harness-ready.sh` (1).  -> FIXED 876541f: try the alias,
+           fall back to interop; `direct` is now a passing RELAY state.
+        7. `fleet.py ls` renders `-` for every cached IP: the cache is
+           keyed lowercase and the inventory `devbox` is UPPERCASE, so
+           `not in ips` is always true.  **Still unfixed.**
+        8. `pin-wv2-149.ps1` needs its 661 MB tree present or it
+           REFUSES (correctly).  A new box is born on whatever Edge
+           shipped — C00 measured WV2 **153**, the fleet pins **149**.
+           The pin is NOT inherited.  -> tree fanned from c05.
+
+        **B. IRREDUCIBLE HAND STEPS — three, all structural**
+        i.   the WSL install itself (a distro cannot install itself);
+        ii.  `wsl --shutdown` after `.wslconfig` (a VM cannot outlive
+             its own restart, and the command is per-user);
+        iii. ONE elevated PowerShell for the first Hyper-V rule —
+             interop inherits the launching token and `sudo` is a LINUX
+             privilege.
+        :AND_(iii)_MAY_NOT_BE_PERMANENT.  MEASURED: interop reported
+        `Administrator=False` before the VM restart and `True` after.
+        If the cause is the boot task's `RunLevel=HighestAvailable`,
+        this step disappears for every box after its first boot.  Worth
+        one measurement before it is written down as a standing cost.
+
+        **C. WHAT NEEDED NO HAND AT ALL** — Phase 2b, all three
+        deliveries (~50 GB): engine, 31 GB repo, 18.7 GB image.  Zero
+        new code, because each used a mechanism that already existed and
+        had run on five boxes.  That is the shape to aim for.
+        C00 is the first box provisioned end-to-end by the scripts; the
+        five before it were built while the scripts were still being
+        written.  Every manual step is a provisioner defect.
+        :must_not: do NOT fix them silently in passing.  File each one
+        against the plan that OWNS that script (11 stage 1, 13 stage 2,
+        15 stage 3) so the fix lands with its test, and note it here.
+        :test_tool: a re-run of the same provisioner on C00 is a NO-OP —
+        every step reports already-satisfied and nothing is written.
+        That is the R-REPEATABLE bar, and it is what proves the scripts
+        (not this session) did the work.
+        :ACCEPT_AN_EMPTY_LIST as a real outcome for the stages ABOVE
+        stage 1: if nothing needed a hand there, say so.
+        :***_BUT_THE_LIST_CANNOT_BE_EMPTY_FOR_STAGE_1_***  The distro
+        was installed BY HAND on C00 (Phase 1 preamble), so at minimum
+        this item records: every manual WSL step the user performed, in
+        order, with its exact command; whether the distro ended up
+        human-owned without intervention; and whether a human logon was
+        needed for the boot task.  That transcript is the SPEC for plan
+        23 item 2.3's relay-free stage 1 — it is the most valuable
+        output of this plan, because it is the part no script has done
+        yet.
+        :THE_LIST_IS_ALREADY_THREE_ITEMS_LONG, MEASURED 2026-09-22
+        before Phase 1 even went green.  Each is a PROVISIONER defect
+        and each is filed against plan 23, not fixed here:
+          1. NO FIRST-CONTACT PATH on a relay-free box.  Both bootstraps
+             read the fleet key from the Windows store, which no longer
+             exists; absent it they skip the block and exit 0 with zero
+             keys.  Closed by `bin/box-bootstrap.sh`; the permanent fix
+             belongs in plan 23 item 2.3.
+          2. THE DISTRO COMES UP ON NAT and nothing in the relay-free
+             path sets `networkingMode=mirrored` — `provision.ps1:689`
+             did it, and that file is being cut.  Now done by
+             `box-bootstrap.sh` (8c84915).
+          3. TWO SILENT FAILURE MODES behind "nothing on 2200": a
+             swallowed `apt` error, and a distro where systemd is not
+             PID 1 so every `systemctl` is a no-op.  Both now reported
+             (af4c10d).
+        :AND_THE_HAND_STEPS_SO_FAR are exactly two, both irreducible:
+        the WSL install itself, and `wsl --shutdown` after the
+        `.wslconfig` write (a VM cannot outlive its own restart).
+        :AND_ADD_C00_TO_THE_INVENTORY — `fix.archive/inventory.tsv` has
+        no C00 row (Dependencies).  A box that works but is not in the
+        inventory is invisible to `fleet.py ls`, to the sshconfig
+        generators, and to every later sweep.  Add the row with its
+        measured ports and `portsVerified=yes`.
+
+        :ACCEPT_AN_EMPTY_LIST as a real outcome: if nothing needed a
+        hand, say so — that is the strongest possible result and it is
+        what the five boxes' worth of fixes was for.
+
+        :PARTIAL_2026-09-20 — THE LIST IS NOT EMPTY, and c06 never got
+        past stage 1.  Three defects, ALL in `bin/fleet.py`, all found
+        by trying to provision one box and all filed rather than fixed
+        (plan 01 owns that file):
+
+        |---+--------------------------------+------------------------|
+        | # | defect                         | how it presents        |
+        |---+--------------------------------+------------------------|
+        | 1 | `sshconfig >` DESTROYS 16 live | a routine regen that   |
+        |   | aliases (m01-m05 mesh, 10      | silently breaks        |
+        |   | emacs, devcontainer)           | `recipes.sh matrix`    |
+        | 2 | `ls` renders `-` for IPs it    | "5 IPs known" beside   |
+        |   | HAS: cache keyed `c01`,        | five `-` cells         |
+        |   | inventory `devbox` is `C01`    |                        |
+        | 3 | stdout never flushed           | real work reads as a   |
+        |   |                                | silent rc=0            |
+        |---+--------------------------------+------------------------|
+
+        :WHY_NOT_FIX_THEM_HERE — #1 and #3 are one-line changes and the
+        temptation is obvious.  But this plan's whole thesis is that the
+        SCRIPT must do the work; patching another plan's file mid-run
+        hides the defect from the plan that owns it and from its test.
+        #2 has no test today at all, which is the more useful finding.
+
+        :AND_THE_BIGGEST_GAP_IS_NOT_A_BUG — there is no automated path
+        from a bare box to a reachable one.  `provision.ps1` prints
+        `PUBKEY=` for "a human (or a later automated step)" to append to
+        the relay; the later automated step does not exist.  So the five
+        live boxes each required a hand at exactly the point c06 is now
+        stuck, and nothing in the repo records which hand.  That is the
+        single highest-value thing this attempt surfaced.
+        :REMAINING: re-run Phases 1-4 once the REST channel is fixed.

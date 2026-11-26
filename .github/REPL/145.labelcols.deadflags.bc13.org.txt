@@ -1,0 +1,142 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 145 labelcols.deadflags.bc13
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* MEASURED 2026-11-01T02:55Z (cj01_w3g1_orch)
+  - cli header: `ASK 0 HITL 1 PERM 0 ERR 10 STALL 11 IDLE 3 DEAD 0 GONE 0|188 live/36 box`
+  - Live on the same backlog: c07_12_056d5e claimed 144/A; cj03 on 147; c04 on 148; c09 on 152.  No live
+    session's WORK names 145, prg-ask.sh RANK/RAWPROJ/LABEL_COLS, or bc13.
+  - Bench boxes c00-c08 (odsp) are shared with 144 B (c00-c07, same-hour 41x2).  This plan's bench
+    (Phase B/C) launches only when no w144* tag is live on the chosen boxes (`ls /workspace/w144*.start`).
+  - Fire traces are NOT in askbench-eval (ledger.jsonl only); the `prg-ask NNN` stderr lines live in the
+    per-case traces on the bench boxes (how the cj01 retro got 274 traces).  hc3b dirs in askbench-eval:
+    16, also ledger-only.
+  - Groups: JOIN `core` (execute), `wave` (progress).  No new room.
+
+* DONE Goal [4/4]
+  - [X] G1 Dead code out: 118 B.1 non-model-plan rank branch and 125 A.1 raw projection deleted (code,
+        schema field, test rows) once a fire check on hc3b + rbcb traces shows 0 hits.  prg tests green.
+  - [X] G2 123 A.2 LABEL_COLS settled with a number: fixed or deleted.  Gate = A.2-fired cases x1, paired
+        same-hour arm vs w6final r1-r3 ledgers, REGRESS 0 net (flip-rerun cleared).
+  - [X] G3 139 Z.1 closed: baseline-compete_13 x1 on the shipped setting (bypass default ON via 141F).
+  - [X] G4 Integrate: touched-case list handed to 144 C, backlog.144 rows 4/5/9 closed with sha, fleet
+        0 DRIFT, all repos pushed.
+
+* Dependencies
+  - Backlog: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/backlog.144.md" 1) rows 4, 5, 9.
+  - Code: (link "/workspace/cluster/.github/skills/prg/prg-ask.sh" 1) l.346, 1719-1786, 2226-2246, 2508-2539,
+    2767-2787, 2858-2859.
+  - Tests: .github/skills/prg/test/ask-hc3b-123.test.sh, ask-hc3b-125.test.sh, ask-hc3b-phaseB.test.sh.
+  - Flags inventory: (link "/workspace/datasets/EAEval_Codebase/report/w7.141F.flags.md" 1) l.89, 139, 140.
+  - Retro fire counts: (link "/workspace/cluster/.github/REPL/fix.archive/retro.100-142/cj01_w3g1_orch.md" 1).
+  - Plan 139 Z.1: (link "/workspace/cluster/.github/REPL/139.bypass.sql.query.in.ask.org.txt" 6000) l.99-102.
+  - Launcher/grader: /workspace/datasets/EAEval_Codebase/src/evnlocal/w7_launch.sh (TAG, CASES, W7_ENV,
+    dry-run without --go), w7_z.py.
+
+* Context
+  - HARD RULE: no accuracy for latency.  TOKEN BUDGET: touched cases x1 only; repeat only a flipped case;
+    no 161, no x3.  Baselines w6final r1-r3 + w5offp61 are reused, never rerun.
+  - Endpoint drift (s/call 9 -> 12) makes cross-hour wall incomparable: any on/off comparison runs both
+    arms in the same 10 min, split by box.
+  - "Fired" = code live, not an ablation.  A.2 fired on 39/161 (64% PASS) vs base 80%: the low rate may be
+    case selection (hard cases fire A.2).  Phase B first tests that from existing ledgers (zero bench).
+  - A.2 has 3 sub-deltas sharing the tag: row-label cols (LABEL_COLS, l.1719-1786), label rows -> payload
+    picks (l.2508-2539), cached formula values (af03 S10 + 123 test).  Only the one(s) that measure bad go.
+  - The 118 B.1 model-plan branch (123 A.1, l.2246) fired 2/2 PASS: KEEP.  Only the non-model-plan branch
+    (l.2232) is in scope.
+  - hc3b checks: 130 HC3B_PIN guard refuses on EAEval main (cj02, row 8).  Phase A uses existing hc3b
+    traces on the boxes; it runs no new hc3b leg.
+
+* DONE Phase A -- dead-flag fire check, then delete (zero bench) [3/3] DONE
+  - [X] A.1 Fire census: on the bench boxes (fleet-ssh c00-c08, cj boxes that ran hc3b), grep every
+        case trace of rbcb09 w6final r1, w7z3 r1, w7zf and all hc3b* runs for `prg-ask 118 B.1` (non
+        model-plan) and `prg-ask 125 A.1`.  Also count each A.2 sub-delta separately (`123 A.2: row-label
+        cols`, `label rows -> payload`, `cached formula value`) per case, joined to ledger verdicts.
+        Write the table to fix.archive/145.fire.census.md (runs scanned, traces per run, hits).
+        :test_tool: grep -cE '^\| (rbcb|hc3b)' /workspace/cluster/.github/REPL/fix.archive/145.fire.census.md
+        :done: cj08 3667c7e6 census; 118 B.1 non-model-plan 0/780 fires, 125 A.1 RAWPROJ fired hc3b finbench_125/174.
+  - [X] A.2 If 118 B.1 (non-model-plan) and 125 A.1 both have 0 hits: delete the l.2226-2241 branch, the
+        l.2767-2787 block, the l.2858 NEXT arm, meta.raw_projection in answer.schema.json, and their test
+        rows (phaseB B1.*, 125 A1.*).  Keep the l.2246 model-plan rank pick.  Any hit -> keep that flag,
+        record the case in the census, no delete.
+        :test_tool: cd /workspace/cluster/.github/skills/prg && for t in test/ask-hc3b-123.test.sh test/ask-hc3b-125.test.sh test/ask-hc3b-phaseB.test.sh test/af03-out-spec.test.sh; do [ -f $t ] && bash $t >/tmp/145.$(basename $t).log 2>&1; echo "$t rc=$?"; done | tee /dev/stderr | grep -vc 'rc=0' | grep -qx 0 && ! grep -q 'raw_projection\|RAWPROJ' prg-ask.sh && echo A-PASS
+        :done: cj08 5bf5406c: 118 B.1 branch + phaseB B1.* deleted (-48/+7); 125 A.1 RAWPROJ KEPT per
+               the any-hit rule, so the test_tool's `! grep RAWPROJ` arm fails BY DESIGN.  orch re-ran on
+               HEAD: 123 70/0, 125 176/0, phaseB 33/0, af03 102/0, 139-bypass 20/0.  G1 partial-by-rule.
+  - [X] A.3 OA side: grep the OA ctxcore skill (ctxcore-officejs.js and src) for raw_projection.  If a
+        reader exists, remove it in the OA repo in the same change (cross-repo note in core); else note
+        "no reader".  Push cluster (+OA if touched), box-pull, 0 DRIFT.
+        :test_tool: room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo NODRIFT
+        :done: OA reader ctxcore-officejs.js KEPT (RAWPROJ kept); no OA change.  cluster uniform ea6a9768
+               on 31 boxes.  Residual DRIFT (OA 0a5149e, bin2md cfad6d1 on cj05/08/10; lserver c13) is
+               other plans' commits held back by the bench-manifest pin -- not 145; re-check in Z.2.
+
+* DONE Phase B -- 123 A.2 LABEL_COLS: fix or delete [3/3] DONE
+  :after: A
+  - [X] B.1 Selection test (zero bench): for the A.2-fired cases (per sub-delta, from A.1), compare PASS
+        in w6final r1-r3 vs w5offp61 (pre-123 setting).  If the fired cases fail at the same rate in offp,
+        the 64% is case selection -> sub-delta is NOT the cause.  List the cases that PASS in offp and
+        FAIL in >=2 of w6final r1-r3 = suspect set S.  Write to fix.archive/145.fire.census.md.
+  - [X] B.2 If S is empty: keep A.2, record "selection, not regression", skip B.3.  Else read the S traces
+        and name the mechanism (which sub-delta, what it put in the payload).  Candidate fix in order of
+        laziness: delete the guilty sub-delta; else PRG_ASK_LABEL_COLS=1.  Unit tests updated.
+  - [X] B.3 Same-hour paired gate: S plus the A.2-fired PASS cases (guard against new regress), x1, two
+        arms launched within 10 min on split boxes: HEAD (TAG=w145a2on) vs fix (TAG=w145a2fx, via W7_ENV
+        if a flag, else a worktree).  Dry-run first.  Not while a w144* tag is live on those boxes.
+        Grade with w7_z.py.  Ship the fix only if fx PASS >= on PASS and REGRESS 0 after one flip rerun.
+        Write the line `145B: ...` to report/w7.final.md.
+        :done: cj08 9a4210dd: SELECTION.  fired 44, offp 25/44 vs w6final 28/28/29; S=2 (mb132 noise,
+               mb134 model projection miss -- LC append-only, not A.2).  A.2 KEEP, B.3 skipped per B.2,
+               zero bench.  `145B` line in w7.final (EAEval a193904049b).
+        :test_tool: grep -E '^145B: .*(SHIP|KEEP|SELECTION)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && echo B-PASS
+
+* DONE Phase C -- 139 Z.1: bc13 x1 [2/2]
+  - [X] C.1 TAG=w145bc13 CASES=S5/baseline-compete_13 x1 on one free bench box, cluster HEAD (bypass ON
+        via CTXCORE_POINTER), dry-run first.  PASS -> close 139 Z.1 as noise.  FAIL -> read its trace: if
+        `139 B.1: SIMPLE -> prg-only` fired, rerun once with PRG_ASK_BYPASS=0 in the same hour; a bypass-
+        caused FAIL opens a 145 item to narrow the SIMPLE classifier for that shape.
+        Write `145C: bc13 ...` to report/w7.final.md and the result to plan 139 Z.1.
+        :test_tool: grep -E '^145C: bc13 (PASS|FAIL)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && grep -q '145C' /workspace/cluster/.github/REPL/139.bypass.sql.query.in.ask.org.txt && echo C-PASS
+        :done_2026-11-01: c07 room done on 80f2ee; EAEval f2aafdddfb1.  w145bc13 (bypass ON) FAIL 72.2s,
+        `139 B.1: SIMPLE -> prg-only` fired, readback 0 formulas; w145bc13b0 (PRG_ASK_BYPASS=0) PASS 149.1s
+        same hour.  Tally bypass ON 0/2, OFF 4/4 -> bypass-caused, not noise.  C-PASS verified by cj01.
+  - [X] C.2 Narrow the 139 B.1 SIMPLE classifier (prg-ask.sh ~l.428) for write/transform asks: skip the
+        bypass when $Q asks to create/add a (formula) column.  Prove from rbcb09.json prompts which of the
+        62 bypass-fired cases (w7.139.classify.md "## 139 Z") the guard re-routes; gate = bc13 + every
+        re-routed case x1, same hour, paired vs w6final/w7z3 ledgers (no case PASS->FAIL).  Unit test in
+        test/.  Write `145C2: ...` to report/w7.final.md; then close 139 Z.1.
+        :test_tool: grep -E '^145C2: .*(SHIP|DROP)' /workspace/datasets/EAEval_Codebase/report/w7.final.md && echo C2-PASS
+        :done_2026-11-01: cj01. Guard `\bformula` on $Q (PRG_ASK_BYPASS_SKIPQ), cluster fa97837f, test 20/20.  Re-routes 1/13
+        bypass-fired w7z3 cases (bc13 only; 6/161 rbcb09 queries match).  w145c2 bc13 x1 PASS 144.1 s.  EAEval 456ece6fd1; 139 Z.1 [X].
+
+* DONE Phase Z -- integrate [2/2] DONE
+  :after: A,B,C
+  - [X] Z.1 Touched-case list (B.3 cases + bc13) posted as a finding in core for 144 C.1.  backlog.144 rows
+        4/5/9 closed with sha.  w7.141F.flags.md l.89/139/140 updated (deleted / kept with number).
+  - [X] Z.2 kiss review of the diff: net lines removed > added in prg-ask.sh.  All repos pushed, fleet
+        converged.
+        :test_tool: cd /workspace/cluster && git status --porcelain | wc -l | grep -qx 0 && git fetch -q && [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)" ] && room tick | grep -cP '\tDRIFT\t' | grep -qx 0 && echo Z-PASS
+        :done: cj02 967bfa: backlog.144 rows 4/5/9 CLOSED @ea6a9768; w7.141F.flags l.95/145/146 @EAEval
+               6e35f96cd2; touched case for 144 C.1 = bc13 only (B.3 skipped) -- core finding 179186.  kiss:
+               prg-ask.sh +4/-16 net -12.  orch re-check: cluster clean+synced, room tick DRIFT 0 after
+               fleet pull + bench-ready refresh.

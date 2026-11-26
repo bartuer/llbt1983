@@ -1,0 +1,84 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 64 alserver.to.augloop -- cluster hands alserver management to augloop-workflows/boot
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `alserver_cluster_-_augloop` (cj00wsl hub).  Twin plan, same room:
+  (link "/workspace/augloop-workflows/.github/REPL/03.alservice.wrap.org.txt" 1)
+
+* MEASURED 2026-10-01T17:01Z (c09, cli -r + fleet-ssh -b all)
+  - `ASK 0 HITL 0 PERM 0 ERR 1 STALL 1 IDLE 2 DEAD 0 GONE 0|23 live/17 box`;
+    nobody's WORK names 64, bin/alserver or al-box-setup.
+  - :11040 204 on 31/31, alserver.timer enabled 30/31 (helix no systemd),
+    ExecStart=/workspace/cluster/bin/alserver ensure everywhere.
+  - path refs to bin/al* outside the moved files: svc-reconcile.py:164-165,
+    service-provision.sh:1352-1363, svc-probe.sh:124, service-ready.sh:373,
+    recipes.sh:816 (+ docs: fleet_ssh SKILL.md, room SKILL.md, plans 56/58/63).
+
+* DONE Goal [3/3]
+  - [X] G1 user 2026-10-01: "modify the cluster folder (a lots of refactor
+        need, create a plan in cluster to transfer the alserver manage to the
+        augloop-workflows)".  Every cluster caller runs
+        /workspace/augloop-workflows/boot/{alserver,al-box-setup.sh,al-smoke}.
+  - [X] G2 cluster/bin keeps only one-line forwarders for the old names
+        (running timers, muscle memory, old fix lines keep working) -- no
+        second copy of the logic.
+  - [X] G3 E2E (Phase C) green.
+
+* Dependencies
+  - AL plan 03 Phase B (boot/ on 31 boxes) BEFORE Phase A here:
+    a forwarder to a missing boot/ is an outage.
+  - plan 63 tallwc grading/repair stays; only paths change.
+  - STAY in cluster: al-clone.sh, al-cli-install*.{sh,ps1} (helix bridge),
+    fleet-token.sh, ado-token.mjs (boot/ reads them via FLEET_BIN).
+
+* Phase A -- forwarders replace bin/al*  [2/2] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 bin/alserver, bin/al-box-setup.sh, bin/al-smoke ->
+        `exec /workspace/augloop-workflows/boot/<name> "$@"` (3 lines + a
+        header pointing at AL plan 03).  Delete bin/alserver.{service,timer}
+        and bin/az-shim/ (boot/ owns them).
+  - [X] :test_tool: `bin/alserver status` rc 0 and `bin/al-smoke` PASS on c09.
+
+* Phase B -- callers + docs name boot/  [3/3] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B.1 svc-reconcile.py fix_hint, service-provision.sh step 9,
+        svc-probe.sh / service-ready.sh comments, recipes.sh p11040 comment:
+        /workspace/augloop-workflows/boot/...
+  - [X] B.2 docs: fleet_ssh SKILL.md, room SKILL.md, plan 63 + 58 alserver
+        rows -> "managed by augloop-workflows/boot (64)"; keep history.
+  - [X] :test_tool: `bash -n bin/service-provision.sh bin/svc-probe.sh bin/service-ready.sh`;
+        `python3 bin/svc-reconcile.py --dry-run` prints boot/alserver in the
+        alserver fix line; `rg -n 'cluster/bin/al(server|-box-setup|-smoke)' bin .github/skills` = 0.
+
+* Phase C -- integrate / E2E  [4/4] DONE
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] C.1 commit + push; fleet git pull 31/31.
+  - [X] C.2 `SERVICE_PROVISION_ONLY=9 bin/service-provision.sh c02 c16` al=ok;
+        `recipes.sh svc -b all --tsv` alserver problem cells = 0;
+        bin/al-smoke (forwarder) PASS on 3 container boxes.
+  - [X] C.3 room progress post; flip Goal.
+  - [X] :test_tool: C.2 numbers, in the room.
+        MEASURED 2026-10-01T17:23Z: cluster@07388f2 31/31; step9 c02,c16 al=ok alt=active/enabled;
+        svc SVC_AL_REQUIRED=1 alserver problem cells 0/31; bin/al-smoke PASS c02,c14,cj05
+        (c03 FAIL = container excel-agent dist TypeError getSession, unrelated; room finding cb8286).
+        Added: bin/az-shim/az forwarder (07388f2) -- 31/31 running stacks PATH the old dir
+        until their next alserver restart; delete it after a fleet-wide restart.

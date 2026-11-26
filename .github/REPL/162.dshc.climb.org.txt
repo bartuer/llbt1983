@@ -1,0 +1,260 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 162 dshc.climb -- DSF hill climb on askbench h4-wide
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - Moved here from OfficeAgent .github/REPL/59.dshc.hill.climb.org.txt
+    Phase X.2 (user 2026-11-11: "edit plan 59 ... run inside cluster").
+    Why: OA has no producer of graded per-case ledgers; X.2c shards
+    7bce5e/0230f0/b5f52f failed on that, and the fallback (oagent eval CLI)
+    is not in 59.  Cluster has it: bin/h4-wide.sh + ssg-sim askbench +
+    cihc-bench grader + bench-verdict.py (plans 101/110/125/136).
+  - OA 59 keeps: Phase R (DONE), A, B (DSH arm), C, D (OA lever), Z
+    (-> automode 02.dshc Phase F, wave 20261110T071703Z-8fb99c).
+  - Orch: cj09_w3g8_orch, room `wave`.  Backup: c00_wave.
+
+* MEASURED 2026-11-11 (author, cj09)
+  - Chi set: /workspace/datasets/dshc/chiz.DSFEval20261110/"With latest
+    prompt change"/2026110{7}-*-repeat-{1,2}-{regression,customer}bench.zip.
+    Per zip <run>/{claude-sonnet55-default,substrate-dsf-high}-NN/ with
+    effective-config.json (query, workbook, selection, sheetsToImport,
+    grader, datasetSource{benchmark,dataset,caseId,catalogCommit c285b86a,
+    tag}), input-*.xlsx, results.json, agent-conversation/logs/.
+    substrate-dsf-high = 205 cases (100 RB + 105 CB) = 192 unique
+    (set,id); keys /tmp/chi.keys (cj09; bench set id dir).  No unzip on
+    cj09: python zipfile.
+  - CD source: EAEval_Codebase@578a8538b42 rbcb_suite.sources() on c02
+    resolves 159/192 (set,id) in CopilotDatasets; kinds assert 59, plan 37,
+    vllm 37, ojs 26.  33 unresolved (formula-hard 3/14/22/.., commanding
+    1/6/19, ..): their test lives only in the Chi config -> import from it.
+  - rbcb09 (c02 CD 3fa85e5a5d, 161 tests) = the suite shape to copy;
+    102/205 Chi cases overlap it.  Builder = EAEval src/rbcb_suite.py
+    (files/<cid>/files/<wb>, cases/S5/<cid>/{case,gold,cd_grader}.json).
+  - Chi DSF settings: OfficeAgent.Excel.DsfEnabled:true,
+    OfficeAgent.OfficeAgent.Gpt5Slot2ReasoningEffort:high,
+    Gpt5Slot2ModelId + CustomModel = gpt-61-sol (askbench key: dsf),
+    PromptVariant.Gpt5Slot2:0906ae90-..., ModelSpecificSystemPrompts:true.
+  - askbench has NO dsf model: ssg-sim@058abd0 wserver_leg.MODEL_FLIGHTS =
+    sol/opus/luna/gpt6sol/gpt6luna/gpt61sol (Slot1 only).  h4-wide passes
+    --model $H4W_MODEL; no DSF env/flight path today.
+  - Image officeagent-dev merge-73346a1 live on c04 c05 c07 c08 (+c02 in
+    place of dark c06), dsh 0.2.2-rc.1, lserver cbe08f0, wserver 8b222ba.
+
+* TODO Goal [0/4]
+  :USER_VERBATIM_2026-11-11: "the hill climb of plan 162 similar to those
+  rbcb already done, the goal is to make DSF on par quality with gpt-6.1
+  and have improved latency"
+  :USER_VERBATIM_2026-11-11b: "we are not aim pass, the hill climb aim
+  latency ... pick the one would improve latency a lot".  The climb
+  objective is LATENCY.  Pass is a guard only (no regression vs ctl).
+  Chi baseline (192 cases, 2 reps): DSF 15422s vs gpt-6.1-sol 5237s
+  total (2.94x); median calls 9.8 vs 3.5; pass 244 vs 245 (quality is
+  already at par).
+  - [ ] FASTER (primary): on SUB x 2, DSF median per-case latency <
+        ref (gpt-6.1-sol, H4W_MODEL=gpt61sol) median on the same rows;
+        the climb metric is DSF sum latency vs ctl.
+  - [ ] NO-REGRESS (guard): DSF pass >= ctl - 3pt on SUB x 2
+        (paired bench-verdict vs dshc.ctl); ref pass is reported, not a target.
+  - [ ] Suite `dshc` (Chi 205 rows as 192 S5 cases) graded by cihc-bench;
+        askbench H4W_MODEL=dsf drives dsf (high) (lserver
+        log shows the DSF wire model).
+  - [ ] verdict.txt (per arm: dlatency vs ctl and ref, dpass vs ctl) posted back to
+        OA 59 X.2 and room `wave`.
+
+* Dependencies
+  - Boxes: H4W_BOXES=c04,c05,c02,c07,c08 (odsp, one shard/box; c06 dark).
+  - Image/services as MEASURED; no re-prep.  bin/bench-ready.sh -b <box>
+    green on all five before any launch.
+  - Grader: fleet AL al_wsl_build @ f79518f, PROSE 10.20260803.1 via
+    AL_GRADER (h4-wide passes it).  Grader change = regrade, never re-run.
+  - Model: dsf, reasoning high, Substrate; env
+    OAGENT_DSF_*, USE_DIRECT_SUBSTRATE_LLM_API=true (OA 59 Dependencies).
+  - Metric (latency-first, user 2026-11-11b; overrides OA 59 Phase X):
+    PRIMARY latency/case on SUB (calls/case is the main driver and is
+    reported next to it), GUARD pass >= ctl - 3pt.
+    LEVER: dlatency <= -20% vs ctl and dpass >= -3.  A pass gain alone is
+    not a LEVER.
+    T1 = REVERT arm (fix 1b7d11efec0 is in 73346a1): sign read inverted.
+    F HALT; H (DSH) stays in OA 59 Phase B.
+
+* TODO Phase I -- inputs: DSF model key + dshc suite [2/3]
+  - [X] I.1 ssg-sim: MODEL_FLIGHTS["dsf"] = Gpt5Slot2 pair from Chi
+        settings + flights DsfEnabled:true, Gpt5Slot2ReasoningEffort:high,
+        PromptVariant.Gpt5Slot2 as Chi; lane env OAGENT_DSF_* and
+        USE_DIRECT_SUBSTRATE_LLM_API=true.  flights_with_model() today
+        replaces only CopilotModel + SlotN pins: extend, do not fork.
+        Unit test beside the existing wserver_leg tests.
+        :test_tool: cd /workspace/ssg_agent/.github/skills/ssg-sim && python3 -c "import wserver_leg as w;f=w.flights_with_model('', 'dsf');assert 'DsfEnabled:true' in f and 'Gpt5Slot2ReasoningEffort:high' in f"
+        :done: 2026-11-11 ssg_agent 16111ba+c19e12d, cluster 8298f2ba; lane live via docker-exec relaunch + pin holdoff; cj09 smoke162k rbcb09 S5/analyze-data_13 off 1/1 37.3s, wire model custom-substrate-dev-deepseek-v41-flash-1017-ft reasoning high.
+  - [ ] I.2 EAEval src/dshc_suite.py (copy of rbcb_suite.py shape): keys
+        from the Chi substrate-dsf-high effective-config.json files; test =
+        CD source when sources() finds it, else built from the config
+        (query, selection, sheetsToImport, grader; workbook = the zip's
+        input-*.xlsx); bench rb/cb/"rb,cb"; out /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc (beside rbcb09).
+        Keep vllm kind (VLLM_Check grades locally, OA 59 REDESIGN).
+        rsync the suite to the five boxes.
+        :test_tool: for b in c04 c05 c02 c07 c08; do ssh $b 'cd /workspace/datasets/EAEval_Codebase/src && python3 dshc_suite.py --check' | grep -q 'CHECK PASS' || exit 1; done
+  - [X] I.3 smoke: 1 case on c02, model dsf, graded row in ledger.
+        :DONE_2026-11-11: run on cj09 per user ("close c02 Excel, do smoke on cj09"),
+        off arm only (user: no onx, never touch officeagent-on). dshc.dshc.smoke2.off.r1
+        S5/analyze-data_101 verdict=PASS wall 43.4s; L-server: 4x
+        custom-substrate-dev-deepseek-v41-flash-1017-ft reasoning high, 200; raw utterance.
+        fixes: ssg_agent 4ba73c3 (omni env baked, real wire id) + 388a80f (ledger model).
+        open side bug: classifier gpt-56-reasoning-nano-luna -> L-server 400 Unknown model.
+        H4W_DRY=1 first, then the real run.
+        :test_tool: H4W_BOXES=c02 H4W_ARMS=off,on H4W_NAME=dshc.smoke H4W_MODEL=dsf H4W_MIN_PASS=0 H4W_ONLY=$(ssh c02 ls /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc/cases/S5 | head -1) H4W_CASES_FROM=/workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc bin/h4-wide.sh dshc 1; ssh c02 'for a in off on; do ls /workspace/askbench-eval/dshc.dshc.smoke.$a.r1/shard.*/ledger.jsonl >/dev/null || exit 1; done'
+
+* ABORT Phase C -- control FULL x 2 [0/1]
+  :USER_VERBATIM_2026-11-11: "do not full suite twice, directly begin hill
+  climb on small set" ; "ABORT phase C".  No FULL ctl; ctl runs on SUB
+  only, inside Phase S.  room task 729f28 closed.
+  - [-] C.1 (aborted) ctl = DSF, 192 cases x 2 reps.
+
+* TODO Phase S -- SUB pick + ref (gpt-6.1) + ctl (DSF) on SUB [1/3]
+  :after: I
+  - [X] S.1 SUB = 30 explore cases: both pass, worst DSF/SOL call ratio.
+        :USER_VERBATIM_2026-11-12: "now we increase the case number to 30,
+        30 most worst call case, and do the hill climb, we can change the
+        prompt the target is to reduce ratio"
+        Rule (current): both pass 2/2, ranked by DSF/SOL mean calls ratio,
+        top 30.  SUB: DSF 2054s vs SOL 519s (3.96x), calls 13.4 vs 3.3.
+        Prompt changes allowed (DSF-only flight/variant).  The 24-case
+        latency-ratio rule below is superseded.
+        :USER_VERBATIM_2026-11-11c: "we should pick the control fast but
+        DSF slow ones as explore start point"
+        :USER_VERBATIM_2026-11-11d: "in both success, but DSF struggle for
+        long time"
+        Rule: DSF and gpt61-sol pass every rep, ranked by the DSF/SOL
+        mean latency ratio, top 24 (Chi "With latest prompt change" zips,
+        2 reps).  SUB: DSF 1927s vs SOL 445s (4.3x).  Mean calls
+        14.6 vs 3.5.  #1 analyze-data_440 170s/16 calls vs
+        21s/4 (8.0x).  Every extra DSF turn is overhead, not a quality need.
+        Superseded rules: (c) the ratio rule with SOL <= median (56861f3a); (b) the top-24 absolute
+        gap (9ee52ec6); (a) the pass-led rule below.
+        Old rule: SUB a priori (no ctl run): all 12 OA 59 target.03 cases
+        (OA .github/REPL/59.legs/target.03.json) + top calls x (1+jsfail)
+        from the Chi substrate-dsf-high zip results (already ran DSF high)
+        to 24, >=4 VLLM_Check, 2 all-pass guards ->
+        162.legs/subset.json.  Frozen after this.
+        :test_tool: python3 -c "import json;c=json.load(open('.github/REPL/162.legs/subset.json'))['cases'];assert len(c)==30"
+  - [ ] S.2 ref on SUB = gpt-6.1-sol (H4W_MODEL=gpt61sol H4W_NAME=dshc.ref),
+        SUB x 2 reps, same boxes/image -> 162.legs/metrics.ref.tsv.  The
+        latency target (FASTER) for every DSF arm; its pass is reported only.
+        :test_tool: test $(grep -c '^ref' .github/REPL/162.legs/metrics.ref.tsv) -ge 40
+  - [ ] S.3 ctl on SUB = DSF on 73346a1, unmodified flights, SUB x 2 reps.
+        H4W_ONLY=$(SUB) H4W_NAME=dshc.ctl H4W_MODEL=dsf H4W_REPEAT=2
+        H4W_MIN_PASS=0 H4W_CASES_FROM=/workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc
+        H4W_BOXES=c04,c05,c02,c07,c08 H4W_ARMS=off (user: off arm only, never
+        officeagent-on, never onx; raw utterance).  bin/metrics script: ledger ->
+        162.legs/metrics.ctl.tsv (arm case rep calls tokens latency pass
+        jsfail); no llm log = fail.
+        :test_tool: test $(grep -c '^ctl' .github/REPL/162.legs/metrics.ctl.tsv) -ge 40
+
+* TODO Phase A -- arms on SUB x 2 [1/7]
+  :after: S
+  :STATUS_2026-11-12: A.HC [X] is the live result; T1..P are unrun and
+    superseded in practice by A.HC (FG flight covers T2's load/sync +
+    API hints).  Plateau: FG v4 -> H-MGF4r2.off r2 30/30, 4.4 calls/case,
+    ~4.5 wall/sol (-55% wall, -56% calls vs ctl).  S.2/S.3 not run as
+    written (ctl/ref came from the A.HC round-0 legs).  Follow-ons:
+    163 (dsh + MGF4r2 ojs prompt: AL 30/30 29/30 but 6.4-6.8 calls/case,
+    agent wall mean 153s vs MGF4r2 80s -- not better), 164 (ojs failure
+    RCA over 1230 Chi "without" cases), 165 (expand SUB from 30 to every
+    Chi both-pass case where DSF calls >> gpt).
+  rbcb shape (plans 134/137 A->B), latency-led (user 2026-11-11b):
+  targets = SUB rows ranked by ctl latency - ref latency (call count first:
+  DSF 20-45 calls vs 6.1 4-9).  Per target diff the DSF
+  trace vs the passing 6.1 trace (0 model calls), fix the top cause.
+  LEVER = dlatency <= -20% vs ctl with dpass >= -3; the climb stops
+  when Goal FASTER + NO-REGRESS hold.
+  Each arm = one flight/prompt change on top of ctl, run with
+  H4W_ONLY=$(SUB) H4W_REPEAT=2 H4W_NAME=dshc.<arm> --cmp dshc.ctl
+  (bench-verdict paired sign test on SUB rows of ctl).  The OA change
+  behind each arm is authored in OA under a DSF-only flight (OA 59 D
+  rule) and reaches the box as an image or a flight -- never a hand edit
+  in a running container.  Order cheapest first; one arm at a time on
+  all five boxes.
+  - [ ] A.T1 task-tool fix 1b7d11efec0 flagged OFF (REVERT arm).
+        :test_tool: test $(grep -c '^T1' .github/REPL/162.legs/metrics.T1.tsv) -ge 40
+  - [ ] A.T2 Office.js API allowlist + load()/sync hint.
+        :test_tool: test $(grep -c '^T2' .github/REPL/162.legs/metrics.T2.tsv) -ge 40
+  - [ ] A.S "how improve" asks -> advise in chat (q93, q86).
+        :test_tool: test $(grep -c '^S' .github/REPL/162.legs/metrics.S.tsv) -ge 40
+  - [ ] A.C final message enumerates all written outputs (q81).
+        :test_tool: test $(grep -c '^C' .github/REPL/162.legs/metrics.C.tsv) -ge 40
+  - [ ] A.J dedupe on whole row unless a key is given (q99).
+        :test_tool: test $(grep -c '^J' .github/REPL/162.legs/metrics.J.tsv) -ge 40
+  - [ ] A.P ModelSpecificSystemPrompts:false.
+        :test_tool: test $(grep -c '^P' .github/REPL/162.legs/metrics.P.tsv) -ge 40
+  - [X] A.HC hill climb on 30 worst-call cases (162.legs/subset.json) x 2, from H-MG
+        (user 2026-11-11: goal = lower DSF/6.1 latency ratio by cutting tool calls;
+        each round: rank failure classes -> add guidance for the top common one -> rerun).
+        - [X] round 0 ctl (cj01-05) + H-MG (cj06-10) launched, tag dshc30.<arm>
+        - [X] failure rank (/tmp/fails4.py): "of undefined" chart paths, Rows/columns
+              shape mismatch, invalid argument, PropertyNotLoaded
+        - [X] OA 1c06249d1aa flight OfficeAgent.XlsxJs.OfficeJsFailureGuidance
+              (_failure-guidance.liquid, write path only); ssg_agent 02a9649 ARM_FLIGHT_KEYS
+        - [X] DEVIATION from "never a hand edit": the 10 cj containers got the compiled
+              bundle patched (fix.archive/fg-patch.js + fg-deploy.sh, idempotent, .orig
+              backups); flag default off so ctl/H-MG unchanged; lost on docker rm.
+              Rendered check cj06: off 16892 chars, on 20095 incl. script_failure_guidance.
+        - [X] round 1 H-MGF = H-MG + OfficeJsFailureGuidance, 30 x 2: pass 100, wall/sol 4.80, calls/sol 1.53
+        - [X] compare ratio (time, calls) + pass vs ctl/H-MG; re-rank; next class
+              rounds 2-8 (FG v2..v8, wall/sol | pass): v2 5.05|96.7  v3 4.72|96.7
+              v4 4.46|98.3 (rep 4.64|100)  v5 5.11|93.3  v6 4.98|94.9  v7 5.03|96.7
+              v8 5.02|93.3.  KEEP v4 (OA b644a3b3c30 = 1d68b04ce5c content):
+              ctl 10.07/3.32 -> v4 ~4.55/1.46 wall/calls per sol (-55% wall, -56% calls).
+              Lesson: code idioms/literals in FG get copied with wrong shapes (v5,v7);
+              each extra rule shifts errors to another class (v8 invalid-arg 18->10 but
+              unloaded 10->22). Noise +-0.3 wall/sol; v4 is the plateau.
+  - [X] A.GA grader agreement: 7 Chi-always-FAIL + 3 Chi-always-PASS, FG v4 x 2 (162.legs/agree10.json)
+        ours r1 7/10, r2 6/10 vs Chi 3/10 -> agree 6/10, 5/10.  Always-disagree (we PASS x2,
+        Chi FAIL): formula-sof_117, collection-coverage_19, moonshot-basic_67.  Flip ours:
+        collection-coverage_50, moonshot-basic_79, moonshot-basic_72.  Confounded: other harness
+        + FG v4 output != Chi's xlsx.  Done: regrade Chi's zips (chiz.DSFEval20261110) with ours.
+        Regrade (ours_on_chi): our AL grader on Chi's own DSF xlsx+answer: 13/16 graded verdicts
+        = Chi (only moonshot-basic_67 PASS x2, _79 r1 PASS differ; 60/72 slow, pending).  -> the
+        grader agrees; our 7/10 vs Chi 3/10 comes from our DSF RUN (harness/FG v4), not leniency.
+
+* TODO Phase V -- verdict + FULL confirm [0/2]
+  :after: A
+  - [ ] V.1 162.legs/verdict.txt: one line per arm, OA 59 X.2 format.
+        :test_tool: test $(grep -cE '^ARM (T1|T2|S|C|J|P) (LEVER|NULL) dlat=-?[0-9]+% dcalls=-?[0-9]+% dpass=-?[0-9.]+' .github/REPL/162.legs/verdict.txt) -eq 6
+  - [ ] V.2 each LEVER arm on FULL x 2 --cmp dshc.ctl; a lever that fails
+        here becomes NULL in verdict.txt.  Skip if no LEVER.
+        :test_tool: ! grep -q LEVER .github/REPL/162.legs/verdict.txt || grep -q '^FULL ' .github/REPL/162.legs/verdict.txt
+
+* TODO Phase Z -- hand back [0/1]
+  :after: V
+  - [ ] Z.1 copy verdict.txt to OA .github/REPL/59.legs/X2.verdict.txt,
+        flip OA 59 X.2 [X]; room -c wave post progress with the
+        verdict; all-NULL => OA 59 Phase B (H arm) is next.
+        :test_tool: grep -qE '^ARM (T1|T2|S|C|J|P) (LEVER|NULL)' /workspace/OfficeAgent/.github/REPL/59.legs/X2.verdict.txt
+
+* KISS audit
+  - Reuse, no new runner: h4-wide + cihc-bench + bench-verdict as-is;
+    new code = one model key (I.1), one suite builder copied from
+    rbcb_suite.py (I.2), one ledger->tsv script (C.1).
+  - Suite has 192 cases, not 205: the 13 duplicate (set,id) rows across RB
+    and CB are one test (rbcb09 rule), so ctl gate = 192 x 2 = 384.
+  - H arm and the OA lever landing stay in OA 59 (B, D): not bench work.

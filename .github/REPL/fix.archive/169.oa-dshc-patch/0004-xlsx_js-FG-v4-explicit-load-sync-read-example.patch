@@ -1,0 +1,24 @@
+From 869cdeca86dfea9646a09f57b25f7ffb1f4f404d Mon Sep 17 00:00:00 2001
+From: Bartuer Zhou <bazhou@microsoft.com>
+Date: Wed, 11 Nov 2026 19:37:31 +0000
+Subject: [PATCH 04/12] xlsx_js FG v4: explicit load->sync->read example
+
+(cherry picked from commit 9d6f0f81bcd29f34403fdacb7b1e569f63748aac)
+---
+ .../prompts/excel-interact-document/_failure-guidance.liquid    | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+index ab3e33633ec..83082fd00b5 100644
+--- a/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
++++ b/plugins/xlsx_js/src/prompts/excel-interact-document/_failure-guidance.liquid
+@@ -4,5 +4,5 @@ These exact statements failed most often in earlier runs. Each failed call costs
+ - **Invalid argument.** `range.clear()` takes one of `'All'`, `'Contents'`, or `'Formats'`. Never pass `'contents,formats'`; call `clear()` for everything. Colors are `'#RRGGBB'` strings. Borders are `format.borders.getItem('EdgeBottom')` (also `'EdgeTop'`, `'EdgeLeft'`, `'EdgeRight'`, `'InsideHorizontal'`, `'InsideVertical'`), and `weight` is `'Thin'`, `'Medium'`, or `'Thick'`. A color scale is `cf.colorScale.criteria = { minimum: { formula: null, type: 'LowestValue', color: '#F8696B' }, maximum: { formula: null, type: 'HighestValue', color: '#63BE7B' } }`. A cell-value rule is `cf.cellValue.rule = { formula1: '=100', operator: 'GreaterThan' }`, where `formula1` is a string. A custom rule is `cf.custom.rule.formula = '=$E9="Yes"'`, written for the top-left cell of the range. Every formula must be valid Excel text that starts with `=` and has balanced quotes; check string concatenation such as `">"&D9` before you run. Build every address you pass to `getRange()` from known values only, never from an undefined variable. `charts.add(type, sourceRange, 'Auto')` needs one contiguous source range that includes its header row and category column.
+ - **Chart properties that do not exist** (they throw "Cannot set properties of undefined"). Axes are `chart.axes.valueAxis` and `chart.axes.categoryAxis`, never `chart.valueAxis`. Axis tick-label font is `axis.format.font.size`, and axis number format is `axis.numberFormat`; `tickLabelFont` and `tickLabels` do not exist. Chart-wide font is `chart.format.font`, title font is `chart.title.format.font`, and fill is `chart.format.fill.setSolidColor('#FFFFFF')`. Chart border is `chart.format.border.color`; there is no `border.setSolidColor`. Series fill is `series.format.fill.setSolidColor(...)`, never `fill.color =`. The reverse holds for cells: a range fill is `range.format.fill.color = '#DDEBF7'`, and `range.format.fill.setSolidColor` does not exist.
+ - **Methods that do not exist.** `sheet.setTabColor()`: use `sheet.tabColor = '#1F3864'`. `sheet.getRow()`, `getColumn()`, `getColumns()`: use `sheet.getRange('3:3')` or `sheet.getRange('B:D')`. `range.getRowCount()`: use `rowCount` after `load`. `series.setCategoryNames()`: include the category column in the chart source range. `range.sort()`: use `range.sort.apply([{ key: 0, ascending: true }])`. `format.columnsAutoFit()`: use `format.autofitColumns()`.
+-- **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read.
++- **Unloaded properties.** Reading `.values`, `.address`, `.name`, `.rowCount`, `.columnCount`, `.items`, `.count`, `.id`, `format.columnWidth`, or `format.rowHeight` without `load()` and then `await context.sync()` throws. Do not read back anything you just wrote or already know. Load only what you will use, then sync once before any read. This fails: `src.load('values'); const rows = src.values;`. This works: `src.load('values'); await context.sync(); const rows = src.values;`. If data you read decides what you write, run the read and the write as one program with `await context.sync()` between them.
+ </script_failure_guidance>
+-- 
+2.53.0
+

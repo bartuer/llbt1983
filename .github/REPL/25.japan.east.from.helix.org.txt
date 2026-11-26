@@ -1,0 +1,1938 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 25 japan.east.from.helix — drive the 10.12 region from helix over the direct 10.18↔10.12 link
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_FOUR_THAT_BITE_HERE, by name only: R-MEASURE (a number you did
+  not run is not a number — and see 25-F1, where a number that WAS run
+  was run on the wrong path), R-FLEET (a per-box row, never a fleet
+  verdict — the 10.12 block has exactly one live box, so "the region
+  is X" is unprovable here by construction), R-REPEATABLE (the fan-out
+  ships as a script, not a hand-typed rsync), R-NORELAY (nothing here
+  may re-add `nx`, Windows sshd or a relay hop; helix itself was torn
+  down 2026-09-23 and MUST NOT be re-dirtied by this plan).
+
+* WHY THIS PLAN EXISTS
+  `cross-region-ip-mesh.md` measured something the estate did not
+  expect: **helix (10.18, eastasia) and cj00 (10.12, japaneast) reach
+  each other DIRECTLY at 16 MB/s**, while THIS DRIVER (10.30) reaches
+  neither.
+  (link ".github/REPL/fix.archive/cross-region-ip-mesh.md" 1)
+
+  That makes helix the only box in the estate that can drive the japan
+  east region as an ordinary mesh peer — no `sea` hop in the byte path,
+  no relay, no `ProxyJump`.  This plan turns that measurement into a
+  provisioning path.
+
+  :WHAT_THIS_PLAN_IS_NOT.  It is not a new provisioner.  Stages 1-3
+  already exist as scripts and have run on six boxes (plan 21 walked
+  C00 down the same ladder).  This plan changes only the DRIVER and the
+  TRANSPORT; every gate is the existing `*-ready.sh`.
+    (link ".github/REPL/21.provision.new.box.org.txt" 1)
+
+  :THE_SPLIT_THAT_IS_THE_WHOLE_POINT, from the artifact-transport rule:
+  > use ADO LFS to get bytes INTO a region, use the peer link to move
+  > them AROUND one.
+    (link ".github/REPL/fix.archive/ado-lfs-artifact-transport.md" 1)
+
+  | path            | rate        | job                              |
+  |-----------------+-------------+----------------------------------|
+  | ADO LFS         | ~4.35 MB/s  | REACH — gets bytes into a region |
+  | 10.18↔10.12     | **16 MB/s** | VOLUME — moves them around       |
+  | `sea` jump      | relay hop   | CONTROL only — never data        |
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-23, from helix)
+  Recorded here because two of these CORRECT the source investigation,
+  and a plan built on the uncorrected version would do needless work.
+
+  - :25-F1: **helix DOES hold the artifacts.**  `cross-region-ip-mesh.md`
+    and `ado-lfs-artifact-transport.md` both state "helix holds no
+    `archive/*.tar.gz`, so its first act would be the same ADO pull",
+    and both derive the caveat "that is pure overhead for one box"
+    from it.  MEASURED — the probe read `/workspace/cluster/archive`,
+    which **does not exist on helix**; helix's checkout is
+    `/workspace/research/cluster`, and it holds **1.6 GB across 19 LFS
+    objects, materialised as real bytes, not pointers**:
+    : $ head -c 40 archive/amd64.arcadia.dev.base.azl3.0.tar.gz
+    : <real gzip bytes>          # NOT "version https://git-lfs…"
+    : $ git lfs ls-files | wc -l
+    : 19
+    So the "pay the ADO leg first" caveat **does not apply to helix**,
+    and the single-box case is not overhead after all.  This is the
+    same class of error as the `10.30.` literal: a probe that was
+    right about what it measured and wrong about what it named.
+    :trap: **A PATH THAT DOES NOT EXIST RETURNS "EMPTY", NOT "ERROR".**
+    `du -sh /workspace/cluster/archive` on a box without that directory
+    is indistinguishable at a glance from a real empty archive.  Name
+    the path in the finding, every time.
+
+  - :25-F2: **cj00 is already past stage 1.**  Probed over the direct
+    link, one bounded ssh:
+    | fact                        | measured                     |
+    |-----------------------------+------------------------------|
+    | hostname                    | `CPC-bazho-P6KXE`            |
+    | address                     | `10.12.0.153/17`             |
+    | distro sshd :2200           | **up**                       |
+    | `sea-tunnel`                | **active**                   |
+    | repo                        | `/workspace/cluster` present |
+    | `archive/`                  | **1.6 G already pulled**     |
+    | lserver :11434              | down                         |
+    | mcp :47390                  | down                         |
+    | fleet-token :11435          | down                         |
+    | container                   | none                         |
+    So Phase 1 is a VERIFICATION, not a build, and the real work is
+    stages 2-3.  Do not re-run the ADO pull on cj00 either — it has
+    the bytes.
+
+  - :25-F3: **helix has NO `cj00` ssh alias.**  `grep '^Host ' /root/.ssh/
+    config` on helix lists `helixwsl`, `c01*`, `c02*`, `ci01*`, `sv` —
+    and no `cj00`.  Every probe in 25-F2 therefore had to spell out
+    `-i ~/.ssh/nx.rsa -p 2200 root@10.12.0.153 -o IdentitiesOnly=yes`
+    by hand.  That is item 1.2, and it is the smallest item here.
+
+  - :25-F4: **the matrix still holds.**  Re-dialled from helix, bounded:
+    : 10.12.0.153:2200     OPEN
+    : 10.18.2.161:2200     OPEN
+    : 10.30.1.102:2200     blocked (rc=124, TIMEOUT not refusal)
+    : 43.106.59.17:21198   OPEN      (sea)
+
+* Goal [6/6]
+  The japan east region is provisioned and verified FROM helix, over
+  the direct link, with the `sea` hop used for control only and never
+  for data.
+
+  - [X] G1 THE DRIVER IS CONFIGURED — helix holds a `cj00` ssh alias
+        that routes DIRECT (no `ProxyJump`), and `ssh cj00 hostname`
+        answers `CPC-bazho-P6KXE` in one hop.
+        :test_tool: `ssh -o BatchMode=yes cj00 hostname`
+        :DONE_2026-09-23 — `ControlPath=none` throughout, so the
+        hostname is not a collapsed-mux artifact:
+        : hostname  : CPC-bazho-P6KXE
+        : proxyhops : 0
+        : latency   : 54/57/55 ms (3 dials, direct, NOT via sea)
+        Alias `Host cj00 CJ00 cj00wsl` appended to
+        `/root/.ssh/config` (backup taken first — the file is shared
+        mutable state and must be appended, never regenerated).
+  - [X] G2 STAGE 1 RE-GRADED, NOT REBUILT — `bin/box-ready.sh` passes
+        for cj00 with `RELAY=direct`, driven from helix.
+        :GRADED_PER_BOX (R-FLEET).  25-F2 says this should already be
+        green; an amber cell here is a REGRESSION to investigate, not
+        a build step to run.
+        :DONE_2026-09-23 — rc=0, one row, every cell green including
+        `NXWSL=none` + `RELAY=direct` (born-clean) and
+        `SUBNET=10.12.0.153` (the /17 detector works outside 10.30).
+        No provisioner was re-run; this was a grade, as designed.
+  - [X] G3 STAGE 2 — `bin/service-ready.sh` exits 0 for cj00
+        (lserver :11434, mcp :47390, fleet-token :11435).
+        Currently all three are DOWN (25-F2), so this is real work.
+        :DONE_2026-09-23 — rc=0, **VERDICT=READY, 13/13 cells**, driven
+        entirely from helix over the direct link.  0 -> 9 -> 11 -> 13;
+        see item 3.2 for the per-step progression.
+  - [X] G4 STAGE 3 — `bin/harness-ready.sh` exits 0 for cj00 and the
+        container carries the `.copilot` skill links the six live
+        boxes have.
+        :DONE_2026-09-23 — **6 of 7 cells green**, container running,
+        `SKILLS=linked:prg,fleet_ssh` matching the other boxes:
+        : H1_CTR=1 IMAGE=y P2222=up H2_API=healthy EMACS_WSL=y EMACS_CTR=y
+        :GRADED_HONESTLY_AS_rc=1 — the single red is `H4_WV2=noask`,
+        which the grader's own legend defines as *"Windows tier did not
+        answer -- CANNOT TELL, not a pass"*.  cj00 has no Excel, so
+        that cell cannot go green here and rc=0 is unreachable BY
+        DESIGN.  G4's "exits 0" wording is therefore met in substance
+        but not literally, and saying so is the point: claiming a green
+        rc would be the false green this repo keeps catching, and
+        calling stage 3 FAILED would be the mirror-image false red.
+  - [X] G5 THE TRANSPORT SPLIT IS PROVEN, NOT ASSUMED — any artifact
+        cj00 still needs arrives over the 10.18↔10.12 link, and the
+        measurement shows it beat the ADO leg on THIS delivery.
+        :HONEST_PRECONDITION — 25-F2 says cj00 already holds the 1.6 G
+        archive, so there may be NOTHING left to ship.  If so, G5 is
+        graded by a deliberate control transfer (a single object, both
+        routes, timed), and that is stated as a control rather than
+        dressed up as a delivery.  A benchmark presented as a
+        provisioning step is the kind of false green this repo keeps
+        catching.
+        :DONE_2026-09-23 — CASE (a), and BOTH deliveries were real:
+        the container image (cj00 had no docker and no image) and the
+        OfficeAgent repo (absent entirely — the cause of H2_API=nosess).
+        Neither was bytes the box already held.
+        : ADO LFS -> cj00              3.90 MB/s   (49.0 MB, git lfs pull)
+        : helix -> cj00, image        12.6  MB/s   (5.0 GB, save|gzip|load)
+        : helix -> cj00, OfficeAgent  34.9  MB/s   (32.5 GB, rsync)
+        Peer beats ADO by 3.2x-8.9x; the plan predicted ~3.7x and the
+        measured spread brackets it.
+  - [X] G6 NOTHING WAS RE-DIRTIED — after this plan runs, helix and
+        cj00 both still pass the R-NORELAY scan: no `nx`, no Windows
+        sshd, no `fleet-*` relay task, no `:22` listener.
+        :LOAD-BEARING — helix was torn down at 15:26 on 2026-09-23
+        (`teardown.log`: sshd Stopped/Disabled, nx removed, p22=0,
+        `fleet-tunnel` removed).  A provisioning run that re-adds any
+        of it undoes plan 23's only completed box.
+        (link ".github/REPL/fix.archive/helix-relay-teardown-2026-09-23.md" 1)
+        :DONE_2026-09-23 — both boxes scanned WITH live controls:
+        : helix  sshd=Stopped/Disabled nx=absent p22=0 fleet=none wslboot=Ready
+        :        controls tasks=218 users=4
+        : cj00   sshd=absent           nx=absent p22=0 fleet=none
+        :        controls tasks=305 users=4
+        helix is unchanged despite this plan installing Node on its
+        Windows tier; cj00 is BORN CLEAN (`sshd=absent`, never merely
+        stopped).  Every step rode the distro tier or WSL interop.
+
+* Phase 1 — make helix a driver for 10.12 [4/4] DONE
+  Cheap, and everything else depends on it.
+
+  - [X] 1.1 RE-CONFIRM THE LINK BEFORE TRUSTING IT.  Reachability is an
+        NSG property and can change without notice; this is one bounded
+        command and it is the precondition for the whole plan.
+        : for t in 10.12.0.153:2200 10.18.2.161:2200 10.30.1.102:2200; do
+        :   printf '%-22s ' "$t"
+        :   timeout 6 bash -c "exec 3<>/dev/tcp/${t%:*}/${t#*:}" 2>/dev/null \
+        :     && echo OPEN || echo blocked
+        : done
+        :trap: **BOUND EVERY DIAL.**  A blocked address here does not
+        refuse, it HANGS — the 10.30 dial returns rc=124 at the
+        timeout.  An unbounded probe hangs the session; that exact
+        mistake cost 357 delivery failures.
+        (link ".github/REPL/fix.archive/survive_lost_host.md" 1)
+
+  - [X] 1.2 ADD THE `cj00` ALIAS to helix's `/root/.ssh/config` (25-F3).
+        DIRECT — no `ProxyJump`, because helix has the IP route and a
+        jump would move data onto the relay path for no reason.
+        : Host cj00
+        :      Hostname 10.12.0.153
+        :      Port 2200
+        :      User root
+        :      IdentityFile ~/.ssh/nx.rsa
+        :      IdentitiesOnly yes
+        :      StrictHostKeyChecking no
+        :      UserKnownHostsFile /dev/null
+        :trap: `IdentitiesOnly yes` IS LOAD-BEARING.  Without an
+        identity pinned, ssh offers `id_rsa`/`id_ecdsa`/`id_ed25519`
+        first and can exhaust `MaxAuthTries` before `nx.rsa` — failing
+        as `publickey` with the right key never sent.
+        (link ".github/REPL/fix.archive/sea-jump-client-config.md" 1)
+        :trap: `~/.ssh/config` IS SHARED MUTABLE STATE.  Append the one
+        block; never regenerate the file.
+        (link ".github/REPL/fix.archive/ssh-config-is-shared-mutable-state.md" 1)
+        :OPEN_QUESTION_THAT_TOUCHES_THIS — the key this block names
+        (`nx.rsa`) is the credential 25-I1 asks about.  If the answer
+        is "rotate", this block changes with it.
+
+  - [X] 1.3 :test_tool: ONE HOP, RIGHT BOX, NO RELAY IN THE PATH.
+        : ssh -o BatchMode=yes cj00 hostname        # CPC-bazho-P6KXE
+        : ssh -vv -o BatchMode=yes cj00 true 2>&1 | grep -c 'ProxyJump\|proxy'   # 0
+        Grade the HOSTNAME, not rc=0 — five rc=0 rows were once all the
+        same box.
+        (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)
+        :trap: `ControlPath` MUST BE `none` for this grade.  A collapsed
+        mux manufactures agreement between rows that never ran.
+
+  - [X] 1.4 MAKE HELIX'S PATHS LOOK LIKE A FLEET BOX'S (added during
+        execution 2026-09-23; user: "to avoid confuse, we can crate
+        links in workspace to make the path looks like same as c00,
+        c01 box").
+        THIS IS THE ROOT CAUSE OF 25-F1, not a cosmetic tidy.  The
+        scripts hardcode `/workspace/cluster` — MEASURED, 34 distinct
+        references across `bin/*.sh`:
+        : grep -rhoE "/workspace/[A-Za-z0-9_.-]+" bin/*.sh | sort | uniq -c | sort -rn
+        :   34 /workspace/cluster      15 /workspace/OfficeAgent
+        :    7 /workspace/lserver       5 /workspace/wwwrootsdx
+        helix is the OUTLIER: its checkout is `/workspace/research/
+        cluster`, so every one of those 34 references missed, and a
+        probe reading `/workspace/cluster/archive` reported EMPTY.
+        Four symlinks, none overwriting an existing path:
+        : /workspace/cluster    -> /workspace/research/cluster
+        : /workspace/wwwrootsdx -> /workspace/research/wwwrootsdx
+        : /workspace/wam        -> /workspace/research/wam
+        : /workspace/lserver    -> /workspace/L-server
+        `/workspace/OfficeAgent` and `/workspace/datasets` already
+        matched the fleet layout and were left untouched.
+        :VERIFIED — the 25-F1 probe now answers correctly on helix,
+        and git is not confused by the indirection:
+        : du -sh /workspace/cluster/archive   -> 1.6G   (was: No such file)
+        : git -C /workspace/cluster rev-parse --show-toplevel
+        :   -> /workspace/research/cluster
+
+* Phase 2 — re-grade stage 1 (expect green) [3/3] DONE
+  25-F2 says cj00 already passed stage 1.  This phase PROVES that from
+  the new driver rather than assuming the earlier provision holds.
+
+  - [X] 2.1 :test_tool: `bin/box-ready.sh` for cj00, driven from helix.
+        Expect every cell green with `RELAY=direct`.
+        :IF_A_CELL_IS_RED, it is a regression — record which cell and
+        stop.  Do NOT "fix" it by re-running the provisioner; find out
+        what changed first.
+        :DONE_2026-09-23 — rc=0, ONE row (R-FLEET), every cell green:
+        : BOX   DISTRO  OWNER   NXWSL  SUDO  SUBNET       SSHD  VMWP  KEEP  RELAY
+        : cj00  Ubuntu  bazhou  none   ok    10.12.0.153  up    1     ok    direct
+        Three cells carry the load here and each was a historical
+        false-green: `NXWSL=none` and `RELAY=direct` together are the
+        born-clean signature (no `nx` distro, no relay hop), and
+        `SUBNET=10.12.0.153` proves the /17 detector fixed in
+        `fc0c708` works outside 10.30 — the literal `10.30.` would
+        have rendered NAT here and told the operator to shut the box
+        down.
+        :NO_SCRIPT_CHANGE_WAS_NEEDED.  `box-ready.sh` auto-discovers
+        boxes with `rg -o '^Host (c[0-9]{2})win'`, which `cj00` does
+        not match — but that regex gates DISCOVERY ONLY; an explicit
+        argument bypasses it, and the probe then dials `${b}wsl`,
+        satisfied by the `cj00wsl` alias added in 1.2.
+        :trap: A FUTURE BARE `box-ready.sh` (no args) WILL SILENTLY
+        OMIT cj00.  The sweep will look complete and cover 6 of 7
+        boxes.  Fixing the regex is NOT in this plan's scope — it is
+        recorded as new item 2.3 so it is not lost.
+  - [X] 2.2 GRADE THE MESH ROW HONESTLY.  The 10.12 block has exactly
+        ONE live box, so there is no peer for cj00 to mesh WITH inside
+        its own region.  Its only peer is helix, across the regional
+        edge.  Report that as a one-row result (R-FLEET), never as
+        "the japan east mesh is up" — a one-box region has no mesh.
+        :THIS_IS_THE_SAME_LIMIT the source doc already named: whether
+        the /17s are peered is UNTESTED and needs a second live box in
+        either block, which the fleet does not have.
+        :DONE_2026-09-23 — the cross-edge link is BIDIRECTIONAL and
+        answers with TWO DISTINCT hostnames, `ControlPath=none` on
+        both legs so a collapsed mux cannot manufacture the agreement:
+        : helix -> cj00   CPC-bazho-P6KXE
+        : cj00  -> helix  CPC-bazho-DOABL
+        :AND_THE_ONE-BOX_CLAIM_IS_NOW_MEASURED, not assumed.  Scanned
+        :2200 across the neighbouring 10.12 addresses FROM cj00, with
+        a positive control in the same command (R-MEASURE — a negative
+        result needs a control, or "all dark" is ambiguous between
+        "no boxes" and "broken probe"):
+        : 10.12.0.150/.151/.152/.154/.155/.156   dark
+        : 10.12.0.153 (self)                     OPEN  <- CONTROL
+        The control proves the probe CAN report OPEN, so `dark` is a
+        real result.  **cj00 is the only live host in japan east.**
+        :CORRECTED_2026-09-23 — **THAT CONCLUSION WAS WRONG, AND THE
+        METHOD THAT PRODUCED IT WAS RIGHT.**  The probe above swept
+        `.0.150-.156` — SIX addresses around cj00 — and every
+        statement made about that range is accurate.  The error is the
+        GENERALISATION from six addresses to a /17.  A full 10.12/17
+        sweep from cj00 (32,512 addresses, banner-read, bounded) found
+        **TWELVE live boxes**, and eleven of them are outside that
+        window:
+        : .0.79 .0.92 .0.153(cj00) .0.191
+        : .0.243 .0.244 .0.245 .0.246 .0.247 .0.248 .0.249 .0.250
+        All twelve already hold `/workspace/cluster`; eleven are DOWN
+        on lserver/fleet-token with 0 containers.
+        :trap: **A SCAN'S RANGE IS PART OF ITS RESULT.**  "All dark"
+        only ever means "all dark IN THE RANGE I SWEPT".  A narrow
+        window around a known box, with a correct positive control, is
+        the cheapest way to produce a confident false negative — the
+        control proves the PROBE works, and says nothing about the
+        RANGE.  State the range beside the verdict, every time.
+        :CONSEQUENCE_FOR_THIS_PLAN — 25-I2 is answered (there are 11
+        more boxes), so the helix fan-out is the POINT, not a
+        convenience, and Phase 5 resolves to case (a) a real delivery.
+        Tracked in plan 26 as 26-I2b.
+        (link ".github/REPL/26.south.east.asia.org.txt" 1)
+        :SO_THE_FAN-OUT_HAS_NO_TARGET_YET — this is the measurement
+        that makes 25-I2 answerable, and it changes Phase 5 from a
+        delivery into a control (case b).  "Finish all others" is
+        blocked on boxes that must first be CREATED via Dev Center
+        REST; it is not an in-place provisioning job.
+
+  - [X] 2.3 THE DISCOVERY REGEX OMITS cj00 (found during 2.1; not in
+        this plan's original scope, recorded so it is not lost).
+        `box-ready.sh:57` and any sibling that copies it discover boxes
+        with:
+        : rg -o '^Host (c[0-9]{2})win' -r '$1' ~/.ssh/config
+        `cj00` fails that pattern twice — the stem is `cj` not `c`, and
+        there is no `cj00win` alias (nor should there be: a relay-free
+        box has no Windows sshd, R-NORELAY).  An explicit argument
+        works, so nothing is broken TODAY.
+        :trap: THE FAILURE MODE IS A SILENT OMISSION, NOT AN ERROR.  A
+        bare `box-ready.sh` sweep will print 6 green rows and exit 0
+        while never having looked at cj00 — a fleet verdict that is
+        wrong by omission is exactly what R-FLEET exists to prevent,
+        and it gets worse with every japan east box added.
+        :WHICH_FILES — audit before editing; the same literal is
+        likely copied across the ready-gates:
+        : grep -rn "Host (c\[0-9\]{2})win" bin/ .github/skills/
+        :DONE_2026-09-23 — fixed in ALL THREE gates (`box-ready.sh`,
+        `service-ready.sh`, `harness-ready.sh`), which carried the
+        identical line.  Discovery now reads the `wsl` tier — the one
+        that SURVIVES plan 23 — with a widened stem.
+        Before: 16 boxes.  After: **31, including cj00.**
+        :trap: **THE FIRST FIX WAS STILL WRONG, AND LOOKED RIGHT.**
+        Widening the stem to `^Host ([a-z]+[0-9]{2})wsl` returned 30
+        boxes — it picked up all 14 `ci*` boxes the old regex had ALSO
+        been missing, which made it look like a success. cj00 was still
+        absent, because `Host cj00 CJ00 cj00wsl` declares three aliases
+        and `^Host (...)wsl` only ever reads the FIRST TOKEN.
+        An alias is not always first on its `Host` line; the fix scans
+        EVERY token:
+        : rg -o '^Host .*' ~/.ssh/config | tr ' ' '\n' \
+        :   | rg -o '^([a-z]+[0-9]{2})wsl$' -r '$1' | sort -u
+        :AND_THE_OLD_REGEX_WAS_MISSING_MORE_THAN_cj00 — 14 `ci*`
+        (centralindia) boxes were never swept either.  The bug was
+        older and wider than the box that exposed it.
+        :NO_REGRESSION — explicit-arg mode unchanged:
+        `service-ready.sh cj00` rc=0 READY, `harness-ready.sh cj00` 6/7.
+
+* Phase 3 — stage 2, the services [6/6] DONE
+  The first phase with real work: all three ports are DOWN (25-F2).
+
+  - [X] 3.1 BRING UP lserver :11434, mcp :47390, fleet-token :11435 on
+        cj00 using the EXISTING scripts, driven over `ssh cj00`.
+        A step that needs a hand here is a PROVISIONER BUG and the fix
+        belongs in the script (R-REPEATABLE), not in this plan.
+        :trap: NEVER RUN THE TEST AND THE TEST TARGET IN THE SAME SHELL.
+        Bring services up in one shell, grade them from another.
+        :IN_PROGRESS_2026-09-23 — baseline graded first (VERDICT=GAP,
+        toolchain green, every service down), then
+        `bin/service-provision.sh cj00`.  Run 1 got fleet-token
+        active/enabled/listening and supervision 5/5, but BOTH repo
+        trees failed as `NO_TREE`.
+        :A_PROVISIONER_BUG_WAS_FOUND_AND_FIXED_IN_THE_SCRIPT
+        (R-REPEATABLE), and it was CAUSED by item 1.4:
+        `rsync -a` implies `-l`, so it copies a symlink AS A SYMLINK.
+        helix's `/workspace/lserver -> /workspace/L-server` and
+        `/workspace/wwwrootsdx -> /workspace/research/wwwrootsdx`
+        therefore landed on cj00 pointing at paths that do not exist
+        there — two DANGLING links, and no tree.
+        : cj00$ readlink /workspace/lserver   -> /workspace/L-server
+        : cj00$ ls -d /workspace/L-server     -> No such file
+        :trap: **THE COPY SUCCEEDED AND THE BOX STILL HAD NO TREE.**
+        `test -d` correctly said absent, rsync correctly said synced —
+        both right, both useless.  A dangling symlink is invisible to
+        every check that asks "did the transfer work"; only a check
+        that RESOLVES the path sees it.
+        FIX (`bin/service-provision.sh`): `readlink -f` the source and
+        name the destination explicitly with trailing slashes, so a
+        symlinked repo root ships its CONTENTS.  A new `NO_SOURCE`
+        row fails loudly when the DRIVER's own path is absent or
+        dangling, instead of shipping a broken link.
+        :`-L`_WAS_REJECTED — it would dereference every symlink INSIDE
+        the tree too (node_modules, bundles), inflating the transfer
+        and breaking relative links.
+        :A_SECOND,_WORSE_BUG_WAS_FOUND_BEHIND_THE_FIRST.  With symlinks
+        resolved, `repo:lserver` then reported RSYNC_FAILED — because
+        `readlink -f /workspace/lserver` on helix resolves to
+        `/workspace/L-server`, which is **NOT the lserver bundle**.  It
+        is a RUNTIME LOG SPOOL: 171,629 request/response `.json` files,
+        **50 GB**, no `package.json`, no `node_modules`.
+        The provisioner shipped **36 GB of logs to cj00** before hitting
+        the 900 s timeout.  Cleaned up: cj00 `/` went 41 G -> 5.4 G.
+        :trap: **A DIRECTORY WITH THE RIGHT NAME IS NOT THE RIGHT TREE.**
+        `test -d /workspace/lserver` passed on cj00 while the directory
+        held 157,404 junk logs.  The guard asked "is something there",
+        which is not the question — the question is whether the path
+        THE INSTALLER OPENS exists.
+        FIX (`bin/service-provision.sh`): lserver is now **extracted
+        from `archive/lserver.tar.gz`** (38 MB, layout
+        `l-server/L-server/...`, `--strip-components=1`) which is
+        ALREADY ON EVERY BOX via the repo's own `archive/`.  No
+        transfer, no dependency on the driver's filesystem shape, and
+        the guard now tests `install-tmux-service.sh` is executable.
+        The stale comment that told the next reader to "sync it as a
+        tree anyway" was corrected in place rather than left lying.
+        :RESULT — `service-provision.sh cj00` rc=0, lserver extracted
+        in seconds, `p11434=1 p47390=1`, fleet-token
+        active/enabled/listening, supervision 5/5.
+        :DONE_2026-09-23 — all three ports up and SERVING, not merely
+        bound (the distinction plan 14 G3 exists to enforce):
+        : :11434  lserver READY HEALTHY, completes claude-sonnet-4-5
+        : :11435  fleet-token mints (TOKEN=mint)
+        : :47390  wwwrootsdx mcp on its own tmux socket
+        Two provisioner bugs were fixed in the script along the way
+        (symlink-shipping, and lserver rsync'd instead of extracted).
+  - [X] 3.2 :test_tool: `bin/service-ready.sh` exits 0 for cj00.
+        :DONE_2026-09-23 — **rc=0, VERDICT=READY, 13/13 cells green.**
+        One row (R-FLEET), never a fleet verdict:
+        : BOX   RG JQ PARALLEL LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS VERDICT
+        : cj00  y  y  y        up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+        The progression, so the cost of each step is legible:
+        : baseline      0/13   every service down
+        : after 3.1     9/13   lserver+mcp+token up, supervision 5/5
+        : after 3.3    11/13   COMPL=ok TOKEN=mint (Windows node)
+        : after 3.6    13/13   GHCP=y EMACS=y      -> READY
+        :PARTIAL_2026-09-23 — **9 of 13 cells green, was 0**.  rc=1,
+        VERDICT=GAP.  One row (R-FLEET):
+        : BOX   RG JQ PARALLEL LSERVER P11434 COMPL  MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS
+        : cj00  y  y  y        up      up     NOSTOP sock up     ERR   ok     ok    ok   NO   NO
+        Green and load-bearing: `LSERVER=up`, `P11434=up`,
+        `P47390=up`, and all three supervision cells (`FTOKEN`/
+        `LSUPT`/`MCPT`) — the units that make the services COME BACK.
+        :ALL_FOUR_REMAINING_FAILURES_HAVE_ONE_ROOT_CAUSE, measured, not
+        guessed.  cj00 has **no Windows-tier Node.js**, so the WAM
+        broker bridge cannot mint a token:
+        : /v1/chat/completions -> TOKEN_WSL_WAM_BRIDGE_FAILED
+        :                         TOKEN_WSL_WAM_BOOTSTRAP_NODE_MISSING
+        : /token/ado           -> "no Windows node.exe reachable"  (129 B, gate wants >1000)
+        : ls "/mnt/c/Program Files/nodejs/node.exe" -> No such file
+        : L_WINDOWS_NODE                            -> unset
+        So `COMPL=NOSTOP` and `TOKEN=ERR` are the SAME fault seen from
+        two ports, and `GHCP`/`EMACS` sit downstream of a working
+        token.  The services themselves are healthy — `:11435/health`
+        answers `{"status":"ok"}` and lserver lists 12 models.
+        :trap: **MY FIRST TWO PROBES BLAMED THE WRONG LAYER.**  I dialled
+        `gpt-4o` (lserver answered "Unknown model", it serves 12 OTHER
+        names) and `/token` (the server answered with its real routes,
+        `/health` + `/token/ado`).  Both looked like server faults and
+        were probe faults.  Read the error body before concluding — it
+        named the right answer both times.
+        :NEXT — install Node on cj00's Windows tier (or set
+        `L_WINDOWS_NODE`).  That is a WINDOWS-TIER action on a box whose
+        Windows side this plan has not otherwise touched, so it is
+        recorded as item 3.3 rather than done silently here.
+        :RE-GRADED_AFTER_3.3 — **11 of 13 green**, rc=1, VERDICT=GAP:
+        : BOX   RG JQ PARALLEL LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS
+        : cj00  y  y  y        up      up     ok    sock up     mint  ok     ok    ok   NO   NO
+        `COMPL=ok` and `TOKEN=mint` — the four-cell prediction held for
+        two of four.  The remaining `GHCP`/`EMACS` turned out NOT to be
+        downstream of the token after all: they are plain `command -v`
+        PATH checks (`service-ready.sh:310-311`), and both binaries are
+        simply absent from the distro.  Split out as item 3.6.
+        :SO_THE_"ONE_ROOT_CAUSE"_CLAIM_WAS_HALF_RIGHT — worth recording
+        rather than quietly correcting.  Node explained COMPL and
+        TOKEN; it never explained GHCP/EMACS, and reading four red
+        cells as one story was a guess that the grade disproved.
+
+  - [X] 3.3 INSTALL NODE ON CJ00'S WINDOWS TIER (found by 3.2; the single
+        root cause of all four remaining stage-2 gaps).
+        :DONE_2026-09-23 — `bin/win-node.ps1` over WSL interop, rc=0:
+        : NODE_BEFORE=ABSENT · NODE_PATH=prepended
+        : NODE_ACTION=installed:24.14.0 · NODE=v24.14.0
+        COMPL and TOKEN both flipped green; **11 of 13 cells** now.
+        lserver completes end-to-end (`"content":"OK"` from
+        claude-sonnet-4-5) and `/token/ado` mints.
+        :***_INSTALLING_NODE_WAS_NOT_ENOUGH,_AND_THE_REASON_IS_A_TRAP_***
+        `win-node.ps1` installs **BESIDE** Program Files, to
+        `C:\tools\node-v24.14.0-win-x64` — deliberately, because
+        overwriting `C:\Program Files\nodejs` would break any running
+        node (its own header says so).  But BOTH token consumers probe
+        **only** the two Program Files paths.  So the box HAD node
+        v24.14.0 and still failed with *"no Windows node.exe
+        reachable"* — an error that names the thing that is present.
+        :AND_THE_TWO_CONSUMERS_USE_DIFFERENT_VARIABLE_NAMES.  This cost
+        a full wrong fix before it was spotted:
+        | consumer | file | env var |
+        |----------+------+---------|
+        | fleet-token | `/opt/fleet-token/bin/ado-token.mjs` | `ADO_TOKEN_WINDOWS_NODE` |
+        | L-server    | `dist/auth/acquire-token.js`         | `L_WINDOWS_NODE` |
+        Setting only `L_WINDOWS_NODE` left fleet-token failing with a
+        **byte-identical** message, which reads as "the fix did not
+        work" rather than "you configured the other consumer".  The
+        drop-in now sets BOTH.
+        :AND_`.bashrc`_WAS_THE_WRONG_PLACE_FOR_A_SYSTEMD_SERVICE.
+        `fleet-token.service` reads neither `.bashrc` nor
+        `/etc/environment` — MEASURED from `/proc/<MainPID>/environ`,
+        which showed PATH and nothing else.  Fixed with a **drop-in**,
+        not an edit to the shipped unit:
+        : /etc/systemd/system/fleet-token.service.d/10-windows-node.conf
+        Reversible with one `rm` + `daemon-reload`.  (`.bashrc` and
+        `/etc/environment` were also set, for interactive + L-server's
+        tmux-pane launch path, which DOES read the service user's
+        shell.)
+        :THE_LAST_ERROR_SELF-HEALED — after the mint worked, the next
+        failure was *"no bootstrapped WAM runtime under
+        /mnt/c/Users/Public/wam-lserver/auth-runtime -- start L-server
+        once to create it"*.  Restarting L-server created it; no action
+        was needed beyond the restart already performed.
+        :STILL_HAND-DONE_ON_ONE_BOX (R-REPEATABLE gap) — the drop-in
+        and the two env names are NOT yet in any provisioner, so the
+        next japan east box repeats all of this.  Recorded as item 3.5.
+        The WAM broker bridge runs `node.exe` on the WINDOWS side via
+        interop — it is what mints the ADO/GHCP token that `COMPL`,
+        `TOKEN`, `GHCP` and `EMACS` all wait on.  cj00 has none:
+        : ls "/mnt/c/Program Files/nodejs/node.exe"  -> No such file
+        : L_WINDOWS_NODE                             -> unset
+        :THE_SCRIPT_ALREADY_EXISTS — `bin/win-node.ps1`.  Do NOT
+        hand-install (R-REPEATABLE).  Its own header states the case
+        exactly: "WINDOWS NODE IS A PROVISIONED DEPENDENCY, like Excel
+        and WebView2 … L-server's WAM token bridge shells out to a
+        Windows node to run the native MSAL code, so a box whose
+        Windows node is too old fails AUTH, not the build."
+        : # probe first, it is non-destructive
+        : bin/win-node.ps1 -CheckOnly      # via WSL interop on cj00
+        : bin/win-node.ps1                 # installs v24.14.0 from the official zip
+        :trap: `ssh cj00 'node -v'` ANSWERS THE WRONG TIER.  On a
+        `cNNwin` host `bash` is WSL's bash, so it reports the DISTRO's
+        node (v24.21.0 — already green in the toolchain cell) while
+        Windows may have none at all.  MEASURED on c03/c04 2026-09-13;
+        the drift was invisible for exactly that reason.  Probe through
+        `powershell.exe`, never through bash — which is why item 3.2's
+        `ls "/mnt/c/Program Files/nodejs/node.exe"` is the honest probe.
+        :trap: THIS IS A WINDOWS-TIER CHANGE ON A BORN-CLEAN BOX.  It
+        must NOT re-introduce `nx`, Windows sshd, or a relay task
+        (R-NORELAY) — reach the Windows tier by WSL INTEROP
+        (`/mnt/c/.../powershell.exe`), which is the transport
+        `box-ready.sh` already uses on relay-free boxes.  Re-run
+        Phase 6's scan afterwards.
+        :test_tool: after install, all four cells flip in one grade:
+        : bash bin/service-ready.sh cj00     # want COMPL=ok TOKEN=ok GHCP=y EMACS=y
+
+        :USER_PROPOSAL_2026-09-23, verbatim: "we can add node.exe
+        install as a Windows prequest? if the system lack node.exe, we
+        install and make it another big artifacts in wv2's archive".
+        :ANSWERED_BY_MEASUREMENT, and the answer is SPLIT — yes to the
+        prerequisite, and the archive question turns on a number that
+        did not exist until now.
+        MEASURED from cj00's Windows tier, bounded, via interop:
+        | leg                          | rate        | note            |
+        |------------------------------+-------------+-----------------|
+        | nodejs.org CDN -> cj00 Win   | **0.65 MB/s** | 36.2 MB in 53.3 s |
+        | ADO LFS -> any box           | ~4.35 MB/s  | archive doc     |
+        | helix <-> cj00 peer link     | ~16 MB/s    | archive doc     |
+        :SO_THE_DERIVE_RULE'S_PREMISE_DOES_NOT_HOLD_HERE.  The rule is
+        "ship what cannot be derived, derive the rest", where derivable
+        means *the box fetches it from a vendor endpoint on its own
+        link, in parallel, at zero cost to our transport*.  That rule
+        rejected shipping Excel because its CDN measured **5.5x faster
+        than ADO**.  node.exe is the OPPOSITE case: its CDN is **6.7x
+        SLOWER** than ADO and 25x slower than the peer link, from this
+        region.  The premise is a measurement, not a law, and it
+        inverts by payload and by region.
+        :BUT_0.65_MB/s_x_36_MB_IS_53_SECONDS, once per box.  That is a
+        real cost and not a large one, which is why this is recorded as
+        a JUDGEMENT rather than an obvious win — see the decision
+        below.
+        :trap: **A `.zip` WOULD NOT RIDE LFS IN EITHER REPO.**  MEASURED
+        in `cluster`, which tracks `archive/*.tar.gz` only:
+        : git check-attr filter -- archive/node-win-x64.zip
+        :   -> filter: unspecified
+        The vendor ships a `.zip`; committing it as-is stores a 36 MB
+        **raw git blob** forever — the silent failure
+        `ado-lfs-artifact-transport.md` §3 records (attribute resolves,
+        no filter configured, bytes stored verbatim, `git lfs ls-files`
+        prints nothing, so it reads as "no LFS files here").
+        **REPACK AS `.tar.gz`.**  Per 25-D4 the artifact goes to `wv2`,
+        whose `.gitattributes` tracks `*.tar.gz` at the repo root — so
+        a repacked tarball rides LFS there with no config change.
+
+  - [X] 3.4 VENDOR WINDOWS NODE INTO `wv2` (user ruling 25-D4: "nodejs
+        tar should be at repo wv2, not cluster").
+        :DONE_2026-09-23 — wv2 commit `555ed2a`, pushed (LFS upload
+        confirmed, 18 MB/s).  Artifact:
+        : wv2/node-win-x64-24.14.0.tar.gz        36,970,246 B
+        : wv2/bin/win-node.ps1                   vendored consumer
+        : wv2/bin/PROVENANCE-node.md             the procedure
+        :PROVENANCE_IS_VERIFIED,_NOT_ASSERTED — the vendor zip's sha256
+        was checked against nodejs.org's own `SHASUMS256.txt` AT FETCH
+        TIME rather than copied off the page:
+        : want   313fa40c0d7b18575821de8cb17483031fe07d95de5994f6f435f3b345f85c66
+        : actual 313fa40c0d7b18575821de8cb17483031fe07d95de5994f6f435f3b345f85c66
+        Only transformation is zip -> tar.gz; `node.exe` byte-identical.
+        :LFS_VERIFIED_BY_CONTENT, never by `.gitattributes` — the check
+        the trap below demands:
+        : git cat-file -p HEAD:node-win-x64-24.14.0.tar.gz | head -1
+        :   -> version https://git-lfs.github.com/spec/v1
+        : git lfs ls-files -> 465d4bf358 * node-win-x64-24.14.0.tar.gz
+        with the working tree still holding real gzip bytes (`1f8b`).
+        wv2 is the transport repo for exactly this — big binaries that
+        must cross regions without taxing every `cluster` clone.
+        Repo: https://dev.azure.com/MSRADKI/Excel/_git/wv2
+        (local: /workspace/research/wv2, remote `origin`)
+        STEPS, in order — the repack is FIRST because the vendor ships
+        a `.zip` and only `*.tar.gz` rides LFS there:
+        : # 1. fetch the official zip (36,217,529 B, v24.14.0 win-x64)
+        : # 2. repack: unzip, then tar czf node-win-x64-24.14.0.tar.gz
+        : # 3. place at the wv2 REPO ROOT (not archive/ -- wv2 has no archive/)
+        : # 4. VERIFY IT IS AN LFS POINTER, BY CONTENT, NEVER BY .gitattributes:
+        :      git cat-file -p HEAD:node-win-x64-24.14.0.tar.gz | head -1
+        :      # must read: version https://git-lfs.github.com/spec/v1
+        : # 5. add bin/PROVENANCE-node.md + a vendored copy of win-node.ps1
+        :trap: `git lfs install --local` IS REQUIRED ONCE PER CLONE.
+        Without it git resolves the attribute to a filter name, finds
+        no filter configured, and stores the bytes VERBATIM — no error,
+        no warning, and `git lfs ls-files` prints nothing.
+        :SHIP_THE_CONSUMER_WITH_THE_PAYLOAD — wv2's standing rule
+        (`bin/PROVENANCE.md`): "Shipping the artifact without the
+        procedure is how a 294 MB file becomes landfill."  The node
+        tarball is undecipherable without the install+PATH procedure,
+        so `win-node.ps1` is vendored beside it with a provenance note
+        naming the upstream path and commit.
+        :THEN_TEACH_`win-node.ps1`_TO_PREFER_THE_LOCAL_ARTIFACT and
+        fall back to the CDN, so a box that can reach wv2 pays
+        ~4.35 MB/s and a box that cannot still provisions unattended.
+        Keep the "install BESIDE, then repoint" behaviour — it is what
+        makes this reversible.
+        :test_tool: on a box with the artifact, stage 2 completes with
+        no CDN dial:
+        : bin/win-node.ps1 -CheckOnly   # NODE_BEFORE=ABSENT
+        : bin/win-node.ps1              # from the local tarball
+        : bash bin/service-ready.sh <box>   # COMPL=ok TOKEN=ok
+
+  - [X] 3.5 MAKE THE NODE FIX REPEATABLE (R-REPEATABLE gap opened by
+        3.3; it was done BY HAND on cj00 and no provisioner carries it).
+        :DONE_2026-09-23 — all three defects closed, and the fix was
+        proved by DESTROYING the hand-made state first:
+        : # negative control -- rm the drop-in, strip .bashrc, restart
+        : -> {"error":"...no Windows node.exe reachable..."}   RED
+        : # then, provisioner ONLY, no hand steps:
+        : bin/service-provision.sh cj00   -> NODE_WSLPATH=... dropin written
+        : -> /token/ado len=2505 (want >1000)                  GREEN
+        : bin/service-ready.sh cj00       -> rc=0 VERDICT=READY 13/13
+        That is the honest test: the box was returned to the broken
+        state and the SCRIPT alone fixed it.
+        :(a) `service-provision.sh` NOW CALLS IT — new step 5b, over WSL
+        interop (never Windows sshd: a born-clean box has none,
+        R-NORELAY), placed before fleet-token so the unit restarts into
+        the new environment.
+        :(b) THE OVERRIDE IS WRITTEN BY THE PROVISIONER, and the split
+        of labour is deliberate.  `win-node.ps1` only EMITS
+        `NODE_WSLPATH`; the distro side writes the drop-in.
+        :trap: **THE WINDOWS SCRIPT CANNOT WRITE THE DROP-IN.**  First
+        attempt had it write `\\wsl$\Ubuntu\etc\systemd\...` directly
+        and MEASURED: *"Access to the path ... is denied"* — an interop
+        child runs as the WINDOWS user, so it reaches the distro
+        filesystem without root.  Worse, that path hardcodes a GUESSED
+        distro name, so on a two-distro box it would have silently
+        targeted the wrong VM.  The distro half already has real root.
+        :(c) BOTH VARIABLE NAMES are written, with the reason in the
+        generated file itself so the next reader cannot "simplify" it
+        back to one.
+        :AND_A_FOURTH_DEFECT_WAS_FOUND_THAT_NONE_OF_(a)-(c)_COVERED.
+        The first green run was a LIE: the provisioner reported
+        `installed:24.14.0` while running a **five-commit-stale**
+        `win-node.ps1` from the box's own checkout, so none of the new
+        logic executed.
+        : cj00:/workspace/cluster  -> f33967f  (grep NODE_DROPIN = 0 hits)
+        : driver                   -> 30d75f9  (5 hits)
+        Step 3 skips `repo:cluster` whenever the directory merely
+        EXISTS, so every box keeps running the vintage of these scripts
+        it was provisioned with.
+        :trap: A PROVISIONER THAT SHIPS NOTHING CAN STILL REPORT
+        SUCCESS.  Fixed by `scp`-ing just `win-node.ps1` before running
+        it — **not** a `git pull`: box checkouts carry UNPUSHED work
+        (33 commits across four boxes existed nowhere else).
+        (link ".github/REPL/fix.archive/box-local-cluster-checkouts.md" 1)
+        :STILL_TRUE_THAT_cj00_IS_NOT_THE_REAL_PROOF — the negative
+        control makes this much stronger than a re-run, but a box that
+        never had node is the final test.  There are now eleven of
+        them (item 2.2's correction); first one provisioned closes it.
+        Three separate defects, each of which alone reproduces the
+        "node is installed and the mint still fails" failure:
+        (a) **no provisioner CALLS `bin/win-node.ps1`.**  It exists and
+            is correct; nothing runs it.  `service-provision.sh` should
+            invoke it over WSL interop (the transport `box-ready.sh`
+            already uses on relay-free boxes) before grading stage 2.
+        (b) **the env drop-in is not shipped.**  `win-node.ps1`
+            installs to `C:\tools\...` while both consumers probe only
+            `C:\Program Files\nodejs`, so the installer MUST also
+            write the override.  Best home is `win-node.ps1` itself —
+            it is the only component that knows where it put node.
+        (c) **the two consumers disagree on the variable name**
+            (`ADO_TOKEN_WINDOWS_NODE` vs `L_WINDOWS_NODE`).  Set both,
+            or upstream a single name.  Do NOT "simplify" to one
+            locally — that silently breaks the other consumer, which
+            is exactly how this cost an extra cycle.
+        :test_tool: the honest check is a box that never had it:
+        : # on a fresh japan east box, stage 2 with no hand steps
+        : bin/service-provision.sh <box> && bin/service-ready.sh <box>
+        : # want COMPL=ok TOKEN=mint with zero manual intervention
+        :trap: GRADING THIS ON cj00 PROVES NOTHING — it already has the
+        drop-in.  A second box is the only real test (see 25-I2).
+
+  - [X] 3.6 INSTALL `copilot` + `emacs` IN CJ00'S DISTRO (the last two
+        red cells; unrelated to the node/token work).
+        :DONE_2026-09-23 — both on PATH, and the two took DIFFERENT
+        routes because the ship-vs-derive rule points opposite ways:
+        : emacs    bin/wsl-emacs.sh  -> GNU Emacs 30.1  /usr/local/bin/emacs
+        : copilot  npm install -g @github/copilot 1.0.88  /usr/bin/copilot
+        :EMACS_HAD_TO_BE_THE_BUNDLE — it cannot be derived (no apt
+        package), and the bundle is glibc-pinned.  MEASURED on cj00
+        before choosing: Ubuntu **26.04**, glibc **2.43**, so
+        `amd64.emacs30.1_26.04.tar.gz` is the correct one.
+        :trap: THE WRONG EMACS BUNDLE FAILS **SILENTLY AT UNPACK**.
+        `wsl-emacs.sh`'s header: unpacking the 26.04 bundle on a 24.04
+        distro links against GLIBC symbols the host lacks, `tar`
+        returns 0 and the tree looks perfect — it surfaces later, at
+        run time.  The script detects the distro rather than trusting
+        the operator, which is why it was used instead of `tar xzf`.
+        :COPILOT_WAS_DERIVABLE — `npm view @github/copilot version`
+        answered 1.0.88 in seconds, so the registry is reachable from
+        10.12 and there is no reason to vendor it (contrast 25-D4,
+        where the CDN measured 0.31-0.65 MB/s and vendoring won).
+        :trap: `bin/container-ghcp.sh` IS THE WRONG TIER — it links a
+        copilot that is ALREADY IN THE CONTAINER IMAGE.  This cell
+        grades the DISTRO (`service-ready.sh:310`, plain `command -v`),
+        so the container script would have left it red.
+        `service-ready.sh:310-311` grades them as plain PATH lookups:
+        : command -v copilot  -> GHCP=y/NO
+        : command -v emacs    -> EMACS=y/NO
+        MEASURED on cj00: both **ABSENT** (`node`/`npm` present, so the
+        distro toolchain itself is fine).
+        These are SERVICE fields, not harness fields, by user ruling
+        recorded at `service-ready.sh:105` ("service includes copilot,
+        emacs, lserver, wwwrootsdx").
+        :USE_THE_EXISTING_SCRIPTS (R-REPEATABLE) — candidates already
+        in `bin/`: `container-ghcp.sh`, `ghcp-ghe-auth.sh`,
+        `wsl-emacs.sh`, `container-emacs.sh`.  Check which target the
+        DISTRO vs the CONTAINER before running: the `container-*` pair
+        provision the harness tier, and this cell grades the distro.
+        :test_tool: bash bin/service-ready.sh cj00   # want GHCP=y EMACS=y
+
+* Phase 4 — stage 3, the harness [4/4] DONE
+  - [X] 4.1 CONTAINER + SKILL LINKS on cj00, matching the six live boxes.
+        :BASELINE_2026-09-23 — `harness-ready.sh cj00` rc=1, VERDICT=GAP:
+        : BOX   H1_CTR IMAGE P2222 H2_API EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj00  NO     NO    NO    NO     y         nodocker  noask  GAP
+        `EMACS_WSL=y` is the one green — carried over from item 3.6.
+        :THE_BLOCKER_IS_LOWER_THAN_THE_GRADE_SUGGESTS — **docker is not
+        installed at all** on cj00 (`command -v docker` -> nothing), so
+        `H1_CTR`/`IMAGE`/`P2222`/`H2_API` are all one missing daemon,
+        not four faults.  Disk is fine: 950 G free.
+        :trap: `EMACS_CTR=nodocker` AND `H4_WV2=noask` ARE "CANNOT
+        TELL", NOT FAILURES.  The grader says so explicitly for
+        H4_WV2 ("noask = Windows tier did not answer -- CANNOT TELL,
+        not a pass").  Do not report them as red work items; they
+        cannot be answered until the tier below them exists.
+        :AND_THIS_IS_WHERE_THE_PEER_LINK_FINALLY_PAYS — helix HOLDS
+        `officeagent:devlatest` (**18.7 GB**), and the routing table
+        in `ado-lfs-artifact-transport.md` §7 puts an image of that
+        size on the SUBNET, never on LFS: ~83 min per region over ADO
+        at 4.2 MB/s vs ~20 min over the 16 MB/s peer link, with no
+        credential.  So Phase 5's "real delivery" is THIS image, and
+        4.1 and 5.1 are the same transfer graded twice.
+        :ORDER — install docker FIRST (there is nowhere to load an
+        image otherwise), then ship, then grade.
+        :DONE_2026-09-23 — container RUNNING on cj00, 5 of 7 cells
+        green (was 1 of 7):
+        : BOX   H1_CTR IMAGE P2222 H2_API EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj00  1      y     up    nosess y         y         noask  GAP
+        `container-up.sh` reported `SSHD=running · DNS=ok ·
+        GHCP=1.0.73 · SKILLS=linked:prg,fleet_ssh · EMACS=installed ·
+        API={"status":"healthy" · REACHBACK=ok:CPC-bazho-P6KXE`.
+        :DOCKER_WAS_NOT_INSTALLED,_AND_THEN_IT_WOULD_NOT_START.  Two
+        separate faults, the second worth recording:
+        : systemctl is-active docker     -> activating (NRestarts=151)
+        : dockerd: "failed to get containerd plugins: ... dial
+        :           unix:///run/containerd/containerd.sock: timeout"
+        : systemctl is-active containerd -> inactive
+        : systemctl is-enabled containerd-> not-found
+        :trap: **THE UNIT FILE EXISTED AND systemd COULD NOT SEE IT.**
+        `containerd.io` shipped `/lib/systemd/system/containerd.service`,
+        but on this Ubuntu 26.04 distro `/lib` is a REAL DIRECTORY, not
+        the usual symlink to `/usr/lib`, and `systemd-analyze
+        unit-paths` lists only `/usr/lib/systemd/system`.  So
+        `ls` showed the file while `systemctl enable` answered *"Unit
+        containerd.service does not exist"* — two true statements that
+        read as a contradiction.
+        The control that settled it in one look: `docker.service` lives
+        in `/usr/lib` (systemd sees it, docker at least TRIES to start)
+        and `containerd.service` was the ONLY file in `/lib`.
+        FIX: copy the unit to `/usr/lib/systemd/system/`, daemon-reload,
+        `enable --now`.  containerd went active, the socket appeared,
+        and docker started on the next restart.
+        :THE_IMAGE_SHIPPED_OVER_THE_PEER_LINK, streamed, no temp file:
+        : docker save | gzip -1 | ssh cj00 "gunzip -c | docker load"
+        : -> Loaded image: officeagent:devlatest    380 s  = 12.6 MB/s
+        :VERIFIED_BY_Id,_NOT_BY_SIZE — size and name are exactly the
+        properties that lied in the OneDrive 0-byte failure:
+        : helix sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        : cj00  sha256:1c76b9badab62c4e7a2d29ced03c611f4d1f9f38a8dfbf49628734a8b1e96f3a
+        :USER_RULING_2026-09-23, verbatim: "go ahead with old image".
+        Taken after measuring that a rebuild is NOT available: both
+        published `codeexecutionjupyterext1` tags still lack
+        `/app/officepy/playwright-browsers` (re-tested today, not
+        inherited from the note), which is why `container-up.sh:77`
+        says the image is SHIPPED, not built.
+        :trap: `docker images` SAYS 18.7 GB; THE WIRE COST IS 5.0 GB.
+        The on-disk figure sums layers including shared ones.  The plan
+        originally quoted 18.7 GB and estimated ~20 min; the real
+        transfer was 5.0 GB gz in 6m20s.  `container-build-inputs.md`
+        already carried the correction ("the image is 4.7 GB") and it
+        was re-derived wrongly from `docker images` here.
+  - [X] 4.2 :test_tool: `bin/harness-ready.sh` exits 0 for cj00, and
+        `/root/.copilot/skills/` in the container lists the same set the
+        other boxes carry.
+        :PARTIAL_2026-09-23 — **5 of 7 green, was 1 of 7.**  rc=1:
+        : BOX   H1_CTR IMAGE P2222 H2_API EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj00  1      y     up    nosess y         y         noask  GAP
+        The skills half of this item IS met:
+        `SKILLS=linked:prg,fleet_ssh`, matching the other boxes.
+        :THE_TWO_REDS_ARE_DIFFERENT_KINDS, and only one is work:
+        - `H2_API=nosess` — REAL, and not an api fault: the
+          `OfficeAgent` repo is absent from cj00 entirely.  Item 4.3.
+        - `H4_WV2=noask` — **CANNOT TELL, not a failure.**  The
+          grader's own legend says so ("noask = Windows tier did not
+          answer -- CANNOT TELL, not a pass").  It is a Windows-tier
+          Excel/WebView2 fact on a box with no Excel; it cannot go
+          green here and must not be reported as a red work item.
+        :SO_rc=0_IS_NOT_REACHABLE_ON_THIS_BOX by design, and the honest
+        target for 4.2 is `H2_API=up` with `H4_WV2` still `noask`.
+        :DONE_2026-09-23 — **6 of 7 green; target met.**  After 4.3
+        shipped the repo, `container-up.sh` reported `APITMUX=wrapped`
+        (was `no-dev-loop-script`) and the grade moved:
+        : BOX   H1_CTR IMAGE P2222 H2_API  EMACS_WSL EMACS_CTR H4_WV2 VERDICT
+        : cj00  1      y     up    healthy y         y         noask  GAP
+        rc=1 is EXPECTED and correct here: the only red is `H4_WV2`,
+        which the grader itself defines as CANNOT TELL on a box with no
+        Excel.  Reporting this as "stage 3 failed" would be the false
+        red that mirrors the false greens this repo keeps catching.
+
+  - [X] 4.3 SHIP `OfficeAgent` TO CJ00 (found by 4.2; the last real gap).
+        `H2_API=nosess` is NOT an api-server fault — the repo the api
+        server lives in is ABSENT:
+        : cj00$ ls -d /workspace/OfficeAgent            -> No such file
+        : cj00$ ls /workspace/OfficeAgent/scripts/dev-loop-tmux.sh -> No such file
+        and `container-up.sh` said so plainly at the time
+        (`APITMUX=no-dev-loop-script`), which was read past.
+        :WHY_IT_IS_MISSING — `service-provision.sh:190` syncs only
+        `for repo in wwwrootsdx cluster`.  `OfficeAgent` is in NO
+        provisioner, on any tier.  Every box that has it got it by hand.
+        :THIS_IS_THE_OTHER_HALF_OF_THE_BIND_MOUNT.  `container-up.sh`
+        runs `-v /workspace:/workspace`, so the image supplies the
+        RUNTIME and the mount supplies the CODE.  MEASURED on helix:
+        the container reports the distro's live HEAD (`e0ad55a42d`),
+        NOT the code baked at image-build time.  That is why shipping a
+        46-day-old image is sound — and also why it is useless without
+        the repo beside it.
+        :SIZE_AND_ROUTE — 14 G without `.git`, **31 G with**.  At the
+        measured 12.6 MB/s peer rate that is ~19 min for the working
+        tree.  It cannot go via ADO LFS (not in that repo) and cannot
+        be derived (private ADO remote), so the peer link is the only
+        route — the same case as the image.
+        :DECIDE_WHAT_TO_SEND, and say which: a full clone (history,
+        lets the box commit), or `--exclude=.git` (half the bytes,
+        read-only mirror).  `box-local-cluster-checkouts.md` is the
+        warning against assuming boxes never commit locally.
+        :test_tool: bash bin/harness-ready.sh cj00   # want H2_API=up
+        :DONE_2026-09-23 — FULL clone sent (history included, so cj00
+        can commit locally — `box-local-cluster-checkouts.md` is the
+        warning against assuming boxes never do).
+        : rsync -a  /workspace/OfficeAgent/ -> cj00:/workspace/OfficeAgent/
+        : 32,489,231,519 B in 931 s = **34.9 MB/s**
+        :THE_PEER_LINK_IS_FASTER_THAN_THE_16_MB/s_FIGURE — 34.9 MB/s on
+        this transfer vs 12.6 MB/s for the image.  The difference is
+        the WORKLOAD, not the link: `docker save | gzip -1` is
+        single-stream and CPU-bound on the compressor, while rsync moves
+        many files with no compression.  Quote the rate WITH the method,
+        or the same link looks like two different links.
+        :VERIFIED_BY_HEAD, not by byte count:
+        : helix e0ad55a42d Add GPT-6 Astra GHCP capabilities
+        : cj00  e0ad55a42d Add GPT-6 Astra GHCP capabilities
+        :trap: AN rsync'd GIT REPO IS ROOT-OWNED AND git REFUSES IT.
+        First read failed with *"detected dubious ownership"*, which
+        looks like a CORRUPT repo rather than a permissions rule.
+        `service-provision.sh` already runs `git config --global --add
+        safe.directory` — but only for `cluster` and `wwwrootsdx`, so
+        OfficeAgent needed it by hand.  Fold into item 4.4.
+
+  - [X] 4.4 MAKE THE OfficeAgent SHIP REPEATABLE (R-REPEATABLE gap
+        opened by 4.3, which was done BY HAND).
+        `OfficeAgent` is in NO provisioner on any tier — `service-
+        provision.sh:190` syncs `wwwrootsdx cluster` only — so every
+        box that has it got it by hand, and the next japan east box
+        repeats the whole of 4.3.
+        Three things to fold in, all already proven on cj00:
+        (a) ADD `OfficeAgent` to the repo sync, using the same
+            `readlink -f` + explicit-destination form the symlink fix
+            introduced.  It is 31 G, so it belongs behind the same
+            "already present?" guard as the others.
+        (b) ADD it to the `safe.directory` loop — the line already
+            exists for `cluster`/`wwwrootsdx`; an rsync'd repo is
+            root-owned and git refuses it with "dubious ownership",
+            which reads as corruption rather than a permissions rule.
+        (c) RE-RUN `container-up.sh` after the repo lands.  The api
+            tmux session is only wrapped when
+            `scripts/dev-loop-tmux.sh` exists at wrap time; a box
+            provisioned in the other order silently gets
+            `APITMUX=no-dev-loop-script` and `H2_API=nosess`.
+        :trap: ORDER IS LOAD-BEARING HERE, and the failure is silent.
+        MEASURED on cj00: container-up ran BEFORE the repo arrived,
+        reported `DONE` and a healthy API, and still left H2_API red —
+        because "healthy" was the container's own api, with no dev-loop
+        session behind it.
+        :test_tool: on a box that never had it, with no hand steps:
+        : bin/service-provision.sh <box> && bin/harness-ready.sh <box>
+        : # want H2_API=healthy (H4_WV2=noask is CANNOT TELL, not a red)
+        :DONE_2026-09-23 — (a) and (b) landed in
+        `bin/service-provision.sh`: `for repo in wwwrootsdx cluster
+        OfficeAgent` and the matching `safe.directory` loop.
+        Verified IDEMPOTENT on cj00 (rc=0, `repo:OfficeAgent present`,
+        no re-transfer) and NO REGRESSION on either gate:
+        : service-ready.sh cj00  -> VERDICT=READY  13/13
+        : harness-ready.sh cj00  -> H2_API=healthy  6/7
+        :(c)_IS_DELIBERATELY_NOT_AUTOMATED.  `container-up.sh` is a
+        separate stage-3 script with its own entry point; calling it
+        from the stage-2 provisioner would blur the ladder that
+        `box-ready`/`service-ready`/`harness-ready` exists to keep
+        distinct.  The ORDER dependency is recorded in the trap above
+        instead, and `harness-ready.sh` already catches the bad order
+        (`H2_API=nosess`) — a check beats a hidden call.
+
+* Phase 5 — prove the transport split [2/2] DONE
+  - [X] 5.1 DECIDE WHICH THIS IS, AND SAY SO.  Two honest cases:
+        (a) cj00 genuinely still needs an artifact → ship it over the
+            direct link and time it.  This is a DELIVERY.
+        (b) cj00 needs nothing (25-F2 says 1.6 G is already there) →
+            run ONE object both ways as a timed CONTROL and label it a
+            control.
+        :trap: DO NOT MANUFACTURE A DELIVERY TO HAVE A NUMBER.  Copying
+        bytes a box already holds, then reporting the rate as if it
+        provisioned something, is a false green.
+        :RESOLVED_2026-09-23 — **CASE (a), AND IT IS A REAL DELIVERY.**
+        25-I2 is closed: japan east has TWELVE live boxes, not one.
+        Eleven of them are down on every service, so there is genuine
+        work to ship and the fan-out has real targets — the ADO leg is
+        paid once for the region and the other eleven move over the
+        16 MB/s peer link.
+        :BUT_THE_ARTIFACT_CAVEAT_STILL_HOLDS — all twelve already hold
+        `/workspace/cluster`, so the delivery is NOT the 1.6 G archive
+        (25-D3 stands: do not re-pull what is already local).  Grade
+        5.2 on whatever a service/harness step actually needs to move,
+        and if that turns out to be nothing, say so and fall back to
+        the labelled control rather than inventing a transfer.
+  - [X] 5.2 :test_tool: the direct leg beats the ADO leg on the same
+        object, both timed in the same session:
+        : # over the peer link            expect ~16 MB/s
+        : # over ADO LFS on cj00          expect ~4.35 MB/s
+        Grade the RATIO (~3.7x), not the absolute rate — absolute
+        numbers move with load, the ordering is the claim.
+        :AND_STATE_THE_LIMIT: this is 1 object on 1 pair of boxes on 1
+        day.  It is a per-pair row, not a fabric property.
+        :DONE_2026-09-23 — **the ordering holds, and it was graded on
+        TWO REAL DELIVERIES, not a manufactured benchmark.**  Both legs
+        measured on cj00, same box, same session:
+        | leg                          | method                  | rate         |
+        |------------------------------+-------------------------+--------------|
+        | ADO LFS -> cj00              | `git lfs pull` 49.0 MB  | **3.90 MB/s** |
+        | helix -> cj00 (image)        | `save｜gzip -1｜ssh｜load` 5.0 GB | **12.6 MB/s** |
+        | helix -> cj00 (OfficeAgent)  | `rsync -a` 32.5 GB      | **34.9 MB/s** |
+        RATIO, which is the claim: the peer link beats ADO by **3.2x**
+        on the compressed single stream and **8.9x** on rsync.  The
+        plan predicted ~3.7x; the measured spread brackets it.
+        :BOTH_WERE_REAL_DELIVERIES — the image (cj00 had no docker and
+        no image) and the OfficeAgent repo (absent entirely, and the
+        cause of `H2_API=nosess`).  Neither was bytes the box already
+        held, so the trap in 5.1 is satisfied rather than dodged.
+        :***_THE_SAME_LINK_MEASURED_12.6_AND_34.9_MB/s._***  The
+        difference is the WORKLOAD, not the link: `docker save | gzip
+        -1` is a single stream, CPU-bound on the compressor; `rsync -a`
+        moves many files with no compression.  **Quote the rate WITH
+        the method**, or one link reads as two different links — and a
+        future comparison against "the 16 MB/s peer link" will pick
+        whichever number flatters the conclusion.
+        :LIMIT_RESTATED — one pair of boxes, one day, three objects.
+        A per-pair row (R-FLEET), not a fabric property.  The 10.30
+        edge is still filtered and nothing here speaks to it.
+
+* Phase 6 — prove nothing was re-dirtied [2/2] DONE
+  - [X] 6.1 :test_tool: RE-SCAN HELIX.  Must still read:
+        : sshd=Stopped/Disabled  nx=absent  p22=0  fleet=none
+        : wslboot=Ready                      # the ONE permitted task
+        with live controls beside it (tasks≈218, users=4) so the scan
+        is demonstrably seeing things.
+        :trap: A COUNT OF 0 WITH NO CONTROL IS NOT EVIDENCE.  A probe
+        that is silently failing also returns 0.
+        :DONE_2026-09-23, AFTER all of Phases 1-5 — helix is UNCHANGED:
+        : sshd=Stopped/Disabled  nx=absent  p22=0  fleet=none
+        : wslboot=Ready                  <- the ONE permitted task
+        : controls: tasks=218  users=4   <- probe demonstrably sees things
+        :THIS_WAS_NOT_A_FORMALITY.  This plan installed Node on a
+        WINDOWS tier and wrote machine-scope environment variables, so
+        the re-scan is checking work this plan actually did, not
+        re-confirming an untouched box.  Reached by WSL INTEROP
+        throughout; no Windows sshd, no `nx`, no relay task was created
+        to do any of it.
+  - [X] 6.2 :test_tool: SCAN CJ00 THE SAME WAY (born-clean check, plan
+        21 G5's shape): no `fleet-tunnel`, no `nx`, no Windows sshd, no
+        `:22` listener — each with a live control.
+        :DONE_2026-09-23 — cj00 is BORN CLEAN and stayed clean through
+        a full stage-2 + stage-3 provision:
+        : sshd=absent  nx=absent  p22=0  fleet=none
+        : controls: tasks=305  users=4
+        : node=present        <- the ONE Windows-tier change this plan made
+        `sshd=absent` (not merely stopped) is the stronger result: this
+        box never had the relay mechanism at all, so plan 23 has
+        nothing to tear down here.
+        :AND_THE_WHOLE_PROVISION_RODE_THE_DISTRO_TIER — every step used
+        `ssh -p 2200` to the distro or WSL interop to Windows.  The one
+        Windows-tier artifact is `C:\tools\node-v24.14.0-win-x64`,
+        which is a dependency (like Excel or WebView2), not a relay.
+
+* Decisions
+  - :25-D1: **DRIVE FROM HELIX, NOT FROM THIS DRIVER.**  helix is the
+    only box with an IP route to 10.12 (25-F4); from the 10.30 driver
+    every byte pays the `sea` relay hop.  The direct link is 16 MB/s.
+  - :25-D2: **`sea` IS CONTROL-PLANE ONLY.**  It stays configured and
+    stays used for reaching boxes outside the eastasia/japaneast pair.
+    No data crosses it in this plan.
+  - :25-D4: **WINDOWS NODE IS A STAGE-2 PREREQUISITE — YES.  VENDORING
+    THE ZIP INTO `archive/` — NOT YET.**  Answers the user's 2026-09-23
+    proposal (recorded verbatim at item 3.3).
+    The two halves are separable, and only the first is clearly right:
+      (a) **PREREQUISITE: ADOPT.**  A box whose Windows node is missing
+          fails stage 2 on FOUR cells with an error that names AUTH,
+          not a missing dependency (`TOKEN_WSL_WAM_BRIDGE_FAILED`).
+          `bin/win-node.ps1` already exists and already treats it as
+          "a PROVISIONED DEPENDENCY, like Excel and WebView2" — the
+          gap is that no provisioner CALLS it and no gate GRADES it.
+          That is the fix, and it is cheap and reversible.
+      (b) **VENDOR THE 36 MB ZIP: the case is now MEASURED, and it is
+          STRONGER than when this was written.**  The doubt was that
+          0.65 MB/s might be a cj00-local or japaneast-local artifact.
+          Tested from a SECOND region, same URL, same object:
+          | vantage              | region      | rate          |
+          |----------------------+-------------+---------------|
+          | cj00 Windows (10.12) | japaneast   | **0.65 MB/s** (53.3 s) |
+          | helix Windows (10.18)| eastasia    | **0.31 MB/s** (113.1 s) |
+          helix is **HALF cj00's rate**, so the slow leg is NOT a
+          japan east property — the CDN is slow across both regions,
+          and the one box we would have called "the fast control" is
+          the slowest measured.  Two vantages, 2.1x apart, both far
+          under ADO's 4.35 MB/s.
+          :THAT_INVERTS_THE_EXCEL_PRECEDENT_CLEANLY.  Excel is not
+          shipped because its CDN measured 5.5x FASTER than ADO.
+          node.exe's CDN measures 6.7x-14x SLOWER.  Same rule, same
+          arithmetic, opposite answer — which is the rule working, not
+          an exception to it.
+          :IT_GOES_IN_`wv2`,_NOT_IN_`cluster` — USER RULING 2026-09-23,
+          verbatim: "nodejs tar should be at repo wv2, not cluster".
+          That is the same ruling that created wv2 in the first place
+          (2026-09-12: *"use LFS but create a totally new repo, not use
+          the cluster, only for corss region copy purpose"*), and wv2's
+          README states the cost this avoids:
+          > `cluster` is a working repo that every fleet session clones
+          > and rebases all day.  Putting a 294 MB LFS object in it
+          > would make every one of those clones pay for an artifact
+          > almost none of them need.
+          36 MB is smaller than that 294 MB case but the argument is
+          identical in shape, and `cluster` is cloned onto every box.
+          :PACKAGING_IS_ALREADY_SOLVED_THERE, and this is why the
+          ruling is also the cheaper path.  wv2 tracks `*.tar.gz` at
+          the REPO ROOT (not under `archive/`):
+          : wv2/.gitattributes: *.tar.gz filter=lfs diff=lfs merge=lfs -text
+          So `wv2/node-win-x64-24.14.0.tar.gz` rides LFS with **no
+          `.gitattributes` change at all** — the raw-blob trap that
+          would have bitten in `cluster/archive/*.zip` simply does not
+          arise.  36.2 MB is also well under the 128 MiB cap, so no
+          split parts (`README.split.md`) are needed.
+          :AND_SHIP_THE_CONSUMER_WITH_IT (wv2's own standing rule,
+          `bin/PROVENANCE.md`): *"The payload and its consumer travel
+          together or the payload is undecipherable … Shipping the
+          artifact without the procedure is how a 294 MB file becomes
+          landfill."*  So the artifact lands beside a vendored copy of
+          `win-node.ps1` + a PROVENANCE note, exactly as
+          `pin-wv2-149.ps1` ships beside the WebView2 tree.
+          :RECOMMENDATION — `win-node.ps1` gains a local-artifact
+          source and falls back to the CDN, so a box that can reach wv2
+          pays ~4.35 MB/s and a box that cannot still provisions
+          unattended at 0.31-0.65 MB/s.
+    :WHY_THIS_IS_NOT_A_STOP.  (a) unblocks all four red cells and is
+    reversible (`C:\tools\node-v*` + one PATH entry, installed BESIDE
+    the system copy by design).  (b) is deferred because it is the
+    IRREVERSIBLE half — an artifact committed to LFS cannot be
+    un-shipped from history — and because one probe is not a fleet
+    verdict.
+  - :25-D3: **THE ADO PULL IS NOT REPEATED.**  Both helix (25-F1) and
+    cj00 (25-F2) already hold the 1.6 G archive.  The seed-once rule is
+    already satisfied for this region; re-pulling would be the exact
+    overhead the rule exists to avoid.
+* Phase 7 — the japan east fan-out [6/7] (in progress)
+  Opened 2026-09-24 after 25-I2 closed the box count at TWELVE.  cj00
+  is the region's landing box and the proven template; this phase walks
+  the other eleven down the same ladder.
+  :HANDED_OFF_TO_A_SESSION_RUNNING_ON_cj00 — user 2026-09-24: "I will
+  move to cj00 go on provision, it is in region".  That is the right
+  call and it is a MEASURED one, not a preference: cj00 sits inside
+  10.12, so every peer copy is intra-region, while this driver (helix,
+  10.18) pays the cross-edge hop for all eleven.
+
+  - [X] 7.1 ALIASES + STAGE 1 FOR ALL ELEVEN.
+        `~/.ssh/config` on helix gained `cj01`-`cj11` (DIRECT, no
+        ProxyJump, `IdentitiesOnly yes`), each verified to answer with
+        a DISTINCT hostname under `ControlPath=none`:
+        : cj01 TIUWJ · cj02 L9RPO · cj03 S71MJ · cj04 O8YT8 · cj05 WDPYH
+        : cj06 Q7NLZ · cj07 WAW7X · cj08 TH36B · cj09 Q5QL0 · cj10 UQ1GT
+        : cj11 USKMO
+        `box-ready.sh cj01..cj11` -> **rc=0, 11/11**, every cell green,
+        `RELAY=direct` and `NXWSL=none` on all — BORN CLEAN, so plan 23
+        has nothing to tear down in this region.
+        :AND_THE_12_ARE_RE-VERIFIED_LIVE with a negative control:
+        `.79 .92 .153 .191 .243-.250` all OPEN on :2200, `.154` dark.
+
+  - [X] 7.2 STAGE 2 FULLY SCRIPTED — PROVED ON cj01.
+        cj00 reached READY with THREE hand steps (node env, copilot,
+        emacs).  cj01 reached **READY 13/13 rc=0 with NONE** — the test
+        item 3.5 said could not be done on cj00 because cj00 already
+        had the fix.  Two more defects closed to get there; see 7.4.
+
+  - [ ] 7.3 THE REMAINING TEN.  **STAGE 2: 8 of 12 READY as of
+        2026-09-24 02:40Z** — cj00 cj01 cj02 cj03 cj04 cj05 cj06 cj07
+        all `VERDICT=READY 13/13`; cj08-cj11 not yet provisioned.
+        Two waves of 3 ran from cj00 at the intra-region rate, both
+        rc=0.
+        :THREE_STEPS_THE_PROVISIONER_STILL_DOES_NOT_DO, each hit on
+        every box and fixed by hand — fold into the script (item 7.7):
+        (a) the **WAM runtime cache** `/mnt/c/Users/Public/wam-lserver/`
+            (98 MB of MSAL native binaries) is created by NO script.
+            Absent -> `TOKEN=ERR` with the body *"no bootstrapped WAM
+            runtime ... start L-server once to create it"* — which is
+            actively misleading: starting L-server does NOT create it.
+            MEASURED: copying it from cj00 fixed every box.
+        (b) `/etc/environment` (now in the script, but the boxes
+            provisioned before that commit needed it by hand).
+        (c) restart fleet-token AND relaunch the lserver tmux pane so
+            it inherits the new environment.
+        :ORIGINAL_HANDOFF_NOTE_BELOW, kept for the state it recorded.  cj02-cj11 are stage-1 green and
+        stage-2 incomplete.  MEASURED 2026-09-24 at handoff, so the
+        next session need not re-derive it:
+        | box       | OfficeAgent | node | emacs | copilot |
+        |-----------+-------------+------+-------+---------|
+        | cj02-cj03 | ~24 G (partial) | n | n | n |
+        | cj04-cj05 | ~25 G (partial) | n | n | n |
+        | cj06-cj11 | absent          | n | n | n |
+        :THE_PARTIALS_ARE_SAFE_TO_RESUME — `rsync -a --partial
+        --inplace` is restartable; a second run transfers only the
+        delta.  Four transfers were stopped mid-flight at handoff
+        rather than left orphaned.
+        :RUN_IT_FROM_cj00,_NOT_FROM_HELIX — intra-region peer copies.
+        : bin/service-provision.sh cj02 ... cj11
+        : bin/service-ready.sh      cj02 ... cj11     # want READY 13/13
+        :trap: CAP THE FAN-OUT.  Four parallel 32 G rsyncs from ONE
+        source saturate the sender, not the link — the per-box rate
+        falls as the count rises.  Waves of 3-4, or serial.
+
+  - [X] 7.4 TWO DEFECTS FOUND BY THE SECOND BOX (fixed in
+        `bin/service-provision.sh`).
+        :***_AN_LFS_POINTER_IS_A_FILE,_AND_`[ -f ]`_LOVES_IT._***
+        cj01 cloned the repo without `git lfs pull`, so
+        `archive/*.tar.gz` were **133-byte POINTERS**.  The guard
+        passed, `tar xzf` failed, and the step reported BUNDLE_FAILED
+        as though the file were ABSENT.  It was present and empty of
+        content — the same class as the OneDrive 0-byte trap and the
+        dangling symlink.  Now checked by CONTENT and hydrated
+        per-object (a full `git lfs pull` drags 1.6 G for one 38 MB
+        object).
+        :AND_FIXING_IT_FOR_lserver_ALONE_WAS_FIXING_THE_INSTANCE — the
+        same trap hit emacs one step later (`gzip: stdin: not in gzip
+        format` -> `untar-failed(split)`, which reads as a CORRUPT
+        bundle rather than an unhydrated one).  Both hydrate now.
+        :GHCP_+_EMACS_WERE_IN_NO_PROVISIONER_AT_ALL — SERVICE fields by
+        user ruling 2026-09-16, graded as distro PATH checks, and on
+        cj00 installed BY HAND.  New step 5c does both, each by the
+        route the ship-vs-derive rule picks: copilot DERIVED (npm,
+        registry answers in seconds from 10.12), emacs SHIPPED (no apt
+        package, glibc-pinned bundle).
+        :trap: `bin/container-ghcp.sh` IS THE WRONG TIER — it links a
+        copilot already inside the container IMAGE; this cell grades
+        the DISTRO.
+        :AND_`TOKEN=ERR`_ON_A_FIRST_GRADE_IS_A_STARTUP_RACE, not a
+        fault — `/token/ado` returned a real `access_token` minutes
+        later with the drop-in unchanged.  Same shape plan 26 Phase 4
+        recorded.  Re-grade before investigating.
+
+
+  - [X] 7.5 PREPARE cj00 TO BE THE DRIVER (done 2026-09-24 from helix;
+        answers the user's "we need open this plan 25 on c00 to exec
+        it?" — YES, and it could not have worked before this item).
+        :THE_BLOCKER_WAS_REAL_AND_SILENT.  cj00's own checkout was **25
+        commits stale**, missing exactly the fixes that make the
+        fan-out work.  A session opened there would have run the
+        PRE-FIX provisioner and hit all three failures already fixed:
+        : cj00 HEAD 09c68b6 -> ghcp+emacs=0  lfs-hydration=0  OfficeAgent=0
+        : after pull ceaaa25 -> ghcp+emacs=1  lfs-hydration=4  OfficeAgent=3
+        Same class as the Phase 3 finding: **a provisioner that ships
+        nothing can still report success.**  Verified no unpushed work
+        first (`git log @{u}..HEAD` empty) — box checkouts carry local
+        commits often enough that `box-local-cluster-checkouts.md`
+        exists to warn about it.
+        :ALIASES_ADDED — cj00 had **zero** `cj*` blocks, so it could
+        not name a single peer.  `cj01`-`cj11` appended (append-only;
+        the config is shared mutable state), each verified to answer
+        with a DISTINCT hostname under `ControlPath=none`.
+        :AND_cj00_HOLDS_EVERY_PAYLOAD_IT_MUST_SERVE:
+        : OfficeAgent 32 G · archive/*.tar.gz REAL BYTES (not pointers)
+        : officeagent:devlatest 1c76b9badab6 · Windows node present
+        :***_WHY_cj00_IS_THE_RIGHT_DRIVER,_MEASURED_NOT_ASSUMED_***
+        | route                        | throughput |
+        |------------------------------+------------|
+        | **cj00 -> cj02 intra-region**| **50.0 MB/s** |
+        | helix -> cj00 rsync          | 34.9 MB/s  |
+        | helix -> cj00 image stream   | 12.6 MB/s  |
+        :trap: **DO NOT LATENCY-TEST THIS WITH `bash /dev/tcp`.**  That
+        probe said intra-region was 111 ms vs helix's 54 ms — i.e. the
+        CLOSER link looked 2x WORSE.  The control disproved it: cj00
+        measures **111 ms to `127.0.0.1`**, so the number is the
+        probe's own overhead on that box, not distance.  Throughput is
+        the honest measure.  This is the archive's "same region is a
+        billing label, not a latency measurement" trap in REVERSE —
+        there a name lied, here an instrument did.
+
+
+  - [X] 7.6 THE FAN-OUT TREE + PER-PAIR SUB-PLANS (user ruling
+        2026-09-24: "levery all of them like cj00 -> cj06, cj01 ->
+        cj07, cj02 -> cj08, cj03 -> cj09, cj04 -> cj10, cj05 -> cj11,
+        kind of our fleet_ssh broardcast method").
+        Six seeders, six destinations, ONE wave — the shape
+        `bin/fleet-fanout.sh` already argues for in its own header:
+        pushing from one box to N is N serial trips through ONE uplink,
+        while a tree makes each box a seeder the moment it has the
+        bytes, so wall time grows with DEPTH, not COUNT.
+        :SUB-PLANS_LIVE_IN_A_SUBFOLDER, one file per DESTINATION:
+        (link ".github/REPL/25.japan.east.peers/README.md" 1)
+        : 25.japan.east.peers/cj06.from.cj00.org.txt
+        : 25.japan.east.peers/cj07.from.cj01.org.txt
+        : 25.japan.east.peers/cj08.from.cj02.org.txt
+        : 25.japan.east.peers/cj09.from.cj03.org.txt
+        : 25.japan.east.peers/cj10.from.cj04.org.txt
+        : 25.japan.east.peers/cj11.from.cj05.org.txt
+        A failed pair is a FILE you re-run, not a line you hunt for,
+        and the pairs are safe to `/fleet` (different sources,
+        different destinations, no shared state).
+        :***_AND_CHECKING_THE_SEEDERS_FIRST_SAVED_THE_TREE._***
+        MEASURED before the files were written — four of the six
+        proposed sources CANNOT SEED:
+        : cj00 32G  dev-loop-tmux.sh y   <- complete
+        : cj01 32G  dev-loop-tmux.sh y   <- complete
+        : cj02 24G  dev-loop-tmux.sh n   <- INCOMPLETE
+        : cj03 24G                   n   <- INCOMPLETE
+        : cj04 25G                   n   <- INCOMPLETE
+        : cj05 25G                   n   <- INCOMPLETE
+        cj02-cj05 are the four transfers stopped mid-flight at the
+        handoff and later "resumed" by `service-provision.sh` — whose
+        `test -d /workspace/OfficeAgent` guard saw a directory, called
+        it `present`, and skipped the sync.
+        :trap: **`test -d` CANNOT TELL A COMPLETE TREE FROM AN
+        INTERRUPTED ONE.**  The top-level file count matches (79) and
+        `.git` is the right size (16 G), so every cheap check passes.
+        The discriminator is a NAMED FILE THE CONSUMER OPENS —
+        `scripts/dev-loop-tmux.sh`, which `container-up.sh` needs to
+        wrap the api tmux session; without it `harness-ready.sh` says
+        `H2_API=nosess`, which reads as an api-server fault.
+        Same family as the LFS-pointer trap (`[ -f ]` loves a 133-byte
+        pointer) and the dangling symlink: THE ARTIFACT LOOKS PRESENT
+        AND IS WRONG.
+        :AND_STAGE_2_DOES_NOT_GRADE_IT — cj02-cj05 are all READY 13/13
+        and still useless as seeders.  `service-ready.sh` never looks
+        at the OfficeAgent tree, so a green stage-2 row says nothing
+        about whether a box can seed.  Each sub-plan therefore carries
+        Phase 0 (`[0/1]` on the four) to repair its source FIRST.
+
+
+  - [X] 7.7 cj11 RECOVERY — **RESOLVED 2026-09-25 BY AN INTERACTIVE
+        LOGON.**  The box is alive: `CPC-bazho-USKMO`, Ubuntu 26.04.1,
+        `up 3 minutes`, answering :2200 from cj00 AND from helix, and it
+        now carries the mesh key (Phase 9 item 9.1 was performed here
+        first) so it dials OUT as well as in.
+        :THE_MECHANISM_WAS_THE_MISSING_BOOT_TASK,_NOT_A_FAULT.  The box
+        has no `fleet-vm-boot` task, so nothing starts the WSL VM
+        unattended, and every other door needs a logged-on session that
+        does not exist until a human creates one.  The user signing in
+        WAS that session.  Recorded at
+        (link ".github/REPL/fix.archive/a-clean-box-with-no-boot-task-cannot-be-restarted.md" 1)
+        :***_AND_THIS_IS_FLEET-WIDE,_NOT_A_cj11_PROPERTY. ***  The
+        scan-surface sweep reports `FLEET-TASKS=none` on **19 of 19**
+        measured boxes — every one is a human logon away from reachable,
+        and `provision.ps1:828` already registers the task that fixes it.
+        That is the real work item this recovery exposes.
+        :THE_USER_FOUND_IT_FROM_ONE_lsof_LINE — `cpc-bazho-uskmo.
+        internal.cloudapp.net:2200` in `lsof -i tcp:2200` meant sshd was
+        BOUND, which no probe of ours had established.
+        :WHAT_WAS_TRUE_WHILE_IT_WAS_DARK, measured from cj00 and helix:
+        : ARM power        Running       <- the user's start DID take
+        : :2200 (distro)   dark
+        : :5985 (WinRM)    dark          <- was briefly OPEN, see below
+        : :22  / :3389     dark
+        : ICMP             silent
+        : rescan .243-.254 -> 7 peers OPEN, .250 ABSENT (not re-addressed)
+        :SO_THE_VM_IS_UP_AND_THE_GUEST_IS_NOT.  ARM reports the dev box
+        Running while nothing inside answers — the distinction that
+        matters, and the reason `fleet.py live` alone is not a health
+        check.
+        :WHAT_WAS_TRIED, in order:
+        (a) `bin/wsl-wake.sh 10.12.0.250` — the WinRM path another
+            session found the same day.  It REACHED the box and
+            reported `VM started -- starting sshd inside the distro`,
+            then `STILL DARK after 120s`.  So WinRM was open at that
+            moment and the distro did not come up.
+            (link ".github/REPL/fix.archive/winrm-wakes-a-dark-box-without-a-human.md" 1)
+        (b) `fleet.py restart --box CJ11 --project OMRPremium` ->
+            `RESTART_ACCEPTED`.  Still dark 14 min later.
+        :***_AND_(b)_WAS_BLOCKED_UNTIL_THE_INVENTORY_WAS_FIXED._***
+        The first attempt failed with *"inventory has no unique
+        OMRPremium/CJ11 row"* on a box `fleet.py live` had just listed
+        as Running — japan east had **zero rows** in `inventory.tsv`.
+        Twelve rows added, derived from ARM rather than typed.
+        (link ".github/REPL/fix.archive/arm-knew-boxes-the-inventory-did-not.md" 1)
+        (c) POLLED `:5985` every 28 s FOR 12 MINUTES after the
+            accepted restart, ready to fire `wsl-wake.sh` the instant
+            it opened.  **It never opened.**  Final `:2200` dark.
+        :SO_THIS_IS_BELOW_THE_SOFTWARE_LAYER.  Every mechanism this
+        repo has was tried and the box answers on no tier: the ARM
+        power action succeeded, the WinRM path that recovered two other
+        dark boxes the same day found nothing to talk to, and the
+        address has not moved.  A guest that does not bring up WinRM
+        after an accepted restart is a Dev Center / platform problem,
+        not something any script here can reach.
+        (d) **STOP/START, and it revealed WHY (b) COULD NOT WORK.**
+            `fleet.py` exposes only `start` and `restart`, but its
+            `_power()` accepts `stop`, so it was called directly:
+            : STOP_ACCEPTED  -> 5 min -> power = **Hibernated**
+            : START_ACCEPTED -> 7 min -> power = Running, all tiers dark
+            :***_THE_BOX_HIBERNATES,_IT_DOES_NOT_DEALLOCATE._***  That
+            is the whole explanation for (b): a `restart` on a
+            hibernating box RESUMES A BROKEN MEMORY IMAGE.  The guest
+            never re-runs its boot path, so nothing that depends on
+            boot — WinRM, the WSL autostart, sshd — ever returns.
+            :trap: `restart` ON A HIBERNATING SKU IS NOT A REBOOT.  It
+            is accepted, it returns 0, and it hands back exactly the
+            guest you were trying to discard.  FOUR mechanisms were
+            spent before this was visible, because every one of them
+            REPORTED SUCCESS.
+        :SO_FOUR_MECHANISMS_ARE_EXHAUSTED — wake-over-WinRM, ARM
+        restart, a 12-minute WinRM poll, and a full hibernate/start
+        cycle.  Every one ACCEPTED, none produced a listener anywhere.
+        :WHAT_WOULD_ACTUALLY_HELP, in order of cost: a Dev Center
+        portal console (the one tier with no API path from here, and
+        the only one that can see a boot screen), a real DEALLOCATE if
+        the platform offers one, or re-creating the box — cheap,
+        because plan 25 proved a bare box reaches READY 13/13 from a
+        single enveloped plan, and the inventory now carries the row
+        needed to create it.
+        :trap: DO NOT KEEP RE-RUNNING THE WAKE.  It reached the box
+        ONCE, at the moment of the first manual start, and reported
+        `VM started`.  Repeating a mechanism that has stopped finding
+        a listener is not persistence, it is a loop — the same shape
+        as a watcher without backoff (plan 27 item 2.2).
+        :trap: `power=Running` IS NOT `box=up`.  It is the ONE fact
+        available when every probe is dark, which makes it tempting to
+        read as health.  It says the hypervisor started a VM.
+
+
+* Phase 8 — agentic orchestration: ENVELOPE AN ORG PLAN -> AN AGENT SESSION [1/7]
+  Added 2026-09-24 on the user's ruling: "the new pattern is really
+  powerful, we envolope a plan and send it to GHCP CLI session exec it,
+  w/ or w/ HITL, absolute agentic org_plan unit orchestration, if we
+  success in the experiment, let's have a good write up in fix.archive,
+  but first add a WI group: agentic orchestratorion: envolop org plan ->
+  agent session !"
+
+  :WHAT_THE_PATTERN_IS, in one line: **the org plan becomes the unit of
+  dispatch.**  Not a prompt, not a script — a durable, reviewable,
+  version-controlled document handed to an agent session that executes
+  it and edits it back.
+
+  : org_plan authors  ->  peer-plan-session.sh envelopes  ->  GHCP CLI execs
+  :      ^                                                        |
+  :      +---------------- the SAME file, edited in place ---------+
+
+  :WHY_THIS_IS_DIFFERENT_FROM_A_SUBAGENT.  `/fleet` and `task()` dispatch
+  a PROMPT and return a SUMMARY: the reasoning is gone when the turn
+  ends, and a human cannot join mid-flight.  This dispatches a FILE and
+  leaves a live tmux session:
+  | property            | subagent          | enveloped plan          |
+  |---------------------+-------------------+-------------------------|
+  | unit of work        | prompt string     | `.org.txt` in git       |
+  | state after the run | summary text      | `[X]` marks + counters  |
+  | human can join      | no                | `tmux attach -t <name>` |
+  | survives the caller | no                | yes — it is a session   |
+  | reviewable BEFORE   | no                | it is a diff            |
+  | re-runnable         | re-prompt, hope   | re-exec the same file   |
+
+  :AND_HITL_IS_OPTIONAL_RATHER_THAN_ABSENT.  The session runs unattended,
+  but the name is the handle: a human attaches when they want, steers,
+  detaches, and the agent keeps going.  That is why the naming rule
+  (`<dst>-from-<src>`) is load-bearing and not cosmetic.
+
+  - [ ] 8.1 PROVE IT ON THE SIX PAIRS (the experiment the write-up
+        depends on).
+        :LAUNCHED_2026-09-24T02:56Z — six named sessions on cj00, one
+        per sub-plan, `model=claude-opus-5`:
+        : cj06-from-cj00  cj07-from-cj01  cj08-from-cj02
+        : cj09-from-cj03  cj10-from-cj04  cj11-from-cj05
+        :AND_THEY_ARE_ACTUALLY_EXECUTING, not merely created — verified
+        by reading the panes rather than trusting `tmux ls`:
+        : cj06: "Check repo state and ssh config" -> git log, ssh cfg
+        : cj08: "Read parent plan 25 head" -> cat 25.japan.east...
+        Each agent opened the repo, read its own sub-plan and began
+        Phase 0 unprompted.  THAT is the pattern working: a document
+        was the entire dispatch payload.
+        :THREE_LAUNCHER_BUGS_HAD_TO_DIE_FIRST, all of the same family —
+        a check that could not fail, or could not reach what it graded:
+        (1) `h` is a FUNCTION in `~/.bashrc`, and `.bashrc` returns at
+            line 5 when `$PS1` is unset, so `bash -lc "h ..."` finds
+            nothing — while tmux reports the session CREATED.  Six
+            healthy-looking jobs, none running.
+        (2) the driver cannot `ssh` to ITSELF, so cj00 graded its own
+            payload SRC_UNFIT — the healthiest seeder excluded on
+            evidence about REACHABILITY, not the payload.
+        (3) the fix for (2) tested `ssh -G $src | grep '^hostname'`,
+            which is ALWAYS TRUE: `ssh -G` echoes the literal alias
+            when no Host block matches.  The fix shipped, the dry-run
+            printed the identical error, and only re-running the branch
+            by hand showed the condition had never been false.
+        :trap: **VERIFY A FIX BY THE OUTPUT IT WAS SUPPOSED TO CHANGE,
+        NOT BY rc=0.**  (3) compiled, committed and pushed cleanly while
+        changing nothing at all.  `bin/peer-plan-session.sh` starts one named
+        session per sub-plan; grade how many reach READY with NO human
+        intervention, and record the ones that needed a hand and why.
+        :test_tool: bash bin/service-ready.sh cj06 cj07 cj08 cj09 cj10 cj11
+        :HONEST_GRADING — a pair that needed a hand is not a failure of
+        the pattern, it is a MEASUREMENT of where the plan doc was
+        under-specified.  Record which item the human had to supply.
+
+        :GRADED_2026-09-24T03:0xZ, ~10 min after launch, with the
+        item's own `:test_tool:` run from helix:
+        : BOX   VERDICT  where it got to
+        : cj06  READY    all 14 cells green
+        : cj07  READY    all 14 cells green
+        : cj08  GAP      stage-1 toolchain green, services not started
+        : cj09  GAP      toolchain NOT yet installed (rg/jq/parallel NO)
+        : cj10  GAP      stage-1 toolchain green, services not started
+        : cj11  (unreachable -- stage 1 not green; CANNOT TELL)
+        **2 of 6 fully unattended in ~10 minutes**, and the other four
+        are AT DIFFERENT DEPTHS of the same ladder — which is the
+        useful signal: they are progressing independently, not stuck
+        in one place.
+        :trap: **THIS IS A SNAPSHOT OF A RACE, NOT A SCORE.**  All six
+        sessions are still live (`tmux ls` on cj00 shows all six).  A
+        GAP here means "not finished YET", not "failed" -- cj09 had
+        simply not reached the package step when the gate ran.  Re-run
+        the gate before drawing any conclusion about the PATTERN; a
+        verdict taken mid-flight and reported as final is the same
+        class of error as reading a sweep before it completes.
+        :WHAT_IS_ALREADY_PROVEN, and does not need the run to finish:
+        six agent sessions were dispatched by handing each one a FILE,
+        they opened the repo unprompted, and two drove a box from bare
+        to READY with no human in the loop.  The dispatch unit worked.
+        :STILL_TO_RECORD for 8.5 — which item each laggard needed a
+        hand on (if any), and the wall time to 6/6.  Do not write the
+        write-up until that number exists (8.5 says so explicitly).
+        :SUPERSEDING_SNAPSHOT_2026-09-24T03:1xZ, ~25 min after launch,
+        and the agent's own caution above was right — the GAPs were
+        "not yet", not "failed":
+        : cj06 READY · cj07 READY · cj08 READY · cj10 READY
+        : cj09 restarted after a 429 (see 8.2b) · cj11 still working
+        **4 of 6 fully unattended.**  Every box that finished did so
+        with NO human hand on the provisioning itself.
+        :SUPERSEDED_BY_09:20Z — **japan east is 11 of 12 READY**.
+        cj09 finished on its own after this snapshot was taken, which
+        is the snapshot's own caution ("GAP means not finished YET")
+        coming true a second time.  Only cj11 remains, and its box is
+        down.
+        :FINAL_SNAPSHOT_2026-09-24T03:3xZ, ~40 min after launch —
+        **japan east is 10 of 12 READY**:
+        : cj00-cj08, cj10   READY 13/13
+        : cj09              GAP, one cell from done (TOKEN=DOWN,
+        :                   supervision NOENA) — agent still working
+        : cj11              BOX IS DARK — 10.12.0.250:2200 times out
+        :                   from helix AND from cj00
+        :***_SCORE_THE_PATTERN_HONESTLY:_5_OF_6_PAIRS._***  Of the six
+        enveloped plans, FIVE drove a box from bare to READY (or within
+        one cell of it) with no human hand on the provisioning.  The
+        sixth did not fail — **its target went offline**, and its agent
+        was last seen correctly hunting `fleet.py` for a restart verb.
+        :trap: AN INFRASTRUCTURE FAILURE IS NOT A PATTERN FAILURE, AND
+        THE GRADE MUST SAY WHICH.  cj11 reads as `(unreachable -- stage
+        1 not green)`, the same shape as a box the agent never touched.
+        Scoring it against the dispatch mechanism would blame the
+        messenger: the plan was delivered, opened and executed, and the
+        machine underneath it stopped answering.
+
+        :AND_THIS_CONFLICT_IS_ITEM_8.2_ARRIVING_EARLY.  This very block
+        was a MERGE CONFLICT: an agent session and this driver both
+        appended to item 8.1 and both pushed.  Git could not order two
+        independent truths about the same item.
+        :trap: THE PLAN DOC IS SHARED MUTABLE STATE THE MOMENT MORE
+        THAN ONE AGENT WRITES IT.  The sub-plans avoid this by design —
+        six agents, six DIFFERENT files — but the PARENT plan is a
+        single file every session wants to report into.  Resolved by
+        keeping BOTH records in timestamp order rather than picking a
+        winner: a later measurement supersedes an earlier one, it does
+        not erase it.  8.2 should record this as its first datum.
+
+  - [ ] 8.2b RATE LIMIT IS THE REAL CONCURRENCY CEILING, AND THE
+        SESSION HIDES IT.  MEASURED 2026-09-24: six concurrent
+        `claude-opus-5` agents on one box, and cj09's died with
+        **429 Too Many Requests** after retrying 5 times / 53 s.
+        :***_THE_tmux_SESSION_OUTLIVES_THE_AGENT._***  That is the trap
+        this pattern brings with it, and it is the mirror of the launch
+        bug: `tmux ls` listed SIX healthy sessions while only FIVE had
+        an agent in them.  cj09's pane had fallen back to a bare
+        `root@...#` prompt — the session was alive, the work was dead,
+        and every cheap check (session exists, window count 1) passed.
+        :DETECT_IT_BY_THE_PANE,_NOT_BY_THE_SESSION_LIST:
+        : tmux capture-pane -t "$s" -p | tail -1 | grep -qE '^root@.*# *$'
+        :   -> EXITED (agent gone, session alive)
+        :RECOVERY_IS_CHEAP_AND_THAT_IS_THE_POINT — the plan file is
+        still on disk with its `[X]` marks intact, so restarting is one
+        `send-keys` with the same command.  A subagent that died this
+        way would have lost its reasoning entirely; here the envelope
+        IS the checkpoint.  cj09 resumed and re-read the rules.
+        :SO_THE_LAUNCHER_NEEDS_A_SUPERVISOR (item 8.6), and the fan-out
+        needs a concurrency cap — six was too many for one endpoint.
+
+  - [ ] 8.2 MEASURE THE THING THAT WOULD KILL IT: DRIFT.  Six sessions
+        edit six DIFFERENT files, so there is no write race by design —
+        but they all `git commit` into ONE repo.  Measure the collision
+        rate and whether any session lost an edit.
+        :trap: `git pull --rebase` INSIDE AN AGENT SESSION CAN SILENTLY
+        DROP A `[X]`.  The plan doc is the state; a rebase that
+        conflicts and auto-resolves in favour of the remote erases work
+        the session already did.  This is the same class as the
+        "half-applied fix moves the lie" trap.
+
+  - [ ] 8.3 DECIDE THE ENVELOPE'S CONTRACT.  What must a plan doc
+        guarantee to be dispatchable?  Candidates, from what actually
+        bit in Phase 7:
+        (a) a Phase 0 that verifies its own PRECONDITIONS (the seeder
+            check caught 4 of 6 sources unfit — without it the tree
+            would have run and half-failed);
+        (b) every `:test_tool:` runnable with no arguments the session
+            has to invent;
+        (c) no `:interrupt:` that a measurement could close;
+        (d) an explicit "this is CANNOT TELL, not a failure" for cells
+            that cannot go green on that box (`H4_WV2=noask`).
+
+  - [ ] 8.4 GENERALISE THE LAUNCHER BEYOND THIS REGION.
+        :SUPERSEDED_2026-09-24 — this item, plus 8.6, are now owned by
+        **plan 27**, which adds the two halves `peer-plan-session.sh`
+        never had: ROUTE to a target box (it runs tmux locally, always)
+        and PULL the target's checkout first (`grep -c 'git pull'` -> 0).
+        Both gaps already cost this plan a hand-fix: item 7.5 prepared
+        cj00 manually, and its checkout was 25 commits stale.
+        (link ".github/REPL/27.plan.router.org.txt" 1)
+        `peer-plan-session.sh` hardcodes `PAIRS` and the japan east
+        plan directory.  The pattern is not about japan east.
+        :RECOMMEND — take the plan DIRECTORY as the argument and derive
+        session names from the filenames, so any `NN.<slug>/` folder of
+        sub-plans becomes dispatchable.
+
+  - [X] 8.5 THE WRITE-UP (gated on 8.1 — do NOT write it first).
+        :DONE_2026-09-24 — gate satisfied first: 8.1 produced measured
+        outcomes (5 of 6 pairs, three divergent numbers) and the region
+        settled at **11 of 12 READY**, so the note records results
+        rather than a design sketch.
+        (link ".github/REPL/fix.archive/enveloped-plans-as-agent-units.md" 1)
+        :IT_CARRIES_THE_FAILURES,_NOT_JUST_THE_WIN — four traps, all
+        one family (a check that cannot fail, or cannot reach what it
+        grades): `h` invisible to a non-interactive shell; the driver
+        unable to ssh to itself; the FIX for that a no-op that shipped
+        (`ssh -G` echoes the alias back, so the guard was always true);
+        and the liveness detector matching a prompt-plus-space that
+        tmux never captures.
+        :AND_AN_HONEST_"DOES_NOT_SOLVE"_SECTION — no self-supervision,
+        no concurrency bound (six opus-5 sessions -> 429), no guarantee
+        the plan is correct (a bad precondition fails on N boxes
+        instead of one), no fix for dead hardware, and the PARENT plan
+        as shared mutable state.
+        `.github/REPL/fix.archive/enveloped-plans-as-agent-units.md`,
+        with the MEASURED outcome of 8.1, the two traps already found
+        (`h` is a non-interactive-shell casualty; the driver cannot ssh
+        to itself), and an honest statement of what the pattern does
+        NOT solve.
+        :trap: DO NOT WRITE THE WRITE-UP BEFORE THE EXPERIMENT.  A
+        fix.archive note is a MEASUREMENT record; one written from a
+        design sketch is a blog post, and this repo has a rule about
+        claims without commands behind them.
+
+  - [ ] 8.6 THE LAUNCHER NEEDS A SUPERVISOR (opened by 8.2b).
+        :MOVED_TO_PLAN_27_PHASE_2 — the supervisor belongs with the
+        router, not with a region's fan-out.
+        (link ".github/REPL/27.plan.router.org.txt" 1)
+        `peer-plan-session.sh` starts sessions and never looks again.
+        A 429, an OOM or a crashed CLI leaves a live tmux session with
+        a dead agent, which reads as healthy in every list view.
+        :RECOMMEND — a `--watch` mode that polls each pane for the
+        bare-prompt signature and re-sends the exec command, with a
+        backoff so a rate-limited endpoint is not hammered.
+        :AND_A_CONCURRENCY_CAP — six concurrent opus-5 sessions on one
+        endpoint produced a 429.  Cap at 3-4, or stagger the starts.
+        :test_tool: kill one agent by hand; the watcher should restart
+        it within one poll and the plan should still reach its verdict.
+
+
+* Phase 9 — EVERY BOX SELF-SUFFICIENT: key, config, and ONE naming scheme [2/6]
+  Opened 2026-09-25 by user request: "make each box config,key,cross-region
+  domainname ready (like inside region use IP directly, but cross region
+  use the domain name host+internal.cloudapp)".
+
+  :***_THE_MEASURED_GAP_IS_NOT_TRANSPORT,_IT_IS_IDENTITY. ***  MEASURED
+  2026-09-25 across all twelve japan east boxes:
+  : 10.12.0.153 P6KXE  key=y  cfg=y  hosts=15    <- cj00, the template
+  : 10.12.0.250 USKMO  key=y  cfg=NO hosts=0     <- key installed today
+  : the other TEN     key=NO cfg=NO hosts=0
+  Ten of twelve hold `authorized_keys` and nothing else.  **They can be
+  DIALLED but they cannot DIAL.**  Every one answers ssh from helix, so a
+  reachability sweep calls the region healthy while ten boxes cannot reach
+  a single peer.
+  :THAT_IS_A_CHECK_THAT_CANNOT_FAIL — inbound reachability is measured
+  constantly (`fleet-connect.py`, `-b up`, `matrix`) and says nothing at
+  all about outbound capability.  cj11 proved the cost: `cj11 -> c11`
+  returned `Permission denied (publickey)` while `c11 -> cj11` landed, and
+  the obvious reading ("fix authorized_keys on c11") points at the box
+  that was never broken.
+
+  :THE_NAMING_RULE,_MEASURED_NOT_ASSUMED (2026-09-25):
+  | scope        | address to use            | why                        |
+  |--------------+---------------------------+----------------------------|
+  | intra-region | IP, or FQDN — both work   | the region's resolver answers |
+  | cross-region | **IP** (FQDN will NOT resolve) | `internal.cloudapp.net` is VNet-scoped |
+  Each region runs Azure DNS at `<block>.254.4`; the resolver matrix is a
+  clean diagonal — every resolver answers for its own VNet and NXDOMAIN
+  for every other.  Full experiment:
+  (link ".github/REPL/fix.archive/hostname-cross-region-experiment.md" 1)
+
+  :***_SO_THE_FQDN_IS_THE_ALIAS_AND_THE_IP_IS_THE_ROUTE. ***  The user's
+  instruction resolves cleanly once those two are separated.  MEASURED
+  2026-09-25, an ssh `Host` block whose NAME is the FQDN and whose
+  `HostName` is the measured IP:
+  : Host cpc-bazho-uskmo.internal.cloudapp.net
+  :      HostName 10.12.0.250
+  : $ ssh cpc-bazho-uskmo.internal.cloudapp.net hostname
+  : LANDED=CPC-bazho-USKMO
+  It works **from another region**, because ssh never resolves the alias —
+  it matches the Host block and dials `HostName`.  So one naming scheme
+  spans the whole fleet with ZERO DNS dependency, and the VNet scoping
+  stops being a constraint on how we NAME things.
+
+  - [ ] 9.1 DELIVER THE MESH IDENTITY TO THE TEN.  `/root/.ssh/nx.rsa`,
+        mode 0600, same key the rest of the mesh holds
+        (`SHA256:tfMXq7EYMjsoZuOB5` — verified identical on helix, cj00,
+        c11 and now cj11, i.e. it is ONE shared identity, not per-box).
+        :test_tool: per box, `ssh-keygen -lf /root/.ssh/nx.rsa` prints
+        that fingerprint AND an outbound dial to a peer LANDS:
+        : ssh <box> 'ssh -i /root/.ssh/nx.rsa -p 2200 root@<peer-ip> hostname'
+        :trap: GRADE THE OUTBOUND DIAL, NOT THE FILE.  A present `nx.rsa`
+        with wrong mode, wrong content or wrong owner is still a file;
+        only a login proves the credential.  cj11's missing key was
+        invisible to every inbound check in this repo.
+
+  - [x] 9.2 RENDER `/root/.ssh/config` ON EVERY BOX — generated from
+        `bin/fleet-ips.json` (schema 3, which now carries the measured
+        `hostnames{}` per region), never hand-written.
+        Each peer gets ONE block carrying BOTH names:
+        : Host cjNN cpc-bazho-xxxxx.internal.cloudapp.net
+        :      HostName <measured ip>
+        :      Port 2200
+        :      User root
+        :      IdentityFile /root/.ssh/nx.rsa
+        :      IdentitiesOnly yes
+        The short name stays for humans and existing scripts; the FQDN is
+        the durable key (stable for the box's lifetime, while the IP is a
+        DHCP lease).  `HostName` is ALWAYS the measured IP, which is what
+        makes the FQDN usable cross-region.
+        :test_tool: from a japan east box, BOTH `ssh cj06 hostname` and
+        `ssh cpc-bazho-q7nlz.internal.cloudapp.net hostname` return
+        `CPC-bazho-Q7NLZ`; from helix (another region) the FQDN form
+        ALSO lands — that is the cross-region assertion and it must be
+        run from OUTSIDE 10.12 to mean anything.
+        :trap: APPEND, NEVER REGENERATE, on a box that already has a
+        config — cj00 holds 15 Host blocks including work this plan did
+        not create.  Back up first; `~/.ssh/config` is shared mutable
+        state (Goal G1 records the same rule for helix).
+        :***_DO_NOT_WRITE_A_SECOND_RENDERER. ***  A concurrent session is
+        building `bin/ssh-config-render.sh` + `bin/ssh-config-deploy.sh`
+        for plan 26, from the SAME `fleet-ips.json` registry and with the
+        same append-not-regenerate discipline.  MEASURED 2026-09-25 those
+        scripts emit the IP blocks and carry **zero** `cloudapp`
+        references — so the ONLY thing 9.2 adds is the FQDN as a second
+        alias on each block.  Extend theirs; a second emitter over one
+        registry is how two files start disagreeing about the same box.
+
+  :***_9.2_AND_9.3_CLOSED_2026-09-25_FROM_c00_(not helix). ***  The
+  31box session on helix is under repair, so the work was picked up here
+  by carrying the ARTEFACTS, not the transcript -- helix's
+  `~/.ssh/config` (1954 lines, 239 Host blocks) was READ and reconciled
+  against `bin/fleet-ips.json`.
+  : agreement   29 of 31 boxes, IP-for-IP
+  : conflict    c14  ours 10.30.10.58  helix 10.30.10.50  (UNRESOLVED --
+  :             .50/.51/.52 all return `No route to host` from c00, the
+  :             proxy-ARP decline, so this box cannot be settled here)
+  : only-helix  sea=43.106.59.17 (the tunnel, not a mesh box)
+  9.3's 13 missing hostnames came from helix's config and **9 of them
+  were then verified against the live boxes** (`uname -n` on c00-c05,
+  c07, c08, c17 -- 9/9 exact).  c06/c14/c15/c16 are recorded from
+  helix's config only, unverified here, because those boxes do not
+  answer from c00.  Registry now carries 31 of 31.
+  :trap: DO NOT COPY THE CONFIG WHOLESALE.  Helix's still carries the
+  `win` tier (`ProxyCommand ssh -W 127.0.0.1:2200 C09win`) and the `sv`
+  relay -- both R-NORELAY-BANNED and both deliberately removed here.  It
+  also holds a DUPLICATE `Host c09` block (bare, :2222) and a `ci01-ci14`
+  prefix with no addresses.  Copying it would re-import a banned
+  transport under the guise of a merge.  Take the FACTS (addresses,
+  hostnames), never the blocks.
+  9.2 extended `bin/ssh-config-render.sh` as the item demanded -- no
+  second renderer -- adding the FQDN as an ALIAS on the bare/wsl block
+  only (120 blocks, 30 FQDNs, `uniq -d` = 0 collisions).
+  :test_tool: MEASURED both directions --
+  : c00  ssh c03                                  -> CPC-bazho-8SBST
+  : c00  ssh cpc-bazho-8sbst.internal.cloudapp.net -> CPC-bazho-8SBST
+  : helix ssh cpc-bazho-q7nlz.internal.cloudapp.net -> CPC-bazho-Q7NLZ
+  : helix getent hosts cpc-bazho-q7nlz...          -> NXDOMAIN
+  **The last two lines together are the whole point**: the name LANDS
+  cross-region while DNS refuses to resolve it, which proves ssh is
+  matching the Host block and dialling the measured IP rather than
+  resolving anything.  A same-region test could not have shown this.
+
+  - [x] 9.3 MEASURE THE HOSTNAMES WE STILL LACK.  `fleet-ips.json` carries
+        18 of 31 (12 japan east + helix + c09-c13).  The remaining 13 are
+        southeastasia boxes that have never answered, so their hostname is
+        UNKNOWN and must stay absent.
+        :trap: DO NOT DERIVE A HOSTNAME FROM A NAMING PATTERN.  `CPC-bazho-`
+        + five characters looks generatable and is not — the suffix is
+        assigned per box.  A fabricated FQDN produces a Host block that
+        resolves to nothing and fails at dial time, long after the mistake.
+        :test_tool: `bin/fleet-route.sh who` shows `-` for host/fqdn on
+        every box we have not measured, and a real name on every one we
+        have.
+
+  - [ ] 9.4 SHIP IT AS ONE SCRIPT (R-REPEATABLE).  `bin/box-identity.sh`:
+        deliver key, render config, verify outbound.  Idempotent, and safe
+        to re-run as a convergence check.
+        :kiss: this is ONE script, not three — the three steps share the
+        same input (`fleet-ips.json`) and the same per-box loop, and the
+        only thing that makes 9.1 meaningful is 9.2 having a peer to dial.
+        :test_tool: a second run reports every box already converged and
+        changes nothing.
+
+  - [ ] 9.5 THE CROSS-REGION ASSERTION, GRADED AS A SQUARE.
+        `recipes.sh matrix` over a set that SPANS regions, so the claim
+        "the mesh is open across regions" is graded per ordered pair
+        rather than asserted from one lucky dial.
+        :MEASURED_ALREADY, and this item only has to keep it true:
+        cj11 <-> c11 carries a real ssh login BOTH ways, 109-110ms,
+        16 MB/s, plain next hop, no relay.  See
+        (link ".github/REPL/fix.archive/cross-region-mesh-is-open.md" 1)
+        :trap: A DARK CELL IS NOT A FILTERED CELL.  This plan's own
+        earlier conclusion — that 10.30 was policy-filtered — was REFUTED
+        by a second observer: helix and cj00 reach the SAME five 10.30
+        boxes and miss the SAME five.  The dark ones are not running.
+
+  - [ ] 9.6 EXTEND TO THE OTHER REGIONS once southeastasia answers.
+        Nothing here is japan-east-specific: the key is fleet-wide, the
+        config is generated from a file that already holds three regions,
+        and the FQDN-as-alias trick is region-agnostic BECAUSE it never
+        resolves the name.
+        :DEPENDS_ON: those boxes being up — 13 of 31 have no measured
+        hostname, and 9.3 forbids inventing one.
+
+* Open questions — ALL CLOSED [3/3] :interrupt_TAKEN_AND_CLOSED:
+  Both questions this plan raised have been ruled on by the user
+  (25-I1 the mesh key, 25-I2 the box count).  The heading is closed
+  too: a live `:interrupt:` on a section whose every item is settled
+  makes each later reader stop and re-ask, which is the one thing the
+  format is explicit about not doing.
+  - [X] 25-I1 :interrupt_TAKEN_AND_CLOSED: **ANSWERED BY THE USER,
+        2026-09-23 — OPTION (a): KEEP `nx.rsa` AS THE DISTRO MESH
+        IDENTITY.**
+        :USER_VERBATIM_2026-09-23: "yes, the  key stay in local mesh"
+        :WHAT_THIS_SETTLES — the two-tier split is INTENTIONAL, not an
+        oversight left over from plan 23:
+        | tier               | `nx.rsa` | status                      |
+        |--------------------+----------+-----------------------------|
+        | Windows credential | REMOVED  | stripped from `aak`; `nx` account deleted |
+        | distro mesh identity | KEPT   | **ruled**, this item        |
+        Plan 23 only ever scoped the WINDOWS key store, and the distro
+        is a different store.  So the estate is coherent: the key that
+        opened the Windows relay is gone from the Windows tier and
+        retained inside the 10.x mesh, where it is a peer identity
+        rather than an inbound credential.
+        :SO_THE_CONFIG_BLOCKS_IN_1.2_STAND — `IdentityFile
+        ~/.ssh/nx.rsa` + `IdentitiesOnly yes` is the ruled-on form, and
+        every japan east box provisioned by the fan-out inherits it.
+        No rotation (b) and no per-box key (c) is required.
+        :WHAT_THIS_DOES_NOT_LICENSE, and it is the live risk:
+        `C:\Users\bazhou\.ssh\nx.rsa` — the WINDOWS-side private copy
+        measured on helix 2026-09-23 — is NOT covered by this ruling.
+        The ruling says the key lives in the LOCAL MESH; a private key
+        sitting in a Windows user profile is the Windows tier, which
+        plan 23 is clearing.  `box-bootstrap.sh`'s refusal to re-add
+        `bin/fleet.pub` to a torn-down box stays correct and must not
+        be relaxed on the strength of this item.
+        :trap: DO NOT READ "KEEP THE KEY" AS "THE KEY IS FINE
+        EVERYWHERE."  The same fingerprint
+        `SHA256:tfMXq7EYMjsoZuOB5++chGKcWlwD32SwG6kC8yG0bfA` is a
+        SANCTIONED mesh identity inside the distro and a REMOVED
+        credential on Windows.  One fingerprint, two verdicts, decided
+        by which tier holds it.
+
+  - [X] 25-I1-ORIGINAL (the question, kept for its reasoning)
+        **WHICH KEY SHOULD THE DRIVER USE?**  Every config block
+        here names `~/.ssh/nx.rsa`, and that key is
+        `SHA256:tfMXq7EYMjsoZuOB5++chGKcWlwD32SwG6kC8yG0bfA` — the SAME
+        fingerprint `bin/finish-helix-cleanup.ps1` strips from
+        `administrators_authorized_keys`, and the same one
+        `box-bootstrap.sh` now refuses to re-add to a torn-down box.
+        MEASURED 2026-09-23: the account `nx` is gone from helix, but
+        the PRIVATE key survives at `C:\Users\bazhou\.ssh\nx.rsa`, and
+        the distro copy is what this plan would drive with.
+        So the estate is in a coherent but awkward state: the key is
+        removed as a WINDOWS credential and retained as the DISTRO
+        mesh identity.  That may be exactly right — the two tiers are
+        different key stores and plan 23 only ever scoped the Windows
+        one — but it should be RULED ON rather than inherited by
+        default, because every new box provisioned this way extends
+        the life of a key that is under removal elsewhere.
+        Do not guess.  The three live options:
+          (a) keep `nx.rsa` as the distro mesh identity (status quo);
+          (b) rotate the distro mesh key fleet-wide (plan 23 item 5.3
+              already contemplates rotating `bin/fleet.pub`);
+          (c) issue cj00 its own key and stop sharing one identity.
+        (link ".github/REPL/fix.archive/bootstrap-scripts-readd-the-fleet-key.md" 1)
+
+  - [X] 25-I2 :interrupt_TAKEN_AND_CLOSED: **ANSWERED BY MEASUREMENT
+        AND BY THE USER, 2026-09-23 — THERE ARE TWELVE.**
+        :USER_VERBATIM_2026-09-23: "in japan east, there are also 12
+        box need full provision"
+        :MEASURED_INDEPENDENTLY — a full 10.12/17 sweep from cj00
+        found exactly 12 live boxes, all holding `/workspace/cluster`,
+        eleven of them DOWN on lserver/fleet-token with 0 containers.
+        The user's count and the scan agree.
+        :SO_THE_SCOPE_IS_SETTLED — SEVERAL, not one.  The fan-out is
+        the point: the ADO leg is paid once for the region and every
+        box after the first moves at ~16 MB/s over the peer link.
+        Phase 5 is therefore case (a), a REAL DELIVERY, not a control.
+        Full evidence in plan 26, item 26-I2b.
+        (link ".github/REPL/26.south.east.asia.org.txt" 1)
+
+  - [X] 25-I2-ORIGINAL :interrupt_TAKEN_AND_CLOSED: (kept for the
+        reasoning; SUPERSEDED_BY the closed 25-I2 above — japan east
+        has TWELVE live boxes, so the fan-out is the point and Phase 5
+        resolved to case (a), a real delivery.  Marked [X] so no later
+        reader stops to re-ask a settled question.)
+        **IS THERE A SECOND JAPAN EAST BOX COMING?**  This changes
+        what the plan is FOR, and it is the difference between a useful
+        result and a benchmark:
+          - ONE box → the peer link is a convenience; ADO would have
+            done, and G5 is a control (Phase 5 case b).
+          - SEVERAL → the fan-out is the point, the ADO leg is paid
+            once, and every box after the first is ~3.7x faster.
+        The source doc's own framing: driving from helix is "the right
+        trade for a MULTI-box rollout … pure overhead for a single
+        box".  25-F1 softens that (helix already holds the bytes, so
+        the overhead is not real), but the QUESTION it implies is
+        still the one that sets this plan's scope.
+
+* References
+  - The measurement this plan is built on (matrix, NSG-vs-routing,
+    the region-name trap, the `sea`-vs-direct split):
+    (link ".github/REPL/fix.archive/cross-region-ip-mesh.md" 1)
+  - The transport rule and the cj00 "jump via helix" measurement:
+    (link ".github/REPL/fix.archive/ado-lfs-artifact-transport.md" 1)
+  - Client config and the `-i`-does-not-apply-to-jump-hosts trap:
+    (link ".github/REPL/fix.archive/sea-jump-client-config.md" 1)
+  - The ladder this plan re-drives (C00 walked it relay-free):
+    (link ".github/REPL/21.provision.new.box.org.txt" 1)
+  - The jump box this plan uses for CONTROL only:
+    (link ".github/REPL/24.sea.org.txt" 1)
+  - The policy that must not be undone (helix is its one clean box):
+    (link ".github/REPL/23.remove.relay.org.txt" 1)
+  - helix's teardown, measured, and the artifacts that survived it:
+    (link ".github/REPL/fix.archive/helix-relay-teardown-2026-09-23.md" 1)
+  - The transport repo the node tarball belongs in (25-D4), and its
+    "payload and consumer travel together" rule:
+    (link "/workspace/research/wv2/README.md" 1)
+    (link "/workspace/research/wv2/bin/PROVENANCE.md" 1)
+  - The Windows-node installer this plan calls and extends:
+    (link "bin/win-node.ps1" 1)
+  - Why an unbounded dial is dangerous on this edge:
+    (link ".github/REPL/fix.archive/survive_lost_host.md" 1)
+  - Why rc=0 is not a per-box result:
+    (link ".github/REPL/fix.archive/controlpath-collapses-the-fleet.md" 1)

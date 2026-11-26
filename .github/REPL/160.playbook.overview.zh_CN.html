@@ -1,0 +1,86 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>三个 Playbook 中文简介</title>
+<style>
+body{font-family:"Noto Sans CJK SC","Noto Serif CJK SC",sans-serif;font-size:11pt;line-height:1.6;margin:18mm 16mm;color:#222}
+h1{font-size:18pt;margin:0 0 4pt} h2{font-size:14pt;border-bottom:2px solid #36c;padding-bottom:2pt;margin-top:16pt}
+.sub{color:#666;font-size:9.5pt} .one{background:#f2f6ff;padding:6pt 9pt;border-left:4px solid #36c}
+table{border-collapse:collapse;width:100%;font-size:9.5pt;margin:6pt 0} td,th{border:1px solid #bbb;padding:3pt 5pt;vertical-align:top} th{background:#eef;white-space:nowrap}
+td:first-child{white-space:nowrap;width:1%}
+.pb{page-break-inside:avoid}
+</style></head><body>
+<h1>三个 Playbook 中文简介</h1>
+<div class="sub">来源：cluster 仓库 .github/REPL/160.playbook.{garage,scout,svb}.md 及 *.background.md、fix.archive 中文评审 · 2026-11-17 · 模型统一为 opus（用户 11-17 裁定）</div>
+
+<div class="pb">
+<h2>一、Garage：济南新建住宅车位配比（政策类，中文）</h2>
+<p class="one"><b>一句话：</b>济南市政府内参《参柬》第 36 期建议优化新建住宅车位配建比例（5 条建议）。本案检验：<b>只凭研究文件夹里 14 份资料，能否算出、推导出同样的政策建议？</b></p>
+<p><b>开场问题：</b>“Atlas，这些材料能推导出哪些新建住宅车位配比政策建议？”</p>
+<p><b>资料：</b>14 份文件（城市标准、项目数据、内参原文），北京、上海 PDF 需 OCR；带原文引语的事实 74 条、23 城对标、9 个济南项目。</p>
+<table><tr><th>轮次</th><th>任务</th><th>参考答案 / 检查点</th></tr>
+<tr><td>T0</td><td>列出来源，抽取事实（每条带原文引语）</td><td>来源表 ≥14 行</td></tr>
+<tr><td>T1</td><td>城市对标：一类区 160㎡、二类区 115㎡ 户均配比，23 城对比济南</td><td>115㎡ 档 22/22 城低于济南；济南高于中位数约 17%</td></tr>
+<tr><td>T2</td><td>项目测算：唐冶润府 902 户、规划 1571 车位、去化率 0.92</td><td>需求 830；超配 47%；剩余 38%（&gt;30%）；改建 20% 后剩余 18%</td></tr>
+<tr><td>T3</td><td>复算内参所称“1.6+”配比，列出所有数据冲突</td><td>7 处数据冲突</td></tr>
+<tr><td>T4</td><td>把 5 条建议拆成参数：PDF 值、推导值（公式）、依据、结论</td><td>15 个参数：8 个可推导、6 个部分可推导、1 个不可推导</td></tr></table>
+<p><b>评审要点（173）：</b>三条运行均 PASS 1/1，但不代表整本 Excel 正确；分歧集中在 T2（区分购买率与剩余车位口径）和 T4（证据充分的标准）；sol 在 T2 覆盖底稿导致 T1 城市对标被弄坏。</p>
+</div>
+
+<div class="pb">
+<h2>二、Scout（Jev）：技术侦察——实现 vs 研究想法</h2>
+<p class="one"><b>一句话：</b>围绕 Jev（用大模型做判断/评审的一类方法），从 GitHub、Hacker News 找实际实现，从 arXiv、OpenAlex 找研究想法，比较哪些想法已有成熟代码、哪些热门想法还没人实现（即机会）。</p>
+<p><b>开场问题：</b>“Atlas, scout Jev: find implementations on github/hn and ideas on arxiv/openalex, compare”</p>
+<p><b>资料：</b>每个来源约 50 条；落地 43 个 GitHub 仓库（7 个压缩包返回 403）。</p>
+<table><tr><th>轮次</th><th>任务</th><th>参考答案 / 检查点</th></tr>
+<tr><td>T0</td><td>收集并比较实现与想法</td><td>候选仓库 ≥40、想法 ≥90</td></tr>
+<tr><td>T1</td><td>每个仓库补指标：star、fork、最近提交、许可证、HN 分数</td><td>43 仓库 × 9 列（C.1）</td></tr>
+<tr><td>T2</td><td>修复：重复仓库 + 论文→仓库错误关联</td><td>无重复；按仓库 id 关联（注：172 评审发现 43 个中其实无重复）</td></tr>
+<tr><td>T3</td><td>Top-10 想法与 Top-10 应用</td><td>90 个想法；第一想法 arxiv:2609.24052；第一应用 nandhakishorm/laya（C.2）</td></tr>
+<tr><td>T4</td><td>想法热度 vs 仓库热度，四象限图</td><td>24 对配对；Spearman ρ = −0.302；领先 11 / 机会 53 / 同质 0 / 小众 26（C.3）</td></tr>
+<tr><td>T5</td><td>高管摘要：首选、空白点、一张图</td><td>—</td></tr></table>
+<p><b>评审要点（172）：</b>18/18 轮流程通过，但参考检查跑的是共享缓存，不等于各自工作簿都对；opus 在 T0 即建好统一数据模型（90/43/24）；sol、astra 在 T0 只交付部分结果；astra 后续把仓库数算成 58（参考 43）。</p>
+</div>
+
+<div>
+<h2>三、SVB：硅谷银行为什么倒闭（金融类）</h2>
+<p class="one"><b>一句话：</b>2023 年 3 月硅谷银行倒闭。只用官方资料说清楚：<b>原因</b>——加息使持有至到期债券（HTM）巨额浮亏；<b>风险敞口</b>——存款多为未投保的科技企业存款，易挤兑；<b>触发点</b>——3 月 8 日卖债亏损公告后，3 月 9 日一天流出 400 多亿美元。</p>
+<p><b>开场问题：</b>“Atlas, why did SVB collapse? collect the filings and official reviews”</p>
+<p><b>资料：</b>FY2022 10-K、2023-03-08 8-K 附件、XBRL FY2017–22、美联储复盘（2023-04-28）、GAO-23-106736。</p>
+<table><tr><th>轮次</th><th>任务</th><th>参考答案 / 检查点</th></tr>
+<tr><td>T0</td><td>收集资料并解释</td><td>来源表 ≥5 行</td></tr>
+<tr><td>T1</td><td>2017–2022 资产负债时间线：HTM 成本、公允价值、权益、存款、现金</td><td>FY2022 HTM 浮亏 15,160（91,327 − 76,169，百万美元）</td></tr>
+<tr><td>T2</td><td>修复：GAO 说浮亏占资本 89%，10-K 算出 94.7%，对账</td><td>差在分母：GAO 用银行层面 CET1，10-K 用集团权益 16,004</td></tr>
+<tr><td>T3</td><td>逐年 HTM 浮亏/权益，标出超过 50% 的年份</td><td>2022 年 94.7%</td></tr>
+<tr><td>T4</td><td>未投保占比、流出 vs 现金、LCR 缓冲、首次流动性评级下调</td><td>未投保+境外存款 95.5%；首次下调为 2022-06-30 CAMELS</td></tr>
+<tr><td>T5</td><td>一页纸：原因/敞口/触发点 + 图表</td><td>O1–O4 全部通过</td></tr></table>
+<h3 style="font-size:12pt;margin:10pt 0 4pt">金融名词通俗解释</h3>
+<table><tr><th style="width:24%">名词</th><th>通俗解释</th></tr>
+<tr><td>持有至到期债券（HTM）</td><td>银行买了打算一直拿到期的债券。账面按买入成本记，市价跌了不计入利润，但真要提前卖就得认亏。</td></tr>
+<tr><td>可供出售债券（AFS）</td><td>随时可能卖的债券，市价涨跌要反映在权益里。SVB 3 月 8 日卖的就是这类，亏了约 18 亿美元。</td></tr>
+<tr><td>公允价值 / 浮亏</td><td>公允价值＝现在市场上能卖的价钱；浮亏＝买入成本减公允价值，还没卖所以“浮”着。SVB 2022 年 HTM 浮亏 151.6 亿美元。</td></tr>
+<tr><td>加息与债券价格</td><td>利率上升，新债利息更高，旧的低息债就不值钱了——利率涨，债券价格跌。</td></tr>
+<tr><td>股东权益 / 资本</td><td>资产减负债，银行的“家底”，用来吸收亏损。SVB 集团权益 160 亿美元，浮亏已占 94.7%。</td></tr>
+<tr><td>CET1（核心一级资本）</td><td>监管口径下最硬的资本，主要是普通股和留存收益。GAO 的 89% 用的是银行层面 CET1 作分母，所以与 94.7% 不同。</td></tr>
+<tr><td>集团 vs 银行层面</td><td>SVB Financial Group 是控股母公司，Silicon Valley Bank 是旗下银行。两者资本数字不同，比例自然不同。</td></tr>
+<tr><td>存款保险 / 未投保存款</td><td>美国 FDIC 每户最多保 25 万美元，超出部分是“未投保存款”。SVB 约 95.5%（含境外存款）不受保，储户最怕损失，跑得最快。</td></tr>
+<tr><td>挤兑</td><td>大批储户同时取钱。银行的钱大多投出去了，一下拿不出来就会倒。3 月 9 日一天流出 420 亿美元。</td></tr>
+<tr><td>流动性</td><td>能马上变成现金的能力。资产再多，变不了现也会倒。</td></tr>
+<tr><td>LCR（流动性覆盖率）</td><td>高质量流动资产 ÷ 30 天压力情景下的净流出，至少 100%。衡量“扛一个月挤兑”的缓冲。</td></tr>
+<tr><td>CAMELS 评级</td><td>美国监管给银行打的综合分：资本、资产质量、管理、盈利、流动性、利率敏感度。SVB 2022-06-30 首次被下调。</td></tr>
+<tr><td>10-K / 8-K</td><td>美国上市公司向 SEC 交的文件：10-K 是年报，8-K 是重大事件临时公告。</td></tr>
+<tr><td>XBRL</td><td>财报的机器可读版本，每个数字带标签，方便程序直接取数。</td></tr>
+<tr><td>美联储复盘 / GAO 报告</td><td>倒闭后官方的两份调查：美联储 2023-04-28 自查监管失误；GAO（美国政府问责局）GAO-23-106736 独立评估。</td></tr>
+</table>
+<p><b>评审要点（172）：</b>三条运行流程均 6/6；sol 用时最短且六轮达标；opus T2 留下一个 #NAME? 错误，T3 修好；astra T4 把 2022-08-17 当作首次下调，漏了更早的 6-30 CAMELS 下调。</p>
+</div>
+<h2>四、各 playbook 的上下文规模（2026-11-24 在演示机上实测）</h2>
+<table><tr><th>playbook</th><th>原始文件</th><th>原始文件夹</th><th>表格文件（xlsx / csv）</th><th>索引后的数据表</th><th>语义连接（semantic join）</th><th>索引后文件总数</th></tr>
+<tr><td>Garage 车位配比</td><td>15</td><td>2</td><td>1</td><td>28</td><td>36</td><td>63</td></tr>
+<tr><td>Scout 技术侦察</td><td>211</td><td>7</td><td>22</td><td>1960</td><td>1793</td><td>16058</td></tr>
+<tr><td>SVB 硅谷银行</td><td>7</td><td>2</td><td>1</td><td>324</td><td>1</td><td>45</td></tr>
+</table>
+<p class="sub">原始文件＝智能体读取的原始文档（doc/docx/pdf/xlsx/csv/htm/txt/json）；数据表＝索引器（bin2md / prg）从这些文档里
+建出的表（<code>case.prg.db</code>）；语义连接＝索引器在这些表之间推断出的列关联（按取值类型和 Jaccard 重合度推断的外键，
+<code>schema.prg.json</code>），让一个问题能把不同文档里的事实连起来；索引后文件总数＝原始文件加上派生的 markdown / jsonl / rows 文件。
+Garage：c01 <code>/workspace/upload/garage_of_real_estate_research</code>；Scout：c07 <code>/workspace/upload/scout_jev</code>
+（GitHub、Hacker News、arXiv、OpenAlex 抓取）；SVB：c04 <code>/workspace/upload/fin_svb</code>（10-K、8-K、XBRL、美联储、GAO）。</p>
+<p class="sub">说明：以上均为单次运行轨迹的评审结论，不构成模型总体排名。</p>
+</body></html>

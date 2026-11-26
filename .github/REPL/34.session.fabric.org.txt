@@ -1,0 +1,151 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 34 session.fabric — a GHCP CLI session is a named, capped, attachable tmux slot
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  Child of plan 33 (link ".github/REPL/33.mesh.orchestrator.org.txt" 1).
+  User 2026-09-26: "for GHCP CLI is kind of stdio linked resource, it
+  will be perfect we use tmux wrap it, name the session in proper way
+  like host.repo.plan.WI, then we can back at any session and interact
+  with CLI in tmux, in emacs, in VSC ... (can up to 5 on each box)".
+
+  `bin/plan-route.sh` (plan 27) already starts a CLI in tmux on a
+  remote box.  What it lacks: a naming grammar that survives tmux, a
+  per-box slot cap, a reverse lookup name -> CLI session uuid, and a
+  one-command attach from anywhere on the mesh.
+
+* Goal [5/5]
+  - [X] G1 ONE NAMING GRAMMAR, round-trips: name -> (host,repo,plan,WI)
+        -> name, and is a legal tmux target.
+  - [X] G2 <=5 SLOTS PER BOX, enforced at start, reported per slot.
+  - [X] G3 `orch attach <name>` from ANY box lands in the right pane —
+        tmux, emacs (vterm/eat over tramp), VSC remote-ssh terminal.
+  - [X] G4 name <-> CLI session uuid is recoverable both ways (so
+        telemetry, plan 35, can join on it).
+  - [X] G5 SHORT NAME a human types: `<host>_<plan#>_<wi>` (c02_266_monitor),
+        <= ~20 chars, `tmux attach -t` / `cli <name>` take it whole (Phase 3).
+
+* Phase 1 — research [3/3] DONE
+  - [X] 1.1 NAME GRAMMAR.  33-F2: tmux turns `.` into `_`:
+        : tmux -L t new -d -s 'cj08.cluster.33.1-2'; tmux -L t ls
+        : -> cj08_cluster_33_1-2
+        Candidates: (a) `cj08:cluster:33:1.2`? (`:` is ALSO a tmux
+        separator — measure); (b) `cj08-cluster-33-wi1_2`; (c) keep the
+        dotted form as the CLI session NAME (`/rename`) and a sanitized
+        tmux name.  Measure each with `tmux has-session -t`.
+        :trap: repo and plan slugs contain `.` and `-` themselves
+        (`27.plan.router`) — pick separators that cannot occur inside
+        a field, or the parse is ambiguous.
+        :MEASURED_2026-09-26 (cj06, tmux 3.6): `.` and `:` -> `_` (both
+        rewritten, so (a) is dead); `+` `,` `~` `_` `-` `/` `=` kept.
+        `_`/`-` occur inside fields; `+`/`,` occur in NO host, repo, plan
+        file or WI id.  :TAKEN: `host+repo+plan+WI`, `.`-in-field -> `,`:
+        `cj06+cluster+34,session,fabric+1,2`.  Same string = CLI `--name`
+        (resume-by-name measured: same uuid) -- so (c)'s two names collapse
+        to one.  :trap: target `=NAME:` -- bare `-t` PREFIX-MATCHES, and
+        `=NAME` w/o `:` fails send-keys.  fix.archive/session-fabric.md §1.
+  - [X] 1.2 SLOT MODEL.  One tmux server per box (which socket? the
+        human's, per fleet_ssh "lserver is on the HUMAN's socket") vs
+        one per slot.  Slot = session; record in
+        `/run/orch/slots.json`.  Measure: 5 concurrent CLIs on one box
+        against its own lserver — does 33-F5's 429 cliff (6 opus on one
+        endpoint) bite at 5?  If yes, the cap is a MODEL-weighted budget,
+        not a count.
+        :MEASURED_2026-09-26: cliff did NOT bite -- opus-5-5 x1/5/6/8 tiny
+        and x5/6 at ~25k tokens all `200`; 6 real `copilot -p` 6/6 OK;
+        lserver log 143/144 `200`, zero 429.  :TAKEN: root's default
+        socket (plan-route's), tmux server IS the registry (no slots.json
+        -- a 2nd truth drifts), flat cap `ORCH_SLOT_CAP=5`.
+  - [X] 1.3 ATTACH PATHS.  Prove each by hand once, then script:
+        : ssh -t <box>u tmux attach -t <name>                 # terminal
+        : emacs: (vterm) + ssh -t, or tramp /ssh:<box>u:       # emacs
+        : VSC: Remote-SSH to <box>u, terminal runs tmux attach  # vsc
+        :trap: detach-on-attach (`-d`) steals a pane from a human; the
+        default must be SHARED attach.
+        :MEASURED_2026-09-26 from cj08: terminal `ssh -t cj06 tmux attach`
+        (client parent sshd) + emacs 30.1 `-Q` ansi-term (client
+        eterm-color) on ONE slot at once -- shared, neither stolen.  VSC:
+        not on the fleet, untested (same ssh-pty path).  :CORRECTION: cj
+        island has no `<box>u` alias (`Could not resolve hostname cj06u`);
+        slots are on root's socket, reached by the bare name.
+
+* Phase 2 — build [3/3] DONE
+  - [X] 2.1 `bin/orch-slot.sh start|ls|attach|stop` — thin over tmux +
+        `copilot --resume`; extend plan-route.sh rather than fork it.
+        :DONE: `plan-route.sh slot name|parse|start|ls|attach|stop|sid|who`;
+        orch-slot.sh is a 1-line exec.  start on an EXITED slot resumes
+        `--resume=<ORCH_SID>` (argv measured).  pane_state now reads
+        `#{pane_current_command}` first -- MEASURED text-only check said
+        `running` on a killed CLI once the prompt gained trailing text.
+  - [X] 2.2 write CLI session uuid into the tmux session env
+        (`tmux set-environment`) at start: the G4 join.
+        :DONE: uuid minted, `--session-id` + `new -e ORCH_SID`.  Reverse:
+        CLI's own workspace.yaml `name:` -- `slot who <uuid>`.
+  - [X] 2.3 :test_tool: start 5 slots on one box, 6th REFUSED with a
+        row saying why; `orch attach` each from a different box; kill
+        one CLI, `ls` shows it EXITED by pane-read (27 1.3), not by
+        `tmux ls`.
+        : .github/REPL/test/34.session.fabric.test.sh cj06 cj08
+        :PASS_2026-09-26: 21/21, VERDICT PASS (event-awaited: pipe-pane +
+        wait-for, client-attached hook, tail --pid; no sleep).
+
+* Phase 3 -- short slot names (user ruling 2026-10-02) [3/3] DONE
+  :USER_VERBATIM_2026-10-02: "c02+ssg_agent+266,evn,grade,format+monitor such
+  long and complicate name is too hard to type right and tmux attach not accept
+  the short name, let's make the session name lable pretty short, like c00_master"
+  :MEASURED_2026-10-02: `+` names live on 21 boxes, e.g.
+  `c08+cluster+61,provision,left+20261001T084336Z-5d10ef` (52 chars).
+  - [X] 3.1 grammar `<host>_<plan#>_<wi>`.  wi = a room task id's 6-hex tail,
+        else the WI with `.` -> `-` (cut 16).  Full host+repo+plan+WI is in
+        session env ORCH_SLOT, which `slot parse` reads.  host = `${name%%_*}`
+        (hosts are [a-z0-9]).  SLOT_RE counts the new form AND legacy 4-field
+        `+` names (plan-route.sh slot_list, room_gate.py GATE_SH).
+        :DONE: abefe6e1 (link "bin/plan-route.sh" 7600).
+        :MEASURED: name -> c02_266_monitor, cj01_65_fa6805, cj06_34_1-2,
+        helix_02_CKP-3.  Live c00 parse/sid/ls/stop of `c00_99_zz` are correct.
+        39.cli.test 118/119; the 1 fail (`e field count`) also fails on the
+        baseline without this change.  Fleet pulled 31/31.
+  - [X] 3.2 rename the live `+` sessions: `tmux rename-session -t '=OLD:' NEW`
+        + `set-environment ORCH_SLOT OLD`, per box.
+        :interrupt: a rename touches sessions other agents drive, and their
+        CLI `--name` (workspace.yaml) keeps the old string, so `slot who`
+        returns the old name until the session ends.  Ask the user: rename
+        now, or let the old names drain as their tasks end?
+        :DEFAULT_TAKEN_2026-10-02 (user away; reversible): DRAIN, no rename.
+        Reason: room-dispatch.py's registry rows hold the slot name, and
+        stop_slot (line ~894) calls `slot stop <that name>`.  Renaming a live
+        session would make that stop miss, so the slot would leak a cap seat.
+        New dispatches get short names.  Both forms are counted by SLOT_RE.
+  - [X] 3.3 :test_tool: the next room dispatch (room-dispatch.py:758, or
+        fleet.py:3243) creates a `<host>_<n>_<wi>` session, and
+        `slot sid <name>` returns its uuid.
+        : bin/plan-route.sh slot ls <box>   # row shows short name + sid
+        :MEASURED_2026-10-02: room-dispatch made c07_58_58e006,
+        c09_270_2c68d9, c16_270_463a73 (cj06_58_338b60 ran+released done).
+        c07: `slot sid c07_58_58e006` = 5d57c2d9-...; `slot parse` ->
+        `c07 cluster 58.service.repair 20261002T015031Z-58e006` (ORCH_SLOT);
+        `slot ls c07` lists it beside a legacy `+` slot, cap (2/5).
+
+* Deliverable
+  :DONE: (link ".github/REPL/fix.archive/session-fabric.md" 1)
+  fix.archive/session-fabric.md — grammar, slot cap rationale, attach
+  matrix (tmux/emacs/VSC x tested yes/no).
+
+* Open questions :interrupt_TAKEN_AND_CLOSED:
+  - [X] 34-I1 Cap = 5 sessions flat, or a model-weighted lserver
+        budget?  Answer after 1.2's measurement.
+        :TAKEN: FLAT 5 -- 1.2 measured no 429 at 5, 6 or 8 concurrent
+        opus; a weight would be an unmeasured guess.  Reversible: one env
+        var (ORCH_SLOT_CAP); revisit if plan 35 telemetry shows a 429.

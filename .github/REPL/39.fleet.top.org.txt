@@ -1,0 +1,925 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 39 fleet.top — a live cluster session map, htop-style, pulled over ssh
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+* WHY THIS PLAN EXISTS
+  User 2026-09-27: "make the ghcp session state observer a very fast
+  service ... any box access to those stream service can render a whole
+  cluster running session state htop ... after we add lserver and wserver
+  busy info, such observer cluster can help make decision how to allocate
+  resource".  Then: "orch-collect.py should be pure stdlib ... 30s
+  interval is too long ... 31 box, so 31 jsonl stream, a simple parallel
+  ssh scan ... post to a center event hub? maybe too complicated".
+
+  Plan 35 already built the per-box half: (link "bin/orch-collect.py" 1),
+  schema (link "bin/sessions.schema.json" 1), 30s timer ->
+  /run/orch/sessions.json.  This plan adds LIVE and CLUSTER-WIDE on top of
+  it.  It does not replace it.
+
+* MEASURED 2026-09-27 (driver c01), the facts that decide the design
+  - :39-F1: **A NEW HTTP PORT DOES NOT CROSS BOXES TODAY.**  c00 serving
+    `python3 -m http.server 11436 --bind 0.0.0.0` (LISTEN confirmed):
+    c01 -> c00:11436 = `000` after 5s.  CONTROL: c00's own 11434/11435
+    also LISTEN 0.0.0.0 and are also closed from c01, while :2200 is open.
+    The Windows firewall passes only the mesh ssh ports; see plan 32
+    (link ".github/REPL/32.fleet.firewall.org.txt" 1), "11434 rules=0".
+    So HTTP needs a firewall change on 31 boxes, plus proxy-ARP
+    reachability across islands.  ssh already reaches all of them.
+  - :39-F2: **fan-out is ssh setup, not the query.**  10 ODSP boxes,
+    parallel fresh ssh = 4.75s wall.  Per-box collection is milliseconds
+    (link ".github/REPL/fix.archive/session-query-cost-and-the-wal-trap.md" 1).
+    => keep ONE long-lived ssh per box open, and send only the changes.
+  - :39-F3: **orch-collect re-parses every events.jsonl every tick.**
+    12 files (34 MB, largest 14.8 MB) = 233 ms per tick on c01.  A stat
+    sweep of every lock + events.jsonl = 0.8 ms.  => watch with stat,
+    and parse only the bytes appended since the last read.
+  - :39-F4: orch-collect.py is ALREADY stdlib-only (glob json os re
+    subprocess sys time; the only subprocess is local `git`).  Nothing
+    needs removing.  The watch mode must stay stdlib: no inotify_simple,
+    no jsonschema at runtime.
+
+  - :39-F5: DISPATCH, 2026-09-27.  (1) Every spawn failed with
+    `ROUTE_FAIL plan-route.sh: line 40: HOME: unbound variable`.  A
+    system unit with no User= gets no $HOME.  Fixed at the unit:
+    `Environment=HOME=/root` in bin/room-dispatch.service (bf80c35),
+    deployed on all 3 hubs.  (2) ROOM_SPAWN_CAP=1 serialises
+    independent phases, so c00wsl now has the drop-in
+    /etc/systemd/system/room-dispatch.service.d/cap.conf = 2.  A task
+    released while the cap was full stays unplaced after a restart (36
+    (f): 0 new placements), so re-post it and close the old line.  It
+    must not stay open: `next` claims the oldest open 39/B.
+    Live: A=20260927T033128Z-9e219f (c00), B=20260927T034317Z-1d3b15
+    (c02), C=20260927T034317Z-99c5f7 (deps A,B).
+
+* KISS decisions (audit of the user's sketch)
+  - :39-D1: **NO central event hub.**  Push-to-hub needs a hub process,
+    its failover (the room needed 3 island replicas, plan 36 C.1),
+    buffering while it is down, and it runs 31 writers when nobody is
+    watching.  Pull removes all of that: the VIEWER opens the streams,
+    and a stream costs nothing when no viewer is attached.
+  - :39-D2: **NO HTTP port, NO new systemd unit, NO on-disk jsonl.**
+    Transport = `ssh -o BatchMode=yes <box>wsl python3 - --watch <
+    bin/orch-collect.py`, with the script sent on STDIN.  This answers
+    the frequency-vs-miss trade-off: nothing is written to disk,
+    output rate = change rate, and the ssh dying stops the watcher.
+    Sending the script on stdin also means the box's checkout HEAD does
+    not matter (boxes sit on 1fa6593/2803580/28035809 today).
+    kiss: stdin-shipped script; upgrade to an installed unit only when
+          a consumer needs the stream with no viewer running.
+  - :39-D3: **1s stat poll, not inotify.**  Death of a CLI touches no
+    file (the lock survives the crash), so /proc must be polled anyway.
+    A 0.8 ms sweep at 1 Hz costs about 0.1% of one core.
+    kiss: 1s stat poll; upgrade to inotify when a sweep measures >10 ms.
+  - :39-D4: **heavy columns keep the 30s cadence.**  The lserver token
+    index (191 MB cold on cj08) and `git` run at most every 30s inside
+    the watch loop.  state/idle/hitl/turns update every second.
+  - :39-D5: **one line protocol**, NDJSON on stdout:
+    `{"t":"snap","host":..,"doc":<sessions.schema.json v1 doc>}` once at
+    start, then `{"t":"snap",...}` only when the doc changed, and
+    `{"t":"hb","ts":..}` every 15s so the viewer can mark a silent box
+    STALE.  Always a whole doc, never a diff: at ~5 rows per box a diff
+    format is not worth its bugs.
+    kiss: whole-doc per change; upgrade to diffs when one line >64 KB.
+  - :39-D6: plan 35's timer and /run/orch/sessions.json STAY.  Their
+    consumers (room-dispatch.py, recipes.sh sessions) are untouched.
+
+* Goal [8/9]
+  - [X] G1 `orch-collect.py --watch` emits the 39-D5 protocol, stdlib
+        only, and the steady-state cost of one watcher is <1% of a core.
+  - [X] G2 `bin/fleet-top.py` shows every box's sessions in one screen
+        that refreshes within 2s of a state change on any box.
+        `--json` prints the merged cluster map once (the "big full
+        information JSON") for scripts and a later allocator.
+  - [X] G3 proven on the 10 ODSP boxes (c00-c08, c17) from one viewer.
+  - [X] G4 `cli` has a GROUP column = room membership.  `cli <group>`
+        attaches all members, and a join or leave shows on the next call.
+  - [X] G5 `cli --all` lists finished plan sessions with an EXIT column
+        next to LAUNCHED, plus non-tmux (vterm) live sessions.
+  - [X] G7 `cli` shows STATE, WI (last room kind+wi) and LAST (hitl
+        question, else last assistant message) per session, truncated
+        to the terminal width.
+        STATE 5dce1ad (39-F17); WI + LAST d3f151e (Phase G2).
+  - [X] G8 `watch -n 2 cli` is a session htop: 0 network per frame, and
+        an ACT column (ASK/PERM/ERR/STALL/IDLE/DEAD/GONE) sorted first
+        tells the human who needs them and how to act.
+  - [X] G6 two live groups: room_implment (cj06/cj07/cj10) and
+        session_top (c02 + driver), shown by `cli -r`.  85d6f7b (Phase F).
+        `-r` shows room_implment x3 and session_top x1.  The driver
+        session_stub is vterm, so it shows in `cli --all` (GROUP session_top).
+  - [ ] G9 `cli -r` columns say what a session is doing NOW (Phase J).
+        A `/rename X` shows as SESSION X in `cli` and as the tmux window
+        name, while the tmux session id stays (39-F37).  WORK shows the plan
+        from the session's latest `/exec_plan`, not from a stale launch
+        name, and `/exec_plan` posts the WI to the room with no manual post.
+
+* Dependencies
+  - ssh BatchMode to `<box>wsl` for every target (`fleet-ssh.sh -b up`).
+  - python3 >= 3.8 on every box (orch-collect already runs there).
+  - Root: session-state is 0600 root (the 35 2.1 reason).
+
+* Context
+  - collector:  (link "bin/orch-collect.py" 1)   `sessions()` 198,
+                `read_events()` 142, `main()` 347
+  - schema:     (link "bin/sessions.schema.json" 1)
+  - renderer to reuse, not copy: `orch-collect.py --render` (291)
+  - live/STATE semantics: (link ".github/skills/fleet_ssh/recipes.sh" 1) `ghcp`
+  - costs + WAL trap: (link ".github/REPL/fix.archive/session-query-cost-and-the-wal-trap.md" 1)
+  - :trap: 83a70251... events.jsonl on c01 is 14.8 MB; a cold first
+    snapshot still pays the full parse once.  Do not "fix" that with
+    a tail-N heuristic: turns and hitl need the whole history.
+
+* DONE Phase A — collector --watch  (room wi 39/A)
+  - [X] A.1 make `read_events` incremental: keep `{path: (offset, ev)}`,
+        seek to the offset, fold only the new complete lines (hold a
+        trailing partial line back).  Truncation or a new inode resets it.
+  - [X] A.2 `--watch` loop in `main()`: every 1s stat the locks and
+        events.jsonl files and check `/proc/<pid>`.  Rebuild rows only
+        when something changed.  Refresh tokens and git every 30s.
+        Print a `snap` line when `json.dumps(doc, sort_keys=True)`
+        differs from the last one, an `hb` every 15s, and flush.  Exit on
+        EPIPE, which means the viewer went away.
+  - [X] A.3 :test_tool: `.github/REPL/test/39.watch.test.sh` (separate shell
+        from the target):
+        (a) `python3 - --watch < bin/orch-collect.py | head -1` validates
+            against sessions.schema.json (jsonschema is test-only);
+        (b) append a fake `assistant.turn_end` / `tool.execution_start`
+            line to a scratch session dir under ORCH state glob override
+            -> a new snap arrives within 2s with state WAIT/BUSY;
+        (c) `kill` the fake pid -> DEAD within 2s;
+        (d) 60s idle: exactly 0 snap lines, 4 hb lines;
+        (e) cost: `ps -o cputime` of the watcher after 60s < 0.6s.
+        GREEN = a..e all pass on c01 and on one cj box.
+    MEASURED 2026-09-27 (driver c00): GREEN on c01, cj07, c00.
+    - b/c: WAIT, BUSY, DEAD snaps each ~1.0s after the change (1s tick).
+    - d: snap=0 hb=4 on all three boxes.
+    - e: CPU over 62s, including the cold first parse: c01 0.51s (34 MB
+      events, 5 locks), c00 0.40s, cj07 0.26s.  Steady-state part only:
+      0.23 / 0.12 / 0.16s = at most 0.4% of a core.
+    - :trap: the first attempt cost 1.00s on c01.  cProfile showed
+      `glob('*/inuse.*.lock')` over 28 session dirs = 6.6ms per sweep,
+      and on every tick lserver_index globbed 5136 response files,
+      server.jsonl was rescanned, and the token aggregate was rebuilt.
+      Fixes: scandir instead of glob (0.5ms per sweep); skip the
+      index when the L-server dir mtime is unchanged; scan server.jsonl
+      incrementally; build agg/unattributed only when the index grows.
+      `git` stays at 30s (about 250ms of wall time as child processes on c01).
+    - age_s/idle_s are excluded from change detection because they move
+      every second.  The viewer ages them: value + (now - collected_at).
+    - the test's `await` reads grep from a process substitution: under
+      pipefail, `tail -f | grep -m1` fails every match (tail SIGPIPE).
+
+* DONE Phase B — fleet-top viewer  (room wi 39/B; can start before A
+  lands by feeding a fixture NDJSON file built by hand per 39-D5)
+  - [X] B.1 `bin/fleet-top.py [-b BOXES] [--json]`, stdlib: one
+        `asyncio.create_subprocess_exec("ssh", ...)` per box sends
+        orch-collect.py on stdin.  Keep a `{box: doc, last_seen}` map.
+        Redraw on every snap (ANSI clear + rows, at most 4 Hz).  A box is
+        STALE when silent for 30s and DOWN when ssh exits, and it
+        reconnects with backoff.  Reuse the row format from
+        `orch-collect.py --render` by import.  BOXES defaults to
+        `fleet-ssh.sh -b up`.
+        `--json` waits for a first snap or DOWN from every box, prints
+        `{box: doc|{"down":why}}`, and exits.
+  - [X] B.2 :test_tool: `.github/REPL/test/39.top.test.sh`:
+        (a) `fleet-top.py --json -b c00,c01,c05` = 3 keys, each doc
+            valid or `down`;
+        (b) a box that is unreachable on purpose (bad alias) shows as
+            DOWN without blocking the other boxes;
+        (c) start `sleep 300 & ` as a fake live lock on c05 -> its row
+            appears on the viewer within 2s; `kill` -> DEAD within 2s.
+  - MEASURED 2026-09-27, driver c02, 3 runs, shipping c00's UNCOMMITTED
+    39/A collector (`COLLECTOR=` override; 39/A still claimed, not landed):
+      a  --json c00,c01,c05 -> 3 schema-valid docs, 1.57s wall
+      b  + nosuchbox39 -> {"down":"rc=255 ssh: Could not resolve ..."};
+         CONTROL: the 3 real boxes valid in the SAME run, 1.56s
+      c  c05 fake lock -> row on viewer 1.72/1.82/1.83s; kill -> DEAD
+         1.92/1.93/2.02s.  One run was 2.02s: the budget is ~1s collector
+         tick + ~0.8s ssh/asyncio, so c sits at the edge of 2s.  To make
+         it robust tighten the tick, not the test.
+      Viewer exit -> the remote watchers leave at their next hb via EPIPE
+      (5 on c05 at exit, 0 after 20s).  Nothing leaks.
+    With the default collector, GREEN needs 39/A merged: the test's step 0
+    refuses a collector that has no --watch.
+    Additions beyond B.1: `--stream` (one merged-map line per change, for the
+    allocator), `--remote-env K=V` (the scratch-glob override test c needs),
+    and `--collector`.  The viewer ages age_s/idle_s itself, because 39/A
+    leaves them out of its change test.
+
+* DONE Phase C — ODSP proof  (room wi 39/C, deps A,B)
+  - [X] C.1 :test_tool: `fleet-top.py -b c00,c01,c02,c03,c04,c05,c06,c07,
+        c08,c17` from c01 for 10 min while real sessions run.  Record
+        the median change -> screen latency, the viewer's CPU, and the
+        worst watcher CPU on any box.  GREEN = latency <2s, watcher
+        <1% core, 0 missed state flips compared with `recipes.sh ghcp`
+        at the end.
+  - [X] C.2 write the durable numbers into
+        `.github/REPL/fix.archive/fleet-top-pull-over-ssh.md` and update
+        the fleet_ssh SKILL recipe list with a `fleet-top` line.
+
+  - MEASURED 2026-09-27, driver c01, `.github/REPL/test/39.odsp.proof.py 600`
+    (654s wall, real sessions running; a fake lock toggled per box once a
+    minute in a scratch glob, timed on the driver clock through a persistent
+    control ssh, so each sample is an upper bound):
+      latency  median 0.307s, p90 0.980s, max 1.226s over 200 flips; per-box
+               medians 0.099s (c07) .. 0.957s (c03)
+      watcher  worst 0.43% core (c01 2.81s/656s), best 0.13% (c08)
+      viewer   0.19% core, plus 0.05% for its 10 ssh clients
+      flips    0/200 probe flips missed; final viewer wsl states = `recipes.sh
+               ghcp` on 10/10 boxes; live real flips seen, incl.
+               BUSY->HITL->BUSY->ERR on c01.  GREEN.
+    :trap: c03's first viewer ssh exited rc=255 (no snap).  The backoff
+    reconnected it and it then delivered 20/20 probes.  A single `down` in
+    --json is an observation.  One-shot --json over 10 boxes: 22.9s cold
+    (not reproduced), then 2.1/2.0s.
+    Write-up: (link ".github/REPL/fix.archive/fleet-top-pull-over-ssh.md" 1);
+    fleet_ssh SKILL recipe table has a `fleet-top` line.
+
+* MEASURED 2026-09-27 04:40 (driver c01) — for Phases D-F (groups)
+  - :39-F6: a room is already a group.  `room.sh rooms` returns
+    `{chan, joined:[from...]}` per channel in 0.48s.  `from` is the
+    tmux session name, which is also the `cli` SESSION key.  GROUP is
+    therefore a join we already have, not a new registry.
+  - :39-F7: finished sessions stay on disk.  c00 keeps the 39/A worker
+    `session-state/d62cfb46*/workspace.yaml` (`name: c00+cluster+39,...`)
+    with no `inuse.*.lock`, and events.jsonl mtime 04:05:44 is its
+    last write = its EXIT.  c00 has 29 session dirs and 3 were
+    written in the last 24h: a stat sweep is cheap.
+  - :39-F8: this driver session (`session_stub`, sid 7d0cfcfa) runs in
+    emacs vterm, not tmux.  PROBE lists only tmux panes, so it
+    is invisible to `cli`.  Its pid 954281 holds
+    `inuse.954281.lock`, which maps pid to sid to name without tmux.
+  - :39-F9: `plan-route.sh --sessions` reads `b s p m t`.  Appending a
+    field makes `t` = "launched|group", so readers must add a `_`.
+  - :39-F10: cj06 `36-agent-room-u1`, cj07 `36-agent-room-u2` and cj10
+    `36-agent-room` are idle at the prompt (autopilot).  No channel has
+    joined members.  `fleet` is dispatched on 3 hubs; any new channel
+    has `dispatched=[]`, so nobody auto-spawns there and only the
+    joined members see its tasks.
+
+* KISS decisions — groups (D-F)
+  - :39-D7: GROUP = channels where the session's latest join/leave is
+    `join`, read from `room.sh rooms` once per `cli -r`.  There is no
+    group file and no new daemon.  Leaving is `room.sh -c G post leave`,
+    and the next `cli G` shows the new members.
+  - :39-D8: registry row = `box|session|plan|model|launched|group|exit`.
+    group is a comma list (or `-`).  exit is `-` while live, else the ISO
+    mtime of events.jsonl.  The live file stays live-only; `--all`
+    rows go to `$REG.all`.  Existing readers break unless they read
+    exactly 5 fields, so fix them (39-F9).
+  - :39-D9: target order for `cli T`: `s:NAME` (forced session), then
+    GROUP members UNION /rename-label holders, then session, prefix, box.
+    Amended 2026-10-01 by Phase L (was: session, prefix, box, then GROUP).
+    A group target always refreshes first (membership is the point).
+  - :39-D10: the experiment channels are real names: `room_implment`
+    (cj06, cj07, cj10 sessions) and `session_top` (c02_32-firewall plus
+    this driver).  Both are undispatched, so the driver hands out the
+    tasks with `cli <session> "<prompt>"`, not via auto-spawn.
+    kiss: typed hand-off; upgrade to dispatching the channel once a
+          group needs more members than exist.
+
+* DONE Phase D — GROUP column + `cli <group>`  [5/5]  (room wi 39/D, cj10 36-agent-room)  4f938ca, D.3b 9e92ff9
+  - [X] D.1 refresh(): after the box sweep, one `room.sh rooms`.  Map
+        joined names to chans and append field 6 (39-D8).  Hubs down
+        -> group `-`, never fail the refresh.
+        (link "bin/cli-sessions.sh" 4220) refresh(), (link "bin/room.py" 31564) rooms()
+  - [X] D.2 list(): GROUP column.  targets(): group fallback plus a
+        refresh (39-D9).  _cli_complete also offers group names.
+  - [X] D.3 plan-route.sh reader: `b s p m t _` (39-F9).  Grep for any
+        other `.copilot/sessions` reader.
+  - [X] D.3b list(): cap SESSION at `CLI_W` (default 28) with a middle
+        cut `head…tail` (e.g. `dot-emacs-3…cli-bundle`).  Attach and
+        targets always use the full name.  The table stays one line
+        per row on an 80-col terminal.
+        DONE by the driver (session_stub): `dot-emacs-38-…acs-cli-bundle`.
+        Merged with D: glyph is `~` (printf pads bytes), STATE+GROUP both kept.
+  - [X] D.4 :test_tool: `bin/39.cli.test.sh` d-cases on a tmp
+        PLAN_REGISTRY + a stub room.sh (env ROOM_SH): join shows the
+        group, leave removes it, `cli G` expands to the members, and a
+        60-char name prints <= CLI_W wide.
+        RESULT 2026-09-27: d 24/24; merged with E, `all` 38/38 (E header check now expects GROUP).  Stub `ssh` on PATH plays probe
+        + send-keys, so cli-sessions.sh needs no test hook.  Real fleet
+        (tmp registry): 5 rows, 3 in room_implment, 1 in session_top, max
+        width 80.  Reversible choices: the cut glyph is ASCII `~`, not `…`
+        (printf pads by bytes).  MODEL drops `claude-` and is 9 wide.
+        GROUP is 13 wide.  PLAN takes the rest of $COLUMNS.  Field 6 is
+        rewritten by regroup() after every refresh.  plan-route's launch
+        writer still writes 5 fields, and the next refresh fills field 6.
+
+* DONE Phase E — `cli --all` with EXIT  (room wi 39/E, cj06 36-agent-room-u1) [4/4]  cf72dc2, 7b8fca0
+  - [X] E.1 probe also emits finished sessions: session-state dirs with a
+        `name:` in workspace.yaml and no live inuse lock, written in the last
+        `CLI_ALL_DAYS` (default 2).  exit = events.jsonl mtime (39-F7).
+        Plan is derived by the same name rule as live rows.
+  - [X] E.2 non-tmux live sessions (39-F8): an inuse lock whose pid is
+        alive and is not in a tmux pane gives a row with session = yaml
+        `name`.  Attach says `(no tmux)` instead of failing.
+  - [X] E.3 `cli --all`: prints LAUNCHED + EXIT, live first, then
+        finished by EXIT desc.  Plain `cli` output is unchanged.
+  - [X] E.4 :test_tool: `39.cli.test.sh` e-cases on a fake
+        session-state tree (ORCH/CLI_STATE_DIR env): live, finished and
+        vterm cases each give exactly one row.
+        :RESULT: ALL PASS e (14 checks; + stale-lock, reused-pid, old-dir,
+        order, plain-header-unchanged, attach `(no tmux)`).  Fleet `cli -a`
+        9.1s: 23 live (18 non-tmux: vterm/pty copilots on c00-c05, cj00,
+        cj08, c16) + finished rows.  A lock pid counts as live only if
+        its cmdline says copilot (pid reuse).  Duplicate finished names are
+        kept: they are distinct sessions.
+
+* DONE Phase F — the two-group experiment  [4/4]  (room wi 39/F, cj07 36-agent-room-u2, deps D,E)  85d6f7b
+  - [X] F.1 cj06/cj07/cj10 sessions post `join` on `room_implment`.
+        This driver and c02_32-firewall post `join` on `session_top`.
+        `cli -r` then shows GROUP; record the output here.
+        :MEASURED: 2026-09-27 05:20 cj07, `cli -r` 13.6s:
+          cj06 36-agent-room-u1 room_implment | cj07 36-agent-room-u2 room_implment
+          cj10 36-agent-room    room_implment | c02  c02_32-firewall  session_top
+          `room.sh rooms`: session_top joined = [c02_32-firewall, session_stub].
+        :DEVIATION: session_top x1 in `-r`, not x2: session_stub is vterm (39-F8),
+          so there is no tmux row.  Fix: `--all` now regroups $REG.all and prints GROUP,
+          so both session_top members show there (F.3).
+  - [X] F.2 `cli room_implment` opens the 3-pane grid.  One member posts
+        `leave` and a rerun shows 2 panes.  It re-joins and shows 3.
+        :MEASURED: CLI_NOATTACH=1 cli room_implment; tmux list-panes -s -t cli-grid:
+          3 (cj06,cj07,cj10) -> cj07 leave 052728Z-8c2745 -> 2 (cj06,cj10)
+          -> join 052745Z-4b1718 -> 3.
+  - [X] F.3 `cli --all` shows the 39/A, B, C workers with EXIT and
+        `session_stub` as a live row.
+        :MEASURED: `cli --all` 29s: c01 session_stub EXIT - GROUP session_top;
+          c00 ...9e219f EXIT 04:05:44Z, c02 ...1d3b15 03:53:16Z, c01 ...99c5f7 04:25:45Z.
+          39.cli.test.sh all: 38 pass, 0 fail.
+  - [X] F.4 write-up in fix.archive/fleet-top-pull-over-ssh.md (groups
+        section).  The cli skill/help block documents `--all` and `<group>`.
+        :DONE: "Groups" section in fleet-top-pull-over-ssh.md; the cli-sessions.sh
+          header already has --all and <T>=GROUP, now plus the --all GROUP note.
+
+* MEASURED 2026-09-27 05:10 — for Phase G (top info into `cli`)
+  - :39-F11: `fleet-top.py --json -b c01,cj10,c02` takes 2.5s and returns
+    `{box: doc}` with per session `pid state hitl{pending,kind,question}
+    last_event commits_repo turns`.  Its `name` is the yaml/first-prompt
+    name, NOT the tmux name, so the join key is the copilot PID.  PROBE
+    already walks pane_pid -> child copilot, so it can emit that pid.
+  - :39-F12: `_fold` keeps no message text, so there is no "last critical
+    message" today.  hitl.question exists only while one is pending.
+  - :39-F13: WI/done lives in the room, not in the session:
+    progress/done/hitl/issue lines carry `from` = tmux name + `wi`.
+    `room.py rooms()` already greps every channel file once per call.
+
+* KISS decisions — Phase G
+  - :39-D11: `cli` columns become BOX SESSION GROUP STATE WI LAST.
+    - STATE = collector state (BUSY/WAIT/ASK/ERR/DEAD).
+    - WI = the latest room line from that session: `<kind> <wi>`,
+      e.g. `done 39/B`, `hitl`, `prog 39/D`.
+    - LAST = the pending hitl question (prefixed `?`), else the last
+      assistant message, else the last room body, cut to fit the
+      terminal.
+    `cli -v` adds MODEL, LAUNCHED, COMMITS (commits_repo) and PLAN.
+    Truncation reuses D.3b.
+  - :39-D12: no new transport.  `cli -r` makes one ssh per box and ships
+    orch-collect on stdin (one-shot, not `--watch`), in the same parallel
+    sweep as PROBE, plus one `room.sh last` call.  The cost stays about
+    one fleet round-trip (~2.5-5s).
+    kiss: snapshot per `cli -r`; upgrade to a `cli -w` watch view only
+          if users keep rerunning `cli` in a loop.
+  - :39-D13: last message = the first 160 chars of the last
+    `assistant.message` content, folded incrementally (39-A cache) and
+    added to sessions.schema.json v1 as optional `last_msg`.  Never the
+    user prompt (it may hold pasted secrets).  room.py SECRET regex
+    applies before output.
+
+* DONE Phase G — top info in `cli`  [8/8]  (room wi 39/G1 7a1ed81; 39/G2 cj07 u2 d3f151e)
+  - [X] G1.1 orch-collect `_fold`: `last_msg` (39-D13) and schema update.  7a1ed81 (G1.1-G1.3)
+        :DONE: cj07 u2.  Last NON-EMPTY assistant.message (tool-only turns
+        carry content "" and must not blank it).  SECRET is scrubbed
+        BEFORE the 160 cut, so a token split at the edge cannot slip the
+        regex.  The regex is copied, not imported, because the collector
+        ships on stdin.  Schema: optional `last_msg` string|null, max 160.
+        `one-shot -p` prints it.
+        (link "bin/orch-collect.py" 8548) read_events / _fold,
+        (link "bin/sessions.schema.json" 1)
+  - [X] G1.2 `room.sh last [--chan all]`: one JSON line per `from` with
+        the latest {ts, kind, wi, body[:160]} over progress, done,
+        failed, hitl, issue and review, across every channel.  Reuse the
+        rooms() hub fan-out.
+        (link "bin/room.py" 31564) rooms()
+        :DONE: `room.sh last` = every channel, and `-c X last` = one.  One
+        grep per hub over LAST_KINDS, run in parallel; the union is keyed
+        by `from`, newest ts wins.  The row adds chan and box.
+  - [X] G1.3 :test_tool: `bin/39.top.test.sh` g1-cases: a fake events.jsonl
+        whose last assistant.message is known gives last_msg; a stub
+        room file gives `room.sh last` rows.
+        :DEVIATION: the file is .github/REPL/test/39.top.test.sh (the existing
+        39/B test), not bin/, and it runs as `39.top.test.sh g1`.  It is
+        local only: the stub hub is this box (ROOM_HUBS=<me>wsl,
+        ROOM_DIR=scratch).
+        :MEASURED_2026-09-27 cj07: g1 ALL PASS x2 (last_msg 160 chars,
+        JWT redacted, prompt absent, schema-valid; `last` has one row per
+        sender, a finding/ack is ignored, -c narrows).  Regression a-c
+        ALL PASS (c00/c01/c05 docs valid with the new field, live fake
+        1.8s, DEAD 1.9s).
+  - [X] G2.1 PROBE emits the copilot pid as field 8 (after D's group and
+        E's exit).  refresh() runs orch-collect one-shot per box in the
+        same xargs, joins on pid, and stores state|wi|last in
+        `$REG.top` (a separate file, so 5-field readers stay intact).
+        :DONE: d3f151e.  :DEVIATION: the pid is PROBE field 7, not 8: E's
+        exit lives only in STATE rows (`--all`), not in PROBE.  The pid is
+        the inuse lock pid that the STATE lookup already found, and it
+        equals orch-collect's `pid` (MEASURED cj07: 2896928 on both sides).
+        The collector does not get a second xargs.  It rides the SAME ssh
+        as PROBE, on stdin (`python3 - --rows <box>`, 0.12s locally), and
+        prints `@box|pid|kind|question|msg`.  `room.sh last` (0.6s) runs in
+        parallel with the sweep.  `toprows()` joins them into `$REG.top` =
+        box|session|wi|last.
+        :MEASURED: the first build took 16.6s for `cli -r` (baseline 1.7s):
+        helix has 175613 L-server files, and `lserver_index()` outlived the
+        15s ssh timeout.  `--rows` skips the index (tokens are not shown)
+        and writes nothing to disk.  After the fix: helix 0.8s, and
+        `cli -r` 2.5s x2 over 31 boxes.
+  - [X] G2.2 list(): columns per 39-D11.  `cli -v` shows the wide view.
+        STATE already exists (5dce1ad).  PLAN is last and uncut
+        (16ea163), so place LAST per 39-F19.
+        Line width is `$COLUMNS` (default 120).  LAST takes whatever
+        width is left and is cut with `…`.
+        :DONE: d3f151e.  Default = BOX SESSION STATE GROUP WI LAST, and
+        `cli -v` (or `-l -v`, `-r -v`) = the old MODEL LAUNCHED PLAN view,
+        so PLAN stays uncut there (39-F19).  LAST is cut with ASCII `~`,
+        not `…` (mid() rule: printf pads by bytes).  With no CLI_W,
+        SESSION gives way (28 -> >= 16), so LAST keeps >= 20 cols on 80.
+        WI = `<kind> <wi>` with progress -> `prog`.
+  - [X] G2.3 :test_tool: `39.cli.test.sh g`: stubbed collector + room
+        output gives ASK rows showing `?<question>`, done rows showing
+        `done 39/B`, and no line wider than COLUMNS.
+        :MEASURED_2026-09-27 cj07: `39.cli.test.sh all` 51 pass, 0 fail x2
+        (g = 13: ?question, done 39/B cut `~`, prog + room-body fallback, a
+        pid mismatch gives no LAST, <= 80 and <= 120, $REG 6 fields and
+        $REG.top 4, -v header).  The e plain-header check moved to `-v`.
+        39.top.test.sh g1 ALL PASS.
+  - [X] G2.4 live check: `cli -r` on c01 shows cj06/cj07/cj10 with
+        STATE and WI matching `room.sh -c room_implment tasks`.  Paste
+        the output here.
+        :DEVIATION: run on cj07 (the claimant), not c01.  The registry is
+        fleet-wide, so the rows are the same.  2026-09-27 ~06:10, COLUMNS=120:
+        : BOX   SESSION                      STATE    GROUP         WI           LAST
+        : c01   c01_39-fleet-top             WAIT 5m  session_top   -            Adding `room` to `container-up.sh` too, so newly~
+        : c01   dot-emacs-38-~acs-cli-bundle BUSY 1m  -             -            All 31 boxes have the latest cli, `2026.09.27.1`~
+        : c02   c02_32-firewall              BUSY 37s room_implment prog         There is no `room_implement`. The existing room ~
+        : cj06  36-agent-room-u1             BUSY 4s  room_implment prog         F3 never got a prompt. My guess is that both chi~
+        : cj07  36-agent-room-u2             BUSY 1s  room_implment prog 39/G2   Both runs pass (51/0). Next is the G2.4 live che~
+        : cj10  36-agent-room                BUSY 6s  room_implment done         The derive/final/claimable logic checks out. Nex~
+        `tasks`: 39/G2 claimed by=36-agent-room-u2, which matches `prog 39/G2`.
+        cj06/cj10 show a kind with no wi: their latest lines were posted
+        without --wi (a posting habit, not a cli bug; 39-F24).
+
+  - [X] G3 WORK column replaces WI: `<plan stem>/<item> <kind>`, for
+        example `39.fleet.top/H prog`.
+        :USER_VERBATIM_2026-09-27: "the WI just has no idea which plan
+        work on, ... make the column more clear: plan full name +
+        working on WI"
+        - plan = the wi's own NN (`39/H` -> the one
+          `/workspace/*/.github/REPL/39.*.org.txt`, stem), NOT the
+          session's plan: cj07's session is 36.agent.room.u2 but it works
+          39/H.  wi with no NN/ prefix, or no --wi at all (39-F24) ->
+          the session plan stem from $REG field 3 + `/-`.
+        - item = the part after `NN/`; kind = prog|done|failed|ack...
+        - width: WORK takes up to 30 cols, LAST gets the rest (>= 20 on
+          120 cols).  `cli -v` is unchanged.
+        - built: WORK width = the rest minus LAST 20, clamped to [13, 24]
+          (13 on 80 cols).  NN lookup order: the session's own repo, then
+          cluster, then /workspace/*.  Use a for-loop, not `ls`: ls
+          re-sorts, and OfficeAgent's 39.mount.research came before
+          cluster's 39.fleet.top.  Live at 06:20:
+          : cj07  36-agent-room-u2  BUSY 10s room_implment 39.fleet.top/H prog
+          : cj10  36-agent-room     BUSY 4m  room_implment 36.agent.room done
+          g/d/e ALL PASS.
+        - :test_tool: `bash bin/39.cli.test.sh g` updated to the WORK
+          header and a `39.x/H prog` row; d/e still pass.
+
+* MEASURED 2026-09-27 05:15 — for Phase H (`watch -n 2 cli` = session htop)
+  - :39-F14: collector states today: BUSY, WAIT (turn_end; idle at the
+    prompt), ERR (session.error), HITL (ask_user or permission pending),
+    NOLOG, DEAD.  `hitl.question` is the ask_user text, or the command
+    for a permission request.  Another human-action case is not
+    reported: a live session that sits in BUSY with no new event for a
+    long time (hung tool, wedged model).  `idle_s` exists, but nothing
+    flags a stall.
+  - :39-F15: `cli -r` is one fleet sweep, 4.4-35s.  `watch -n 2 cli -r`
+    would open about 31 ssh connections every 2s, and the kex storms
+    that room.py hit are already recorded (MaxStartups, 36 A.2).  Plain
+    `cli` reads only the local registry: 0 network, a few ms.
+  - :39-F16: `fleet-top.py --stream` already keeps one long-lived ssh per
+    box and receives a snap on each change within <=0.4s (39-C).
+
+  - :39-F17: DONE early, by the driver, on user demand ("otherwise I don't
+    know the session is blocked or not, I have to attach into it"):
+    `cli -r` PROBE reads the pane's copilot inuse.<pid>.lock, then the
+    last events.jsonl line, and shows STATE = WAIT/BUSY/ASK/PERM/ERR/STALL
+    plus the age of that last event.  Stored in `$REG.state`, so $REG
+    stays at 5 fields.  Cost: 4.1s for the fleet sweep, unchanged.
+    Until H.1 lands, the htop is `watch -n 5 cli -r`.  H.2's ACT
+    builds on this column.  5dce1ad (+ test header 7b8fca0).
+
+  - :39-F18: `watch -n 10 cli -r` hazards, fixed by the driver:
+    (1) "S[0]: unbound variable" = bash reads a script incrementally; a
+    `git pull` rewrote cli-sessions.sh under the running loop and bash
+    resumed at a shifted offset -> body now in main() + `main "$@"; exit`.
+    (2) two watch loops shared $REG.raw/.tmp and rm'ed each other's ->
+    mktemp per run.  (3) list-mode stderr is tee'd to ~/.copilot/cli.log
+    (UTC, host, args) so errors that flash inside `watch` are kept.
+    (4) sweep 11-14s = c14/c15 ProxyJump c16 (two handshakes, 10s) ->
+    ssh ControlMaster /tmp/cli-mux-%C persist 600s: 14.4s cold, 3.5s warm.
+    4778e6e.
+
+  - :39-F19: PLAN is the last column and is never cut (16ea163).
+    PROBE uses `ps -ww`: without it, ps cuts args at 80 cols and the
+    `/exec_plan <path>` was lost (row 38.dot-em...).  The d5 width test
+    now excludes PLAN.  For G2.2 this means LAST cannot be "the rest of
+    the line" while PLAN stays last: put LAST before PLAN with a width
+    cap, or move PLAN to `cli -v`.
+  - :39-F20: a pane whose OWN process is copilot (`tmux new -s X
+    "copilot ..."`, alias t) was invisible.  PROBE only looked at the
+    pane's children (a shell that ran copilot).  It now tries the pane
+    pid first, then its child, and the lock lookup starts at that pid
+    (34ee4e4).
+  - :39-F21: `cli all` read a stale registry: 5 panes for 6 live CLIs
+    (one launched after the last refresh).  `all` now always runs a
+    rescan first (~1.4s warm; 9e4109e), the same rule as group targets
+    (39-D9): a fleet-wide target means the fleet NOW.
+  - :39-F22: 2026-09-27 cj06 after 9e4109e: `39.cli.test.sh all` 38 pass, 0 fail.
+  - :39-F24: WI is only as good as the poster's `--wi`.  At 06:10, cj06
+    and cj10's latest progress/done lines had wi=null, so WI shows `prog`
+    / `done` bare.  The room skill should say "always pass --wi"; H's IDLE
+    (39-D16) reads the task's `by`, not wi, so it is unaffected.
+  - :39-F23: a mistyped group target (`cli room_implement`) failed with the
+    full list and no hint.  An unknown target now prints `(did you mean
+    'room_implment'?)`: edit distance <= 2 over groups, boxes and sessions.
+    It never auto-sends, because a typo must not type into the wrong
+    session (cba4d6d).
+
+* KISS decisions — Phase H
+  - :39-D14: htop = `watch -n 2 cli` with NO network in `cli`.  Freshness
+    comes from ONE background feeder, `cli --feed`.  It runs
+    `fleet-top.py --stream` plus `room.sh last` every 10s and
+    atomically rewrites `$REG.top` (39-D12's file) on each snap.
+    `cli` without args reads $REG + $REG.top.  The feeder is started
+    on the first `cli` call if absent (pidfile `$REG.feed.pid`) and
+    exits after `CLI_FEED_IDLE` (default 300s) with no `cli` read, so
+    no systemd unit is needed.  39-D1 still holds: pull only, no
+    watcher when nobody looks.
+    kiss: lazy self-expiring feeder; upgrade to a unit only when two
+          users on one box fight over the pidfile.
+  - :39-D15: HITL action column `ACT`, sorted first in the output:
+    | ACT   | when                                                 | human does               |
+    |-------+------------------------------------------------------+--------------------------|
+    | ASK   | hitl.kind=ask_user                                   | answer: `cli T`          |
+    | PERM  | hitl.kind=permission                                 | approve/deny: `cli T`    |
+    | ERR   | state=ERR                                            | read, `/exec_plan` again |
+    | STALL | BUSY and idle_s > CLI_STALL_S (default 600)          | look, esc, retry         |
+    | IDLE  | WAIT and the session's room task is claimed/not done | nudge: `cli T "..."`     |
+    | DEAD  | registry row, no live pid                            | `cli --all` / rescue     |
+    | GONE  | box silent > 2 hb (30s)                              | fleet_ssh the box        |
+    | -     | otherwise (BUSY, WAIT with nothing owed)             | nothing                  |
+    The header shows counts, e.g. `ASK 1  ERR 0  STALL 0  IDLE 2  | 5 live
+    / 12 boxes | feed 1.2s old`.  Colour only on a tty (watch -c).
+  - :39-D16: IDLE-owing uses room state: a claimed, not-done task whose
+    `by` = this session, and the session is WAIT for more than 120s.
+    This is the "worker stopped but did not post done" case that we
+    fixed by hand twice in this plan (39/B re-post, 36 u1/u2).
+
+* DONE Phase H — `watch -n 2 cli` session htop  (room wi 39/H, deps G2) [4/4]
+  - [X] H.1 `cli --feed`: fleet-top --stream -> $REG.top (atomic), plus
+        `room.sh last` every 10s, idle-exit, pidfile, and lazy start
+        from `cli` (39-D14).  The feeder never writes $REG, so the
+        5-field readers stay safe.
+        (link "bin/fleet-top.py" 1) --stream
+        3d5304c bin/cli-feed.py; d3a40dd fix.  $REG.top = 7 fields
+        box|session|wi|last|state|since|owes (state raw
+        WAIT/BUSY/ASK/PERM/ERR/DEAD/GONE or '' = no pid join, keep
+        $REG.state; since = epoch so cli ages at read time; owes=1 =
+        a claimed task with by=<session>).  Join key = pid, now field
+        4 of $REG.state.  Idle exit = $REG.feed.read mtime > 300s.
+        DEVIATION: room last/tasks are re-read per stream snap, not on a
+        10s tick (R-AWAIT: no tick loop).  MEASURED: the first stream
+        line has other boxes `down: connecting`; d3a40dd maps that to
+        '' (was a false GONE x5 on the first frame).
+  - [X] H.2 ACT derivation + sort + header counts (39-D15/D16).  Pure
+        function over ($REG, $REG.top, room tasks); no network.
+        3d5304c: `acts()` = one awk pass; STALL = BUSY > CLI_STALL_S 600,
+        IDLE = WAIT + owes + > CLI_IDLE_OWE_S 120.  DEVIATION: STATE keeps
+        raw "BUSY 15m" on a STALL row (ACT carries STALL; 8-col budget).
+        Colour on tty, under `watch` (/proc comm of parent: watch gives a
+        pipe, no env), or CLI_COLOR=1.  80-col budget: SESSION 13-28,
+        WORK 10-24, LAST = rest.
+  - [X] H.3 :test_tool: `39.cli.test.sh h` fixture cases: one row per ACT
+        value from a canned $REG.top plus room tasks, sorted
+        ASK<PERM<ERR<STALL<IDLE<DEAD<GONE<-, and `cli` running <50 ms
+        with the network off (unshare -n or PATH without ssh).
+        3d5304c: `39.cli.test.sh all` 80/0 (x2), d3a40dd 81/0.  Plain cli
+        with no ssh on PATH ~26 ms.
+  - [X] H.4 live: `watch -c -n 2 cli` on c01 for 5 min while room_implment
+        works.  A real IDLE/ASK row must appear and be acted on from
+        the screen.  Paste one frame here.  Record in the fix.archive
+        write-up.
+        PARTIAL 2026-09-27 06:25-06:31 cj07 (d3a40dd): 5 min `watch -c -n 2
+        cli`, feeder lazily started, 0 ssh per frame, feed age 0-2s.  Frame:
+          ASK 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0 GONE 0 | 6 live/5 boxes | feed 0s
+          ACT   BOX   SESSION                      STATE    GROUP         WORK
+          -     c01   c01_39-fleet-top             WAIT 1m  session_top   39.fleet.top
+          -     c02   c02_32-firewall              BUSY 16s room_implment 32.fleet.firewall done
+          -     cj10  36-agent-room                BUSY 44s room_implment 36.agent.room done
+        Open: no real IDLE/ASK occurred in the window (the only claimed task,
+        40/A.4, is owed by cj10, which was BUSY, so ACT `-` is correct).
+        Re-run when a session asks or idles while owing a task.
+        Try 2 06:35 cj07: self-ASK via ask_user while a waiter watched $REG.top.
+        With the user away, ask_user returns at once ("user not available"),
+        so no pending hitl reached the stream and no ASK frame appeared.
+        Also 40/A.4 is still `claimed` by cj10 after its commit 63ac6e9,
+        but cj10 was BUSY (still working), so no IDLE yet (correct).
+        BLOCKED on a human: H.4 needs a real ask, or a worker idle > 120s
+        while owing a task, plus a person acting on it from the screen.
+        UNBLOCKED 09:11 cj07, first real IDLE row (live frame, CLI_COLOR=0):
+          ASK 0 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0 | 6 live/5 boxes | feed 0s
+          ACT   BOX   SESSION        STATE    GROUP         WORK
+          IDLE  cj10  36-agent-room  WAIT 2h  room_implment 39.fleet.top/D done
+          -     c02   c02_32-firewall BUSY 5m room_implment 32.fleet.fi~l/CKP-6 prog
+        Acted from the screen: cj10 owes 40/A.4 (20260927T062214Z-08467e,
+        still claimed although 63ac6e9 shipped it).  Nudge posted
+        20260927T091121Z-8a9809.  No reply in 15 min, so cj10 really is
+        stalled (the case 39-D16 targets).  The frame just before showed
+        STALL x2 (BUSY 2h: c01 dot-emacs, cj10) and `feed 9068s`: the
+        feeder had idle-exited and the first `cli` restarted it (39-D14).
+
+* DONE Phase I — post-H reconciliation (c01 2026-09-27 10:05, /prg over bin/cli-*) [7/7]
+  - :39-F25: CLI_VERSION went BACKWARDS.  d3a40dd (06:25) set .5, then
+    165bb92 (06:30) wrote .2 (its edit started from a copy older than
+    3d5304c/d3a40dd), and 4316dd4 (plan 41) bumped that to .3.  The code
+    was not lost (a /prg diff d3a40dd..165bb92 shows only the version line
+    and the body_wi jq), but `cli -V all` could not tell a new box from an
+    old one.  Root cause: "bump on every edit" read the stale local
+    number, not the max in history.
+  - :39-F26: commits in bin/cli-* that no plan-39 item cited, now cited:
+    40df0e4 (PATH symlink outside the bashrc marker guard), 026cf47
+    (readlink HERE via /usr/local/bin/cli), 8928e1b (PLAN from the session
+    name when the launch has no /exec_plan arg), e335e7f (`cli --version`,
+    `-V all`), 9cf6181 (WORK column, G3 above), 165bb92 (WORK follows a
+    mid-work plan switch: no --wi -> `NN/X` or "plan NN Phase X" from the
+    body; the fix for 39-F24), 4316dd4 (plan 41 A.1: IPS from
+    ${FLEET_HOME:-~/.fleet}, bin/ seed fallback).
+  - :39-F27: ACT validated on a real fault.  At 06:3x the 3 orphan fakes
+    s40fake*-2848757 on cj10 (a 40.swarm.test.sh run killed before its
+    EXIT trap) showed as STALL x3 in the header; they were cleaned by hand,
+    and the prevention is plan 40 A.6 (orphan sweep at test start).
+    (link ".github/REPL/40.swarm.self.org.txt" 1)
+  - [X] I.1 CLI_VERSION -> 2026.09.27.6 (> history max .5).
+  - [X] I.2 :test_tool: `39.cli.test.sh v`: the working-copy CLI_VERSION
+        must be >= every CLI_VERSION in the last 30 commits of the file
+        (sort -V).  PASS at .6; FAIL when set back to .1.  Part of `all`:
+        83 pass, 0 fail.
+  - :39-F28: re-check at cli .8 (10:50; 31/31 boxes on .8 per `cli -V all`,
+    ACT clean, 13 live/11 boxes).  New since f3f2f17: caf4741 (plain cli
+    starts a background sweep when $REG is older than CLI_REG_TTL 120s),
+    b767be0 (cli-feed runs `cli -r` for an unknown live pid), 0fc3203
+    (41-F6: create $REG.top before the first read), 86a1fb5 (plan 42 moved
+    the REPL tests; bin/39.cli.test.sh stays).  REGRESSION: the GROUP column
+    showed `-` on every row in about one frame of three.  refresh() wrote
+    a 5-field $REG (GROUP dropped) and only regroup, one `room.sh rooms`
+    ssh later, put field 6 back.  Before caf4741 that gap only happened
+    under an explicit `cli -r`.  Now any `watch cli` frame can land in it.
+    MEASURED: 30 samples at 0.5s during `cli -r`, and one showed NF=5.
+  - [X] I.3 refresh() carries the old field 6 over into the new $REG
+        (awk join on box|session, new session = `-`).  regroup still
+        recomputes it.  First run: touch $REG so the join has a file.
+        CLI_VERSION .9.  A fresh PLAN_REGISTRY builds 13 rows with 6
+        fields, and session_top is set on the first run.  During a live
+        `cli -r`, the `|-` count stays at 5 for 24 samples over 12s.
+  - [X] I.4 :test_tool: `39.cli.test.sh d` case d2b: a slow room.sh
+        (sleep 2) plus a read 1s into `cli -r` still shows alpha's G.
+        FAIL without I.3, PASS with it.  `all` 84/0.  Seen once: d3 FAILED
+        in 1 run of 8 (the other 7 passed, d alone passed 6/6).
+        Recorded as a flake; not reproduced.
+  - :39-F29: the display name does not round-trip (11:30, user).  The list
+    middle-cuts SESSION to CLI_W (`c02+cluster+4~112207Z-5f9c25`).  Pasted
+    back as `cli <that> msg` it matched no exact name and no prefix:
+    "no session, box or group".  A prefix of the head alone works, but that
+    is not the string on screen.
+  - [X] I.5 row() takes `head~tail`: a session whose name starts with head
+        and ends with tail, and must still be unique.  CLI_VERSION .12.
+        :test_tool: d5 `a~z` pasted back -> sends to LONG; wrong tail
+        rc!=0.  With the rule removed, 2 of the 3 d5 checks FAIL.  `all` 89/0.
+  - :39-F30: a room hitl reads IDLE, not "waits on a human" (2026-09-27
+    11:55, user on c05: "there is no ASK").  c05 posted hitl 41acb3 to
+    human and ended its turn: its terminal asks nothing (ASK 0 is right),
+    so ACT fell to IDLE (WAIT, no owed done) and the question was only in
+    the room.  WORK already said `41.fleet.anywhere/E hitl`.
+  - [X] I.6 ACT HITL: a WAIT (or IDLE) session whose latest room post is a
+        hitl ($REG.top wi `hitl ...`) shows HITL, sorted right after ASK and
+        painted red.  Header `ASK n HITL n ...|N live/M box|feed` -- the
+        pipe pads and "boxes" are dropped to keep it within 80 cols.
+        CLI_VERSION 2026.09.28.1.  bin/fleet-cluster.md header note updated.
+        :test_tool: 39.cli.test h: a `hitl` fixture row -> HITL, sort and
+        header checks.  With the rule removed, 3 h checks FAIL.  `all` 90/0.
+  - :39-F31: `cli -r` HANGS FOREVER ON BASH 5.2 (ubuntu 24.04; plan 49 T.24,
+    issue 20260928T081733Z-02fe69 by dot-emacs-49).  refresh()'s bare `wait`
+    also waits on logerr's `exec 2> >(while read ..)` process substitution,
+    which never exits; bash 5.3 (26.04, fleet hosts) returns.
+  - [X] I.7 refresh(): keep the `room last` pid and `wait "$rlp"`.
+        CLI_VERSION 2026.09.28.5.
+        :test_tool: clean ubuntu:24.04 ctr on c06 (bash 5.2.21), room-export
+        set mounted, `cli-sessions.sh -r` prints the header, rc=0 (was a
+        120 s timeout).  39.cli.test all 96/0.
+
+* MEASURED 2026-10-01T03:04Z (c09 al_build) -- for Phase J
+  - `cli -r` header: `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0 GONE 0|11 live/8 box`.
+    Busy boxes: c00 c01 c07 c09 c10 cj00 cj07 helix.  Free: the other 23.
+    No live WORK names plan 39 or bin/cli-*.  cj07 36-agent-room-u2
+    (36.agent.room.u2) is the only session near room.py; this phase checks
+    for collisions before each commit.
+  - Group to join: `al_build` (helix al_build, plus c09 and c10 still under
+    their launch names).  The user named the c09 and c10 al_build sessions
+    as the samples.
+  - :39-F32: a /rename does not reach tmux or the room.  c09 and c10 were
+    renamed `al_build` (workspace.yaml `name: al_build`, pane_title
+    `al_build - GitHub Copilot`), but tmux still says
+    `c09+cluster+53,datasets,microcosmo+20260930T130328Z-a92320`.
+    So `cli -r` SESSION is the old slot name, WORK is
+    `53.datasets.microcosmo` (planof parses the NAME), and both are stale.
+    The session does al_build work, and plan 53 was passed back.
+  - :39-F33: tmux 3.6 `set-hook pane-title-changed 'run-shell -b "... #{pane_id}"'`
+    fires on `select-pane -T` and passes the pane id (scratch session hk1,
+    out `%7 hk1`).  Copilot writes the pane title `<name> - GitHub Copilot`.
+    A session that was never renamed has title == `#S - GitHub Copilot`.
+    The rename therefore needs no event from the CLI.
+  - :39-F34: room identity IS the tmux name (room.py me_name = ROOM_FROM |
+    tmux #S).  members() is keyed on `from`, the dispatcher wakes the join
+    line's `tmux` (=NAME:), and cli-feed keys `last` on `from` == session.
+    So a bare tmux rename strands the room membership.  Short names also
+    collide across boxes: helix already owns `al_build`, so c09 and c10
+    `al_build` in the same room would overwrite one membership.
+  - :39-F35: events.jsonl has no rename event and no skill args (the
+    `skill.invoked` data carries no arguments).  The `/exec_plan <path>`
+    text is in the `user.message` content.  A grep over every
+    session-state events.jsonl took 0.02 s on c09 (largest 700 KB).
+  - :39-F36: Copilot CLI hooks (docs.github.com hooks-configuration)
+    include `userPromptSubmitted` with `prompt` in the stdin payload,
+    loaded from ~/.copilot/hooks/*.json and .github/hooks/*.json.  Its
+    output is dropped, so the hook is side-effect only.
+
+  - :39-F37: ca90422 (fix.archive/session-name-is-identity.md, 03:12Z)
+    measured 7 consumers keyed on the tmux session name (room from/members/
+    cursor/claims, slot_list NF==4, slot parse, dispatcher `ours`).  It
+    proposes: tmux name = identity, never renamed; /rename = a LABEL.
+    Window names have 0 consumers (grep bin/ for #W/window_name: none;
+    automatic-rename on, every window is `copilot`).
+
+* KISS decisions -- Phase J (design per F37; my first draft 210dc7b
+  renamed the tmux SESSION + room identity -- superseded)
+  :interrupt_TAKEN_AND_CLOSED: tmux session rename vs label (asked
+  2026-10-01T03:15Z, user unavailable).  Took the reversible option: the
+  label.  It changes 0 identity consumers, and the user's own ca90422
+  ruled the rename "not worth it".  Reverting is one commit.
+  - SESSION column = the /rename label (workspace.yaml `name:` when it
+    differs from #S), else #S.  `cli <label>` resolves to that row.  Room,
+    slots and dispatcher still key on #S, unchanged.
+  - The outer tmux follows the rename through the WINDOW name.  A global
+    `pane-title-changed` hook (tmux-conf.sh) runs `tmux rename-window -t
+    #{pane_id} <X>` when the title is `X - GitHub Copilot` and X != #S
+    (F33).  The status bar shows X with no box (tmux is per-box), and the
+    hook needs no poller and no CLI event.
+  - WORK plan order: copilot args `/exec_plan P`, then the newest
+    `user.message` that starts `/exec_plan P` or `/org_plan P` (F35), then
+    the name (today's rule).
+  - Auto WI = a userPromptSubmitted hook (`room autowi`, F36).  A prompt
+    `/exec_plan P [phase X]` posts `progress "exec_plan NN/X" --wi NN/X` to
+    the session's joined channels.  When no phase is given, X is the first
+    heading that is not DONE.  It does nothing when the session is in no
+    channel.
+  - Out: the `<box>-<adj>-<noun>` birth names and @options for slot data
+    (ca90422 items 1-2).  That is a slot/naming change for plan-route and
+    the dispatcher, not a column change.
+
+* Phase J -- clear `cli -r` columns: SESSION = /rename label, WORK follows /exec_plan  [1/3]  (room wi 39/J, group al_build)
+  - [X] J.1 PROBE emits field 9 = label (workspace.yaml `name:` != #S,
+        else -).  list/toprows show it in SESSION.  row()/targets() also
+        match a label.
+        :test_tool: 39.cli.test case r: fake CLI_STATE_DIR workspace.yaml
+        `name: al_build` for slot `c99+cluster+53,x+T` -> SESSION
+        `al_build`, `cli al_build` resolves to it.  A row with no rename
+        keeps #S.  With the rule removed, r FAILS.
+  - KISS-CUT 2026-10-01 J.2: cli -r SESSION already shows the label (J.1);
+    the tmux window name is cosmetic.  Revive when a human reads window names.
+  - [-] J.2 tmux-conf.sh: `set-hook -g pane-title-changed` -> rename-window
+        to X.  Live on this box: the c09 al_build window reads `al_build`.
+        :test_tool: scratch session `c99+x+1+t`: `select-pane -T 'foo -
+        GitHub Copilot'` -> window `foo`, session name unchanged.  Title
+        `#S - GitHub Copilot` -> window unchanged.
+  - [ ] J.3 PROBE planof: after the args, take the newest events.jsonl
+        `user.message` content matching `^/(exec_plan|org_plan) +(\S+)`.
+        :test_tool: 39.cli.test: fake events `/exec_plan .github/REPL/39.fleet.top.org.txt`
+        for slot name `cX+cluster+53,...` -> WORK `39.fleet.top`.
+  - KISS-CUT 2026-10-01 J.4: J.3 derives WORK from the prompt, so a hook
+    adds a second source of truth.  Revive when room `wi` (not cli WORK) is
+    what is missing.
+  - [-] J.4 `room autowi` plus ~/.copilot/hooks/room-wi.json
+        (userPromptSubmitted), provisioned with the skills.  First check
+        that the hook fires on a slash prompt (positive control: a plain
+        prompt).  If it does not, fall back to one line in the exec_plan
+        SKILL ("post progress --wi NN/X when you take a phase").
+        :test_tool: pipe `{"prompt":"/exec_plan .github/REPL/39.fleet.top.org.txt"}`
+        into it on a scratch channel: one progress line, `wi 39/J`.
+  - [ ] J.5 Rollout (KISS: no tmuxconf stage after the J.2 cut): fleet
+        `git pull`, then per-box
+        rows (`parallel --tag`).  `cli -r` shows c09 and c10 as SESSION
+        `al_build` with their own WORK, and the dispatcher still wakes
+        them (room membership is unchanged).  Bump CLI_VERSION, run
+        39.cli.test all with 0 FAIL, and update the fleet-cluster.md note.
+
+* MEASURED 2026-10-01T06:30Z (c00 rescue) -- for Phase K
+  - User: "cli now always send fail".  Two sends, both a bare `FAILED`:
+    | send                                   | real cause (measured)                          |
+    |----------------------------------------+------------------------------------------------|
+    | `cli c09+cluster+5~062023Z-655a50 ...` | session EXITED 06:22:04 (`cli --all` EXIT col); |
+    |                                        | stale $REG row resolved, remote tmux said      |
+    |                                        | "can't find pane"; same plan 59 now live on c10 |
+    | `cli cj10 /exec_plan 49`               | ssh "Connection timed out during banner        |
+    |                                        | exchange": cj00->sea tunnel stall (finding      |
+    |                                        | 20261001T060249Z-d82867); 4 min later cj10 send |
+    |                                        | path answers in 2.7 s                           |
+  - tmux 3.6 targets with commas are fine (`send-keys -t 'c09+..+53,x,y+..'` rc 0).
+  - send() = ONE `timeout 20 ssh -o ConnectTimeout=8`; stderr only via
+    LogLevel=ERROR; any failure prints `FAILED` and nothing else.
+
+* DONE Phase K -- cli send: retry a transient ssh, name a gone session  [3/3]
+  - [X] K.1 (link "bin/cli-sessions.sh" 27000) send(): ssh rc 255 (transport)
+        -> retry ONCE with ConnectTimeout=20.  A second 255 prints
+        `FAILED ssh: <last stderr line>`.
+  - [X] K.2 send(): remote "can't find pane|session" -> refresh, print
+        `FAILED gone: <s> exited` + `did you mean <live row, same plan>`
+        (never auto-send to it).  Other failures print the stderr line.
+  - [X] K.3 :test_tool: bash bin/39.cli.test.sh k: stub ssh (a) 255 then ok
+        -> `sent`, 2 ssh calls; (b) 255 twice -> `FAILED ssh:`; (c) remote
+        "can't find pane" -> `FAILED gone:` + `did you mean` the live
+        same-plan row.  Then `39.cli.test.sh all` 0 FAIL; pushed.
+        RESULT: k 7/7 (without the fix 1/7); all 112/113, the 1 = `e field
+        count`, which fails on HEAD too (pre-existing, 0f43d5fb note).
+
+* MEASURED 2026-10-01T07:20Z (c00 cli_fix) -- for Phase L
+  - `ASK 0 HITL 0 PERM 0 ERR 0 STALL 0 IDLE 0 DEAD 0 GONE 0|19 live/13 box`
+  - Incident: `cli al_build /exec_plan 02` went to helix's tmux session
+    named `al_build`, not to the al_build room (c01, c09, c15).
+    `cli al_smoke` reached only helix, but 4 rows show SESSION al_smoke.
+  - Last plan-39 worker: c00 `rescue` (WAIT).  Group: al_build.
+
+* Phase L -- cli T: GROUP beats session, /rename-label union, s:NAME  [5/6]
+  - [X] L.1 (link "bin/cli-sessions.sh" 26000) targets(): GROUP > same-named
+        session; `s:NAME` forces the session.  e1bb3127, CLI 2026.10.01.4.
+  - [X] L.2 labelrows(): T = GROUP members UNION rows whose .state f6
+        (/rename label) == T, deduped.  21df88c5, CLI 2026.10.01.5.
+        `cli al_smoke` -> helix al_build, c09 x2, c15 (4/4).
+  - [X] L.3 39-D9 amended to the new order.
+  - [X] L.4 Rollout: fleet `git pull --rebase --autostash`; 17/17 boxes on
+        CLI 2026.10.01.5.
+  - [ ] L.5 :test_tool: extend case_r (KISS: reuse its fake REG, no new
+        case): group G == session name G -> G's members; `s:G` -> the session;
+        label on 2 rows + 1 group row -> 3 targets.  Must FAIL with 21df88c5^.
+        Then `39.cli.test.sh all`: no new FAIL (baseline 112/1, the e field
+        count FAIL is 54 E.3's).
+  - [X] L.7 `cli helix compare X (if no such folder, create it)` died at the
+        prompt: `bash: syntax error near unexpected token '('`.  Bash parses
+        the line BEFORE cli runs, so cli-sessions.sh cannot catch it; send()
+        already relays a quoted message safely (printf %q + send-keys -l).
+        Fix: (link "bin/cli-raw.sh" 0), sourced from ~/.bashrc (interactive
+        only, provision-wsl.sh adds the line).  It sets `alias cli='_cli_raw #'`:
+        the alias expands before parsing and `#` comments out the rest; _cli_raw
+        reads the raw line from `history 1` and pipes the message into
+        `cli T -` (49 Q).  A message with no special characters still re-parses
+        as normal (`cli -r | grep`).  `cli T - <<'EOF'` still works.  One quote
+        pair around the whole message is dropped.
+        :test_tool: `39.cli.test.sh p` 6/6; all = 118/1 (same e FAIL as before).
+        CLI 2026.10.01.7.
+
+* Out of scope (next plan, once C is green)
+  - lserver/wserver busy columns and the allocator that reads
+    `fleet-top.py --json`.  Deferred because an allocator needs the map
+    first; this plan delivers the map.
+  - HTTP exposure.  Revisit only if a consumer cannot use ssh (39-F1).
+  - Self-organization gaps (user 2026-09-27: "with the room/group layer
+    the harness swarm will have the capability to self-organize").
+    Already there: membership = group (39-D7), pull-claim + deps, and
+    spawn-on-unclaimed on dispatched channels.  Missing, in order:
+    1. dispatch any channel with >=1 joined member, not only `fleet`.
+       Groups then start work without a typed hand-off (39-D10).
+    2. an allocator: place spawns by `fleet-top.py --json` plus
+       lserver/wserver busy, not only by `needs`.
+    3. decomposition: a member splits a plan phase into sub-tasks
+       (`--parent`, depth <= 3) without the plan author doing it.
+    4. dissolve: auto-leave when the group's last task closes.
+    -> planned in (link ".github/REPL/40.swarm.self.org.txt" 1) (A-D).

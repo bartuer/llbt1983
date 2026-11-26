@@ -1,0 +1,416 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 68 core.ready.container -- prg+bin2md ready in officeagent-dev on ALL 31 boxes (Azure Linux bundle), one :2222 session per box in room core
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+  Room: `core` (hub cj00wsl, dispatched).  Driver: cj04 oa_smoke.
+
+* TODO Goal [0/3]
+  :USER_VERBATIM_2026-10-02T09:2xZ: "I think a bottle neck for our whole cluster is the
+   ready image, branch and container limited to several box, not evenly spread in whole
+   cluster which easy to laod balance"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "create plan in cluster to push the readiness of wsl
+   host and container on whole cluster to well balance the LLM request, it they only
+   happen on several box, we will see lots of 429 again"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "we need ... box ready with container already have
+   bin2md built in we can join 2222 listen session into the room, we also need ... box
+   which wsl bin2md ready (inclure or other bundle) yes we need the archive have both wsl
+   unbuntu 26.04 and container Azure Linux bundle, and populte to the whole cluster"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "in ssg_agent there is already have the container
+   bundle in archive, check out it" / "cluster need the similar 2 bundle and populate to
+   the whole cluster"
+  :USER_VERBATIM_2026-10-02T09:2xZ: "let me make it clear, not the at least 20 box, but
+   every 31 box!"
+  :USER_VERBATIM_2026-10-02T09:3xZ: "split plan 67 into 2 target, the wls and the container"
+  :USER_VERBATIM_2026-10-02T09:3xZ: "I mean the session in core.container should be session
+   inside container!"
+  :USER_VERBATIM_2026-10-02T09:4xZ: "container should also has the t alias like wsl"
+  :USER_VERBATIM_2026-10-02T09:4xZ: "finally either on wsl or container sesison we can test
+   the prg skill with the powerful bin2md"
+  :USER_VERBATIM_2026-10-02T09:4xZ: "helix has windows desktop docker"
+  - Sibling: (link "/workspace/cluster/.github/REPL/67.core.ready.wsl.org.txt") is the
+    WSL target and owns archive/core.PIN + bin/core-install.sh.  This plan consumes them.
+  - [ ] G1 archive/amd64.arcadia.core.prg_azl3.0.tar.gz (LFS, split if >128 MiB): same
+        bin2md as core.PIN + prg skill + azl3 user-space for the non-static tools,
+        reusing ssg_agent archive/prg-dev.tar.gz layout.
+  - [ ] G2 31/31 boxes: officeagent-dev running, `recipes.sh core -t ctr` -> CORE=ok with
+        the 67 PIN sha; container-up.sh installs the bundle on every (re)create.
+  - [ ] G3 one idle session INSIDE the container (spawned over :2222, me_tier()==ctr)
+        per box joined to room `core.container`; a /prg run on a 3-file folder in that
+        session answers via bin2md --corpus/--query; a 31-task ctr burst lands on
+        >= 25 distinct boxes, max BUSY/box <= 2, 429% < 5%.
+
+* Dependencies
+  - 67 Phase A (core.PIN, core-install.sh).  Phase A here may start in parallel; A2 waits
+    only for the PIN.
+  - ssg_agent container bundle precedent:
+    (link "/workspace/ssg_agent/archive/prg-dev.tar.gz") azl3 rootfs layer (rg jq parallel
+    git, NO bin2md, NO sqlite3), source ~/.copilot/amd64.arcadia.dev.base.azl3.0.tar.gz;
+    restored by (link "/workspace/ssg_agent/scripts/unpack.sh") `--only prg-dev`
+    (untar at /, offline, fails loud on an unsmudged LFS pointer); packed by
+    scripts/pack.sh; seeded by scripts/env_check.sh [4/7]; docker/readme.md.
+  - cluster azl3 naming precedent: archive/amd64.arcadia.emacs30.1_azl3.0.tar.gz.NN.
+  - (link "/workspace/cluster/bin/oa-image-roll.sh") builds the image ON the box (never
+    ship 20 GB), verifies /usr/local/bin/bin2md-golden; pinned NAME=officeagent-dev 16b17c9.
+  - (link "/workspace/cluster/bin/container-up.sh") is where the install hook goes.
+
+* Context
+** C1 why the container tier must be everywhere too
+   - room-dispatch routes `tier ctr` only to boxes with a joined `<box>c` session
+     (room.py me_tier = ctr if /.dockerenv).  Container tasks today can only land on the
+     boxes that are both on the bin2md image AND have a :2222 session -> same 429 crowding
+     as 67 C1.
+** C2 baked image vs bundle
+   - The merge-43f1923 image already bakes bin2md 122f9048.  The bundle is the drift
+     fix: container-up re-applies it, so a box on an older image is still CORE=ok
+     without a 20 GB roll, and the pin moves without a rebuild.
+** C3 access
+   - `fleet-ssh -t ctr` is unreachable on c01-c08 c14 c15 c17 (port map differs, e.g.
+     c01/c02 2224); `<box>ctr` alias does not resolve.  Reliable path: from the WSL tier,
+     `docker exec officeagent-dev ...`.  Session spawn uses `ssh <box>c` (.bashrc prints
+     a cargo warning; harmless).
+
+* MEASURED 2026-10-02T09:25Z
+  - cli -r header: `ASK 0 HITL 1 PERM 0 ERR 0 STALL 0 IDLE 1 DEAD 0 GONE 0|27 live/16 box`;
+    free boxes as in 67 MEASURED.  c13 orch_maintainer (plan 58), cj04 oa_smoke (driver).
+  - Container tier, 31 boxes (docker exec officeagent-dev):
+      | check                                     | ok | red                        |
+      |-------------------------------------------+----+----------------------------|
+      | officeagent-dev running                   | 30 | helix (no docker)          |
+      | os azurelinux-3.0, jq rg parallel sqlite3 | 30 | helix                      |
+      |   pdftotext soffice copilot tmux          |    |                            |
+      | image merge-43f1923 + bin2md 122f9048     | 28 | c13 cj04 (merge-b810074),  |
+      |                                           |    | helix                      |
+      | :2222 session joined to core              |  ? | to measure in D            |
+
+* Main Loop
+** :test_tool:
+   - .github/skills/fleet_ssh/recipes.sh core -t ctr   (extends the 67 B1 recipe; probes
+     via docker exec) -> BOX IMAGE B2M_SHA MISS JOINED CORE
+     green = 31 rows CORE=ok, ONE B2M_SHA == archive/core.PIN.
+** loop: sweep -> red -> fix through bundle / container-up / image roll -> re-sweep.
+
+* Phase L -- session launcher parity: `h` and `t` inside the container
+  :needs: {"tier":"wsl","island":"main"}
+  :MEASURED_2026-10-02T09:40Z c02c: `plan-route.sh slot start c02c ...` created the tmux
+   slot and typed `h 'claude-opus-5-5' --session-id .. --name c02c_68_probe ...`, which died:
+       error: option '-n, --name <name>' cannot be used with option '-r, --resume'
+   Container ~/.bashrc:114 has `alias h="copilot --allow-all --resume --autopilot --model .."`
+   (image-baked), WSL has the provision-wsl.sh §5 `h()` (model arg, no --resume) plus the
+   fleet-shell `t [name] [session]` (attach-or-create tmux `<box>.<name>`, forwards
+   COPILOT_PROVIDER_*).  Container: no `t` at all.  Provider env is present in the
+   container (COPILOT_PROVIDER_BASE_URL=http://host.docker.internal:11434/v1).
+   Everything else for a ctr session already works: room.py me_tier()=ctr via
+   /.dockerenv, room rooms reaches the hubs from c02c, dispatcher on cj00 reaches
+   `c02c`/`c14c`/`cj05c` tmux, room-dispatch host_of() appends "c".
+  - [ ] L1 owned by plan 15 Phase 8 (container provisioning): container-up.sh writes the
+        SAME `h()` + `t` block as WSL into /root/.bashrc (replace the image alias), on
+        every create and on a running container.  This plan only consumes it.
+  - [ ] L2 one real ctr slot: `plan-route.sh slot start <box>c <plan68> probe` -> pane
+        shows copilot running, session joins room core.container with tier=ctr.
+        :test_tool: room rooms | jq -c 'select(.chan=="core.container")' | grep -q '"c02c_68_probe"'
+    :MEASURED_2026-10-02T10:00Z bin/ctr-shell.sh rolled 30/30: `type -t h t` = function
+     function, FLEET_BOX=<box>, COPILOT_AUTO_UPDATE=false.  STILL RED: the `-i` prompt
+     is DROPPED in a tmux-typed launch -- cj05c_68_probe events = session.start,
+     permissions_changed, mode_changed, shutdown (0 user.message), and a 3-way A/B
+     (--session-id+--name / --name only / fresh tmux) gave 0/3 replies.  A manual
+     interactive run with the same flags DID run the prompt.  Next: diff the tmux pane
+     env vs the interactive one (TERM, the cargo-env error at login) before L2 can pass.
+  - [-] L3 ~/.fleet + ~/.copilot/skills inside the container (USER 2026-10-02: "in container
+        there should have ~/.fleet and the ~/.copilot/skills right?" / "we need .fleet in
+        every container").
+    :MEASURED_2026-10-02T09:55Z before: container /root/.fleet EMPTY on 30/30 (WSL 3-6 files);
+     the only mounts are /workspace, /root/.copilot (via /root/.officeagent/copilot) and
+     /agent -- ~/.fleet is not mounted.  room.py falls back to committed bin/<name>, but
+     recipes.sh `name`, fleet-connect.py, cli-restore.py etc read ~/.fleet directly.
+     recipes.sh:67 also called `hostname` (absent on Azure Linux).
+     Skills: /root/.copilot/skills = 7 symlinks into /workspace/cluster/.github/skills,
+     7/7 SKILL.md resolve on 30/30 (exec_plan fleet_ssh frontier kiss org_plan prg room).
+    - [X] bin/ctr-fleet-sync.sh: on the WSL host, docker cp /root/.fleet/* (minus *.bak.*)
+          -> container /root/.fleet.  Rolled 30/30: FLEET=3..5 IPS=6748 (= host).  helix noctr
+          (Phase C2).
+    - [X] recipes.sh name: FLEET_BOX, else `uname -n` minus `ctr`; no `hostname` dependency.
+          cj04c -> `cj04 CPC-bazho-WDPYH 10.12.0.244 main` (rest pass after fleet pull).
+    - [X] wire into plan 15 Phase 8 container-up.sh (8.2) beside ctr-shell.sh, so a recreated
+          container gets ~/.fleet again; a snapshot copy, not a bind -- refresh = re-run.
+          DONE f6b3869: container-up.sh step 4c-quat = safe.directory + ctr-shell + ctr-fleet-sync.
+    - [ ] prg in the container is cluster's (1d5ee2b, 2 weeks old) via the skills symlink;
+          ssg_agent prg (0bf9aad) is newer and has more bin2md benches.  Phase A pin decides
+          which tree the skills dir points at; until then the ctr session runs cluster prg.
+    - [X] repo update is WSL-tier only: /workspace is the host's bind mount (cj05 .git inode
+          33554435 dev 2096 on both tiers).  bin/box-pull.sh in a container -> `SHARED`, no git;
+          flock on .git/box-pull.lock otherwise.  MEASURED 8ca2593: wsl pull 31/31 OK, ctr 30/30
+          SHARED at 8ca2593, fleet 3..4 files, skills 7, name=<box> (c00/c16 via docker exec).
+    - [X] fleet-ssh -t ctr for c00 and c16 LANDS IN cj04's CONTAINER (uname -n CPC-bazho-WDPYHctr,
+          FLEET_BOX=cj04) -- the cross-island landing boxes resolve to a local/proxied address,
+          and :2222 hits the driver.  Silent false green; docker exec over {box}wsl is correct.
+          Also the earlier "FLEET_BOX wrong on c00/c16" was this mis-route, not the containers.
+          MEASURED 09:56Z: `ssh c00c` / `ssh c16c` from the driver land RIGHT (OUQ6Dctr, 3UU99ctr)
+          -- the islands config already has correct <box>c blocks.  Fix lives in L4.3.
+    - [X] c01 container: git `dubious ownership` on /workspace/cluster (add safe.directory).
+          DONE f6b3869: `safe.directory '*'` on 30/30; every container reads HEAD f6b3869.
+    :test_tool: fleet-ssh.sh -t ctr fleet='ls /root/.fleet | wc -l' \
+        ips='test -s /root/.fleet/fleet-ips.json && echo y || echo NO' \
+        skills='ls -L /root/.copilot/skills/*/SKILL.md | wc -l' \
+        name='bash /workspace/cluster/.github/skills/fleet_ssh/recipes.sh name | sed -n 2p | cut -d" " -f1'
+        -> every row: fleet>=3, ips=y, skills=7, name=<box>.
+
+  - [X] L4 ssh legs both ways, no docker exec; survive container recreate
+    :USER_VERBATIM_2026-10-02T10:0xZ: "why docker exec? wsl -> container like ssh devcontainer,
+     and container -> wsl like ssh host, we need such ssh configure update and populate to all
+     31 box and container, notice the container will lost such stuff when reboot"
+    MEASURED 2026-10-02T09:56Z (driver cj04, 31 boxes):
+     container -> WSL: `ssh host` works 30/30 (Host host = 172.17.0.1:2200, written by
+       container-up.sh; mesh <peer>wsl/<peer> via ProxyJump host from bin/ctr-ssh-mesh.sh).
+       Round trip `ssh <box>c 'ssh host uname -n'` -> <host> on 30/30; helix: no container.
+     WSL -> container: `ssh devcontainer` -> "Could not resolve hostname" 31/31 -- the WSL
+       config is rendered whole by bin/ssh-config-islands.sh, which emits <box>c but no
+       `devcontainer`; bin/ssh-devcontainer-fix.sh rightly refuses to append to it.  The WSL
+       side of this leg is plan 67 Phase S (it owns the WSL config).
+     Persistence: RestartPolicy unless-stopped.  /root/.ssh, /root/.bashrc, /root/.fleet are
+       container-layer: they SURVIVE `docker restart` / WSL reboot (cj05: config mtime 09:17,
+       container started 09:16 -- written once by container-up.sh) and are LOST on `docker rm`
+       / image upgrade / recreate.  container-up.sh is the one re-apply path (~L640 Host host,
+       ~L912 ssh-*-fix loop + ctr-ssh-mesh, 4c-quat shell/fleet).  No hand edits in containers.
+    - [X] L4.1 container -> `ssh host` + mesh: already re-applied by container-up.sh; prove it
+          on ONE box by recreate (`docker rm -f officeagent-dev; bash bin/container-up.sh`) and
+          the :test_tool: row stays green (host, h/t, FLEET, safe.directory all come back).
+    - [X] L4.2 needs 67 S1: `ssh <box>wsl 'ssh devcontainer uname -n'` -> <host>ctr, so every
+          WSL session reaches its own container by name, exactly like a devcontainer.
+    - [X] L4.3 fleet-ssh.sh `-t ctr`: dial the islands `<box>c` alias (correct for c00/c16 and
+          cross-island) instead of inventory-ip:2222; the 11 driver-unreachable boxes (c01..c08,
+          c14, c15, c17) re-graded through `<box>c` -- 09:56Z sweep already reached all 30.
+          Drop the `docker exec` fan-out from the plan recipes once this is green.
+    :test_tool: B=c00,..,cj11 (30, helix after C2);
+        parallel --tag "ssh {}c 'uname -n; ssh host uname -n'" ::: ${B//,/ }
+          -> {box}: <host>ctr <host>   on every row;
+        fleet-ssh.sh -b $B -t ctr n='uname -n'  -> <host>ctr of the SAME box on every row;
+        re-run both after the L4.1 recreate -> unchanged.
+    MEASURED 2026-10-02T10:01Z @8f4612b:
+     L4.1 cj05 `docker rm -f` + container-up.sh -> SSHD running, CTR_SHELL installed,
+       CTR_FLEET=3 IPS=6748, API healthy, SSH_DEVCONTAINER_FIX=OK, CTR_SSH_HOST_FIX host=172.17.0.1
+       port=2200, SSHMESH HOSTS=64; then `ssh devcontainer` -> L9RPOctr, `ssh host` -> L9RPO,
+       FLEET_BOX=cj05 (derived), h/t present, HEAD 8f4612b.  Noise: .bashrc:86 /root/.cargo/env
+       missing (harmless, image lacks rust).
+     L4.2 67 Phase S DONE: 30/30 round trip.
+     L4.3 fleet-ssh.sh -t ctr dials `<box>c` when `ssh -G` gives port 2222 (ip:2222 fallback):
+       -b 31 -t ctr -> 30/30 own <host>ctr, FLEET_BOX = row box (c00/c16 fixed, the 11 reached);
+       helix (unreachable) pending C2.
+
+  - [ ] L5 t/h check + copilot version drift (MEASURED 2026-10-02T10:08Z, user probe)
+    t/h are FUNCTIONS (ctr-shell.sh / 39.shell.sh), not aliases: `alias t` -> "not found" on
+     BOTH tiers (cj04 WSL too).  Grade with `type -t t h` in an interactive shell
+     (`ssh -tt devcontainer` -> function function).  fleet-ssh `bash -s` shows `-` because it
+     does not read .bashrc, so it is NOT a valid t/h probe.
+    copilot in the container 1.0.73 on 28/30 (c02, c14 1.0.91) vs WSL 1.0.91 on 30/30;
+     COPILOT_AUTO_UPDATE=false pins the old one.  Suspect for the L1 `-i` prompt drop.
+    :USER_VERBATIM_2026-10-02T10:06Z: "there is no alias t and h on container, /org_plan update
+     68 and fix it!"  (user probe: `ssh devcontainer 'alias t'` -> not found)
+    - [X] recreate wiped the ctr h block: container-up.sh step 5d untars the emacs bundle,
+          which ships its OWN root/.bashrc (6568 B, mtime 2026-09-28 08:20) -> overwrote the
+          block 4c-quat had appended.  MEASURED cj05 after L4.1 `docker rm -f`: CTR_SHELL=
+          installed but 0 `ctr h` blocks, .bashrc mtime = bundle's, COPILOT_AUTO_UPDATE unset.
+          FIX a96d046: ctr-shell moved to new step 5e AFTER the emacs untar, graded by
+          CTR_SHELL_BLOCK=1.  Re-recreate cj05 -> EMACS installed, CTR_SHELL_BLOCK=1, API healthy.
+    - [X] fleet grade (interactive, `ssh -tt <box>c`, 30 boxes) MEASURED 10:13Z:
+          30/30 `T=function H=function AU=false FB=<row box>`.  helix pending C2.
+    - [X] L5.1 FIRST test 1.0.73 as-is (cj05c, AUTO_UPDATE=false now set by 5e): inside the
+          container `tmux new -d -s cj05_68_t73` -> send-keys `h claude-opus-5-5 --autopilot
+          -i '<room join core.container; post finding "1.0.73 tmux ok">'` Enter.  Pass = a
+          user.message in that session's events.jsonl AND the finding lands in core.container
+          within 3 min.  The earlier 0/3 (09:3xZ) ran BEFORE 5e and with the c02/c14 self-update
+          race, so it is not proof that 1.0.73 is the cause.
+          :USER_VERBATIM_2026-10-02T10:17Z: "add WI to upgrade the copilot inside container to
+           1.0.91 but first test the 1.0.73 actaully will not block tmux wrap and join room"
+          MEASURED 2026-10-02T10:20Z cj05c (1.0.73, AUTO_UPDATE=false):
+            - tmux wrap OK: TUI came up in the pane, autopilot, model banner.
+            - `-i` prompt DROPPED again (0 user.message after 60 s), but a TYPED prompt
+              (send-keys text, then Enter) -> user.message=1, agent ran tools.  So the CLI
+              and tmux are fine; `-i` on 1.0.73 is the defect -> L5.2 upgrade stands.
+            - `room post` from the container HUNG: cross-region hubs (c00wsl/c16wsl) were
+              unreachable.  ctr-ssh-mesh.sh used `ProxyJump host` = the host dials the raw
+              10.30 ip, but the host itself reaches odsp/sydney only through a ProxyCommand
+              (sea tunnel).  FIX f6971d4: if the host's `<box>wsl` is a ProxyCommand, the
+              container relays `ssh host ssh -W 127.0.0.1:<port> <box>wsl`.  Rolled 30/30:
+              HUBS=3/3 from every container.  fleet-connection.json stays 31 nodes (a
+              container's reach = its host's + 1 hop; no second edge set).
+    - [X] L5.2 upgrade the container copilot to 1.0.91 (= WSL), whatever L5.1 says: container
+          copilot is /app/node_modules/.bin/copilot (image-owned, npm-loader); WSL is
+          /usr/bin/copilot.  `npm i -g @github/copilot@1.0.91` in the container + PATH so
+          `command -v copilot` -> the global one; wire into container-up.sh after 5e (pin =
+          `copilot --version` on the host, so it follows WSL).  Roll 30/30; re-run L5.1 on 1.0.91.
+          :test_tool: fleet-ssh.sh -b $B -t ctr v='copilot --version | head -1'  -> 30 x 1.0.91
+          - MEASURED 2026-10-02 10:4xZ: DONE @8e165a3 (L+ bin/ctr-copilot-pin.sh, container-up 5f).
+            - NOT npm i -g (network per box) and NOT unpinning AUTO_UPDATE (self-update races the
+              launch and drops -i, c02c/c14c).  The host's own ~/.cache/copilot/pkg/linux-x64/<V>
+              (V = host `copilot --version`) is docker cp'd to the same path in the container;
+              /root/local/bin/copilot = `exec node <pkg>/index.js` (precedes /app/node_modules/.bin).
+              COPILOT_AUTO_UPDATE=false stays -> deterministic, follows WSL.
+            - :trap: 1.0.91 opens a "Do you trust the files in this folder?" modal for an untrusted
+              cwd (/root) that eats the -i launch -> script pre-trusts /workspace + /root in
+              /root/.copilot/config.json.
+            - re-run L5.1 on cj05c: tmux + `h ... --session-id=<uuid> -i "reply with just: PONG"`
+              -> user.message=1, pane `● PONG`.  -i defect GONE; typed-prompt workaround retired.
+            - rollout: COPILOT=1.0.91 installed 29 + already 1 (cj05); test_tool -> 30 x 1.0.91.
+    :test_tool: printf 'echo RR T=$(type -t t) H=$(type -t h) FB=$FLEET_BOX AU=$COPILOT_AUTO_UPDATE\nexit\n'
+        | ssh -tt <box>c  -> `RR T=function H=function FB=<box> AU=false`; copilot --version == WSL's
+
+* DONE Phase V -- cli sees container sessions: BOX `<box>c` [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-10-02T09:4xZ: "the box column in cli should have c to indicate the
+   session come from the container"
+  :USER_VERBATIM_2026-10-02T09:5xZ: "what we are doing is expand the box namespace from 31
+   to 62"
+  :decision: `<box>c` is a first-class box name (31 WSL + 31 ctr = 62), not a decoration.
+   Every box-keyed path must treat it as its own box: $REG f1, the header `N box`, BOX
+   targets (`cli c14c`), attach/send (`ssh c14c`, ~/.ssh Host alias), room-dispatch
+   host_of(), and the fleet-top feeder (`-b c14c`).  The fleet-ips.json source list stays
+   31; the ctr half is derived per box (officeagent-dev running), so it is never listed twice.
+  :MEASURED_2026-10-02T09:48Z: 30/31 boxes have officeagent-dev up (`docker ps`, 0.12 s);
+   only c14 has copilot inside it: tmux pr_a, pr_b (c14c_68_probe gone).  `cli -r` shows
+   NEITHER -- PROBE only lists the WSL tmux server.  PROBE run via
+   `docker exec officeagent-dev bash -c "$PROBE" _ c14c` prints both rows correctly.
+   The container also has /workspace/cluster/bin/orch-collect.py (72b2537), and the
+   feeder needs no change (fleet-top ssh's to `b.name`, so `c14c` already works:
+   ~/.ssh/config Host c14c).  room-dispatch host_of() already uses the same `<box>c`.
+  - [X] V1 probe_one: on the same ssh, if officeagent-dev is running, also run PROBE (and
+        orch-collect --rows) through `docker exec` with b=`<box>c`.  Rows go into $REG
+        as box `<box>c`, so attach/send (`ssh <box>c`), BOX targets and the feeder all
+        work unchanged.  Bump CLI_VERSION.
+        :test_tool: cli -r | awk '$2 ~ /^c[j0-9]*[0-9]c$/' | grep -c .   -> >= 1 (c14c pr_a/pr_b)
+  - [X] V2 no regression: the WSL rows/box count are the same as before (header N box counts
+        `<box>c` as its own box); a box with no container adds nothing.
+        :test_tool: bash -n bin/cli-sessions.sh && cli -r | head -1
+  :MEASURED_2026-10-02T09:55Z: before `37 live/18 box`; after `38 live/19 box`, new row
+   `cj05c cj05c_68_probe BUSY` (the c14c pr_a/pr_b had exited); diff of BOX+SESSION vs
+   baseline = only that row.  62/62 `<box>c` ssh aliases resolve; the feeder map carries
+   cj05c; `cli cj05c` resolves the box target.
+
+* Phase A -- Azure Linux core bundle
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] A1 core-bundle.sh ctr: start from ssg_agent prg-dev layer, add sqlite3 (+ libs),
+        bin2md (PIN), prg skill, install.sh, PIN ->
+        archive/amd64.arcadia.core.prg_azl3.0.tar.gz(.NN); LFS commit + push.
+  - [ ] A2 core-install.sh azl3 branch: untar at /, tdnf only what the layer lacks, same
+        `--check` line with tier=ctr image=<tag>.
+        :test_tool: docker cp the bundle into cj04 officeagent-dev && docker exec officeagent-dev bash /usr/local/share/core/install.sh --check | grep -q 'CORE=ok'
+
+* Phase B -- container-up installs it + populate to 30 docker boxes
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] B1 container-up.sh: after create/start, `docker cp` + install.sh (no-op when the
+        PIN matches); fail loud on CORE=FAIL.
+  - [ ] B2 every docker box: pull cluster (LFS) -> container-up.sh (or exec the installer
+        on the running container -- no restart of busy sessions).
+        :test_tool: .github/skills/fleet_ssh/recipes.sh core -t ctr | grep -c 'CORE=ok'  -> 30
+
+* ABORT Phase C -- the 3 red boxes
+  :USER_VERBATIM_2026-10-08T06:18Z: "81/E accept, DONE 84/E accept, DONE, 84/A rerun, 272/Z ABORT, 68 C/D ABORT, 54/Z retry 84D hold other fix ready"
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] C1 c13, cj04: `recipes.sh maint <box>` window, then bin/oa-image-roll.sh to
+        merge-43f1923 (cj04 hosts the driver -- roll when oa_smoke is idle).
+  - [ ] C2 helix: Docker Desktop (Windows) is present -- MEASURED 09:4xZ
+        `/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe images` lists
+        officeagent:devlatest 18.7G, NO container running; WSL `docker` absent.
+        Bring officeagent-dev up through docker.exe (container-up.sh with
+        DOCKER=docker.exe, or Desktop WSL integration), publish :2222, roll to
+        merge-43f1923.  plan 15 G7 MEASURED: helix "INFO=DOWN = Docker Desktop, n/a" --
+        that n/a is now in scope.
+        :interrupt_TAKEN_AND_CLOSED: exempt-or-move question -- answered by
+        :USER_VERBATIM_2026-10-02T09:4xZ: "helix has windows desktop docker".
+        :test_tool: .github/skills/fleet_ssh/recipes.sh core -t ctr | grep -c 'CORE=ok'  -> 31
+
+* ABORT Phase D -- one idle session INSIDE each container joined to `core.container`
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] D1 svc-reconcile `core` ctr cell (same handoff to c13 as 67 C1).
+  - [ ] D2 per box (needs Phase L): `ORCH_PROMPT='room -c core.container post join ..
+        --repos cluster,ssg_agent; then wait' plan-route.sh slot start <box>c <plan68> D`
+        -> tmux slot <box>c_68_D INSIDE the container (over :2222).  Gate per box:
+        officeagent-dev running AND core-install --check CORE=ok, else skip.
+        Respect SLOT_CAP and the 66 BUSY cap.
+        :test_tool: room rooms | jq -r 'select(.chan=="core.container").joined[]' | grep -c '^[a-z0-9]*c_68_'  -> 31
+
+* Phase R -- container sessions survive a container recreate (repair parity with WSL)
+  :needs: {"tier":"wsl","island":"main"}
+  :USER_VERBATIM_2026-10-02T12:2xZ: "now the session in repair room take care of container
+   session? if not /org_plan add WI to support repair container session"
+  :MEASURED_2026-10-02T12:25Z: answer is NO.  c06_67_idle rolled c02 to merge-71430a5
+   (maint window 12:10-13:10Z) -> officeagent-dev recreated -> c02c_68_probe tmux gone,
+   room still listed it joined, nobody noticed.  Repaired BY HAND from cj05: session-state
+   bfee4e9a.. survived (host mount /root/.officeagent/copilot -> /root/.copilot), so
+   `docker exec` tmux new-session -s c02c_68_probe -e ORCH_SID=.. + `h M --resume=SID
+   --autopilot -i <rejoin>` -> pane node, BUSY in `cli -r` as c02c.
+   Gaps: inside the ctr there is no systemd, no /usr/local/sbin/cli-restore.py, no
+   ~/.copilot/tmux-manifest; svc-reconcile posts only tier wsl; container-up.sh starts
+   /bin/entry (sshd) but no restorer.  `room recover` already sees `<box>c` claimants
+   (cli -r carries ctr rows since Phase V), so reopen-on-death works; the missing part is
+   putting the slot BACK.
+  :ROOT_CAUSE_2026-10-02T15Z: fix.archive/ctr-sessions-crash-image-roll.issue.md (142ddec,
+   repair f3a545): c14c/cj05c/c02c "crashes" = oa-image-roll.sh `docker rm -f` (svc-reconcile
+   8fdd8b ~12:31Z, no maint; c02 twice: 267 A.6 + m49build 12:47Z).  No CLI fault, no OOM.
+  - [X] R0 oa-image-roll.sh: `cli-restore.py save --force` in the ctr BEFORE `docker rm -f`
+        (manifest on the bind mount), then grade the new ctr's restore-all RESULT -> CTRSESS.
+        :MEASURED aa70073: bash -n ok; path exercised on the next roll.
+  - [X] R1 (as built, aa70073 + 37e3873) cli-restore.py is container-aware (/.dockerenv:
+        boot = btime + PID 1 starttime -- btime alone is the HOST's, so a recreate read as
+        "same boot"; SKIP += api-server; finding `ctr-recreate box=<b>c` -> repair), run from
+        /workspace/cluster/bin (bind mount = always current, no docker cp).  Started by
+        container-up step 5g AND by the host's 60 s save-all tick (`ctr_ensure`), because
+        container-up.service is installed on 0/30 boxes.
+        :MEASURED 2026-10-02T15:53Z: fleet sweep 30/30 ctrsup=y (helix unreachable);
+        c14 boot_time = 12:31:33Z == docker StartedAt; c02 manifest = c02c_68_probe row
+        (sid bfee4e9a, groups core.container,core); c15 probe save -> kill -> restore = back.
+  - [X] R5 oa-image-roll.sh posts `maint box=B until=+45m` to repair before the rm and exits
+        A6ROLL=HOLD when another author holds an active window on B (FORCE=1 overrides).
+  - [X] R6 needs.llm:false skips the rl429 gate (room_gate._refuse llm=, room.gate,
+        room-dispatch spawn).  A respawn makes no model call; 304395 starved on rl429.
+        :MEASURED: _refuse(rl429=5) -> 'rl429 5>=3' / llm=False -> ''; room-dispatch.test OK.
+  - [ ] R7 (deferred) `cli -r` DEAD state for a joined `<box>c` session whose tmux is gone.
+  - [-] R1-orig (superseded by R1 as built) container-up.sh, after the sshd block: docker cp bin/cli-restore.py to
+        /usr/local/sbin/ and `docker exec -d $NAME setsid python3 /usr/local/sbin/cli-restore.py
+        supervise` (the helix no-systemd path, 54 D.1; lock /run/cli-restore-supervise.lock
+        makes a second start a no-op).  The manifest lives in the mounted ~/.copilot, so it
+        outlives the container.
+        :test_tool: docker exec officeagent-dev sh -c 'pgrep -f "cli-restore.py supervise" && test -s /root/.copilot/tmux-manifest'
+  - [ ] R2 restore keeps the room join meaningful: a restored ctr slot comes back IDLE under
+        its OLD name (cli-restore default, no -i), so its last `join` line is valid again and
+        the dispatcher can wake it -- no new join post.  Only if the pane is gone for >
+        ROOM_DEAD_AFTER does `room recover` post `leave why=dead` (54 H.1, unchanged).
+        :test_tool: room in c02c_68_probe | jq -r .chan | grep -qx core.container
+  - [ ] R3 E2E on one box during its own maint window (recipes.sh maint <box>): note the
+        `<box>c` rows in cli -r, `docker rm -f officeagent-dev && bin/container-up.sh`, then
+        within 2 min the same `<box>c` SESSION names are back in `cli -r` with the same sid.
+        :test_tool: diff <(cli -r | awk '$2=="<box>c"{print $3}' | sort) /tmp/before.<box>c   -> empty
+  - [X] R4 roll: done by host pull + `cli-restore.py ctr-ensure` sweep, 30/30 (37e3873).
+        Immediate repair: c14_container_core (4bc9b027) + cj05_68_t73 (18ea4443) back via
+        `cli-restore.py restore --lost --window 3600` in ctr, both at ❯, still joined core.
+  - [-] R4-orig roll: B2's fleet container-up pass carries R1 to every docker box; record the
+        result in fix.archive/core-ready-everywhere.md (container restore recipe).
+
+* ABORT Phase Z -- integrate E2E: container burst + 429 check
+  :status: ABORT (deps 68/C,D aborted by human 2026-10-08); room b05cb6 closed
+  :needs: {"tier":"wsl","island":"main"}
+  - [ ] Z1 post 31 unpinned `tier ctr` tasks to `core.container`: run the ssg_agent `prg`
+        skill on a 3-file folder (csv+xlsx+pdf) -> bin2md --corpus -> schema -> SQL ->
+        rowid addresses; done_when = answer cites rowid addresses from bin2md --query.
+  - [ ] Z2 record distinct boxes (>= 25), max BUSY/box (<= 2), 429% (< 5%) as MEASURED
+        + append to fix.archive/core-ready-everywhere.md.
+        :test_tool: room -c core.container tasks | jq -r 'select(.state=="done").claimant' | sort -u | wc -l ; cli llm
+  - [ ] Z3 flip Goal; tell 267 (room core) stage-2 can run on any of 31 containers.

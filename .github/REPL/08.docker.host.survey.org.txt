@@ -1,0 +1,257 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 08 docker host survey — Windows vs WSL, and the reboot-persistence drawback
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :frontier_decisions:
+  :decision: Pure comparative SURVEY — Docker-on-Windows vs Docker-in-WSL —
+             ending in a written conclusion.  NO remediation, NO migration
+             build.  (user ruling 2026-09-16, plan_intent=B-diagnose,
+             windows_clue="pure survey to have a conclusion write up")
+  :rejected: A-remediate (systemd + Windows scheduled task) -- user wants the
+             decision write-up first, not a fix.
+  :rejected: C-migrate (k3s / Hyper-V VM) -- out of scope; the survey MAY
+             recommend it but this plan does not build it.
+  :decision: Filed as 08, not 06.  06 holds the live, in-progress
+             06.service.stage plan; overwriting it would destroy work.
+  :rejected: overwrite 06 -- clobbers an unrelated in-progress plan.
+  :end:
+
+* Goal [1/1]
+  A single written CONCLUSION, backed by a per-box evidence table, that
+  answers ONE question for whoever owns the pool image:
+
+    Should the container runtime live on the **Windows** tier
+    (Docker Desktop) or inside the **WSL** distro (Docker CE)?
+
+  and states, with measured numbers, the cost of the drawback the user
+  named:
+
+    docker in WSL: on WSL shutdown/reboot the engine and containerd stop,
+    running containers vanish, and NOTHING on the Windows Desktop side
+    shows that it happened.
+
+  - [X] GOAL the write-up (a fix.archive/ doc) exists, cites the evidence
+        table, and gives a defensible recommendation with the tradeoffs
+        that drove it.  This is a SURVEY — the deliverable is the
+        conclusion, not a changed box.
+
+  :SURVEY_NOT_A_FIX — this plan changes NO box state.  It measures, tables,
+   and concludes.  If a reader wants remediation, that is a NEW plan the
+   conclusion may point at (systemd+scheduled-task, or k3s).  Do NOT drift
+   into fixing what you measure.
+
+* Dependencies [2/2]
+  What must be true to run the survey at all.
+
+  - [X] D1 the ssh fleet answers.  Box list is DISCOVERED from
+        ~/.ssh/config, never hardcoded (per fleet_ssh skill).  MEASURED
+        2026-09-16: config carries stems m01..m05; all reachable as
+        `mNNwsl`.  Confirm before sweeping:
+        #+begin_src bash
+        grep -iE '^Host (m|c)[0-9]' ~/.ssh/config | awk '{print $2}'
+        #+end_src
+
+        :MEASURED_2026-09-16: 5 stems discovered, none hardcoded:
+        m01wsl m02wsl m03wsl m04wsl m05wsl
+
+  - [X] D2 the fleet_ssh wrapper is the transport (R-FLEET: per-box rows,
+        never a fleet verdict; ControlPath=none so a cached mux does not
+        predate the reboot under test).
+        (link ".github/skills/fleet_ssh/fleet-ssh.sh" 0)
+
+* Context [3/3]
+  Prior measured facts this survey builds on — do not re-derive, cite.
+
+  - [X] C1 the two runtimes are ALREADY distinguishable and ALREADY
+        surveyed once.  Docker Desktop is image-baked on a MINORITY of
+        boxes (3 of 8 sampled), everything else runs Docker CE in WSL;
+        `Server.Platform.Name` and presence of `docker0` are the
+        discriminating reads (context/DockerRootDir are identical and
+        MISLEAD).
+        (link ".github/REPL/fix.archive/docker-desktop-licence-exposure.md" 0)
+
+  - [X] C2 the WSL drawback is already NAMED in the k3s handover: WSL
+        instances stop when the Windows user logs off; no systemd by
+        default so a service does not auto-start; the ext4 vhdx is on C:.
+        These are the mechanisms behind "containerd disappears on reboot".
+        (link ".github/REPL/fix.archive/k3s.md" 0)
+
+  - [X] C3 the container depends on FIVE things from the WSL distro
+        underneath it — so "the engine restarts" is necessary but not
+        sufficient; a survey of persistence must note what else dies with
+        the distro (bind mounts, host.docker.internal endpoints).
+        (link ".github/REPL/fix.archive/wsl-provides-five-things.md" 0)
+
+* Main Loop [3/3]
+  :test_tool: the fleet_ssh sweep IS the test.  Each work item below is a
+   column added to the evidence matrix.  Run every probe through
+   `fleet-ssh.sh` (or a `-b`-scoped subset), read the per-box table, and
+   stop when the matrix answers the survey question — do NOT chase a red
+   cell into remediation (that is a different plan).
+
+   Discipline (per org_plan): run the sweep in ONE shell, write the
+   conclusion in ANOTHER; never mix measuring and authoring in one run.
+
+  - [X] L1 WHERE does the engine live, per box — the discriminator.
+        This is the axis of the whole survey: Windows tier vs WSL tier.
+        #+begin_src bash
+        .github/skills/fleet_ssh/fleet-ssh.sh \
+          platform='docker info --format "{{.OperatingSystem}} / {{.ServerVersion}}" 2>/dev/null || echo DOWN' \
+          docker0='ip -o link show docker0 >/dev/null 2>&1 && echo yes || echo no' \
+          root='docker info --format "{{.DockerRootDir}}" 2>/dev/null'
+        #+end_src
+        Read: Platform "Docker Desktop" => Windows tier; "Docker Engine -
+        Community" + docker0 present => WSL/CE tier.  (C1: root dir does
+        NOT discriminate — ignore it as a tell, keep it only for the record.)
+
+  - [X] L2 the DRAWBACK, measured: does the engine come back on its own,
+        and does anything survive?  Probe the auto-start posture WITHOUT
+        rebooting (a survey observes; it does not perturb the fleet):
+        #+begin_src bash
+        .github/skills/fleet_ssh/fleet-ssh.sh \
+          systemd='[ -d /run/systemd/system ] && echo yes || echo no' \
+          docker_enabled='systemctl is-enabled docker 2>/dev/null || echo n/a' \
+          restart_policies='docker ps -q | xargs -r docker inspect -f "{{.HostConfig.RestartPolicy.Name}}" 2>/dev/null | sort | uniq -c | tr "\n" ";" || echo none'
+        #+end_src
+        Read: systemd=no OR docker not enabled => engine will NOT auto-start
+        after a WSL restart (the user's drawback, confirmed structurally).
+        restart_policies="no"/"none" => even with the engine up, containers
+        do not return.  This is the cost side of the WSL column.
+
+        :interrupt_TAKEN_AND_CLOSED: CLOSED BY MEASUREMENT, not by asking
+        (exec_plan rule 4, rung 2: "answerable by measurement" outranks
+        ask_user).  The question presupposed there are containers whose
+        disappearance a reboot could demonstrate.  MEASURED 2026-09-16,
+        and the presupposition is FALSE:
+
+            BOX  ALL_CONTAINERS  RUNNING
+            m01  0               0
+            m02..m05  0          0
+
+        A reboot would therefore produce an EMPTY "vanished" row — it
+        perturbs a box someone may be using and proves NOTHING, because
+        `docker ps -a` is already 0 everywhere.  Survey stays
+        OBSERVATION-ONLY; the structural evidence (binary ABSENT on 4/5,
+        socket-activated on m01, restart policy set on 0 containers) is
+        strictly stronger than the reboot would have been.
+        :NO_USER_VERBATIM: the user was never asked — deliberately.
+
+  - [X] L3 the "no clue on Windows Desktop" claim, made concrete.  On the
+        Windows tier, is there ANY signal that the WSL engine died?
+        (win tier => PowerShell probes, per fleet_ssh -t win trap.)
+        #+begin_src bash
+        .github/skills/fleet_ssh/fleet-ssh.sh -t win \
+          os='(Get-CimInstance Win32_OperatingSystem).Caption' \
+          desktop_svc='(Get-Service com.docker.service -ErrorAction SilentlyContinue).Status' \
+          desktop_gui='@(Get-Process "Docker Desktop" -ErrorAction SilentlyContinue).Count'
+        #+end_src
+        Sanity-check the tier first (fleet_ssh trap: -t win once answered
+        from Linux): os should be a Windows caption, never "Linux".
+        Read: on a WSL-CE box, com.docker.service is ABSENT and no Docker
+        Desktop process exists => the Windows side is BLIND to the WSL
+        engine's state.  That absence IS the "no clue" evidence.
+
+* Conclusion [2/2]
+  The deliverable.  Compress L1..L3 into a decision, per R-FLEET (per-box
+  rows, no single fleet verdict — the recommendation is about the IMAGE
+  choice, not a health grade).
+
+  - [X] W1 write the evidence table: one row per box, columns
+        WHERE(L1) / AUTOSTART(L2) / WIN_CLUE(L3).  Keep the three cell
+        states distinct (value / - / (unreachable)) per fleet_ssh.
+
+        :MEASURED_2026-09-16: mNN (mesh) and cNN (relay) are the SAME five
+        boxes at two tiers: m01=c01 ... m05=c05.
+
+        | box | WHERE (L1, WSL tier)        | AUTOSTART (L2)          | WIN_CLUE (L3, Windows tier)       |
+        |-----+-----------------------------+-------------------------+-----------------------------------|
+        | c01 | Docker CE 29.8.0, docker0   | enabled+active, socket  | Desktop 4.51.0 svc Running, GUI 0 |
+        | c02 | ABSENT (no docker binary)   | not-found / inactive    | Desktop 4.51.0 svc Running, GUI 0 |
+        | c03 | ABSENT (no docker binary)   | not-found / inactive    | Desktop 4.51.0 svc Running, GUI 0 |
+        | c04 | ABSENT (no docker binary)   | not-found / inactive    | Desktop 4.51.0 svc Running, GUI 0 |
+        | c05 | ABSENT (no docker binary)   | not-found / inactive    | Desktop 4.51.0 svc Running, GUI 0 |
+
+        :THE_FINDING_THAT_REFRAMES_THE_QUESTION — the Windows engine is
+        NOT a Linux-container host.  MEASURED on the Windows tier:
+
+            OSType=windows   Isolation=hyperv   ServerVersion=20.10.13
+            OperatingSystem="Windows 10 Enterprise ... Build 26200.9445"
+            (c05: NO_ENGINE -- service Running but engine not answering)
+
+        So Desktop and CE are NOT two ways to run the same workload here:
+        Desktop is in WINDOWS-CONTAINERS mode and cannot run the fleet's
+        Linux images at all.  The survey question "Windows tier or WSL
+        tier?" therefore has only ONE viable answer today, and it is not
+        a preference.
+
+        :SYSTEMD_IS_PRESENT_ON_ALL_FIVE — /run/systemd/system exists and
+        /etc/wsl.conf carries systemd=true on 5/5.  C2's "no systemd by
+        default" is thus ALREADY REMEDIATED on this fleet; the autostart
+        half of the drawback does not apply as written.
+
+        :CONTROL_THAT_MAKES_"ABSENT"_READABLE — c01 answers with a real
+        version through the identical probe, so ABSENT on c02..c05 is a
+        real per-box result, not a broken probe.  And the Windows tier
+        answered a Windows caption on 5/5, so -t win truly landed on
+        Windows (the fleet_ssh tier trap).
+
+        :A_CONFIG_GAP_IS_NOT_A_MEASUREMENT — the first -t win sweep
+        returned (unreachable) on 5/5 because ~/.ssh/config had ZERO
+        cNNwin blocks, not because Desktop was missing.  Reading that as
+        "no Windows signal" would have inverted the conclusion.  Fixed by
+        the CORRECT repair: `python3 bin/fleet.py sshconfig`, which
+        already emits all 16 cNNwin blocks with the right relay ports
+        (c01->2301 ... c05->2305, confirmed independently by ssh-keyscan:
+        all five answer OpenSSH_for_Windows_9.5).  The live config had
+        drifted to mesh-only (sv + m01..m05wsl) and lost a whole TIER.
+        R-ALIAS's "regenerate rather than read", hit from a new angle.
+
+  - [X] W2 write the conclusion doc under
+        `.github/REPL/fix.archive/docker-host-windows-vs-wsl.md` with:
+        - the tradeoff both ways:
+          * WSL/CE: local-disk perf, licence-clean, BUT dies with the
+            distro, no auto-start without systemd+enable, no Windows-side
+            signal, and takes the five distro-provided deps (C3) down with it;
+          * Windows/Desktop: survives WSL restarts and has a tray/service
+            signal, BUT licence-bound per install (billable while dormant),
+            and host.docker.internal may resolve to Desktop's VM net.
+        - a defensible RECOMMENDATION grounded in the measured rows, and
+        - a one-line pointer to the remediation/migration plans this survey
+          deliberately does NOT execute (systemd+scheduled-task; or k3s).
+        Commit it (durable finding => fix.archive/, per org_plan).
+
+* Follow-up — SURFACED BY THIS SURVEY, NOT EXECUTED BY IT [0/2]
+  :UNLABELED_BY_CONVENTION — a new work-item group added mid-execution
+  carries no TODO/DONE label; the user reviews and labels it (org_plan).
+
+  :WHY_THIS_IS_NOT_IN_THE_SURVEY — plan 08 is :SURVEY_NOT_A_FIX:.  These
+  two items change box state and the conclusion only POINTS at them.  They
+  are recorded here so the finding is not lost, not so it is done here.
+
+  - [ ] F1 Docker CE is ABSENT on c02..c05 — the harness tier's middle
+        link is not "stopped", it is NOT INSTALLED.  Plan 07's context
+        records `docker ps` empty fleet-wide and calls the middle link
+        down; this survey supplies the cause.  R-REPEATABLE's TWO HALVES
+        both apply: install on the four boxes AND put it in the
+        provisioning script (bin/container-up.sh is the natural owner) or
+        the next box is born wrong.
+        :BLOCKS: plan 07 Phase 1 (bring the chain up) on 4 of 5 boxes.
+
+  - [ ] F2 `com.docker.service` is a FALSE-GREEN and must not be used as
+        a readiness signal.  MEASURED: Running on 5/5 including four boxes
+        with no Linux engine and one (c05) whose own Windows engine
+        answers NO_ENGINE.  Any probe must ask the tier that will RUN the
+        container (bin/service-ready.sh, bin/harness-ready.sh).
+        :test_tool: bin/rules-audit.sh  (add a rule if this is gradeable)

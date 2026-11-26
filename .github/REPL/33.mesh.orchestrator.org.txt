@@ -1,0 +1,202 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 33 mesh.orchestrator — run hundreds of GHCP CLI sessions across the 31-box mesh as one team
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule — the per-repo instructions are the
+  single source of truth.
+
+  :THE_THREE_THAT_BITE_HERE, by name only: R-FLEET (one row per
+  SESSION, never "12 sessions healthy"), R-MEASURE (a status that
+  cannot read red is not a status), R-REPEATABLE (every dispatch is a
+  script; a session started by hand is invisible to the orchestrator).
+
+* WHY THIS PLAN EXISTS
+  User 2026-09-26, right after the 31x31 :2200 matrix read 961/961:
+  "based on our 930 connection ssh mesh, it is time to build
+  orchestrator on mesh ... the main resource we want to have a good
+  management except the CPU/MEM is the LLM endpoint (lserver) and GHCP
+  CLI session (can up to 5 on each box) and the test framework
+  (tserver, aserver, wserver) ... tmux wrap it, name the session like
+  host.repo.plan.WI ... link those hundreds session into a chat group
+  ... orchestrator resume or pick up new session to finalize the plan
+  (in distributed way) ... /org_plan create or draft multiple org
+  plans, we can leverage the sessions to finish the architecture and
+  design research in parallel".
+
+  This is the UMBRELLA.  It owns the architecture, the resource model
+  and the dispatch of four research plans (34-37) onto four boxes, so
+  the design itself is the first workload the mesh runs.
+
+* PRIOR ART IN THIS REPO (/prg over .github/REPL, 2026-09-26)
+  : rg -ic 'k8s|k3s|kubernetes|kubectl|orchestrat' .github/REPL
+  20 files hit; the load-bearing ones:
+
+  | file                                        | what it settled                          |
+  |---------------------------------------------+------------------------------------------|
+  | fix.archive/k3s.md                          | raw 09-07 transcript: "30 boxes as k8s?" |
+  | fix.archive/orchestration-shape.md          | RULING: no k8s — 4 framings answered     |
+  | fix.archive/three-gateway-decision.md       | don't stretch a control plane over regions |
+  | fix.archive/fs-recommendation-k3s.md        | fs notes, moot with no cluster           |
+  | 27.plan.router.org.txt  [DONE]              | `bin/plan-route.sh`: pull + tmux + agent + --watch |
+  | 28.agentic.orchestrator.org.txt [partial]   | pre-auth banner = box heartbeat (28-D3: public!) |
+  | 06.service.stage / walt.org.txt             | lserver 11434, wserver 47390, tserver 11435 |
+
+  (link ".github/REPL/fix.archive/orchestration-shape.md" 1)
+  (link ".github/REPL/27.plan.router.org.txt" 1)
+  (link ".github/REPL/28.agentic.orchestrator.org.txt" 1)
+
+  :DOES_THE_MESH_REOPEN_THE_K8S_RULING? — orchestration-shape.md named
+  trigger 3 "inbound ports open across regions".  The mesh is ssh on
+  :2200 ONLY, through relays; k3s still needs 6443 / 10250 / UDP 8472.
+  So "cannot form" still holds, and the deeper argument holds harder:
+  **the scarce resources here (lserver rate, CLI slots, one Excel per
+  test server) are not CPU/MEM, which is all a k8s scheduler packs.**
+  This plan builds a SESSION orchestrator over ssh, not a cluster.
+
+* MEASURED BEFORE THIS PLAN WAS WRITTEN (2026-09-26, cj08)
+  - :33-F1: mesh — `recipes.sh matrix wsl` 961/961 `o`; every box
+    holds nx.rsa + the island ssh config.  Any box can drive any box.
+  - :33-F2: **tmux REWRITES `.` IN SESSION NAMES.**
+    : tmux -L t new -d -s 'cj08.cluster.33.1-2' ... ; tmux -L t ls
+    : cj08_cluster_33_1-2: 1 windows
+    `.` is tmux's window.pane separator, so the user's name
+    `host.repo.plan.WI` cannot be a literal tmux name.  Plan 34 owns it.
+  - :33-F3: lserver per-box logs carry per-request usage but NO session
+    id: `*.response.json` keys = durationMs httpStatus model output
+    promptFile requestId success ts; `output.tokenUsage` =
+    `{model,inputToken,outputToken}`.  577/577 `200 true` on cj08.
+    Attribution request->session is a GAP (plan 35).
+  - :33-F4: CLI side: this session's events.jsonl has
+    `session.usage_checkpoint` with `totalNanoAiu:0` and no per-turn
+    usage event — the CLI log alone does not give tokens (plan 35).
+  - :33-F5: rate ceiling — plan 27 2.2: SIX concurrent opus sessions on
+    one endpoint -> `429` x5 retries, one agent died.  `PLAN_CAP=3`.
+    The user's "up to 5 per box" sits right at that cliff.
+  - :33-F6: plan-route's registry is `/tmp/plan-route.registry` ON THE
+    DRIVER — a single-driver file, not a fleet view (plan 37).
+
+* THE RESOURCE MODEL (the thing the orchestrator schedules)
+  | resource          | unit / box       | ceiling source          | owner plan |
+  |-------------------+------------------+-------------------------+------------|
+  | GHCP CLI session  | slot, <=5        | user ruling + 33-F5     | 34         |
+  | lserver           | concurrent reqs  | 429 at ~6 opus (33-F5)  | 35, 37     |
+  | tserver :11435    | token mint       | shared, cheap           | 37         |
+  | wserver :47390    | ONE Excel/box    | orchestration-shape ~6  | 37         |
+  | aserver :6010     | api in container | per box                 | 37         |
+  | CPU/MEM           | 16-32c/64-128G   | never binding so far    | —          |
+  :NOTE — "aserver" is the container api-server (:6010, walt table);
+  confirm the name->port map in 35.1 before any column ships.
+
+* ARCHITECTURE (draft — the research plans may overturn any box of it)
+  : human (ssh / emacs / VSC)      Teams? Discord? (plan 36 decides)
+  :        |  attach                    ^  bridge (optional)
+  :        v                            |
+  :  [tmux session  host.repo.plan.WI]  --post-->  ROOM (append-only JSONL)
+  :   GHCP CLI + exec_plan              <--read--   ^        |
+  :        | writes                                 | post   | desires
+  :        v                                        |        v
+  :  per-box collector -> /run/orch/sessions.json  ORCHESTRATOR (any box)
+  :   (status, tokens, time, commits, diffs,        pick box+slot, pull,
+  :    lserver errors, HITL-pending)                route plan, resume
+  :        ^ read over the mesh (auth'd, NOT the public banner, 28-D3)
+
+  Four layers, four plans — each is useful ALONE, in this order:
+  - 34 session.fabric    — a named, attachable, capped CLI slot
+  - 35 session.telemetry — every slot's state as one JSON row
+  - 36 agent.room        — the shared message bus, humans included
+  - 37 plan.dispatch     — desire -> plan -> repo -> slots -> report
+
+* Goal [0/5]
+  - [ ] G1 FOUR RESEARCH PLANS RAN IN PARALLEL ON FOUR BOXES — each of
+        34-37 routed with `plan-route.sh`, each produced a design doc
+        under fix.archive/ and a prototype with a :test_tool:.
+        :test_tool: `recipes.sh ghcp` shows the four sessions by name;
+        `git log origin/master` shows a commit from each box.
+  - [ ] G2 ONE TABLE SHOWS EVERY SESSION ON THE FLEET — box, name,
+        state, tokens, age, last commit, HITL flag (35's collector,
+        rendered by a fleet_ssh recipe).
+  - [ ] G3 A HUMAN CAN JUMP TO ANY SESSION IN ONE COMMAND — from the
+        table row to an attached tmux pane (34).
+  - [ ] G4 AGENTS AND HUMANS SHARE ONE ROOM — a HITL question posted by
+        an agent on box A is read by a human and answered, and the agent
+        continues (36).
+  - [ ] G5 A DESIRE BECOMES A DISTRIBUTED RUN — one sentence in the
+        room produces a plan, routed to >=2 boxes, progress back in the
+        room (37).
+
+* DONE Phase 0 — dispatch the research [4/4]
+  - [X] 0.1 COMMIT + PUSH plans 33-37 FIRST.  The router pulls the
+        target before starting (27 G2); an unpushed plan is a plan the
+        remote agent cannot see.
+  - [X] 0.2 PICK FOUR IDLE BOXES, by measurement, not by name:
+        : .github/skills/fleet_ssh/recipes.sh ghcp
+        Take boxes whose SESSION column is `-`.  Prefer four DIFFERENT
+        boxes: each box has its own lserver, so four boxes = four
+        endpoints and 33-F5 never binds.
+  - [X] 0.3 ROUTE, respecting the cap:
+        : PLAN_CAP=3 PLAN_STAGGER=20 bin/plan-route.sh .github/REPL/34.session.fabric.org.txt   <boxA>
+        : bin/plan-route.sh .github/REPL/35.session.telemetry.org.txt <boxB>
+        : bin/plan-route.sh .github/REPL/36.agent.room.org.txt        <boxC>
+        : bin/plan-route.sh .github/REPL/37.plan.dispatch.org.txt     <boxD>
+        Then, in ANOTHER shell: `bin/plan-route.sh --watch`.
+        :trap: route in one shell, watch in another (org_plan rule).
+  - [X] 0.4 :test_tool: pane-verified `running` on all four, one row
+        each (27 1.3 — never `tmux ls`).  Record box->plan here.
+        :ROUTED_2026-09-26: 34->cj06 35->cj07 36->cj10 37->cj01 (idle per recipes.sh ghcp; cj02-05,cj09 unreachable). All pane-verified running 07:50Z.
+
+* Phase 1 — integrate [0/3]  (after 34-37 each close their Phase 1)
+  - [ ] 1.1 Merge the four design docs into one fix.archive/
+        `mesh-orchestrator-architecture.md`; resolve contradictions
+        between them HERE, not in the children.
+        :FROM_36_2026-09-26: 36 v2 (open tasks) proposes TASK state in
+        the room, SLOT state in 37's /var/lib/orch/registry.jsonl, and
+        one orchestrator = `fleet.py dispatch --room` (not a 2nd daemon).
+        This amends 37 1.4's "room is notification, never state" — rule
+        on it here.  (link ".github/REPL/36.agent.room.org.txt" 1)
+        "Dependencies".
+  - [ ] 1.2 `recipes.sh sessions` — the G2 table, reading 35's JSON.
+  - [ ] 1.3 :test_tool: end-to-end — post a desire in the room (36),
+        watch 37 route it to two boxes, attach to one from the table
+        (34), answer its HITL question in the room.  Every hop leaves a
+        row somebody can read.
+
+* Decisions
+  - :33-D1: **NO KUBERNETES.** Restated, not re-argued: see
+    orchestration-shape.md and "does the mesh reopen" above.
+  - :33-D2: **THE PLAN DOC IS THE CHECKPOINT.**  From 27 2.1: a session
+    that dies loses its reasoning but not its `[X]` marks, so "resume"
+    = re-route the same plan.  The orchestrator never needs a CLI
+    session to survive — only the plan file and the git history.
+  - :33-D3: **SESSION DATA NEVER RIDES THE PUBLIC BANNER.** 28-D3:
+    session titles are often prompts verbatim.  Telemetry is read over
+    the authenticated mesh; the banner stays counts-and-states.
+  - :33-D4: **ANY REPO, ANY BOX: SHIP THE PLAN, SEED TRUST.**  MEASURED
+    c01 2026-09-26: copilot in a folder absent from ~/.copilot/config.json
+    trustedFolders shows a modal trust dialog; `--autopilot -i` and
+    `--add-dir` do NOT skip it, and the pane still reads "running".
+    plan-route.sh now seeds trustedFolders before every launch, and
+    SHIP mode (PLAN_REPO=<repo>, plan not in the driver's copy) copies
+    the plan into <repo>/.github/REPL/ without pull/clean.  First use:
+    plan 38 -> c01:/workspace/dot-emacs, attached from cj08 via `cli dot-emacs`.
+
+* Open questions :interrupt:
+  - [ ] 33-I1 **WHERE DOES THE ORCHESTRATOR RUN?**  (a) one fixed box
+        (cj08 today); (b) any box, state only in git + the room, so the
+        orchestrator is itself a restartable session; (c) one per
+        island (main / odsp / sydney).
+        :RECOMMEND (b) — consistent with 33-D2; a fixed driver is the
+        single point of failure the mesh just removed.
+
+* References
+  - (link ".github/skills/fleet_ssh/recipes.sh" 1) — ghcp, clean, matrix
+  - (link "bin/plan-route.sh" 1) — router, cap, watch
+  - (link "bin/fleet-ips.json" 1) — boxes, islands, projects

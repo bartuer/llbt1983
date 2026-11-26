@@ -1,0 +1,316 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 166 wave.for.ojs -- DSF office.js: calls/case -> 2.0, fail rate -> 10% (gpt-6.1 level) on 57 Chi cases
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* Execution environment
+  This plan runs on a multi-machine environment described in:
+
+    - ${FLEET_HOME:-$HOME/.fleet}/cluster.md
+
+  Read it before executing.  Where it defines parallelism, it
+  outranks subagent fan-out.  This plan does not restate it.
+
+* Upstream
+  - User 2026-11-12: "/org_plan 165.wave.for.ojs.org.txt -- now we expand the case
+    from 30 to all Chi eval pass but call significant more than gpt"
+  - 165 was already taken (165.fix.CLI.annoy.byok.128k.org.txt, cj10), so the user
+    answered "yes use, 166".
+  - Parent: (link "/workspace/cluster/.github/REPL/162.dshc.climb.org.txt" 9000).
+    A.HC climbed 30 cases with FG v4 (H-MGF4r2: 30/30, 4.4 calls/case, ctl 10.1).
+  - Refs: (link "/workspace/cluster/.github/REPL/fix.archive/164.rca.md" 1)
+    (top classes: PropertyNotLoaded, InvalidArgument, JS TypeError);
+    (link "/workspace/cluster/.github/REPL/fix.archive/163.dsh.ojs.md" 1)
+    (dsh main-prompt route was worse, 6.4-6.8 calls/case and 153s vs 80s agent wall; not reused);
+    (link "/workspace/cluster/.github/REPL/fix.archive/office-js-rca-dsfeval20261110.md" 1).
+  - User 2026-11-12 (/org_plan update): "update about the goal, office.js tool call from 2.7 -> 2
+    (like gpt-6.1)".  2.7 = H-MGF4r2 office.js tool calls/case on the 30 (2.93 / 2.50), the
+    harness 163 HALTed in favour of (dsh learns from Omni, not the reverse).
+  - Note: plan 165's owner will resume its sessions (to get a bigger context window), so
+    cj10/cj06 sessions may restart mid-run.  This plan does not depend on them.
+
+* MEASURED 2026-11-12T03:30Z (cj05)
+  - cli -r header: ASK 0 HITL 1 PERM 0 ERR 0 STALL 59 IDLE 18 DEAD 0 GONE 0|181 live/32 box|feed 0s
+  - Same-topic live sessions: cj11_163_3443cf BUSY (163 Phase F, dsh); cj04_163 STALL (done);
+    cj09_w3g8_orch owns 162 and is not live.  Nobody else is on 166 or 166.legs.
+  - Bench boxes cj01-cj10: no server.py bench is running.  Each
+    /workspace/.ctxcore/lane.off.lock is stale (holder pid dead, since 00:18-00:25Z).
+  - FG v4 is deployed on cj01/cj06: in-container _failure-guidance.liquid md5 3d187e61 equals
+    OA b644a3b3c30 / 1d68b04ce5c (v4); grep -c officeJsFailureGuidance = 2.
+    (1482eec is v8 = 04e60f19; do NOT use it.)
+
+* Goal [4/6]
+  :USER_VERBATIM_2026-11-12T08:00Z: "now we have 2 clear goal: 1. office.js tool call average -> 2
+    2. office.js fail rate -> 10%"
+  Both on ONE arm (166.legs/best.txt), DSF + Omni, the 57 cases x 2, pass >= ctl - 3pt (>= 49/57 per rep).
+  Unit = tool.completed mcp__xlsx_js__excel_interact_document per case (aserver trace, last query
+  only); FAILED = output not "Script executed successfully".  NOT the `cli eval --ls` calls column
+  (that is model calls).  166.legs/ojs_calls.py measures both.
+  | arm (57 x 2)          | ojs/case | fail rate |
+  | gpt-6.1-sol (Chi ref) | 2.45     | 11.1%     |
+  | H-MGF4 (current best) | 3.44     | 34.4%     |
+  | GOAL                  | <= 2.0   | <= 10%    |
+  - [ ] G5 office.js tool calls/case <= 2.0.
+        :test_tool: python3 .github/REPL/166.legs/ojs_calls.py $(cat .github/REPL/166.legs/best.txt) --max 2.0
+  - [ ] G6 office.js failed-call rate <= 10%.
+        :test_tool: python3 .github/REPL/166.legs/ojs_calls.py $(cat .github/REPL/166.legs/best.txt) --max-fail 10
+  - [X] G1 FG v4 arm (H-MGF4 flights + v4 bundle) over the 57 cases x 2 has a row in `cli eval --ls`
+        (tag dshc57.H-MGF4).
+  - [X] G2 the ctl arm (same OA, flights off) over the 57 cases x 2 has a row (tag dshc57.ctl).
+  - [X] G3 166.legs/verdict.txt: per arm, pass, calls/case, agent wall/case, split old30 / new27,
+        plus the gpt reference (Chi gpt61-sol 2.4 calls/case).  LEVER holds when
+        H-MGF4 dcalls <= -40% vs ctl on new27 AND dpass >= -3pt.
+  - [X] G4 the top FG v4 failure class on new27 is ranked (164 rank style) and recorded in
+        fix.archive/166.wave.ojs.md.
+
+* Dependencies
+  - ssg_agent with ARM_FLIGHT_KEYS (02a9649+); grader
+    /workspace/OfficeAgent/agents/excel-agent/eval/cihc/cihc-bench.py.
+  - FG v4 bundle patch: (link "/workspace/cluster/.github/REPL/fix.archive/fg-deploy.sh" 1)
+    + fg-patch.js, with v4 liquid (OA 1d68b04ce5c).  The patch is lost on docker rm.
+  - Suite dshc: /workspace/datasets/CopilotDatasets/evaluation/excel-copilot/suites/shared-tests/test/dshc
+    (cases/S5 has all 57; no staging needed).
+
+* Context
+  - Case rule (166.legs/scan.py over /workspace/datasets/dshc/chiz.DSFEval20261110, "With latest
+    prompt change" zips only = regressionbench m57h/9bj7 + customerbench q58r/17jp):
+    :decision: both DSF (substrate-dsf-high) and gpt61-sol pass every rep AND DSF mean
+      xlsx_js calls >= 2x gpt AND gap >= 3  ->  57 cases (sumD 576 / sumG 140).
+      This is a superset of all 30 of 162's SUB cases.
+    :rejected: ratio>=1.5 & gap>=2 (72) -- too many cases are within noise of gpt.
+    :rejected: ratio>=2 & gap>=2 (68) -- an 11-case tail of 2->4-call cases adds runtime, not signal.
+    :rejected: ratio>=3 & gap>=3 (45) -- drops 12 real cases with 2.x ratios.
+  - Chi split (DSF/gpt mean calls): old30 12.1/2.2 (5.6x); new27 7.9/2.7 (2.9x); all 10.1/2.4.
+  - Launcher: (link "/workspace/cluster/.github/REPL/166.legs/launch.sh" 1)
+    = cj07 /tmp/launch_arm.sh with ONLY = 57 and tag dshc57.<ARM>.
+  - Flights:
+    H-MGF4 = OfficeAgent.Excel.EnableMinimizeToolCalls:true,OfficeAgent.XlsxJs.OfficeJsReliabilityGuidance:true,OfficeAgent.XlsxJs.OfficeJsFailureGuidance:true
+    ctl    = '' (the FG flag defaults off, so the patched bundle stays inert)
+  - Agent wall = per-case agent turn time (163 lesson: excludes setup/grade).
+
+* MEASURED 2026-11-12T06:10Z -- G5 baseline (166.legs/ojs_calls.py, newest trace per rep x case)
+  | arm                     | pass r1/r2 (cli eval --ls) | ojs/case r1 | r2   | all  | old30 | new27 |
+  |-------------------------+----------------------------+-------------+------+------+-------+-------|
+  | dshc30.H-MGF4r2 (162)   | 30/30, 30/30 (30 cases)    | 2.93        | 2.50 | 2.72 | 2.72  | -     |
+  | dshc57.H-MGF4           | 52/57, 52/57               | 3.72        | 3.16 | 3.44 | 3.57  | 3.30  |
+  | dshc57.ctl              | 52/57, 53/57               | 10.51       | 11.26| 10.89| 11.02 | 10.74 |
+  | gpt61-sol (Chi, ref)    | all pass (case rule)       | -           | -    | 2.4  | 2.2   | 2.7   |
+  - Phase C's top new27 class (fix.archive/166.wave.ojs.md): PropertyNotLoaded 8.45/100 calls,
+    24 failed calls, 4 FAILED runs -- the first D round target (each failure = >= 1 extra call).
+  - Gap to G5: 3.44 -> 2.0 = -42% on top of FG v4 (which already did -68% vs ctl).
+  - Same flights on the old30 read 3.57 here vs 2.72 in the 162 run: rep-to-rep noise is
+    ~0.5-0.8 call/case, so a round counts only when BOTH reps move.
+  - H-MGF4 pass 52/57 equals ctl 52-53/57: FG v4 costs no pass on the wider set.
+
+* DONE Phase A -- FG v4 on cj01-cj10 + clear stale locks [2/2]
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] A.1 on each cj01-10: if the lock's pid is dead, rm /workspace/.ctxcore/lane.off.lock;
+        run fix.archive/fg-deploy.sh with the v4 liquid (git show 1d68b04ce5c:<path> > /tmp/_failure-guidance.liquid).
+  - [X] A.2 copy 166.legs/launch.sh to /tmp/launch57.sh on each box.
+        :test_tool: for i in 01 02 03 04 05 06 07 08 09 10; do ssh cj$i 'docker exec officeagent-dev md5sum /app/api/node_modules/@officeagent-plugins/xlsx_js/dist/src/prompts/excel-interact-document/_failure-guidance.liquid' | grep -q ^3d187e61 || echo BAD cj$i; done | grep -c BAD | grep -qx 0
+
+* DONE Phase B -- both arms, 57 x 2 [2/2]
+  :after: A
+  :needs: {"tier":"wsl","island":"main"}
+  - [X] B.1 H-MGF4 on shards 1/5..5/5 = cj01-05; ctl on cj06-10 (both run at once, one arm per box).
+        ssh cjNN "/tmp/launch57.sh H-MGF4 '<flights>' k/5" ; ssh cjMM "/tmp/launch57.sh ctl '' k/5"
+  - [X] B.2 wait for the logs to finish (~1.5 h at 57 x 2 / 5 shards); rerun any shard that died.
+        :test_tool: cli eval --ls | grep -c 'dshc57\.\(H-MGF4\|ctl\)\.off\.r[12]' | grep -qx 4
+
+* DONE Phase C -- rank failures on new27 [1/1]
+  :after: B
+  - [X] C.1 run 164.legs/rca.py --control over the dshc57.H-MGF4 pair dirs, then rank.py-style
+        counts per class, split old30/new27; write the top 5 + one example each to
+        fix.archive/166.wave.ojs.md.  No FG round here; propose it as plan 167 if the top
+        new27 class is not already covered by v4.
+        :test_tool: grep -c '^| ' .github/REPL/fix.archive/166.wave.ojs.md | awk '$1>=5{exit 0}{exit 1}'
+
+* HALT Phase D -- climb: office.js calls/case <= 2.0 AND fail rate <= 10% [0/2]
+  :after: C
+  :needs: {"tier":"wsl","island":"main"}
+  Main loop, one change per round, H-MGF4 as base (163 ruling: Omni is where the one tool is
+  handled best; dsh is out).  Targets come from C's ranking + per-case diff vs the gpt trace.
+  Order: fail rate FIRST (G6).  MEASURED: H-MGF4 ok calls/case 2.26 ~= gpt 2.18, so cutting
+  failed calls (1.18/case vs gpt 0.27) is what moves calls/case; failure at 10% with ok/case ~1.8
+  gives ~2.0/case.  Then the remaining ok-call excess (read-only probes 0.77/case) for G5.
+  - [ ] D.1 per round: pick the top DSF failure class on 57 x 2 that gpt avoids (gpt's own top:
+        invalid argument 11, shape 6); ONE liquid change on v4 (fg-deploy.sh recipe, new md5);
+        preflight: every cj01-10 ssg_agent has MODEL_AGENT_ENV (D1 cj02 lesson), no bench running;
+        run tag dshc57.H-MGF4-D<n> on cj01-10 (shards 1/10..10/10) x 2.
+        KEEP iff fail rate drops on BOTH reps vs the current best, ojs/case does not rise
+        (all-reps mean), and pass >= ctl - 3pt; else REVERT to v4 (3d187e61) on all boxes.
+        Stop when G5+G6 hold or 3 rounds in a row give NULL (record the plateau in C's archive).
+    - [ ] D1 2026-11-12T06:27Z (user: "yes, start aim target 2, now we are 2.72 : 2.4")
+          Diagnosis of dshc57.H-MGF4 (392 ojs calls, 116 runs; /tmp/percase.py over aserver traces):
+            134/392 calls FAILED (34%) and each costs >= 1 retry: runs with no failure average
+            1.92 calls (already <= 2), runs with any failure 4.20.  Successful calls alone = 2.26/case.
+            -> cutting failures is the lever; read-only probes are 0.77/case.
+            Failure classes: PropertyNotLoaded 37 (20 on the FIRST call), InvalidArgument 26
+            (22 mid-chain), shape mismatch 18, TypeError undefined 21.  Unloaded props: count,
+            name, address, columnWidth, values, rowCount, isNullObject, rule -- most from calling
+            getItem()/getUsedRangeOrNullObject() AGAIN after load (new proxy, nothing loaded).
+            Retry chains: after a failure the next call fails again 43/133 times.
+          Change (ONE liquid edit on v4, 166.legs/fg.D1.liquid, md5 c3a1e4a8): two bullets --
+            (a) a proxy is loaded only through the same variable (keep it, load isNullObject,
+                load sub-objects by path);
+            (b) after a failed call fix only the failing statement; no rewrite, no probe, no verify.
+          Run: tag dshc57.H-MGF4-D1, H-MGF4 flights, shards 1/10..10/10 on cj01-10, 57 x 2.
+          KEEP iff both reps < H-MGF4 (3.72 / 3.16) and pass >= ctl - 3pt (>= 49/57).
+          :result: REVERT (2026-11-12T07:45Z).  pass r1 53/57, r2 52/57 (base 52, 52) -- held;
+            ojs/case r1 3.28 (< 3.72), r2 3.91 (> 3.16), all 3.60 vs base 3.44 -> not both reps down.
+            Liquid back to v4 (3d187e61) on cj01-10.
+          :infra: the "r2 pass drop" (26/34, then 32/41 mid-run) was NOT the prompt: all 12 losses
+            were cj02 (CPC-bazho-TIUWJ), calls=1, ~20 s.  cj02 ssg_agent sat on 16111ba (behind 6,
+            no MODEL_AGENT_ENV) -> pane opened excel-agent with gpt-61-sol -> lserver 400 "Unknown
+            model".  Fixed by `git pull` on cj02 (c3bb6bc); 6 cases x 2 rerun as dshc57.H-MGF4-D1fix
+            (0 Unknown-model), rows merged into the D1 iter (askbench-eval 1cc28fb78: bad rows ->
+            RETRY with a why, rerun rows in shard.rerun-TIUWJ).  Base H-MGF4 on cj02 was clean.
+          :note: the `cli eval --ls` "calls" column (4.7 for D1) is MODEL calls, not office.js calls;
+            the G5 unit is ojs_calls.py (gpt 2.4).
+          :lesson: pre-flight every box's ssg_agent sha before a round (cj09 is also on 02a9649, ahead 1).
+    - [ ] D2 2026-11-12T07:22Z: v4 + ONLY the same-proxy load bullet (D1 split: isolate which half moved
+          r2 up), 166.legs/fg.D2.liquid md5 1cbdca66; preflight: all 10 boxes ssg_agent has
+          MODEL_AGENT_ENV.  tag dshc57.H-MGF4-D2, shards 1/10..10/10, 57 x 2.  Same KEEP rule.
+          :result: REVERT (2026-11-12T07:58Z, 113/114 rows).  pass r1 54/57, r2 52/56; ojs/case r1 3.30
+            (< 3.72), r2 3.29 (> 3.16), all 3.29 vs 3.44 -- within noise; fail rate 39.0% (base 34.4%).
+            Same-proxy bullet does not cut failures.
+    - [X] D3 2026-11-12T09:20Z (user: "go on", then "/exec_plan ... never stop hill climb"):
+          v4 + "core first, then optional formatting in a guarded try/catch block" -- a failed
+          cosmetic statement (font/fill/border/axis/trendline; ~1/3 of failures are on optional
+          format calls: undefined size/color/fill/wrapText, chart axis/series) costs no retry.
+          166.legs/fg.D3.liquid md5 f5b63b3a; preflight ok (all 10 MODEL_AGENT_ENV, no bench).
+          tag dshc57.H-MGF4-D3, 57 x 2.  KEEP rule = D.1 (fail rate both reps, ojs/case, pass).
+          :result: KEEP (2026-11-12T10:05Z).  pass r1 54/57, r2 51/57 (>= 49); fail 27.2% / 26.9%
+            (base 39.6% / 28.3%, both down), all 27.0% vs 34.4%; ojs/case 3.47 vs 3.44 (flat, noise).
+            best.txt -> dshc57.H-MGF4-D3.  No-fail runs now 1.62 calls (50/114 runs).
+            Remaining top classes: invalid argument 21, shape mismatch 21 (12 on the FIRST call,
+            mostly table.columns.add with a header-only array, then body.formulas), undefined 12,
+            PropertyNotLoaded ~24 spread over many props.
+    - [X] D4 2026-11-12T10:08Z: D3 + "new table column" bullet (add empty + name, fill body from
+          body.rowCount, structured refs).  166.legs/fg.D4.liquid md5 64d1f486; preflight ok.
+          tag dshc57.H-MGF4-D4, 57 x 2, base = D3.
+          :result: KEEP (2026-11-12T10:55Z).  pass r1 51/57, r2 54/57; fail 25.6% / 25.9% (D3 27.2 / 26.9,
+            both down), all 25.7%; ojs/case 3.09 / 2.84, all 2.96 (D3 3.47, -15%).  best.txt -> D4.
+            D4 top classes (87 fails / 338 calls): invalid argument 18 (copying format from a source
+            object read without load: `hdr.format.font.bold = src.format.font.bold`), PropertyNotLoaded 13,
+            shape 9, not permitted 6, undefined 8.
+    - [X] D5 2026-11-12T10:58Z: D4 + "copy formatting by literal" bullet (load source format in the first
+          read, assign plain values).  166.legs/fg.D5.liquid md5 c228df37; preflight ok.  base = D4.
+          :result: REVERT (2026-11-12T11:45Z).  pass 50/51; fail 26.6% / 32.3% (D4 25.6 / 25.9), all 29.6%;
+            ojs/case 3.23 vs 2.96.  A code idiom in the guidance got copied and broke (162 v5/v7 lesson).
+  :MEASURED_2026-11-12T11:50Z: fail rate by program size / styling volume (D4, 338 calls, full programs):
+    chars <1500: 13% | 1500-3000: 28% | 3000-5000: 40% | 5000-8000: 38% | 8000+: 52%
+    styling statements 0: 12% | 1-5: 18% | 6-15: 30% | 16+: 36%  (148 of 338 calls have 16+)
+    gpt-6.1 (Chi, same 57): median program 932 chars, 5 styling ops (mean 6.5);
+    DSF D4: median 1840 chars, 10.5 styling ops (mean 26.5).
+    -> the failure rate is driven by how much unrequested styling DSF writes, not by one API class.
+    - [X] D6 2026-11-12T11:52Z: D4 + "format only what the task asks for" bullet (no idiom, a cap on
+          styling).  166.legs/fg.D6.liquid md5 e16becf7; preflight ok.  base = D4.
+          :result: REVERT (2026-11-12T12:20Z).  pass 53/54 (best yet), ojs/case 2.86 / 2.81 (all 2.83 < D4 2.96)
+            but fail 23.3% / 29.4% (D4 25.6 / 25.9), r2 up -> not both down.  Styling volume did NOT drop:
+            D6 median 9 ops (D4 10.5), mean 26.7 (D4 26.5).  The styling comes from the main
+            description's "Deliver a workbook someone would be glad to open ... register" section
+            (description.liquid / excel-workbook-craft), which a FG bullet cannot outweigh; 0 skill loads
+            in both DSF and gpt runs.  A real styling cut needs a DSF-only description variant (OA flight),
+            not a FG bullet -- candidate for after the FG rounds plateau.
+    - [X] D7 2026-11-12T12:22Z: D4 + "address size = array size" bullet (one-cell address with a 2-item
+          row, typed addresses for data rows, dynamic arrays in one cell); shape mismatch is the
+          #2 class (12 in D6, mostly first calls).  166.legs/fg.D7.liquid md5 74d7dbc7; base = D4.
+          :result: REVERT (2026-11-12T13:05Z).  pass 50/52; fail 25.6% / 26.2% (D4 25.6 / 25.9), all 25.9%;
+            ojs/case 2.95 / 2.88, all 2.91 (D4 2.96).  Neutral: FG bullets have plateaued at ~26%.
+    - [X] D8 2026-11-12T13:15Z: D4 + OfficeAgent.Excel.EnableWorkbookCraftPrompt:false, i.e. drop the
+          "### Craft the workbook ... visual register (Executive / Modern / Editorial ...)" persona
+          section (office-agent apps/excel/prompts/partials/_deliverable.liquid, included by
+          app-identity.liquid) from DSF's system prompt.  That section is where the unrequested
+          styling comes from (D6 showed a FG bullet cannot outweigh it).  Liquid stays D4 (64d1f486).
+          Harness: ssg_agent 2a7d01f allows the flag as an arm flight (also upstreams the FG flight
+          allow that was box-local on cj01-10); all 10 boxes on 2a7d01f, cj09 local 02a9649 kept as
+          branch backup/02a9649-cj09.  Flight verified live in app.js environ (cj05).
+          tag dshc57.H-MGF4-D8, 57 x 2, base = D4.  Also check pass: the craft section may carry quality.
+          :result: NOT KEPT -- pass breaks the gate (2026-11-12T13:45Z).  ojs/case 2.23 / 2.09, all 2.16
+            (D4 2.96, -27%); fail 24.4% / 16.8%, all 20.7% (D4 25.7%, both down); styling median 2 ops
+            (D4 10.5), median program 1290 chars (D4 1840).  BUT pass r1 49/57, r2 45/56 (gate >= 49):
+            r2 fails it.  Lost both reps vs D4: formula-hard_14, formula-sof_72, collection-coverage_44,
+            moonshot-basic_132, analyze-data_76.  The flag drops THREE partials (_workflow "working
+            agreement", _deliverable craft, _boundaries stop rules), not just styling.
+            formula-sof_72 example: D8 wrote `=TRIM([@String])` correctly but the column landed on a
+            different table/position than gold (grader reads A2:B11).  Lesson: the craft section
+            carries more than styling; cut only the styling part.
+    - [X] D9 2026-11-12T13:55Z: flags as D4 (craft prompt ON), liquid D4 (64d1f486), and the craft
+          partial _deliverable.liquid REPLACED by a 927-char version (166.legs/deliverable.D9.liquid,
+          md5 a1233a91; original 712151cf kept as _deliverable.liquid.orig in each container):
+          keeps "earns its place / lead with the finding / build the complete one", drops the visual
+          registers, adds "minimal functional formatting; no banners, merges, fills, borders, themes,
+          KPI tiles or chart styling unless asked".  _workflow and _boundaries untouched.
+          Verified in a D9 trace: systemPrompt carries the new text, not "glad to open".
+          tag dshc57.H-MGF4-D9, 57 x 2, base = D4.
+          :result: KEEP (2026-11-12T14:45Z).  pass r1 50/57, r2 51/57 (>= 49); fail 18.9% / 16.0%, all 17.5%
+            (D4 25.7%, both down); ojs/case 2.51 / 2.30, all 2.40 (D4 2.96, -19%; gpt 2.45).
+            best.txt -> dshc57.H-MGF4-D9.  Styling median 3 ops (D4 10.5), median program 1262 chars.
+            51/114 runs done in 1 call.  D9 failures (48/274): shape mismatch 12 (header + body written
+            with separately typed widths, numberFormat arrays of the wrong shape), PropertyNotLoaded 7,
+            resource not found 5, not permitted 3.
+    - [X] D10 2026-11-12T14:50Z: D9 + "write each block in one assignment sized from its own array"
+          bullet (166.legs/fg.D10.liquid md5 c058abb0); deliverable stays D9 (a1233a91).  base = D9.
+          :result: REVERT (2026-11-12T15:40Z).  pass 52/49 (r2 at the gate); ojs/case 2.14 / 1.98, all 2.06
+            (D9 2.40) -- first rep under 2.0 -- but fail 22.1% / 16.8%, all 19.6% (D9 17.5%), r1 up.
+            Shape class 12 -> 9 only.  Fewer calls without fewer failures = noise, not a lever.
+    - [X] D11 2026-11-12T15:45Z: D9 + "a sheet or item you are about to create does not exist yet:
+          getItemOrNullObject + isNullObject" bullet (D9 had 5 resource-not-found + several
+          PropertyNotLoaded on re-fetched items).  166.legs/fg.D11.liquid md5 776d7466; deliverable D9.
+          base = D9.
+          :result: REVERT (2026-11-12T16:40Z).  pass 53/50; ojs/case 2.47 / 2.12, all 2.30 (D9 2.40) but fail
+            24.8% / 27.3%, all 26.0% (D9 17.5%).  PropertyNotLoaded jumped to 25 (D9 7): `values` 8,
+            `rule` 5 -- reads in the post-write report block (`return { header: x.values[0][0] ... }`).
+  :MEASURED_2026-11-12T16:45Z: D9 failures by program shape (48 fails): 36 in programs that WRITE
+    then load/read back, 8 read-only, 4 write-only.  The post-write read-back is the biggest pocket.
+    - [X] D12 2026-11-12T16:50Z: D9 + "no read-back after a write: sync, return a literal summary you
+          already know" bullet (166.legs/fg.D12.liquid md5 fc265db1); deliverable D9.  base = D9.
+          :result: KEEP as the 168 start point (2026-11-12T16:20Z, user: "seems the pass rate and tool call
+            not ojs pass rate is a pretty good start point for fullset hill climb?").  pass 52/52 (best of
+            the climb), model calls 4.6/4.2, ojs/case 2.67 / 2.25, all 2.46 (D9 2.40); fail 28.3% / 14.1%,
+            all 21.8% (D9 17.5%).  The SAME prompt gave 28.3% and 14.1% on its two reps: on 57 cases the
+            ojs fail rate swings ~+-7pt, so "fail down on both reps" was too strict a gate.
+            best.txt -> dshc57.H-MGF4-D12.
+  :PLATEAU_2026-11-12T16:20Z: user "seems the hill climb curve already flat, after D9 we have no
+    significant progress, let's stop here and begin new hill climb" -> 166 climb STOPPED.
+    Final 57 x 2 arm D12: pass 52/52 (ctl 52/53), ojs/case 2.46 (gpt 2.45, ctl 10.89), ojs fail 21.8%
+    (gpt 11.1%, ctl ~30%).  G5 (<= 2.0) and G6 (<= 10%) NOT met.  Continues on the full 192-case set
+    in (link "/workspace/cluster/.github/REPL/168.dsf.fullset.hill.climb.org.txt" 1).
+    Lessons carried to 168: (1) FG bullets plateau near 20-26% fail; (2) the big lever was the
+    craft persona text (_deliverable.liquid, D9); (3) code idioms in guidance get copied (D5, D11);
+    (4) check every box's ssg_agent sha before a round (D1 cj02); (5) 57 cases is too few for the
+    fail rate -- judge on pass + calls, report fail.
+  :MEASURED_2026-11-12T07:55Z: ojs failure rate, gpt vs DSF, same 57 cases x 2
+    (Chi "With latest prompt change" traces; fail = output not "Script executed successfully"):
+    | arm                       | fail rate | failed/case | ok/case | ojs/case |
+    | gpt-6.1-sol (Chi)         | 11.1%     | 0.27        | 2.18    | 2.45     |
+    | DSF no flights (Chi)      | 30.3%     | 3.07        | 7.07    | 10.14    |
+    | DSF H-MGF4 (ours)         | 34.4%     | 1.18        | 2.26    | 3.44     |
+    | DSF H-MGF4-D2 (ours)      | 39.0%     | 1.28        | ~2.0    | 3.29     |
+    -> DSF ok/case already ~= gpt; the gap is failed calls (1.18 vs 0.27).  Next round targets the
+       failure rate (goal <= 15%) with one short rule per top DSF class gpt avoids
+       (undefined read/set, shape, invalid argument, PropertyNotLoaded); gpt's own top
+       classes are invalid argument (11) and shape (6).
+  - [ ] D.2 write the kept arm's tag to 166.legs/best.txt (one line; today dshc57.H-MGF4).
+        :test_tool: python3 .github/REPL/166.legs/ojs_calls.py $(cat .github/REPL/166.legs/best.txt) --max 2.0 --max-fail 10
+
+* TODO Phase E -- integrate E2E verdict [1/2]
+  :after: A,B,C,D
+  - [X] E.1 166.legs/verdict.txt, one line per arm x split:
+        ARM <arm> <split> pass=<p> calls=<c>/case wall=<s>s dcalls=<%> dpass=<pt> vs ctl; gpt=<c>
+        then the LEVER/NULL line from G3; room post progress; flip Goal.
+        :done: room task b1a607 -> LEVER new27 dcalls=-59% dpass=+5.6pt (calls = MODEL calls 5.4/case).
+  - [ ] E.2 after D: append `OJS <best arm> all=<x>/case fail=<y>% gpt=2.45/11.1% G5=<PASS|FAIL> G6=<PASS|FAIL>`.
+        :test_tool: test $(grep -cE '^ARM (H-MGF4|ctl) (old30|new27|all) pass=' .github/REPL/166.legs/verdict.txt) -eq 6 && grep -qE '^(LEVER|NULL) ' .github/REPL/166.legs/verdict.txt && grep -qE '^OJS .* G5=PASS G6=PASS' .github/REPL/166.legs/verdict.txt

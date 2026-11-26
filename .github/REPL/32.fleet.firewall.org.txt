@@ -1,0 +1,801 @@
+; -*- mode: Org;-*-
+
+#+TITLE: 32 fleet.firewall -- one unified rule, every service port, every region
+#+STARTUP: overview
+
+* Dev process setup
+  Before executing ANY work item in this plan, open and obey
+  the rules defined in this project's per-repo instructions:
+
+    - .github/copilot-instructions.md  (mirrored in CLAUDE.md)
+
+  Both auto-load into every GHCP CLI session.  Read the current
+  rules there and follow them.  This plan intentionally does
+  not restate any rule -- the per-repo instructions are the
+  single source of truth.
+
+* TODO Goal [8/11]
+  ONE firewall rule family, named by TIER not by port, covering every
+  fleet service port and every fleet address range, converging on every
+  re-run.
+
+  - [ ] `fleet-wsl` exists on every box, host-fw AND hyperv tier   (30/31; helix needs admin)
+  - [X] it covers 2200 2222 11434 11435 47390 in ONE rule per tier
+  - [X] its RemoteAddress is every fleet range, derived from the registry
+  - [X] a re-run REPAIRS a narrow pre-existing rule (not first-writer-wins)
+  - [X] the per-port `fleet-mesh-2200` / `fleet-mesh-2222` rules are gone
+  - [ ] :test_tool: `bin/fleet-fw-verify.sh` is GREEN fleet-wide   (30/31; helix)
+  - [X] lserver :11434 reachable from every same-island peer (firewall.issue.md)
+  - [ ] wserver :47390 reachable island-wide -- BLOCKED on wwwrootsdx bind (3.5)
+  RE-MEASURED 2026-09-28 (c02): fleet-fw-verify 30/31 GREEN.  First pass had
+  c11/cj03/cj10 "(unreachable)"; these were ssh flakes and all three were GREEN
+  on 2 re-probes.  helix is still ABSENT/ABSENT: powershell.exe exists (full
+  /mnt/c path) but interop IsInRole(Administrator)=False, so it needs a human
+  admin PowerShell (the command box-bootstrap.sh:597 prints).  :47390 is still 127.0.0.1 only
+  (c01, c02).  The 3 open lines stay blocked on human action, not on exec_plan.
+
+  And the Sydney island is reachable and provisioned:
+  - [X] `ssh c16sea` works from helix (c16's ONLY route)   (4.1, VERIFIED)
+  - [X] c16 reaches c14 and c15, and seeds them   (4.4: both SERVICE READY
+        15/15, supervise 5/5; `ssh c14/c15 hostname` -> FAOS8 / ZVGX8)
+  - [X] all three appear in a `fleet-connect.py` sweep with c16 as observer
+        (4.5: 5 observers, c14/c15/c16 each OPEN from 3 of them)
+
+* Context
+** The issue that re-opened this plan
+   (link ".github/REPL/fix.archive/firewall.issue.md" 1) -- user: lserver
+   :11434 and wserver :47390 are SHARED resources and must be visible to
+   every box ON THE SAME ISLAND; fan the fix out through
+   `bin/box-bootstrap.sh` so all 31 boxes converge.
+   MEASURED 2026-09-26 from c02 (10.30.2.95), raw TCP connect:
+   #+begin_example
+   peer   :2200  :11434  :11435  :47390
+   c00    OPEN   closed  closed  closed    <- listeners 0.0.0.0:11434/11435 exist
+   c01    OPEN   closed  closed  closed
+   c03    OPEN   closed  closed  closed
+   c05    OPEN   closed  closed  closed
+   #+end_example
+   c02's own rules: hyperv `fleet-wsl-22/2200/2222` (Any), host
+   `fleet-mesh-2200/2222` (10.30/16 only) -- NOTHING for 11434/11435/47390.
+   The vehicle is box-bootstrap 3c, which today loops `$PORT 2222` only and
+   is create-if-absent (first-writer-wins), so re-running it repairs nothing.
+
+** :trap: :47390 IS BOUND TO 127.0.0.1 -- A RULE CANNOT EXPOSE IT
+   `/workspace/wwwrootsdx/service/src/service-main.ts:53`
+   `const TCP_HOST = '127.0.0.1'` with `:no_host_parameter_on_purpose:` --
+   "Widening the bind would require revisiting the no-auth ruling FIRST".
+   The rule below still carries 47390 (inert while loopback-bound, and ready
+   when the bind moves), but "wserver visible to the island" needs a
+   wwwrootsdx change that is OUT OF THIS REPO -- see CKP-3.5.
+
+** What is broken TODAY (measured 2026-09-25, cj00)
+   #+begin_example
+   port 2200  rules=1     <- fleet-mesh-2200, scoped 10.30.0.0/16 ONLY
+   port 2222  rules=1     <- fleet-mesh-2222, scoped 10.30.0.0/16 ONLY
+   port 11434 rules=0     <- lserver      NO RULE AT ALL
+   port 11435 rules=0     <- fleet-token  NO RULE AT ALL
+   port 47390 rules=0     <- mcp          NO RULE AT ALL
+   #+end_example
+
+   Three services have no inbound rule whatsoever.  They work today only
+   because nothing has yet called them across a box boundary; the first
+   cross-box lserver/mcp call will be dropped SILENTLY (Windows drops
+   out-of-scope inbound, it does not RST), which reads as a dead service.
+
+** Why the scope is wrong
+   (link ".github/../bin/harness-up.ps1" 2100) hardcoded
+   `-RemoteAddress 10.30.0.0/16` with the note "the mesh is INTRA-subnet".
+   That was TRUE when the fleet was one region.  It became a latent bug
+   the day boxes appeared in japaneast (10.12) and eastasia (10.18) --
+   and nothing failed loudly, because the boxes that could reach each
+   other still could.
+
+** Why the NAME must be the tier, not the port
+   USER RULING 2026-09-25: "the rule name should be fleet-wsl, not
+   seperate 2222, 2200".  A rule per port means N rules to audit, N
+   places to widen, and N chances for one to be missed -- exactly how
+   11434/11435/47390 ended up with zero.  `-LocalPort` takes a LIST, so
+   one rule per tier covers every service port and is one object to
+   inspect.
+
+** :trap: `if (-not (Get-NetFirewallRule ...))` IS NOT IDEMPOTENT
+   It is FIRST-WRITER-WINS wearing idempotence as a disguise.  Every box
+   provisioned before a scope change keeps the OLD scope forever, and a
+   re-run of the provisioner is a silent no-op on exactly the boxes that
+   need repair.  Always `Set-` an existing rule rather than skipping it.
+
+** :trap: THIS PLAN DOES NOT FIX CROSS-PROJECT :2200
+   MEASURED 2026-09-25, and this is the boundary of the plan.  After
+   widening BOTH firewall tiers on cj00 and cj11 so their rule set is
+   byte-identical to c16's:
+   #+begin_example
+   cj11 -> c16 :2200   TIMEOUT 8008ms
+   c16  -> cj11 :2200  TIMEOUT 8008ms
+   c16  -> cj00 :2200  TIMEOUT          <- both tiers now identical to c16
+   c16  -> c15  :2200  OPEN  70ms       <- CONTROL: same-project, cross-REGION
+   c16  -> cj00 :135   OPEN   3ms       <- CONTROL: cross-project, same region
+   #+end_example
+   The firewall is provably equivalent between a box that ACCEPTS
+   (c16 from c15) and one that DROPS (cj00 from c16) -- confirmed by
+   DISABLING the host firewall entirely on c16, which changed nothing.
+   The deciding rules are NSG/SDN policy in Microsoft-managed
+   subscriptions: Resource Graph answers for other teams' NSGs but
+   returns ZERO VNets in any fleet range and ZERO devcenter
+   networkconnections, so we cannot read, edit, or enumerate them.
+   Do NOT let a green :test_tool: here be read as "the fleet is
+   fully meshed".
+
+** Address ranges (derive, never retype)
+   From `bin/fleet-ips.json`: 10.12/17 japaneast, 10.18/17 eastasia,
+   10.30/17 southeastasia.  c16 (the working reference) additionally
+   carries 10.26/16.  Emit /16 supernets so a new subnet inside a region
+   does not need a fleet-wide rule edit.
+
+* Dependencies
+  - [X] PowerShell reachable per box.  `powershell.exe` is NOT on PATH in
+        the distro -- use the absolute path:
+        `/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe`
+  - [X] `bin/fleet-ips.json` (schema 4) is the range source of truth
+  - [X] a reachable box set: `bin/fleet-route.sh broadcast`, or the
+        three island observers (helix / c00 via sea:22201 / c16 via sea:22203)
+        MEASURED 2026-09-27: powershell.exe -x on 31/31; schema=4; fleet-ssh -b all reached 31/31
+
+* DONE CKP-1 one rule per tier, generated from the registry [4/4]
+  :RETARGETED_2026-09-26: firewall.issue.md names `bin/box-bootstrap.sh` as
+  the fan-out vehicle -- it is what every box already runs (plan 31 2b.5),
+  and its 3c is the writer that today loops `$PORT 2222` create-if-absent.
+  The two .ps1 writers are aligned so no path re-creates the old family.
+  :END:
+  - [X] 1.1 range list: box-bootstrap's `MESH_SCOPES` (the four /16s, plus
+        this box's own /17 when it is in an unseen block) is the list; it
+        already equals the registry derivation below plus c16's 10.26
+        #+begin_src bash
+        jq -r '[.regions[].block] | map(sub("\\.0/17$";".0/16")) | join(",")' bin/fleet-ips.json
+        #+end_src
+  - [X] 1.2 rewrite box-bootstrap 3c to ONE converging `fleet-wsl` per tier:
+        ports 2200 2222 11434 11435 47390, RemoteAddress = MESH_SCOPES on
+        BOTH tiers, New- when absent, Set- when present (never skip)
+        (link "bin/box-bootstrap.sh" 1)
+        :test_tool: run it TWICE on c02; FW_WSL line identical both times,
+        and a hand-narrowed rule (`Set-... -LocalPorts 2200`) is repaired
+        RESULT 2026-09-26 c02: run1/run2 both `FW_WSL ok ports=2200,2222,
+        11434,11435,47390 (hyperv+host)`, RESULT READY rc=0.  Hand-narrowed
+        hyperv->2200 + host->10.30/16, re-run -> hyperv back to all five
+        ports and all four /16s.  c01->c02: 2200 OPEN, 11434 OPEN (was
+        closed), 11435 OPEN, 47390 closed (loopback bind, CKP-3.5).
+  - [X] 1.3 align (link "bin/harness-up.ps1" 2100) and
+        (link "bin/provision.ps1" 1) to the same name/ports/scope, so a later
+        harness-up or provision run cannot re-create `fleet-mesh-*`
+        :test_tool: `bash bin/rules-audit.sh` stays green
+        RESULT: audit rc=0, 0 FAIL; both .ps1 ParseFile errors=0.
+  - [X] 1.4 hyperv tier is load-bearing: cj00 carries `fleet-wsl-2200` on
+        hyperv and `fleet-mesh-2200` on the host fw, and a box needs BOTH.
+        Box-bootstrap must emit both tiers in its report line.
+
+* DONE CKP-2 :test_tool: -- prove it per box, per port, per tier [4/4]
+  - [X] write `bin/fleet-fw-verify.sh`: for each box emit one row
+        `BOX  RULE  PORTS  REMOTE  HYPERV`
+  - [X] RED unless: rule named `fleet-wsl` exists on BOTH tiers, its port
+        list is exactly the five, and its RemoteAddress covers every
+        registry range
+  - [X] assert the NEGATIVE too -- no surviving `fleet-mesh-*` rule, or
+        the audit is passing while the old narrow rule still shadows
+  - [X] a box that cannot be reached must render `(unreachable)`, never be
+        silently absent from the table (the fleet_ssh whitelist trap)
+  RESULT 2026-09-26 (link "bin/fleet-fw-verify.sh" 1): read-only probe
+  (Get- works unelevated), one ssh per box in parallel, rc=0 iff all GREEN.
+  : c02    RED  ok      ok      fleet-mesh-2200,...,fleet-wsl-2222   <- new rule good, legacy survives
+  : c00    RED  ABSENT  ABSENT  fleet-mesh-2200,...                  <- not rolled yet
+  : nosuchbox RED (unreachable)                                      <- CONTROL-
+  Each red names its own reason, so the gate CAN fail and says why.
+
+* TODO CKP-3 roll it out via box-bootstrap, then re-measure [4/5]
+  - [X] 3.1 fan out to every reachable registry box (31 in fleet-ips.json):
+        #+begin_src bash
+        ssh -n $b 'cd /workspace/cluster && git pull -q && bash bin/box-bootstrap.sh | grep -E "^FW_|RESULT"'
+        #+end_src
+        MEASURED 2026-09-26 from c02: 22 answer ssh; dark = c04 c07 c09 c11
+        c14 cj01 cj08 cj10 cj11 -- each gets an `(unreachable)` row, never
+        silence.  helix interop is NOT elevated -> it prints the admin
+        command instead of writing; that is a named row, not a pass.
+        RESULT 2026-09-26: 30/31 `FW_WSL ok ports=2200,2222,11434,11435,
+        47390 (hyperv+host)`.  ALL nine "dark" boxes answered this time.
+        | box   | note                                                     |
+        |-------+----------------------------------------------------------|
+        | cj01  | checkout dirty (another session's WIP) -> NOT pulled; ran |
+        |       | origin's script from /tmp: FW ok, RESULT NOT-READY only  |
+        |       | because $_here/fleet-vm-boot.ps1 is absent from /tmp     |
+        | c00   | remote is `msradki`, not `origin` -- `git show origin/..` |
+        |       | fails there; `git pull` (upstream) is the portable form  |
+        | helix | interop Administrator=False -> FAIL, admin cmd printed    |
+  - [X] 3.2 REMOVE `fleet-mesh-2200` / `fleet-mesh-2222` and the per-port
+        hyperv `fleet-wsl-22/2200/2222` only AFTER `fleet-wsl` verifies green
+        on that box -- never delete before the replacement is proven, or a
+        mistake costs every mesh dial at once
+        DONE via (link "bin/fleet-fw-retire-legacy.sh" 1): refuses unless
+        fleet-wsl is present+enabled on both tiers, snapshots the legacy
+        rules as a restore .ps1, deletes, and RESTORES after 90s unless a
+        FRESH ssh touches /tmp/fleet-fw-keep (legacy hyperv was Any, new is
+        the /16s -- a tunnel-only box like c16 must prove it still answers).
+        Rollback tested on c02 first (20s, unconfirmed -> 5/5 restored).
+        Fleet: 30/30 CONFIRMED + KEPT (4-6 legacy rules each).
+  - [X] 3.3 re-run :test_tool: (CKP-2) and record the table
+        RESULT 2026-09-26 `bin/fleet-fw-verify.sh`: 30/31 GREEN, legacy `-`
+        on all 30.  helix RED ABSENT/ABSENT (not elevated).  cj05/06/08 read
+        (unreachable) in the full parallel sweep, GREEN on a direct re-run
+        -- they sit behind `ProxyJump cj00` and 31 concurrent jumps drop.
+  - [X] 3.4 re-measure SAME-ISLAND service ports -- the part this plan fixes:
+        expect OPEN on :11434 / :11435 wherever the listener is 0.0.0.0
+        #+begin_src bash
+        for b in c00 c01 c03 c05; do for p in 2200 11434 11435 47390; do
+          timeout 3 bash -c "</dev/tcp/$ip/$p" && echo "$b $p OPEN" || echo "$b $p closed"; done; done
+        #+end_src
+        RESULT 2026-09-26 (was: :2200 open, service ports closed everywhere)
+        : from c02  c00 c01 c03 c05 c08 c17   2200:O 11434:O 11435:O 47390:-
+        : from cj00 cj02 cj03 cj07 cj09 cj11  2200:O 11434:O 11435:O 47390:-
+        : from helix c09..c13                 11434:O
+        : from c02  c09..c13                  EVERYTHING closed, incl. 2200
+        c09-c13 are the NSG boundary again, not the firewall: c02 cannot
+        reach even their :2200 (their ssh alias already jumps via helix),
+        while helix reaches their :11434 through the same rule.
+        47390 closed everywhere = listener is 127.0.0.1 (3.5), as predicted.
+  - [ ] 3.5 :47390 island visibility is BLOCKED on wwwrootsdx, not the fw
+        :interrupt: widening the :47390 bind means an UNAUTHENTICATED mcp
+        endpoint on the island.  service-main.ts records a no-auth ruling
+        that must be revisited FIRST.  This is a security/contract decision
+        in another repo -- not taken by exec_plan.  The fw rule already
+        carries 47390, so once the bind moves NO fleet re-run is needed.
+
+* DONE CKP-4 provision c16 -- sea is its ONLY route, then c16 seeds c14/c15 [5/5]
+  :WHY_THIS_GROUP_EXISTS:
+  c16 was recreated in japaneast (10.12.0.127) today.  MEASURED 2026-09-25,
+  it is unreachable on :2200 from EVERY main-island box, and that is NOT
+  fixable from the boxes -- see the elimination table in 4.1.  The one
+  route that works is the reverse tunnel it publishes on `sea:22203`.
+  c16 in turn IS the only observer that reaches c14/c15, so the order is
+  forced: sea -> c16 -> {c14,c15}.
+  :END:
+
+** - [X] 4.1 add c16 to ~/.ssh/config via the sea tunnel   (DONE 2026-09-25)
+   Tunnel inventory on sea (`ss -ltn`), all three are reverse tunnels the
+   boxes themselves publish:
+   #+begin_example
+   127.0.0.1:22201 -> c00    CPC-bazho-OUQ6D  10.30.1.102  ODSP island
+   127.0.0.1:22202 -> cj00   CPC-bazho-P6KXE  10.12.0.153  main island
+   127.0.0.1:22203 -> c16    CPC-bazho-3UU99  10.12.0.127  Sydney island
+   127.0.0.1:23023 -> helix  CPC-bazho-DOABL  10.18.2.161  main island (self)
+   #+end_example
+   One tunnel per ISLAND plus helix -- that is the whole cross-island
+   entry surface, and it is why `sea` is structural rather than legacy.
+
+   :*** trap: PROBING THE TUNNELS BY `root@127.0.0.1` MAKES ONE BOX ANSWER
+   FOR ALL FOUR. ***  MEASURED 2026-09-25: the four ports above returned
+   `CPC-bazho-OUQ6D` on 4/4 -- a clean, uniform, entirely WRONG map that
+   reads as corroboration.  ControlMaster keys its mux socket on `%n`, and
+   every one of these dials the SAME name (`127.0.0.1`), so all four
+   collapse onto whichever box connected first.  Adding
+   `-o ControlPath=none` (and the same on the ProxyCommand) immediately
+   gave four distinct, correct identities.
+   This is the exact trap `.github/skills/fleet_ssh` already records --
+   "probe through the alias, never a literal 127.0.0.1" -- and it cost a
+   wrong claim in this very session ("there is no cj00 tunnel on sea").
+   Block added to `~/.ssh/config` on helix:
+   #+begin_src
+   Host c16sea
+        Hostname 127.0.0.1
+        Port 22203
+        User root
+        IdentityFile ~/.ssh/nx.rsa
+        IdentitiesOnly yes
+        StrictHostKeyChecking no
+        UserKnownHostsFile /dev/null
+        ProxyCommand ssh -q -W %h:%p sea
+   #+end_src
+   VERIFIED: `ssh c16sea hostname` -> `CPC-bazho-3UU99`.
+
+   :trap: DO NOT "FIX" c16 BY WIDENING A FIREWALL.  Every host-side lever
+   was tried and eliminated, in this order:
+   | hypothesis                    | how it died                          |
+   |-------------------------------+--------------------------------------|
+   | WSL NAT / portproxy           | networkingMode=mirrored -- no NAT    |
+   | host fw rule scope 10.30/16   | widened to 4 ranges, no change       |
+   | Hyper-V DefaultInboundAction  | set Allow, ActiveStore stayed Block  |
+   | a fresh Windows port (:2201)  | bound + allowed, still dropped       |
+   | THE HOST FIREWALL ITSELF      | DISABLED entirely, still dropped     |
+   With the firewall fully off on c16, `cj11 -> c16:2200` still TIMEOUT
+   8008ms while the control `c15 -> c16:2200` was OPEN 70ms at the same
+   instant.  The drop is outside the guest.
+
+   :trap: IT IS NOT A PROJECT BOUNDARY EITHER -- that theory was held for
+   most of a session and is WRONG.  cj11(OMRPremium) reaches cj00
+   (OMRBasicDevBox) 3ms, cj02 and cj05 (OfficialBranchCached) 4ms.  Three
+   cross-project pairs work; c16 is the ONLY box that fails.  What is
+   distinctive about c16 is that it was RECREATED TODAY, not its project.
+
+** - [X] 4.2 confirm c16 is the ONLY observer for the Sydney island
+   #+begin_src bash
+   ssh c16sea 'python3 - <<EOF
+   import socket,time
+   for b,ip in [("c14","10.30.10.50"),("c15","10.30.10.52")]:
+       t0=time.time(); s=socket.socket(); s.settimeout(6)
+       try: s.connect((ip,2200)); r="OPEN"
+       except Exception: r="TIMEOUT"
+       finally: s.close()
+       print(b, ip, r, int((time.time()-t0)*1000))
+   EOF'
+   #+end_src
+   MEASURED baseline to reproduce: c14 OPEN ~71ms, c15 OPEN ~70ms.
+   - [X] assert helix CANNOT reach either directly (so the hop is required,
+         not a convenience)
+         MEASURED 2026-09-27 06:33 from helix: c14 10.30.10.50:2200 and
+         c15 10.30.10.52:2200 both TimeoutError at 6000ms -> the c16 hop is required.
+
+   :trap: THE REGISTRY IPs FOR SYDNEY WERE STALE LEASES.  c14 answers on
+   `10.30.10.50`, NOT the recorded `.58`; c16 moved off `.51`.  Every
+   probe against the old addresses returned nothing from every observer,
+   which read as "Sydney is unallocated" for most of a session.  It was
+   never down -- it was UNMEASURED, because no observer sat inside it.
+   Registry corrected: c14 10.30.10.50 CPC-bazho-FAOS8,
+   c15 10.30.10.52 CPC-bazho-ZVGX8, c16 10.12.0.127 CPC-bazho-3UU99.
+
+** - [X] 4.3 provision c16 from BARE -- it has git and a repo, nothing else   (DONE 2026-09-25)
+   :USER_RULING_2026-09-25: "at least make c16 and cj10 finish service stage
+   provision, I have emacs + GHCP to use".  cj10 was MEASURED already
+   complete (GHCP CLI 1.0.88, Emacs 30.1, 11434 ok / 47390 LISTEN /
+   11435 LISTEN) -- so this item is c16 ONLY.
+   :END:
+
+   MEASURED 2026-09-25 on c16, against cj10/cj00/c11 as the reference:
+   | probe  | c16    | cj10           |
+   |--------+--------+----------------|
+   | git    | yes    | yes            |
+   | repo   | yes    | yes            |
+   | rg     | **NO** | yes            |
+   | jq     | **NO** | yes            |
+   | node   | ABSENT | v24.21.0       |
+   | docker | **NO** | yes            |
+   | emacs  | ABSENT | GNU Emacs 30.1 |
+   | bundle | **NO** | yes            |
+   So c16 never ran ANY provisioning stage.  This is not "bootstrap and
+   grade" -- it is the full stage-1 + stage-2 build over a single tunnel.
+
+   DONE 2026-09-25.  Final state, matching cj10 exactly:
+   : 11434 lserver ok · 47390 mcp LISTEN · 11435 fleet-token LISTEN
+   : GNU Emacs 30.1 · GitHub Copilot CLI 1.0.88. · node v24.21.0
+   Five blockers, EVERY ONE a silent failure (rc=0, no error, nothing made):
+   | # | blocker                        | how it presented                  |
+   |---+--------------------------------+-----------------------------------|
+   | 1 | install-tmux-service.sh no-op  | its awk REPLACES a `command =`    |
+   |   |                                | line under [boot] in /etc/wsl.conf|
+   |   |                                | and exits 42 when there is none.  |
+   |   |                                | A fresh box has none -> no-op on  |
+   |   |                                | exactly the boxes that need it.   |
+   | 2 | lserver.tar.gz nests deeper    | l-server/L-server/... vs expected |
+   | 3 | wwwrootsdx tree absent         | cloned direct from Azure DevOps   |
+   | 4 | service/dist is a BUILD output | MODULE_NOT_FOUND; npm build in    |
+   |   |                                | service/ beats shipping 81M       |
+   | 5 | tserver.tar.gz nests as tserver/ | same shape as 2                 |
+   :*** trap: THE :47390 UNIT NEEDS `Environment=WWWROOTSDX_MCP_TCP_PORT=47390`.
+   *** Without it the service starts HAPPILY on a unix socket and the TCP
+   port never binds -- a green unit with no listener.  Copy the working
+   box's unit verbatim rather than writing one.
+   - [X] stage 1 toolchain: rg, jq, parallel, tmux, git-lfs
+   - [X] node 24 from NodeSource (NOT apt -- Checkpoint Zero)
+   - [X] deliver the L-server bundle (streamed over the tunnel, 38MB, 57s)
+   - [X] stage 2 services: lserver :11434, wwwrootsdx :47390,
+         fleet-token :11435 -- all three verified
+   - [X] GHCP CLI + emacs.  :*** emacs is a TARBALL in archive/, NOT apt. ***
+         USER CORRECTION 2026-09-25: an apt install gave 30.2 in /usr/bin,
+         which the fleet's `e` alias (~/local/bin/emacs --daemon -nw) can
+         never find -- hence "Command 'e' not found".  The bundle is
+         glibc-matched per distro (amd64.emacs30.1_26.04.tar.gz for 26.04)
+         and needs `ldconfig` + a symlink into /usr/local/bin, or it dies
+         on libtree-sitter / works interactively but not over ssh.
+   - [X] :test_tool: all five probes answer (see table above)
+   - [ ] docker -- NOT required for service stage, deferred
+
+   MEASURED 2026-09-25, re-run ON c16 itself (this session did not have to
+   build it -- a concurrent session finished the build; this is the GRADE):
+   #+begin_example
+   lserver  23        <- pane lines, not has-session
+   p11434   ok
+   mcp      sock
+   p47390   LISTEN
+   token    mint      <- a real MINT, not a bound port
+   copilot  GitHub Copilot CLI 1.0.88.
+   emacs    GNU Emacs 30.1
+   #+end_example
+   The 4.3 probe table above is now STALE in every row -- rg/jq/node/
+   emacs/bundle all present.  Left in place deliberately: it is the
+   before-picture this item was written against.  `docker` is still
+   ABSENT on c16, which is stage 3 and NOT part of this item's gate.
+
+   :*** trap: c16 IS THE ONLY ROUTE TO c14/c15, SO IT BLOCKS 4.4. ***  The
+   whole Sydney island hangs off one under-provisioned box reachable only
+   through `sea:22203`.  Provision it FIRST; 4.4 cannot start earlier.
+
+   :trap: THE TUNNEL IS SLOW ENOUGH TO LOOK DEAD.  MEASURED: a default
+   `fleet-ssh.sh` sweep rendered c16 `(unreachable)` while a direct dial
+   with `-o ControlPath=none -o ConnectTimeout=20` answered fine.  Raise
+   the timeout for tunnel-backed boxes rather than reading the red cell as
+   a box fault -- that misread happened three times in one session.
+
+** - [X] 4.4 c16 seeds c14 and c15   (DONE 2026-09-25, executed ON c16)
+   c16 is the seeder because it is the only box with a route to them.
+   :trap: c14/c15 have NO L-server bundle either (`ABSENT` on both), so
+   this is a PAYLOAD delivery, not just a key+config push.
+   - [X] put helix's key on c14/c15 via c16 (scp through the hop)
+   - [X] add `c14sea`/`c15sea`-style aliases ONLY if c14/c15 publish their
+         own sea tunnel; otherwise reach them exclusively as
+         `ssh c16sea 'ssh <ip>'` and say so in the alias comment
+   - [X] :test_tool: from c16, `hostname` over ssh on both peers returns
+         CPC-bazho-FAOS8 / CPC-bazho-ZVGX8
+   - [X] fold all three into `bin/fleet-ips.json` islands + a
+         `fleet-connect.py` sweep with c16 as the third observer
+
+   :*** THE KEY PUSH AND THE ALIAS PUSH WERE BOTH ALREADY DONE -- THE REAL
+   WORK WAS A PAYLOAD AND A RENDERER BUG. ***  MEASURED before touching
+   anything, which is what stopped this item re-doing settled work:
+   | assumed in the item          | measured on c14/c15                  |
+   |------------------------------+--------------------------------------|
+   | helix's key must be pushed   | ALREADY THERE -- same fingerprint    |
+   |                              | SHA256:tfMXq7EYMjso... as bin/fleet.pub |
+   | `cNNsea` aliases may be needed | NOT needed: neither publishes a sea |
+   |                              | tunnel; both are a DIRECT :2200 hop  |
+   |                              | from c16 (69/70ms), so the plain     |
+   |                              | `c14`/`c15` blocks are the route     |
+   | L-server bundle ABSENT       | TRUE, and worse: `archive/*.tar.gz`  |
+   |                              | were 133-byte **LFS POINTERS**       |
+
+   The only real blocker was a RENDERER BUG, written up in full at
+   `fix.archive/the-island-is-the-route-not-the-region.md`:
+   `ssh-config-render.sh` skipped peers by REGION, and c16 (japaneast)
+   therefore emitted NO block for c14/c15 (southeastasia) -- the only two
+   boxes it can reach -- while correctly skipping the twelve `cj*` boxes
+   it cannot.  Measured from c16, :2200:
+   #+begin_example
+   c14   10.30.10.50   southeastasia  sydney   OPEN       69ms  <- cross-REGION
+   c15   10.30.10.52   southeastasia  sydney   OPEN       70ms  <- cross-REGION
+   cj00  10.12.0.153   japaneast      main     TIMEOUT  8008ms  <- SAME region
+   cj10  10.12.0.249   japaneast      main     TIMEOUT  8007ms  <- SAME region
+   c09   10.30.5.155   southeastasia  main     TIMEOUT  8007ms  <- CONTROL
+   helix 10.18.2.161   eastasia       main     TIMEOUT  8008ms  <- CONTROL
+   #+end_example
+   Region is *anti*-correlated with reachability here; island predicts 6/6.
+   Fixed to skip by ISLAND, diffed per observer before applying so the
+   blast radius was known (every delta matches an archived measurement).
+
+   :test_tool: RESULT -- `bin/service-ready.sh c14 c15`, 15/15 columns:
+   #+begin_example
+   BOX  RG JQ PARALLEL LSERVER P11434 COMPL MCP  P47390 TOKEN FTOKEN LSUPT MCPT GHCP EMACS VERDICT
+   c14  y  y  y        up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+   c15  y  y  y        up      up     ok    sock up     mint  ok     ok    ok   y    y     READY
+   #+end_example
+   and `recipes.sh service -b c14,c15,c16` green on all three; both peers
+   report `supervise units=5/5` so the retry/boot machinery came too.
+   Residual, NOT a gate for this item: `repo:OfficeAgent NO_SOURCE` -- c16
+   is the driver and has no OfficeAgent checkout to send.  That is stage 3.
+
+** - [X] 4.5 make the Sydney island visible to the tooling   (DONE 2026-09-25)
+   - [X] `FLEET_OBSERVERS="cj00,c00=c00sea,c16=c16sea" python3 bin/fleet-connect.py`
+   - [X] confirm the union table now covers c14/c15/c16 rather than
+         rendering them dark from observers that structurally cannot see them
+   - [X] an island with no observer is UNMEASURED, never "down" -- keep that
+         wording in any table this produces
+
+   Run from c16 as `FLEET_OBSERVERS="c00=c00sea,cj00=cj00sea"`, then
+   merged with the sydney peers' own views -- FIVE observers, all three
+   islands, 2026-09-25:
+   #+begin_example
+   box    island  c00    c14    c15    c16    cj00    UNION
+   c00    odsp    OPEN   .      .      .      .       OPEN
+   ...    odsp    OPEN   .      .      .      .       OPEN     (c01-c08, c17)
+   c09    main    .      .      .      .      OPEN    OPEN
+   ...    main    .      .      .      .      OPEN    OPEN     (c10-c13)
+   c14    sydney  .      OPEN   OPEN   OPEN   .       OPEN
+   c15    sydney  .      OPEN   OPEN   OPEN   .       OPEN
+   c16    sydney  .      OPEN   OPEN   OPEN   .       OPEN
+   cj01-05,cj08-09 .     .      .      .      .       UNMEASURED
+   UNION: 24/31 OPEN from >=1 observer; 7 UNMEASURED -- never "down"
+   #+end_example
+   The matrix is BLOCK-DIAGONAL: every observer sees its own island and
+   nothing else, with zero cross-island OPEN cells in 155 observations.
+   That is the islands model confirmed by measurement rather than assumed.
+   The 7 `cj*` rows are UNMEASURED, not down -- cj00 is their island's
+   observer and does not reach them either, which is plan 32's CKP-1/3
+   firewall work, not a Sydney problem.
+
+   :*** trap: I FIRST CLAIMED THIS COULD NOT BE RUN FROM c16, AND THAT WAS
+   WRONG. ***  The reasoning was that `sweep_remote` ssh's DIRECTLY to the
+   peer's registry IP, so a sea-ProxyJump alias would go unused.  That is
+   true of the DEFAULT path and false of the one actually provided:
+   `sweep_remote(..., ssh_alias=...)` exists precisely to dial an observer
+   through a NAMED config entry, which is what `c00=c00sea` means.  Adding
+   `c00sea`/`cj00sea` blocks to c16 gave `CPC-bazho-OUQ6D` and
+   `CPC-bazho-P6KXE` -- two DISTINCT identities, so no ControlMaster
+   collapse.  The lesson is the plan's own: a capability was declared
+   impossible from a code-reading instead of a probe, and one dial settled
+   it.  R-MEASURE applies to my own negative claims too.
+
+   :*** trap: A BARE RE-RUN CLOBBERS THE OTHER ISLANDS' OBSERVERS. ***
+   `fleet-connect.py` WRITES `bin/fleet-connection.json`, it does not
+   accumulate.  The first sydney sweep here replaced a committed file
+   holding c00 and c08 (10/31 each, measured 08:37) with three sydney
+   observers -- measured data destroyed by a "successful" run.  Recovered
+   with `git checkout` + `fleet-connect.py merge`, which folds by newest
+   `at` and is exactly what merge is for.  ALWAYS merge a partial sweep
+   into the existing graph; never let one island's run be the whole file.
+
+* DONE CKP-6 ONE ssh route table: main + odsp + sydney [4/4]
+  :USER_RULING_2026-09-25:
+  "make the main and sydney + odsp island connection by single ssh configure
+   route (via project, via sea tunnel), notice add the no comments in
+   .ssh/config rule, make sure all our machine is provisioned at least to
+   service stage"
+  :END:
+
+** - [X] 6.1 REMOVE the hand-added blocks -- they break the no-comment rule
+   MEASURED 2026-09-25: three blocks were appended BY HAND this session, each
+   carrying a prose comment, into a file whose renderer is explicitly
+   COMMENT-FREE (link "bin/ssh-config-render.sh" 120):
+   : 1605  # c00 via the sea reverse tunnel.  Its 10.30.1.102 is NOT directly ...
+   : 1617  # c11 direct: 10.30.5.156 is reachable from helix without any relay.
+   : 1637  # c16 via the sea reverse tunnel (22203).  Registered 2026-09-25 ...
+   plus `c11d2`, `c09d2`, `c00sea`, `c16sea` as ad-hoc aliases.
+
+   :trap: COMMENTS IN A GENERATED FILE AGE INTO INSTRUCTIONS.  The renderer
+   already records why: the old header carried a recipe naming `sv`,
+   `helixwin` and `relay2`, every one later banned by R-NORELAY.  A
+   generated file says what generates it and nothing else; the explanation
+   belongs in fix.archive, which can be corrected in ONE place.
+   - [X] delete all three comment blocks and the ad-hoc aliases
+   - [X] :test_tool: `grep -c '^#' ~/.ssh/config` inside the generated
+         markers returns 0
+         MEASURED 2026-09-27 (c02): the only `#` lines are the generator header
+         (1-2) and the `<<< fleet-islands` end marker; 0 `Host` lines name
+         c11d2/c09d2/c00sea/c16sea.  64 Host entries, all from ssh-config-islands.sh.
+
+** - [X] 6.2 ONE renderer emits all three islands
+   Extend (link "bin/ssh-config-render.sh" 1) so a single pass emits every
+   box the registry knows, choosing the route per island rather than per
+   hand-edit:
+   | island | route                    | block shape                       |
+   |--------+--------------------------+-----------------------------------|
+   | main   | direct IP                | HostName <ip>, Port 2200          |
+   | odsp   | sea tunnel :22201        | ProxyCommand ssh -W %h:%p sea     |
+   | sydney | sea tunnel :22203 (c16)  | c16 direct; c14/c15 ProxyJump c16 |
+   - [X] read `islands` + `boxes` from `bin/fleet-ips.json` (schema 4)
+   - [X] emit ONE `Host` line per box carrying every spelling the fleet
+         uses (`cNN CNN cNNwsl`) so no caller can miss
+         MEASURED 2026-09-27: `Host c00 C00 c00wsl m00wsl <fqdn>` shape on every box.
+   - [X] marker-bounded replace ONLY -- the hand-curated cross-region
+         tunnel blocks (`sea`, `helix`, `helixwsl`) must survive, which is
+         the hazard fix.archive/mesh-keys-regen-drops-the-jump-blocks.md
+         records
+   - [X] ALSO emit the FQDN-as-alias form from plan 25 Phase 9: the Host
+         NAME is `<host>.internal.cloudapp.net` and HostName is the
+         MEASURED IP, so one spelling works from every region with ZERO
+         DNS dependency
+     :SUPERSEDES: `bin/ssh-config-dns-render.sh`, written earlier this
+     session, puts the FQDN in HostName -- which inherits the VNet-scoped
+     resolver and fails cross-region.  Plan 25 already measured the correct
+     shape.  Retire or rewrite that script; do not ship both.
+
+** - [X] 6.3 :test_tool: every box in the registry answers by its alias
+   RESULT 2026-09-25: **31/31 ok, 31/31 boxes dialled** via
+   `bin/ssh-config-islands.sh --verify`.
+   Three bugs found and fixed while getting there, each a SILENT wrong
+   answer rather than an error:
+   | bug                          | symptom                                  |
+   |------------------------------+------------------------------------------|
+   | appended, not prepended      | legacy `Host c09` 587 lines above won     |
+   | observer emitted per-peer    | all 7 odsp boxes answered as c00 (7/7!)  |
+   | keyword leak across blocks   | `proxyjump C09wsl` grafted onto a direct |
+   |                              | route -- banner timeout on a 34ms box    |
+   | gate SKIPPED 2 boxes         | c02/c04 had no recorded hostname, so the |
+   |                              | run reported "29/29" over a 31-box fleet |
+   A gate that silently narrows its own scope is worse than a red row: the
+   verify loop now dials EVERY box carrying an IP and asserts the count
+   against the registry, so a missing hostname is a NOHOSTNAME finding
+   rather than an exemption.  c02 = CPC-bazho-PMBMN, c04 = CPC-bazho-0U0P5,
+   both recorded.
+   #+begin_src bash
+   .github/skills/fleet_ssh/fleet-ssh.sh -b all host='hostname'
+   #+end_src
+   - [X] RED unless every box with a recorded IP returns its registry
+         hostname -- a `(unreachable)` row for a box we KNOW is up is the
+         alias bug this group exists to kill
+   :EDGE_cj10->cj11_2026-09-25 (driver cj10 = CPC-bazho-UQ1GT, 10.12.0.249).
+   `--apply` on cj10: `Host blocks: 0 -> 31` (cj10 had NO ~/.ssh/config).
+   ROUTE half PASSES -- all four spellings resolve to the right block and
+   reach cj11's sshd, which ANSWERS:
+   : cj11 / cj11wsl / CJ11 / cpc-bazho-uskmo.internal.cloudapp.net
+   :   -> root@10.12.0.250: Permission denied (publickey)   (sshd answered)
+   AUTH half FAILS, and the controls pin it on the DRIVER, not on cj11:
+   : cj05 -> root@10.12.0.244: Permission denied (publickey)   CONTROL
+   : cj10 -> root@10.12.0.249: Permission denied (publickey)   CONTROL (self)
+   : ls ~/.ssh/nx.rsa -> No such file                          <- the cause
+   cj10 is one of the japaneast boxes 6.4's trap names: it can be DIALLED
+   and cannot DIAL.  The 31/31 above was measured FROM helix and stays
+   true; it just doesn't carry over to a driver that holds no key.
+   :NEXT -- deliver the identity to cj10 FROM a driver that holds it
+   (helix: `bin/fleet-mesh-keys.sh cj10`), OR authorize the driver-only
+   key already generated at cj10:/root/.ssh/cj10_to_cj11.pub on cj11.
+   Then re-run: `ssh -n -o BatchMode=yes cj11 hostname` -> CPC-bazho-USKMO.
+   :CLOSED_2026-09-25 -- user: "just copy nx.rsa is okay".  Source:
+   cj10 /mnt/c/Users/bazhou/OneDrive - Microsoft/Document/nx.rsa
+   (the user's own OneDrive, NOT C:\Users\Public), `install -m600` ->
+   /root/.ssh/nx.rsa.  Fingerprint SHA256:tfMXq7EY... == cj10's own
+   authorized_keys entry, so this is the fleet key, not a new one.
+   : cj11 / cj11wsl / CJ11 / cpc-bazho-uskmo...  -> CPC-bazho-USKMO
+   : cj05                                        -> CPC-bazho-WDPYH  CONTROL+
+   : cj10 (self)                                 -> CPC-bazho-UQ1GT  CONTROL+
+   : root@10.99.99.99:2200                       -> timed out        CONTROL-
+   Edge cj10 -> cj11 PASSES both halves.
+   - [X] c09-c13 are the regression canary: they answered TCP :2200 in
+         32-42ms all session while `ssh -G c09wsl` resolved to the literal
+         string `c09wsl`, so every sweep reported five healthy boxes dark
+
+** - [X] 6.4 every box to SERVICE stage (stage 2), all three islands   (DONE 2026-09-27)
+   - [X] stage graded per box with `bin/service-ready.sh` (the stage-2 gate
+         `recipes.sh stages` wraps), run from c02 over the routed aliases
+   - [X] :test_tool: `bin/service-ready.sh` green: lserver + :11434 + a REAL
+         completion, mcp sock + :47390, fleet-token :11435, both guards
+   - [X] per-box table, every cell named:
+   : 30/30 cNN+cjNN  READY  (c00-c17, cj00-cj11)
+   :   first sweep: c06/c07 unreachable (transient) then COMPL=NOSTOP; c08 P47390=NO
+   :   c06/c07  TOKEN_WSL_WAM_BOOTSTRAP_FAILED "powershell.exe: Invalid argument"
+   :            = the stale /run/WSL/1_interop -> 2_interop trap (box-bootstrap:72).
+   :            Fixed by relinking 1_interop to the live socket (service-up.sh -1 recipe);
+   :            lserver recovered WITHOUT a restart -> READY.
+   :   c08      :47390 back on the re-grade (wwwrootsdx-mcp.timer repaired it) -> READY
+   : helix      NOT stage 2, NAMED: observer box, PID 1 = init(Ubuntu), no systemd
+   :            (fix.archive/sea-jump-client-config.md: needs an interactive
+   :            `wsl --shutdown` as bazhou, impossible over ssh).  It has no
+   :            token/mcp/timers by construction; out of scope for this item.
+   : m00-m17   not in plan 32's box set; m04/m07 P47390, m06/m07 COMPL -- not touched
+   - [X] outbound dial asserted per box (trap above): 31/31 `ssh <peer> hostname`
+         returned the peer's CPC name, incl. c14/c15->c16, c09-c13->helix, cj*->cj00
+   :trap: stage 2 runs as the HUMAN (`-t u`), not root -- the services and
+   their tmux socket are the human's, and asking as root prints a false red
+   on every box.
+   :trap: plan 25 Phase 9 measured that TEN of twelve japaneast boxes hold
+   `authorized_keys` and nothing else -- they can be DIALLED but cannot
+   DIAL.  Inbound reachability is a check that CANNOT FAIL for outbound
+   capability; assert an actual outbound dial per box.
+   :ROW_cj11_2026-09-25 (driver cj10; detail in 25.japan.east.peers/cj11.from.cj05.org.txt)
+   : stage 2  service-ready.sh cj11   READY rc=0, all cells green
+   : stage 3  harness-ready.sh cj11   6/7 (H4_WV2=noask, expected) rc=1
+   : born     norelay-scan.sh cj11    CLEAN-BORN (ctl tasks=306 users=4)
+   : OUTBOUND held nx.rsa but NO ~/.ssh/config -> "Could not resolve
+   :          hostname cj10".  Applied ssh-config-islands.sh (0 -> 31;
+   :          cj11's own checkout 19d265d predates the script and has a
+   :          local diff, so cj10's copy ran from /tmp, checkout untouched).
+   :          cj11 -> cj10 CPC-bazho-UQ1GT, -> cj00 CPC-bazho-P6KXE (+);
+   :          -> nosuchbox unresolved (-); -> cj05 no route (box dark).
+   :trap: the script REFUSES `--apply` with rc=4 "no ~/.ssh/config" on a
+   box that has none -- exactly the born-clean box it is meant for.
+   `install -m600 /dev/null ~/.ssh/config` first.
+
+* DONE CKP-7 the WSL-layer services need a KEEP-ALIVE, not just a starter [3/3]
+  :USER_RULING_2026-09-25: "keep alive should also include those wsl layer
+   service facility"
+  :END:
+
+  MEASURED 2026-09-25, `wsl-keepalive.service` in full:
+  : Description=hold the WSL VM up so sshd stays reachable
+  : ExecStart=/bin/sh -c 'exec sleep infinity'
+  : Restart=always
+  It is a `sleep infinity` whose ONLY job is to keep systemd (and therefore
+  the VM) from idling out.  It guards NOTHING.  The name invites the
+  opposite reading -- "keepalive is enabled, so the services are kept
+  alive" -- which is exactly the false green `defend` exists to catch.
+
+  What actually returns a dead service today, per layer:
+  | layer | who restarts it            | covers                          |
+  |-------+----------------------------+---------------------------------|
+  | VM    | wsl-keepalive              | the VM idling out.  NOT a service |
+  | boot  | /etc/wsl.conf `command =`  | ONE run of wam-lserver-tmux at boot |
+  | 5 min | lserver-supervise.timer    | lserver died mid-life           |
+  | 90 s  | wwwrootsdx-mcp.timer       | :47390 died mid-life            |
+  | event | tmux-sock-watch.service    | the tmux socket vanished        |
+  | 5 s   | fleet-token :11435         | Restart=always -- MEASURED to work |
+
+** - [X] 7.1 c16 was missing the whole supervision layer   (FIXED 2026-09-25)
+   MEASURED after its WSL reboot: lserver DID come back (pid 79, 4s after
+   boot, via the wsl.conf boot command) -- but
+   : lserver-supervise   not-found     <- never installed
+   : tmux-sock-watch     not-found     <- never installed
+   : wwwrootsdx-mcp      enabled/inactive, :47390 up from a HAND start
+   so it would survive a REBOOT and not a CRASH.  Installed from `bin/`
+   (the canonical source -- NOT copied off a peer), now matching cj00/cj10/c01.
+
+   :trap: `tmux ls` AS bazhou RETURNS EMPTY ON A HEALTHY BOX.  lserver runs
+   as bazhou but on a non-default socket, so a bare `tmux ls` misses it and
+   reads as "lserver is dead".  Trust the LISTENER and the pid
+   (`ss -lntp | grep 11434`), never `tmux ls`.
+
+   :trap: ENABLEMENT IS PER-UNIT AND A BLANKET `enable` IS WRONG.
+   `lserver-supervise.service` is **static** (no [Install]; `enable` errors
+   outright) and `wwwrootsdx-mcp.service` must stay **disabled** -- its
+   timer owns the boot path, and enabling the service too adds a SECOND
+   boot starter racing the first for the same tmux socket.
+
+   :trap: `ssh -n` EATS A HEREDOC.  The install script piped in as
+   `ssh -n ... 'bash -s' <<SH` produced NO output and changed nothing, with
+   rc=0 -- `-n` points stdin at /dev/null.  Ship it as a FILE and run it.
+   (Second time this exact trap landed today; the first was in
+   fleet-connect.py's observer sweep.)
+
+** - [X] 7.2 GUARDS TESTED BY KILLING THE SERVICE -- and one was broken
+   :CORRECTION: this item previously claimed ":11435 has no guard at all".
+   That was WRONG and written from the unit NAME, not the unit.  Measured:
+   fleet-token.service carries Restart=always RestartSec=5; killing the node
+   process returned :11435 to LISTEN with a NEW pid unaided.  The absence of
+   a TIMER is not the absence of a GUARD.
+   :END:
+
+   A guard is only real if killing the service brings it back, so all three
+   were tested that way on c16 rather than read off is-enabled:
+   | service            | kill -> recovered?                        |
+   |--------------------+-------------------------------------------|
+   | :11435 fleet-token | YES, unaided (Restart=always), new pid    |
+   | :11434 lserver     | YES, when lserver-supervise.service fired |
+   | :47390 mcp         | NO -- and the unit reported SUCCESS       |
+
+   :*** trap: `start` NO-OPS ON A DEAD SERVICE INSIDE A LIVE SESSION. ***
+   The tmux SESSION outlives the node process inside it, and the launcher
+   elects its winner on the session NAME -- so a session whose service has
+   died is indistinguishable from a healthy one:
+   : wwwrootsdx-mcp: already running (session wwwrootsdx-mcp)
+   : systemd: Finished wwwrootsdx-mcp.service     rc=0
+   : :47390  -> STILL off
+   The 90s timer would have reported success forever while the port stayed
+   dark -- the exact false green this supervision layer exists to prevent,
+   living INSIDE the layer itself.
+   FIX: ExecStartPre (a tolerated `stop`) in
+   (link "bin/wwwrootsdx-mcp.service" 1).  `stop` is a no-op when nothing
+   runs, so the healthy path is unchanged.  RE-TESTED on c16: off -> LISTEN,
+   journal shows `stopped` then `started`.  Deployed to 14/14 boxes.
+
+   :trap: the unit's own comment asserted "`start` is idempotent ... a
+   re-run against a healthy service is a no-op rather than a second
+   instance".  True, and it is why the bug survived: idempotent-on-healthy
+   was read as idempotent-on-dead.
+
+** - [X] 7.3 make step 7 of service-provision.sh the ONLY way these land   (DONE 2026-09-27)
+   It already ships all six artifacts and documents the per-unit rule -- c16
+   missed them because it was provisioned BY HAND over the sea tunnel,
+   outside that path.  That is the same "hand-placed units" failure step 7
+   was written to end (see :WHY_STEP_7_EXISTS).
+   - [X] make the tunnel-only path (odsp/sydney islands) call step 7 too
+         `SERVICE_PROVISION_ONLY=7 bin/service-provision.sh <box>` = reach + step 7
+         only (~10s).  A FULL run on c14 hit the 15-min timeout inside step 4 --
+         the reason c16 was hand-placed.  Run on 30/30: units=5/5 everywhere.
+         FOUND: c09-c15 carried an older wwwrootsdx-mcp.service (no
+         `ExecStartPre=... stop`, 6639912) -> converged.  c14/c15 had the payload
+         `enabled` (a 2nd boot starter) -> step 7 now DISABLES it, not just asserts.
+   - [X] :test_tool: defend sweep (`recipes.sh defend` + the same probes direct on
+         c16/cj*): 30/30 lstimer/mcptimer/sockwatch active+enabled, bootcmd=1,
+         KillMode=process, reclaim+dirfix present.
+         FOUND: c00's /usr/local/sbin/wam-lserver-tmux was a 09-22 build without
+         dead_pane_reclaim -> reinstalled via install-tmux-service.sh (does not
+         restart lserver); now 30/30 dead_pane_reclaim, c00 READY.
+         cj08 wsl-keepalive inactive/disabled = EXPECTED (unit retired, plan 31 5.2a).
+
+* DONE CKP-5 record the finding [3/3]
+  (link ".github/REPL/fix.archive/fleet-firewall-scope.md" 1)
+  - [X] write `.github/REPL/fix.archive/fleet-firewall-scope.md`:
+        - the 5-port audit table (2 scoped narrow, 3 with no rule at all)
+        - why a port-named rule family drifts and a tier-named one does not
+        - first-writer-wins as an idempotence anti-pattern
+        - the NEGATIVE result: identical firewall on both sides and
+          cross-project :2200 still dropped -- so the gate is above the VM
+  - [X] cross-link from the plan and commit
+  - [X] record the NEGATIVE result plainly: an unreachable box is NOT always
+        fixable from the box.  The elimination ladder in 4.1 ends at
+        "host firewall disabled entirely, still dropped", and the deciding
+        NSG/SDN rules sit in Microsoft-managed subscriptions we cannot
+        enumerate.  The actionable consequence is that a NEWLY CREATED box
+        may land in a segment our fleet cannot reach, and the only way to
+        learn that is to MEASURE -- which is what fleet-connect.py is for.
